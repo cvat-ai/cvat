@@ -5,6 +5,7 @@
 import io
 import itertools
 import math
+import os
 import tempfile
 import threading
 from logging import Logger
@@ -13,15 +14,20 @@ from pathlib import Path
 import av
 import cvat_sdk.datasets as cvatds
 import PIL.Image
+import PIL.ImageDraw
 import pytest
 from cvat_sdk import Client, models
 from cvat_sdk.core.proxies.annotations import AnnotationUpdateAction
 from cvat_sdk.core.proxies.tasks import ResourceType
 from cvat_sdk.datasets._video_chunks.openh264.schemas import VideoFrame
 
-from shared.utils.helpers import generate_image_files
+from shared.utils.helpers import generate_image_files, generate_video_file
 
 from .util import restrict_api_requests
+
+requires_openh264_library = pytest.mark.skipif(
+    not os.getenv("CVAT_OPENH264_LIBRARY"), reason="The OpenH264 library is not configured"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +46,18 @@ def _common_setup(
     api_client = client.api_client
     for k in api_client.configuration.logger:
         api_client.configuration.logger[k] = logger
+
+
+def _make_colour_image(index: int, size: tuple[int, int]) -> PIL.Image.Image:
+    width, height = size
+    image = PIL.Image.new("RGB", size, color=(40 + 25 * index, 200 - 20 * index, 90))
+
+    left = 10 * index
+    PIL.ImageDraw.Draw(image).rectangle(
+        (left, height // 4, left + width // 4, height * 3 // 4), fill=(255, 30, 30)
+    )
+
+    return image
 
 
 def _decode_with_ffmpeg(chunk: io.BytesIO) -> list[PIL.Image.Image]:
@@ -431,17 +449,22 @@ class TestTaskDataset:
         assert all((chunk_dir / f"{chunk_index}.zip").exists() for chunk_index in range(4))
 
     def _create_video_task(self):
+        video_file = generate_video_file(7, make_image=_make_colour_image)
+        video_path = self.tmp_path / video_file.name
+        video_path.write_bytes(video_file.getbuffer())
+
         return self.client.tasks.create_from_data(
             models.TaskWriteRequest(
                 "Dataset layer video task",
                 labels=[models.PatchedLabelRequest(name="car")],
             ),
             resource_type=ResourceType.LOCAL,
-            resources=[Path(__file__).parent / "assets" / "video_task" / "video.mp4"],
+            resources=[video_path],
             # 7 frames give chunks of 3, 3 and 1 frames
             data_params={"chunk_size": 3},
         )
 
+    @requires_openh264_library
     @pytest.mark.parametrize(
         "media_download_policy",
         [
@@ -476,6 +499,7 @@ class TestTaskDataset:
                 assert sample.frame_index == index
                 assert sample.media.load_image() == expected_images[index]
 
+    @requires_openh264_library
     def test_video_task_media_can_only_be_read_through_iter_samples(self):
         video_task = self._create_video_task()
 
