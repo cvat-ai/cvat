@@ -49,6 +49,7 @@ from cvat.apps.engine.models import (
     ShapeType,
     SourceType,
     Task,
+    ValidationMode,
 )
 from cvat.apps.engine.permissions import TaskPermission
 from cvat.apps.engine.rq import RequestId, define_dependent_job
@@ -1080,8 +1081,22 @@ class LambdaJob:
 
         frame_set = cls._get_frame_set(db_task, db_job)
 
+        # Honeypot annotations are copied from the GT pool on patch,
+        # so the detector results for them would be duplicated
+        skipped_frames = set()
+        if not db_job and db_task.data.validation_mode == ValidationMode.GT_POOL:
+            task_data = db_task.data
+            data_start_frame = task_data.start_frame
+            step = task_data.get_frame_step()
+            skipped_frames = set(
+                (abs_id - data_start_frame) // step
+                for abs_id in task_data.images.filter(is_placeholder=True).values_list(
+                    "frame", flat=True
+                )
+            )
+
         for frame in frame_set:
-            if frame in db_task.data.deleted_frames:
+            if frame in db_task.data.deleted_frames or frame in skipped_frames:
                 continue
 
             annotations = function.invoke(
