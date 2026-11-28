@@ -1056,6 +1056,9 @@ class LambdaJob:
         return self.get_status() == rq.job.JobStatus.SCHEDULED
 
     def delete(self):
+        # release jobs that depend on this one, otherwise they stay deferred forever
+        if self.is_queued or self.is_deferred:
+            self.job.cancel(enqueue_dependents=settings.ONE_RUNNING_JOB_IN_QUEUE_PER_USER)
         self.job.delete()
 
     @classmethod

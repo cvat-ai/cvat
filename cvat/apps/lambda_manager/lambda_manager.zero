@@ -1,0 +1,16 @@
+cvat/apps/lambda_manager in cvat-ai/cvat
+
+What must hold:
+
+1. Deleting a queued or deferred request through the lambda requests API releases the same user's requests
+   that wait on it, exactly as cancelling it through the general requests API does. Neither path leaves them
+   deferred.
+
+What we assume:
+
+2. Redis holds the only copy of request status, progress, owner meta, the per-task and per-user locks, and the
+   dependency registries. Nothing in PostgreSQL records that a request exists.
+3. The setting that limits each user to one running job per queue has the same value on every server instance
+   and worker.
+4. RQ workers run the queued job, write progress into the job's Redis meta, and set finished or failed status
+   when the job ends.
