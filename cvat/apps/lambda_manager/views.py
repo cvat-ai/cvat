@@ -1100,7 +1100,8 @@ class LambdaJob:
             invocation_count += 1
             progress = (frame + 1) / db_task.data.size
             if not cls._update_progress(progress):
-                break
+                # The request was cancelled, so drop the buffered results
+                return invocation_count
 
             collector.add(annotations)
 
@@ -1117,13 +1118,17 @@ class LambdaJob:
     # progress is in [0, 1] range
     def _update_progress(progress):
         job = rq.get_current_job()
-        rq_job_meta = LambdaRQMeta.for_job(job)
         # If the job has been deleted, get_status will return None. Thus it will
         # exist the loop.
+        status = job.get_status()
+        if not status:
+            return status
+
+        rq_job_meta = LambdaRQMeta.for_job(job)
         rq_job_meta.progress = int(progress * 100)
         rq_job_meta.save()
 
-        return job.get_status()
+        return status
 
     @classmethod
     def _get_frame_set(cls, db_task: Task, db_job: Job | None):
@@ -1197,7 +1202,7 @@ class LambdaJob:
                         paths[path_id].append(boxes1[idx1])
 
             if not LambdaJob._update_progress((i + 1) / len(frame_set)):
-                break
+                return invocation_count
 
         for box in boxes_by_frame[frame_set[-1]]:
             if "path_id" not in box:
