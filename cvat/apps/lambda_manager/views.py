@@ -33,6 +33,7 @@ from drf_spectacular.utils import (
     inline_serializer,
 )
 from PIL import Image
+from redis.exceptions import WatchError
 from rest_framework import serializers, status, viewsets
 from rest_framework.response import Response
 
@@ -1133,17 +1134,28 @@ class LambdaJob:
     # progress is in [0, 1] range
     def _update_progress(progress):
         job = rq.get_current_job()
-        # If the job has been deleted, get_status will return None. Thus it will
-        # exist the loop.
-        status = job.get_status()
-        if not status:
-            return status
-
         rq_job_meta = LambdaRQMeta.for_job(job)
         rq_job_meta.progress = int(progress * 100)
-        rq_job_meta.save()
 
-        return status
+        # Save meta only if the job still exists, otherwise HSET would recreate
+        # the hash of a deleted (cancelled) job
+        with job.connection.pipeline() as pipeline:
+            while True:
+                try:
+                    pipeline.watch(job.key)
+                    if not pipeline.hexists(job.key, "status"):
+                        break
+                    pipeline.multi()
+                    rq_job_meta.save(pipeline=pipeline)
+                    pipeline.execute()
+                    return True
+                except WatchError:
+                    continue
+
+        # With zero result TTL, RQ deletes the job on completion
+        # instead of writing it back as finished
+        job.result_ttl = 0
+        return False
 
     @classmethod
     def _get_frame_set(cls, db_task: Task, db_job: Job | None):
@@ -1314,6 +1326,13 @@ class LambdaJob:
                 org_id=rq_job_meta.org_id,
                 count=count,
             )
+
+        # The request can be cancelled after the last progress check (e.g. while
+        # the results are being saved), so let RQ delete the job instead of
+        # writing it back as finished
+        rq_job = rq.get_current_job()
+        if not rq_job.connection.hexists(rq_job.key, "status"):
+            rq_job.result_ttl = 0
 
 
 def return_response(success_code=status.HTTP_200_OK):

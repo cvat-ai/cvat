@@ -14,26 +14,35 @@ What must hold:
 5. When a whole-task detector request finishes successfully, every non-deleted frame of the task's annotation
    jobs holds exactly the shapes the function returned for that frame, once each. Ground-truth jobs of a task
    without a GT pool are left untouched.
+6. Saving progress for a request that was deleted never recreates its Redis record. After the run ends, the
+   deleted id shows up as missing, not finished.
+7. Only the user who created a request can delete it. After a delete, the request is no longer visible and
+   another delete returns not found.
+8. Progress updates from a worker never bring back a request record that a user has deleted.
 
 What we assume:
 
-6. Redis holds the only copy of request status, progress, owner meta, the per-task and per-user locks, and the
+9. Redis holds the only copy of request status, progress, owner meta, the per-task and per-user locks, and the
    dependency registries. Nothing in PostgreSQL records that a request exists.
-7. The setting that limits each user to one running job per queue has the same value on every server instance
-   and worker.
-8. RQ workers run the queued job, write progress into the job's Redis meta, and set finished or failed status
-   when the job ends.
-9. The rest of the system can read RQ job status straight from Redis, and the status comes back empty once the
-   job is deleted.
-10. Each annotation batch is written to PostgreSQL in its own transaction. Nothing makes a whole request
+10. The setting that limits each user to one running job per queue has the same value on every server instance
+    and worker.
+11. RQ workers run the queued job, write progress into the job's Redis meta, and set finished or failed status
+    when the job ends.
+12. The rest of the system can read RQ job status straight from Redis, and the status comes back empty once
+    the job is deleted.
+13. Each annotation batch is written to PostgreSQL in its own transaction. Nothing makes a whole request
     atomic.
-11. Nuclio function calls go over HTTP, can time out or fail per frame, and are not retried. A failed call
+14. Nuclio function calls go over HTTP, can time out or fail per frame, and are not retried. A failed call
     fails the whole RQ job.
-12. Browser clients poll request status, may resend a create after a timeout, and may run in several tabs or
+15. Browser clients poll request status, may resend a create after a timeout, and may run in several tabs or
     as several users on the same task at once.
-13. RQ reports a deleted job's status as missing, which the progress check treats as a cancel.
-14. PostgreSQL gives atomic, isolated transactions. Each annotation save, patch or delete call commits on its
+16. RQ reports a deleted job's status as missing, which the progress check treats as a cancel.
+17. PostgreSQL gives atomic, isolated transactions. Each annotation save, patch or delete call commits on its
     own, and there is no transaction spanning a whole request.
-15. Browser clients learn the request's status and progress only by polling the request record in Redis.
-16. The Nuclio function is deterministic enough that the same frame gives equivalent shapes when called again,
+18. Browser clients learn the request's status and progress only by polling the request record in Redis.
+19. The Nuclio function is deterministic enough that the same frame gives equivalent shapes when called again,
     but nothing de-duplicates them.
+20. Redis holds RQ queues, job metadata and the per-queue locks. Losing Redis data loses requests and
+    progress, but not annotations already committed.
+21. RQ runs each enqueued job at most once by itself. A failed job is re-run only when a user submits it
+    again, and the old failed or finished record is then deleted.
