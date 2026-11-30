@@ -575,6 +575,9 @@ jobs:
     if: github.ref == 'refs/heads/develop'
     needs: [rest_api_testing, unit_testing, e2e_testing]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -599,20 +602,19 @@ jobs:
 
       - name: Login to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
 
       - name: Push to Docker Hub
         env:
-          SERVER_IMAGE_REPO: ${{ secrets.DOCKERHUB_WORKSPACE }}/server
-          UI_IMAGE_REPO: ${{ secrets.DOCKERHUB_WORKSPACE }}/ui
+          DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
         run: |
-          docker tag "cvat/server:${CVAT_VERSION}" "${SERVER_IMAGE_REPO}:dev"
-          docker push "${SERVER_IMAGE_REPO}:dev"
-
-          docker tag "cvat/ui:${CVAT_VERSION}" "${UI_IMAGE_REPO}:dev"
-          docker push "${UI_IMAGE_REPO}:dev"
+          for image in server ui; do
+            docker tag "cvat/${image}:${CVAT_VERSION}" "${DOCKERHUB_ORGANIZATION}/${image}:dev"
+            docker push "${DOCKERHUB_ORGANIZATION}/${image}:dev"
+          done
 
   codecov:
     runs-on: ubuntu-latest
