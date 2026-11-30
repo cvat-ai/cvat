@@ -130,14 +130,20 @@ class JsonLogicFilter(filters.BaseFilterBackend):
         """))
 
     def _build_Q(self, rules, lookup_fields, *, parent_op: str | None = None):
-        def _require_arg(arg: Any, *, allowed_type: type, operation: str):
+        def _require_arg(
+            arg: Any, *, allowed_type: type, operation: str, allow_empty: bool = False
+        ):
             assert allowed_type in (list, dict)
 
-            if isinstance(arg, allowed_type) and bool(arg):
+            if isinstance(arg, allowed_type) and (allow_empty or bool(arg)):
                 return
 
             allowed_type_suffix = allowed_type.__name__
-            non_empty_suffix = "non-empty "
+
+            non_empty_suffix = ""
+            if not allow_empty:
+                non_empty_suffix = "non-empty "
+
             invalid_value_suffix = f"got '{arg}' of type '{type(arg).__name__}'"
 
             if operation:
@@ -155,7 +161,9 @@ class JsonLogicFilter(filters.BaseFilterBackend):
             raise FilterParsingError(message)
 
         def _require_arg_list(args: Any, *, allowed_lengths: Sequence[int], operation: str):
-            _require_arg(args, allowed_type=list, operation=operation)
+            _require_arg(
+                args, allowed_type=list, allow_empty=0 in allowed_lengths, operation=operation
+            )
 
             if len(args) not in allowed_lengths:
                 raise FilterParsingError(
@@ -238,7 +246,7 @@ class JsonLogicFilter(filters.BaseFilterBackend):
             _require_field_arg(args, allowed_indices=[0, 1], operation=op)
 
             if _is_var_object(args[0]):
-                _require_arg(args[1], allowed_type=list, operation=op)
+                _require_arg(args[1], allowed_type=list, allow_empty=True, operation=op)
                 var = _get_lookup_field(args[0]["var"])
                 return Q(**{var + "__in": args[1]})
 
