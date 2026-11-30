@@ -15,9 +15,9 @@ from PIL import Image
 from pytest_cases import fixture_ref, parametrize
 
 from shared.fixtures.data import CloudStorageAssets
-from shared.utils.config import make_sdk_client
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, put_file_into_import_export_bucket
 from .util import make_pbar
 
 
@@ -229,6 +229,28 @@ class TestJobUsecases(TestDatasetExport):
 
         assert "uploaded" in self.logger_stream.getvalue()
         assert "100%" in pbar_out.getvalue().strip("\r").split("\r")[-1]
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_from_cloud_storage(
+        self,
+        fxt_new_task: Task,
+        fxt_coco_file: Path,
+        request: pytest.FixtureRequest,
+        cloud_storages: CloudStorageAssets,
+    ):
+        job = fxt_new_task.get_jobs()[0]
+        key = f"sdk_cloud_import/job_{job.id}/coco.json"
+        put_file_into_import_export_bucket(request, cloud_storages, key, fxt_coco_file.read_bytes())
+
+        job.import_annotations(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+        )
+
+        assert len(job.get_annotations().shapes) == 1
         assert self.stdout.getvalue() == ""
 
     def test_can_get_meta(self, fxt_new_task: Task):
