@@ -44,10 +44,10 @@ downloads the object itself, so nothing is uploaded from the machine running
 the script. Useful when a model writes its predictions to the bucket, or when
 the archive is too big to push through your own connection.
 
-The high-level `Task.import_annotations()` always uploads a local file, so this
-recipe posts the import request through the low-level
-`client.api_client.tasks_api` with `location=Location.CLOUD_STORAGE` and awaits
-the returned `rq_id` with `client.wait_for_completion()`.
+The recipe calls the high-level `Task.import_annotations()` with
+`location=Location.CLOUD_STORAGE` and a `cloud_storage_id`; the file name is
+then the object key in the bucket. `Job.import_annotations()` and
+`Project.import_dataset()` take the same two arguments.
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
