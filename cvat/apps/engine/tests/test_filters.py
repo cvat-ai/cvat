@@ -76,15 +76,15 @@ class JsonLogicFilterTest(ApiTestBase):
             ),
             (
                 {"in": [["a"], {"var": "task_name"}]},
-                "operation 'in' expects the first argument to be a string or a number",
+                "operation 'in' requires a string or a number at position 0",
             ),
             (
                 {"in": [True, {"var": "task_name"}]},
-                "operation 'in' expects the first argument to be a string or a number",
+                "operation 'in' requires a string or a number at position 0",
             ),
             (
                 {"in": [None, {"var": "task_name"}]},
-                "operation 'in' expects the first argument to be a string or a number",
+                "operation 'in' requires a string or a number at position 0",
             ),
             ({"<=": [{"var": "id"}]}, "operation '<=' requires 2 or 3 arguments"),
             (

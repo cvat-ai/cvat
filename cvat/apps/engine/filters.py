@@ -253,8 +253,8 @@ class JsonLogicFilter(filters.BaseFilterBackend):
             else:
                 if not (isinstance(args[0], str | int) and not isinstance(args[0], bool)):
                     raise FilterParsingError(
-                        f"operation '{op}' expects the first argument to be a "
-                        f"string or a number, got '{args[0]}' of type '{type(args[0]).__name__}'"
+                        f"operation '{op}' requires a string or a number at position 0, "
+                        f"got '{args[0]}' of type '{type(args[0]).__name__}'"
                     )
 
                 var = _get_lookup_field(args[1]["var"])
