@@ -182,8 +182,8 @@ _Other SDK options:_
 | `Task.import_annotations(..., conv_mask_to_poly=True)` | Convert imported masks to polygons on the fly. |
 | `Task.import_annotations(..., pbar=ProgressReporter())` | Report upload progress (a `cvat_sdk.core.progress.ProgressReporter`). |
 | `Job.import_annotations(format_name, path)` | The same import scoped to a single job. |
-| `jobs_api.create_annotations(id, format=..., filename=..., location=..., cloud_storage_id=...)` | The bucket import scoped to a single job. |
-| `projects_api.create_dataset(id, format=..., filename=..., location=..., cloud_storage_id=...)` | Import a whole dataset into a project from a bucket. |
+| `Job.import_annotations(format_name, key, location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | The bucket import scoped to a single job. |
+| `Project.import_dataset(format_name, key, location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | Import a whole dataset into a project from a bucket. |
 | `cloudstorages_api.retrieve_content_v2(id, prefix=...)` | List a bucket's objects, to check a key before importing it. |
 | `Task.set_annotations(LabeledDataRequest(...))` | Replace a task's annotations with the given objects. |
 | `Task.update_annotations(PatchedLabeledDataRequest(...), action=AnnotationUpdateAction.CREATE \| UPDATE \| DELETE)` | Partial update: create, update, or delete only the objects in the request. |
