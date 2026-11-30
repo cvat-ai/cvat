@@ -239,27 +239,30 @@ class Uploader:
 
         query_params["location"] = location.value
 
-        if location == Location.CLOUD_STORAGE:
-            if not cloud_storage_id:
-                raise ValueError(
-                    f"Cloud storage ID must be specified when {location!r} location is used"
-                )
+        match location:
+            case Location.CLOUD_STORAGE:
+                if not cloud_storage_id:
+                    raise ValueError(
+                        f"Cloud storage ID must be specified when {location!r} location is used"
+                    )
 
-            query_params["cloud_storage_id"] = cloud_storage_id
-            query_params["filename"] = (
-                filename.as_posix() if isinstance(filename, PurePath) else os.fspath(filename)
-            )
-            response = self._start_import_from_cloud_storage(url, query_params=query_params)
-        else:
-            filename = Path(filename)
-            query_params["filename"] = filename.name
-            response = self.upload_file(
-                url,
-                filename,
-                pbar=pbar,
-                query_params=query_params,
-                meta={"filename": filename.name},
-            )
+                query_params["cloud_storage_id"] = cloud_storage_id
+                query_params["filename"] = (
+                    filename.as_posix() if isinstance(filename, PurePath) else os.fspath(filename)
+                )
+                response = self._start_import_from_cloud_storage(url, query_params=query_params)
+            case Location.LOCAL:
+                filename = Path(filename)
+                query_params["filename"] = filename.name
+                response = self.upload_file(
+                    url,
+                    filename,
+                    pbar=pbar,
+                    query_params=query_params,
+                    meta={"filename": filename.name},
+                )
+            case _:
+                raise AssertionError(f"Unexpected location {location!r}")
 
         rq_id = json.loads(response.data).get("rq_id")
         assert rq_id, "The rq_id was not found in the response"

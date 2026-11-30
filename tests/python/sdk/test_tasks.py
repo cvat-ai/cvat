@@ -519,7 +519,7 @@ class TestTaskUsecases(TestDatasetExport):
     def test_can_import_annotations_locally_into_task_with_cloud_source_storage(
         self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
     ):
-        # Regression test for https://github.com/cvat-ai/cvat/issues/9019: the SDK sent no location,
+        # Found while fixing https://github.com/cvat-ai/cvat/issues/9019: the SDK sent no location,
         # so the server looked for the uploaded file in the task's source storage
         assert (
             fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
