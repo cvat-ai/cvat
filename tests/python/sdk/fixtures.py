@@ -144,6 +144,25 @@ def fxt_new_task_with_target_storage(fxt_image_file: Path, fxt_login: tuple[Clie
 
 
 @pytest.fixture
+def fxt_new_task_with_source_storage(fxt_image_file: Path, fxt_login: tuple[Client, str]):
+    client, _ = fxt_login
+    task = client.tasks.create_from_data(
+        spec={
+            "name": "test_task",
+            "labels": [{"name": "car"}, {"name": "person"}],
+            "source_storage": {
+                "location": Location.CLOUD_STORAGE,
+                "cloud_storage_id": IMPORT_EXPORT_BUCKET_ID,
+            },
+        },
+        resources=[fxt_image_file],
+        data_params={"image_quality": 80},
+    )
+
+    yield task
+
+
+@pytest.fixture
 def fxt_org_resource_hierarchy(
     fxt_image_file: Path,
 ) -> Callable[..., OrgResourceHierarchy]:

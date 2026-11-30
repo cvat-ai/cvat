@@ -22,10 +22,10 @@ from PIL import Image
 from pytest_cases import fixture_ref, parametrize
 
 from shared.fixtures.data import CloudStorageAssets
-from shared.utils.config import make_sdk_client
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 from shared.utils.helpers import generate_image_files
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, put_file_into_import_export_bucket
 from .util import make_pbar
 
 
@@ -490,6 +490,59 @@ class TestTaskUsecases(TestDatasetExport):
         assert all(
             s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes
         )
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_from_cloud_storage(
+        self,
+        fxt_new_task: Task,
+        fxt_coco_file: Path,
+        request: pytest.FixtureRequest,
+        cloud_storages: CloudStorageAssets,
+    ):
+        key = f"sdk_cloud_import/{fxt_new_task.id}/coco.json"
+        put_file_into_import_export_bucket(request, cloud_storages, key, fxt_coco_file.read_bytes())
+
+        fxt_new_task.import_annotations(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            import_mode="replace",
+        )
+
+        assert len(fxt_new_task.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_locally_into_task_with_cloud_source_storage(
+        self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
+    ):
+        fxt_new_task_with_source_storage.import_annotations("COCO 1.0", fxt_coco_file)
+
+        assert len(fxt_new_task_with_source_storage.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_import_annotations_from_cloud_storage_reports_missing_file(self, fxt_new_task: Task):
+        with pytest.raises(BackgroundRequestException):
+            fxt_new_task.import_annotations(
+                "COCO 1.0",
+                "sdk_cloud_import/no_such_file.json",
+                location=Location.CLOUD_STORAGE,
+                cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            )
+
+    def test_cannot_import_annotations_from_cloud_storage_without_id(self, fxt_new_task: Task):
+        with pytest.raises(ValueError, match="Cloud storage ID must be specified"):
+            fxt_new_task.import_annotations(
+                "COCO 1.0", "coco.json", location=Location.CLOUD_STORAGE
+            )
+
+    def test_import_annotations_rejects_unknown_location(
+        self, fxt_new_task: Task, fxt_coco_file: Path
+    ):
+        with pytest.raises(ValueError):
+            fxt_new_task.import_annotations("COCO 1.0", fxt_coco_file, location="s3")
 
     def _test_can_create_from_backup(self, fxt_new_task: Task, fxt_backup_file: Path):
         pbar_out = io.StringIO()
