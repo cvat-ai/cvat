@@ -519,6 +519,12 @@ class TestTaskUsecases(TestDatasetExport):
     def test_can_import_annotations_locally_into_task_with_cloud_source_storage(
         self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
     ):
+        # Regression test for https://github.com/cvat-ai/cvat/issues/9019: the SDK sent no location,
+        # so the server looked for the uploaded file in the task's source storage
+        assert (
+            fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
+        )
+
         fxt_new_task_with_source_storage.import_annotations("COCO 1.0", fxt_coco_file)
 
         assert len(fxt_new_task_with_source_storage.get_annotations().shapes) == 1
@@ -543,8 +549,22 @@ class TestTaskUsecases(TestDatasetExport):
     def test_import_annotations_rejects_unknown_location(
         self, fxt_new_task: Task, fxt_coco_file: Path
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="is not a valid Location"):
             fxt_new_task.import_annotations("COCO 1.0", fxt_coco_file, location="s3")
+
+    @pytest.mark.parametrize("location", [None, Location.LOCAL])
+    def test_cannot_import_annotations_with_cloud_storage_id_and_non_cloud_location(
+        self, fxt_new_task: Task, fxt_coco_file: Path, location: Location | None
+    ):
+        with pytest.raises(ValueError, match="Cloud storage ID can only be specified"):
+            fxt_new_task.import_annotations(
+                "COCO 1.0",
+                fxt_coco_file,
+                location=location,
+                cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            )
+
+        assert not fxt_new_task.get_annotations().shapes
 
     def _test_can_create_from_backup(self, fxt_new_task: Task, fxt_backup_file: Path):
         pbar_out = io.StringIO()

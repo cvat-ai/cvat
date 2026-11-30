@@ -232,6 +232,11 @@ class Uploader:
     ) -> None:
         # The location is always sent: without it, the server uses the resource's source storage
         location = Location(location) if location is not None else Location.LOCAL
+        if cloud_storage_id is not None and location != Location.CLOUD_STORAGE:
+            raise ValueError(
+                f"Cloud storage ID can only be specified with {Location.CLOUD_STORAGE!r} location"
+            )
+
         query_params["location"] = location.value
 
         if location == Location.CLOUD_STORAGE:

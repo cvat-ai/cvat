@@ -255,6 +255,22 @@ class TestJobUsecases(TestDatasetExport):
         assert len(job.get_annotations().shapes) == 1
         assert self.stdout.getvalue() == ""
 
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_locally_into_job_of_task_with_cloud_source_storage(
+        self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
+    ):
+        # Regression test for https://github.com/cvat-ai/cvat/issues/9019: the SDK sent no location,
+        # so the server looked for the uploaded file in the task's source storage
+        assert (
+            fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
+        )
+        job = fxt_new_task_with_source_storage.get_jobs()[0]
+
+        job.import_annotations("COCO 1.0", fxt_coco_file)
+
+        assert len(job.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
     def test_can_get_meta(self, fxt_new_task: Task):
         meta = fxt_new_task.get_jobs()[0].get_meta()
 

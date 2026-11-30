@@ -72,7 +72,9 @@ class Project(
             cloud_storage_id: ID of cloud storage from which the file should be imported.
 
         Raises:
-            ValueError: If location is `Location.CLOUD_STORAGE` but no `cloud_storage_id` is passed
+            ValueError: If location is `Location.CLOUD_STORAGE` but no `cloud_storage_id`
+                is passed, if `cloud_storage_id` is passed with another location,
+                or if location is unknown
         """
 
         DatasetUploader(self._client).upload_file_and_wait(
