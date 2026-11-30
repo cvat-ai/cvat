@@ -164,15 +164,11 @@ class JsonLogicFilter(filters.BaseFilterBackend):
                     f"got '{args}' with {len(args)} arguments"
                 )
 
-        def _require_var_ref(args: list, *, allowed_indices: Sequence[int], operation: str):
+        def _require_field_arg(args: list, *, allowed_indices: Sequence[int], operation: str):
             assert allowed_indices
             assert len(allowed_indices) <= len(args)  # should have been checked before
 
-            if any(
-                isinstance(arg, dict) and "var" in arg and isinstance(arg["var"], str)
-                for arg_index in allowed_indices
-                for arg in [args[arg_index]]
-            ):
+            if any(_is_var_object(args[arg_index]) for arg_index in allowed_indices):
                 return
 
             formatted_indices = format_short_list([str(v) for v in sorted(allowed_indices)])
@@ -184,14 +180,24 @@ class JsonLogicFilter(filters.BaseFilterBackend):
                 f"got '{args}'"
             )
 
-        def _validate_var_object(args: Any):
-            if isinstance(args, str) and args:
-                return
-
-            raise FilterParsingError(
-                "'var' requires a non-empty string value, "
-                f"got '{args}' of type '{type(args).__name__}'"
+        def _is_var_object(arg: Any) -> bool:
+            return (
+                isinstance(arg, dict)
+                and "var" in arg
+                and _check_var_name(arg["var"], raise_on_error=False)
             )
+
+        def _check_var_name(arg: Any, *, raise_on_error: bool = True) -> bool:
+            if isinstance(arg, str) and arg:
+                return True
+
+            if raise_on_error:
+                raise FilterParsingError(
+                    "'var' requires a non-empty string value, "
+                    f"got '{arg}' of type '{type(arg).__name__}'"
+                )
+            else:
+                return False
 
         def _get_lookup_field(filter_term: str) -> str:
             try:
@@ -216,24 +222,33 @@ class JsonLogicFilter(filters.BaseFilterBackend):
             return self._build_Q(args, lookup_fields, parent_op=op)
 
         elif op == "var":
-            _validate_var_object(args)
+            _check_var_name(args, raise_on_error=True)
             var = _get_lookup_field(args)
             return Q(**{var + "__isnull": False})
 
         elif op in ["==", "<", ">", ">="]:  # "<=" has several options, handled separately below
             _require_arg_list(args, allowed_lengths=[2], operation=op)
-            _require_var_ref(args, allowed_indices=[0], operation=op)
+            _require_field_arg(args, allowed_indices=[0], operation=op)
             var = _get_lookup_field(args[0]["var"])
             q_var = var + {"==": "", "<": "__lt", ">": "__gt", ">=": "__gte"}[op]
             return Q(**{q_var: args[1]})
 
         elif op == "in":
             _require_arg_list(args, allowed_lengths=[2], operation=op)
-            _require_var_ref(args, allowed_indices=[0, 1], operation=op)
-            if isinstance(args[0], dict):
+            _require_field_arg(args, allowed_indices=[0, 1], operation=op)
+
+            if _is_var_object(args[0]):
+                _require_arg(args[1], allowed_type=list, operation=op)
                 var = _get_lookup_field(args[0]["var"])
                 return Q(**{var + "__in": args[1]})
+
             else:
+                if not (isinstance(args[0], str | int) and not isinstance(args[0], bool)):
+                    raise FilterParsingError(
+                        f"operation '{op}' expects the first argument to be a "
+                        f"string or a number, got '{args[0]}' of type '{type(args[0]).__name__}'"
+                    )
+
                 var = _get_lookup_field(args[1]["var"])
                 return Q(**{var + "__contains": args[0]})
 
@@ -241,12 +256,12 @@ class JsonLogicFilter(filters.BaseFilterBackend):
             _require_arg_list(args, allowed_lengths=[2, 3], operation=op)
 
             if len(args) == 2:
-                _require_var_ref(args, allowed_indices=[0], operation=op)
+                _require_field_arg(args, allowed_indices=[0], operation=op)
                 var = _get_lookup_field(args[0]["var"])
                 return Q(**{var + "__lte": args[1]})
 
             else:
-                _require_var_ref(args, allowed_indices=[1], operation=op)
+                _require_field_arg(args, allowed_indices=[1], operation=op)
                 var = _get_lookup_field(args[1]["var"])
                 return Q(**{var + "__gte": args[0]}) & Q(**{var + "__lte": args[2]})
 
