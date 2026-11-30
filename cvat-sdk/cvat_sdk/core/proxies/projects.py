@@ -94,7 +94,7 @@ class Project(
             if location == Location.CLOUD_STORAGE
             else "uploaded"
         )
-        self._client.logger.info(f"Annotation file '{filename}' for project #{self.id} {how}")
+        self._client.logger.info(f"Dataset file '{filename}' for project #{self.id} {how}")
 
     def get_annotations(self) -> models.ILabeledData:
         annotations, _ = self.api.retrieve_annotations(self.id)

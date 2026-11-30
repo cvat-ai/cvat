@@ -200,10 +200,9 @@ _Notes:_
   "after" counts show the server's state, not the client's intention.
 - The duplicate search reads only; `Task.remove_annotations(ids=[...])` is what
   removes the extra objects once you have decided which copy to keep.
-- A bucket import is a background request: the POST only returns an `rq_id`,
-  and the annotations appear once `client.wait_for_completion()` returns. A
-  missing key or wrong credentials surface as a failed request, not as an error
-  on the POST, so check the request's message when an import fails.
+- A bucket import runs on the server as a background request;
+  `Task.import_annotations()` returns once it has finished. A missing key or
+  wrong credentials raise `BackgroundRequestException` with the server's message.
 - `--filename` is the object key as seen from the bucket root, including any
   "directory" prefix.
 - Full recipes:

@@ -241,7 +241,7 @@ class Uploader:
 
         match location:
             case Location.CLOUD_STORAGE:
-                if not cloud_storage_id:
+                if cloud_storage_id is None:
                     raise ValueError(
                         f"Cloud storage ID must be specified when {location!r} location is used"
                     )

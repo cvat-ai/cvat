@@ -229,8 +229,8 @@ class TestProjectUsecases(TestDatasetExport):
     def test_can_import_dataset_locally_into_project_with_cloud_source_storage(
         self, fxt_new_project_with_source_storage: Project, fxt_coco_dataset: Path
     ):
-        # Found while fixing https://github.com/cvat-ai/cvat/issues/9019: the SDK sent no location,
-        # so the server looked for the uploaded file in the project's source storage
+        # https://github.com/cvat-ai/cvat/pull/11542: a local import must not read the file
+        # from the project's cloud source storage
         assert (
             fxt_new_project_with_source_storage.source_storage.location.value
             == Location.CLOUD_STORAGE
