@@ -259,7 +259,7 @@ class TestJobUsecases(TestDatasetExport):
     def test_can_import_annotations_locally_into_job_of_task_with_cloud_source_storage(
         self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
     ):
-        # https://github.com/cvat-ai/cvat/pull/11542: a local import must not read the file
+        # A local import must not read the file
         # from the task's cloud source storage
         assert (
             fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE

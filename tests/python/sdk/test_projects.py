@@ -229,7 +229,7 @@ class TestProjectUsecases(TestDatasetExport):
     def test_can_import_dataset_locally_into_project_with_cloud_source_storage(
         self, fxt_new_project_with_source_storage: Project, fxt_coco_dataset: Path
     ):
-        # https://github.com/cvat-ai/cvat/pull/11542: a local import must not read the file
+        # A local import must not read the file
         # from the project's cloud source storage
         assert (
             fxt_new_project_with_source_storage.source_storage.location.value
