@@ -191,13 +191,12 @@ class Task(
             cloud_storage_id=cloud_storage_id,
         )
 
-        if location == Location.CLOUD_STORAGE:
-            self._client.logger.info(
-                f"Annotation file '{filename}' for task #{self.id} "
-                f"imported from cloud storage #{cloud_storage_id}"
-            )
-        else:
-            self._client.logger.info(f"Annotation file '{filename}' for task #{self.id} uploaded")
+        how = (
+            f"imported from cloud storage #{cloud_storage_id}"
+            if location == Location.CLOUD_STORAGE
+            else "uploaded"
+        )
+        self._client.logger.info(f"Annotation file '{filename}' for task #{self.id} {how}")
 
     def get_frame(
         self,

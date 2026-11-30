@@ -17,7 +17,7 @@ from pytest_cases import fixture_ref, parametrize
 from shared.fixtures.data import CloudStorageAssets
 from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 
-from .common import TestDatasetExport, put_file_into_import_export_bucket
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
 
@@ -236,12 +236,14 @@ class TestJobUsecases(TestDatasetExport):
         self,
         fxt_new_task: Task,
         fxt_coco_file: Path,
-        request: pytest.FixtureRequest,
+        fxt_uploaded_s3_file,
         cloud_storages: CloudStorageAssets,
     ):
         job = fxt_new_task.get_jobs()[0]
         key = f"sdk_cloud_import/job_{job.id}/coco.json"
-        put_file_into_import_export_bucket(request, cloud_storages, key, fxt_coco_file.read_bytes())
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages), path=key, data=fxt_coco_file.read_bytes()
+        )
 
         job.import_annotations(
             "COCO 1.0",

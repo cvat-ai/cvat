@@ -22,14 +22,9 @@ from .util import make_pbar
 ProjectOrTaskOrJob: TypeAlias = Project | Task | Job
 
 
-def put_file_into_import_export_bucket(
-    request: pytest.FixtureRequest, cloud_storages: CloudStorageAssets, key: str, data: bytes
-) -> None:
-    """Upload a file into the import/export test bucket and remove it after the test."""
+def make_import_export_s3_client(cloud_storages: CloudStorageAssets) -> S3Client:
     bucket = next(cs for cs in cloud_storages if cs["id"] == IMPORT_EXPORT_BUCKET_ID)["resource"]
-    s3_client = make_s3_client(bucket=bucket)
-    s3_client.create_file(key, data)
-    request.addfinalizer(lambda: s3_client.remove_file(key))
+    return make_s3_client(bucket=bucket)
 
 
 class TestDatasetExport:
@@ -92,10 +87,7 @@ class TestDatasetExport:
                 resource, format_name=format_name, file_path=file_path, **kwargs
             )
         else:
-            bucket = next(cs for cs in cloud_storages if cs["id"] == IMPORT_EXPORT_BUCKET_ID)[
-                "resource"
-            ]
-            s3_client = make_s3_client(bucket=bucket)
+            s3_client = make_import_export_s3_client(cloud_storages)
             request.addfinalizer(lambda: s3_client.remove_file(filename=str(file_path)))
             self._test_export_to_cloud_storage(
                 resource,

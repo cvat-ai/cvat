@@ -25,7 +25,7 @@ from shared.fixtures.data import CloudStorageAssets
 from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 from shared.utils.helpers import generate_image_files
 
-from .common import TestDatasetExport, put_file_into_import_export_bucket
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
 
@@ -496,11 +496,13 @@ class TestTaskUsecases(TestDatasetExport):
         self,
         fxt_new_task: Task,
         fxt_coco_file: Path,
-        request: pytest.FixtureRequest,
+        fxt_uploaded_s3_file,
         cloud_storages: CloudStorageAssets,
     ):
         key = f"sdk_cloud_import/{fxt_new_task.id}/coco.json"
-        put_file_into_import_export_bucket(request, cloud_storages, key, fxt_coco_file.read_bytes())
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages), path=key, data=fxt_coco_file.read_bytes()
+        )
 
         fxt_new_task.import_annotations(
             "COCO 1.0",

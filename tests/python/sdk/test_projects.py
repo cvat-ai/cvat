@@ -19,7 +19,7 @@ from pytest_cases import fixture_ref, parametrize
 from shared.fixtures.data import CloudStorageAssets
 from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 
-from .common import TestDatasetExport, put_file_into_import_export_bucket
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
 
@@ -205,12 +205,14 @@ class TestProjectUsecases(TestDatasetExport):
         self,
         fxt_new_project: Project,
         fxt_coco_dataset: Path,
-        request: pytest.FixtureRequest,
+        fxt_uploaded_s3_file,
         cloud_storages: CloudStorageAssets,
     ):
         key = f"sdk_cloud_import/project_{fxt_new_project.id}/coco_dataset.zip"
-        put_file_into_import_export_bucket(
-            request, cloud_storages, key, fxt_coco_dataset.read_bytes()
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages),
+            path=key,
+            data=fxt_coco_dataset.read_bytes(),
         )
 
         fxt_new_project.import_dataset(
