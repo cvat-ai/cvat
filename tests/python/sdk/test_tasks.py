@@ -5,6 +5,7 @@
 import io
 import json
 import os.path as osp
+import re
 import zipfile
 from logging import Logger
 from pathlib import Path
@@ -532,10 +533,14 @@ class TestTaskUsecases(TestDatasetExport):
 
     @pytest.mark.with_external_services
     def test_import_annotations_from_cloud_storage_reports_missing_file(self, fxt_new_task: Task):
-        with pytest.raises(BackgroundRequestException):
+        key = "sdk_cloud_import/no_such_file.json"
+
+        with pytest.raises(
+            BackgroundRequestException, match=re.escape(f"'{key}' not found on the cloud storage")
+        ):
             fxt_new_task.import_annotations(
                 "COCO 1.0",
-                "sdk_cloud_import/no_such_file.json",
+                key,
                 location=Location.CLOUD_STORAGE,
                 cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
             )
