@@ -580,3 +580,41 @@ For detailed SAM2 setup instructions, see the
   ```
   cvat-cli function delete 100 101
   ```
+
+## Video decoding library
+
+Reading frames of tasks created from video (for example, by `task auto-annotate`
+or by an agent) requires the OpenH264 library:
+
+```bash
+cvat-cli openh264 install
+```
+
+- `cvat-cli openh264 install` downloads Cisco's OpenH264 library for this system
+  into the user data directory.
+- `cvat-cli openh264 status` lists the OpenH264 libraries it finds, shows which one is used
+  and whether video tasks can be read with it.
+- `cvat-cli openh264 remove` deletes the downloaded library.
+  `cvat-cli openh264 remove <major>` deletes the copy of another major version
+  (the `Major` column of `status`), and `cvat-cli openh264 remove all` deletes every downloaded copy.
+
+To use your own OpenH264 2.x library instead, set `CVAT_OPENH264_LIBRARY` to its path:
+
+```bash
+export CVAT_OPENH264_LIBRARY=/path/to/libopenh264.so
+```
+
+For example, with the variable set and a downloaded copy:
+
+```
+$ cvat-cli openh264 status
+Source                     Major  Version  Path                                                        Used   Can be loaded
+-------------------------  -----  -------  ----------------------------------------------------------  -----  -------------
+CVAT_OPENH264_LIBRARY      2      2.6.0    /path/to/libopenh264.so                                     True   True
+cvat-cli openh264 install  2      2.7.0    /home/user/.local/share/cvat-sdk/openh264-2/libopenh264.so  False  True
+
+Video tasks can be read with OpenH264 2.6.0 from /path/to/libopenh264.so
+```
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).

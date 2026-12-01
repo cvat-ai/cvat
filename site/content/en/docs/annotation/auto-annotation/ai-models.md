@@ -165,8 +165,18 @@ python -m pip install --upgrade pip cvat-cli
 ```
 
 To run a detector on tasks created from video, the agent also needs the
-[OpenH264](https://github.com/cisco/openh264) 2.x shared library,
-built for the operating system and CPU architecture of the agent's machine:
+[OpenH264](https://github.com/cisco/openh264) 2.x shared library.
+This command downloads Cisco's build for the agent's machine:
+
+```bash
+cvat-cli openh264 install
+```
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To use your own OpenH264 2.x library instead, built for the operating system and CPU architecture
+of the agent's machine, set `CVAT_OPENH264_LIBRARY` to its path:
 
 ```bash
 export CVAT_OPENH264_LIBRARY=/path/to/libopenh264.so
