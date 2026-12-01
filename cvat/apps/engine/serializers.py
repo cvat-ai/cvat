@@ -51,6 +51,7 @@ from cvat.apps.engine.cloud_provider import (
     Status,
     get_cloud_storage_client,
 )
+from cvat.apps.engine.cuboid import CUBOID_3D_DIMENSIONS, CUBOID_POINTS_LENGTH
 from cvat.apps.engine.label_colors import get_label_color
 from cvat.apps.engine.log import ServerLogManager
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
@@ -4346,7 +4347,7 @@ class ShapeSerializer(serializers.Serializer):
         elif shape_type == models.ShapeType.POINTS:
             bad_num_points_unless(num_points >= 2 and num_points % 2 == 0)
         elif shape_type == models.ShapeType.CUBOID:
-            bad_num_points_unless(num_points == 16)
+            bad_num_points_unless(num_points == CUBOID_POINTS_LENGTH)
         elif shape_type == models.ShapeType.MASK:
             bad_num_points_unless(num_points >= 5)
         elif shape_type == models.ShapeType.SKELETON:
@@ -4637,13 +4638,12 @@ class IssueReadSerializer(serializers.ModelSerializer):
 
 
 class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
-    CUBOID_POSITION_LENGTH = 16
-    CUBOID_DIMENSIONS = slice(6, 9)
-
     position = serializers.ListField(
         child=serializers.FloatField(),
         allow_empty=False,
-        help_text="For 3D issues, use [x, y, z] or the 16 values of a CVAT cuboid.",
+        help_text=(
+            f"For 3D issues, use [x, y, z] or the {CUBOID_POINTS_LENGTH} values of a CVAT cuboid."
+        ),
     )
     message = serializers.CharField(style={"base_template": "textarea.html"})
     view = IssueViewSerializer(required=False, allow_null=True)
@@ -4670,18 +4670,13 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
             )
         return attrs
 
-    @classmethod
-    def _validate_3d_position(cls, position: list[float]) -> None:
-        if len(position) not in (3, cls.CUBOID_POSITION_LENGTH) or not all(
-            map(math.isfinite, position)
-        ):
+    @staticmethod
+    def _validate_3d_position(position: list[float]) -> None:
+        if len(position) not in (3, CUBOID_POINTS_LENGTH) or not all(map(math.isfinite, position)):
             raise serializers.ValidationError(
                 {"position": "Use finite coordinates for a 3D point or cuboid."}
             )
-        if (
-            len(position) == cls.CUBOID_POSITION_LENGTH
-            and min(position[cls.CUBOID_DIMENSIONS]) <= 0
-        ):
+        if len(position) == CUBOID_POINTS_LENGTH and min(position[CUBOID_3D_DIMENSIONS]) <= 0:
             raise serializers.ValidationError({"position": "Cuboid dimensions must be positive."})
 
     def to_representation(self, instance):
