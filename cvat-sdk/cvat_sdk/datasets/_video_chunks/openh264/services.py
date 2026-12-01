@@ -16,41 +16,53 @@ from cvat_sdk.datasets._video_chunks.openh264.bindings import (
     SBufferInfo,
     SDecodingParam,
     SVideoProperty,
-    declare_functions,
 )
 from cvat_sdk.datasets._video_chunks.openh264.consts import (
     DECODING_STATE,
     ERROR_CON_DISABLE,
+    LIBRARY_NOT_FOUND_MESSAGE,
+    SUPPORTED_MAJOR_VERSION,
     VIDEO_BITSTREAM_AVC,
 )
 from cvat_sdk.datasets._video_chunks.openh264.exceptions import VideoDecoderUnavailableError
-from cvat_sdk.datasets._video_chunks.openh264.schemas import VideoFrame
+from cvat_sdk.datasets._video_chunks.openh264.schemas import (
+    LibrarySource,
+    VideoFrame,
+)
 from cvat_sdk.datasets._video_chunks.openh264.utils import (
     copy_i420_frame,
-    ensure_supported_version,
-    open_shared_library,
-    probe_version,
+    get_library_install_path,
+    load_library_from_path,
 )
 from cvat_sdk.settings import OPENH264_LIBRARY_ENV_VAR
+
+
+def find_library() -> tuple[LibrarySource | None, str | None]:
+    """
+    Return the source and the path of the OpenH264 library to use: the one CVAT_OPENH264_LIBRARY
+    points to, else the copy downloaded by `cvat-cli openh264 install`, else (None, None).
+    """
+
+    library_path = os.getenv(OPENH264_LIBRARY_ENV_VAR)
+    if library_path:
+        return LibrarySource.ENV_VAR, library_path
+
+    install_path = get_library_install_path(major_version=SUPPORTED_MAJOR_VERSION)
+    if install_path.is_file():
+        return LibrarySource.CLI_INSTALL, str(install_path)
+
+    return None, None
 
 
 @functools.cache
 def load_library() -> ctypes.CDLL:
     """Find, load and version-validate the OpenH264 library."""
 
-    library_path = os.getenv(OPENH264_LIBRARY_ENV_VAR)
-    if not library_path:
-        raise VideoDecoderUnavailableError(
-            "Decoding video chunks requires OpenH264. "
-            f"Set {OPENH264_LIBRARY_ENV_VAR} to the path of the OpenH264 shared library."
-        )
+    _, library_path = find_library()
+    if library_path is None:
+        raise VideoDecoderUnavailableError(LIBRARY_NOT_FOUND_MESSAGE)
 
-    library = open_shared_library(library_path=library_path)
-    declare_functions(library=library)
-    version = probe_version(library=library)
-    ensure_supported_version(version=version)
-
-    return library
+    return load_library_from_path(library_path=library_path)
 
 
 class OpenH264Decoder:

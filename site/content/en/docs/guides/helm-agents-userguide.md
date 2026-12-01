@@ -168,6 +168,27 @@ agent:
   #      claimName: model-cache-pvc
 ```
 
+### Video tasks (optional)
+
+Detector agents (YOLO, RF-DETR, Hugging Face Transformers) need the
+[OpenH264](https://github.com/cisco/openh264) library to annotate tasks created from video.
+The agent images don't include it. To download Cisco's OpenH264 library when the agent pod
+starts, set `INSTALL_OPENH264`:
+
+```yaml
+agent:
+  envVars:
+    - name: INSTALL_OPENH264
+      value: "true"
+```
+
+Each pod downloads its own copy at start, so the pods need access to
+`https://ciscobinary.openh264.org`.
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+Image tasks work without the library. Interactors and trackers, such as SAM2, don't need it.
+
 ## How to deploy CVAT agent with Helm
 
 Once `values.yaml` is configured, deploy with:
