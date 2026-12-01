@@ -31,7 +31,7 @@ You read a field with `{"var": "<field name>"}`, compare it with an operator, an
 {"and": [{"==": [{"var": "status"}, "completed"]}, {"==": [{"var": "project_id"}, 1]}]}
 ```
 
-This filter matches completed objects that belong to project 1.
+This filter matches completed tasks that belong to project 1.
 
 ### Which fields can I filter on
 
