@@ -158,13 +158,11 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     }
                 </div>
             </Modal>
-            {model.isSelectable || model.isDeletable ? (
-                <ModelActionsComponent
-                    model={model}
-                    dropdownTrigger={['contextMenu']}
-                    triggerElement={card}
-                />
-            ) : card([])}
+            <ModelActionsComponent
+                model={model}
+                dropdownTrigger={['contextMenu']}
+                triggerElement={card}
+            />
         </>
     );
 }
