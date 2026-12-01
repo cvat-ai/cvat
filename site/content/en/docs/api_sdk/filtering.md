@@ -37,10 +37,11 @@ This filter matches completed objects that belong to project 1.
 
 Each endpoint accepts its own list of fields.
 The list is shown in the description of the `filter` parameter in the API reference,
-and it can change between versions.
+and it can change between versions. The table below lists the fields of some endpoints.
 
 | Endpoint | Filter fields |
 | --- | --- |
+| Projects | `assignee`, `id`, `name`, `owner`, `status`, `updated_date` |
 | Tasks | `assignee`, `created_date`, `dimension`, `id`, `media_type`, `mode`, `name`, `owner`, `project_id`, `project_name`, `status`, `subset`, `tracker_link`, `updated_date`, `validation_mode` |
 | Jobs | `assignee`, `dimension`, `id`, `media_type`, `mode`, `parent_job_id`, `project_id`, `project_name`, `stage`, `state`, `task_id`, `task_name`, `type`, `updated_date` |
 | Cloud storages | `credentials_type`, `description`, `id`, `name`, `owner`, `provider_type`, `resource` |
@@ -177,7 +178,7 @@ so a filter you build on a page is a quick way to learn the right expression.
    For example, a rule that matches task names containing "balcony" gives an address like this:
 
    ```
-   https://app.cvat.ai/tasks?filter=%7B"and"%3A%5B%7B"in"%3A%5B"balcony"%2C%7B"var"%3A"name"%7D%5D%7D%5D%7D&page=1&pageSize=10
+   https://app.cvat.ai/tasks?filter=%7B%22and%22%3A%5B%7B%22in%22%3A%5B%22balcony%22%2C%7B%22var%22%3A%22name%22%7D%5D%7D%5D%7D&page=1&pageSize=10
    ```
 
 4. Copy only the value of `filter` and decode it. The example above decodes to this JSON Logic expression:
