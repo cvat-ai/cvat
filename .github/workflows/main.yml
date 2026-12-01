@@ -627,6 +627,8 @@ jobs:
         with:
           name: coverage_results
           pattern: coverage_results_*
+          # rest_api_testing matrix jobs produce files with the same names
+          separate-directories: true
           delete-merged: true
 
       - name: Downloading coverage results
