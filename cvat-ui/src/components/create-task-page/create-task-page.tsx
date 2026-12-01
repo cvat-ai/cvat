@@ -23,7 +23,7 @@ export default function CreateTaskPage(props: Props): JSX.Element {
 
     let projectId = null;
     const params = new URLSearchParams(location.search);
-    if (params.get('projectId')?.match(/^[1-9]+[0-9]*$/)) {
+    if (params.get('projectId')?.match(/^[1-9][0-9]*$/)) {
         projectId = +(params.get('projectId') as string);
     }
     const many = params.get('many') === 'true';
