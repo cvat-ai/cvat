@@ -6,12 +6,12 @@ import React from 'react';
 import { useSelector } from 'react-redux';
 import Button from 'antd/lib/button';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
-import { IssueView } from 'cvat-core-wrapper';
+import { IssueView, IssueViewFormat } from 'cvat-core-wrapper';
 import { ActiveControl, CombinedState } from 'reducers';
 import { shallowEqual } from 'utils/redux';
 
 export default function RestoreReviewViewButton({ view }: {
-    view: IssueView | null;
+    view?: IssueView;
 }): JSX.Element | null {
     const {
         canvas, ready, activeControl, navigationBlocked,
@@ -21,7 +21,7 @@ export default function RestoreReviewViewButton({ view }: {
         activeControl: state.annotation.canvas.activeControl,
         navigationBlocked: state.annotation.player.navigationBlocked,
     }), shallowEqual);
-    if (!view || !(canvas instanceof Canvas3d)) return null;
+    if (view?.format !== IssueViewFormat.PERSPECTIVE_3D_V1 || !(canvas instanceof Canvas3d)) return null;
 
     return (
         <Button

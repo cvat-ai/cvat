@@ -46,6 +46,10 @@ export enum DimensionType {
     DIMENSION_3D = '3d',
 }
 
+export enum IssueViewFormat {
+    PERSPECTIVE_3D_V1 = '3d-perspective-v1',
+}
+
 export enum RQStatus {
     QUEUED = 'queued',
     STARTED = 'started',

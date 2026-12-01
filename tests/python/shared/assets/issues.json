@@ -28,7 +28,7 @@
       ],
       "resolved": false,
       "updated_date": "2022-03-16T12:49:29.369000Z",
-      "view": null
+      "metadata": null
     },
     {
       "assignee": {
@@ -61,7 +61,7 @@
       ],
       "resolved": false,
       "updated_date": "2022-03-16T12:40:00.764000Z",
-      "view": null
+      "metadata": null
     },
     {
       "assignee": null,
@@ -88,7 +88,7 @@
       ],
       "resolved": false,
       "updated_date": "2022-03-16T11:08:18.367000Z",
-      "view": null
+      "metadata": null
     },
     {
       "assignee": null,
@@ -115,7 +115,7 @@
       ],
       "resolved": false,
       "updated_date": "2022-03-16T11:07:22.170000Z",
-      "view": null
+      "metadata": null
     },
     {
       "assignee": null,
@@ -152,7 +152,7 @@
       ],
       "resolved": true,
       "updated_date": "2022-03-16T11:04:39.444000Z",
-      "view": null
+      "metadata": null
     }
   ]
 }

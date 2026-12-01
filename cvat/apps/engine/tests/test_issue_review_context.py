@@ -12,7 +12,13 @@ from cvat.apps.engine import models
 from cvat.apps.iam.models import User
 
 CUBOID = [1, 2, 3, 0, 0, 0.2, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0]
-CAMERA_VIEW = {"position": [10, -5, 8], "target": [0, 0, 1], "up": [0, 0, 1], "zoom": 1.5}
+CAMERA_VIEW = {
+    "format": "3d-perspective-v1",
+    "position": [10, -5, 8],
+    "target": [0, 0, 1],
+    "up": [0, 0, 1],
+    "zoom": 1.5,
+}
 
 
 class IssueReviewContextTest(APITestCase):
@@ -58,7 +64,7 @@ class IssueReviewContextTest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data["position"], [0, 0, 1])
         self.assertEqual(response.data["frame"], 1)
-        self.assertIsNone(response.data["view"])
+        self.assertIsNone(response.data["metadata"])
         comments = self.client.get(response.data["comments"]["url"])
         self.assertEqual(comments.data["results"][0]["message"], "Check this object")
 
@@ -69,7 +75,7 @@ class IssueReviewContextTest(APITestCase):
         self.assertIn("frame", response.data)
 
     def test_can_move_a_cuboid_issue_without_editing_the_annotation(self) -> None:
-        response = self.create_issue(position=CUBOID)
+        response = self.create_issue(position=CUBOID, metadata={"view": CAMERA_VIEW})
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(response.data["position"], CUBOID)
         updated = [7, 8, 9, *CUBOID[3:]]
@@ -79,6 +85,7 @@ class IssueReviewContextTest(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(self.client.get(issue_url).data["position"], updated)
+        self.assertEqual(response.data["metadata"], {"view": CAMERA_VIEW})
         self.assertEqual(response.data["comments"]["count"], 1)
         annotation = self.client.get(f"/api/jobs/{self.job.id}/annotations").data["shapes"][0]
         self.assertEqual(annotation["points"], CUBOID)
@@ -92,21 +99,24 @@ class IssueReviewContextTest(APITestCase):
                 self.assertIn("position", response.data)
 
     def test_camera_view_is_saved_at_creation(self) -> None:
-        response = self.create_issue(view=CAMERA_VIEW)
+        response = self.create_issue(metadata={"view": CAMERA_VIEW})
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
-        self.assertEqual(response.data["view"], CAMERA_VIEW)
+        self.assertEqual(response.data["metadata"], {"view": CAMERA_VIEW})
         issue_url = f"/api/issues/{response.data['id']}"
 
         response = self.client.patch(
-            issue_url, {"resolved": True, "view": {**CAMERA_VIEW, "zoom": 2}}, format="json"
+            issue_url,
+            {"resolved": True, "metadata": {"view": {**CAMERA_VIEW, "zoom": 2}}},
+            format="json",
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertTrue(response.data["resolved"])
-        self.assertEqual(self.client.get(issue_url).data["view"], CAMERA_VIEW)
+        self.assertEqual(self.client.get(issue_url).data["metadata"], {"view": CAMERA_VIEW})
 
     def test_cannot_save_invalid_camera_views(self) -> None:
         for changes in (
+            {"format": "unknown-format"},
             {"position": [1, 2]},
             {"position": CAMERA_VIEW["target"]},
             {"up": [0, 0, 0]},
@@ -114,10 +124,10 @@ class IssueReviewContextTest(APITestCase):
             {"zoom": "inf"},
         ):
             with self.subTest(changes=changes):
-                response = self.create_issue(view={**CAMERA_VIEW, **changes})
+                response = self.create_issue(metadata={"view": {**CAMERA_VIEW, **changes}})
 
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-                self.assertIn("view", response.data)
+                self.assertIn("view", response.data["metadata"])
 
     def test_camera_view_is_rejected_for_2d_issues(self) -> None:
         data = models.Data.objects.create(size=2, stop_frame=1)
@@ -127,10 +137,12 @@ class IssueReviewContextTest(APITestCase):
         segment = models.Segment.objects.create(task=task, start_frame=0, stop_frame=1)
         job = models.Job.objects.create(segment=segment)
 
-        response = self.create_issue(job=job.id, position=[0, 0, 1, 1], view=CAMERA_VIEW)
+        response = self.create_issue(
+            job=job.id, position=[0, 0, 1, 1], metadata={"view": CAMERA_VIEW}
+        )
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("view", response.data)
+        self.assertIn("view", response.data["metadata"])
 
     def test_annotation_edits_and_deletion_preserve_the_issue(self) -> None:
         response = self.create_issue(position=CUBOID)

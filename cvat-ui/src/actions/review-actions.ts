@@ -50,7 +50,7 @@ export const reviewActions = {
         createAction(ReviewActionTypes.START_ISSUE, {
             position: dimension === DimensionType.DIMENSION_3D ? [...position] : cvat.classes.Issue.hull(position),
             source,
-            view,
+            metadata: view ? { view } : null,
         })
     ),
     selectIssue: (issueId: number | null) => createAction(ReviewActionTypes.SELECT_ISSUE, { issueId }),
@@ -163,7 +163,7 @@ export const finishIssueAsync = (message: string): ThunkAction => async (dispatc
     const { annotation, review: { newIssue: draft } } = getState();
     const { number: frameNumber } = annotation.player.frame;
     const { instance: jobInstance } = annotation.job;
-    const { position, view } = draft;
+    const { position, metadata } = draft;
     if (!position) return;
 
     try {
@@ -171,7 +171,7 @@ export const finishIssueAsync = (message: string): ThunkAction => async (dispatc
             job: jobInstance.id,
             frame: frameNumber,
             position,
-            view,
+            metadata,
         });
 
         const savedIssue = await jobInstance.openIssue(issue, message);

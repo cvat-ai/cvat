@@ -40,7 +40,7 @@ class TestPostIssues:
 
             assert (
                 DeepDiff(
-                    {"view": None, **data},
+                    {"metadata": None, **data},
                     response_json,
                     exclude_regex_paths=r"root\['created_date|updated_date|comments|id|owner|message'\]",
                 )

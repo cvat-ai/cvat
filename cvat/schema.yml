@@ -9258,6 +9258,11 @@ components:
       - file
       type: string
       description: '* `file` - file'
+    FormatEnum:
+      enum:
+      - 3d-perspective-v1
+      type: string
+      description: '* `3d-perspective-v1` - 3D Perspective v1'
     FrameMeta:
       type: object
       properties:
@@ -9519,6 +9524,16 @@ components:
       required:
       - email
       - role
+    IssueMetadata:
+      type: object
+      properties:
+        view:
+          $ref: '#/components/schemas/IssueView'
+    IssueMetadataRequest:
+      type: object
+      properties:
+        view:
+          $ref: '#/components/schemas/IssueViewRequest'
     IssueRead:
       type: object
       properties:
@@ -9533,9 +9548,9 @@ components:
           items:
             type: number
             format: double
-        view:
+        metadata:
           allOf:
-          - $ref: '#/components/schemas/IssueView'
+          - $ref: '#/components/schemas/IssueMetadata'
           readOnly: true
           nullable: true
         job:
@@ -9571,6 +9586,8 @@ components:
       type: object
       description: Perspective camera state saved when a 3D issue is created.
       properties:
+        format:
+          $ref: '#/components/schemas/FormatEnum'
         position:
           type: array
           items:
@@ -9596,6 +9613,7 @@ components:
           type: number
           format: double
       required:
+      - format
       - position
       - target
       - up
@@ -9604,6 +9622,8 @@ components:
       type: object
       description: Perspective camera state saved when a 3D issue is created.
       properties:
+        format:
+          $ref: '#/components/schemas/FormatEnum'
         position:
           type: array
           items:
@@ -9629,6 +9649,7 @@ components:
           type: number
           format: double
       required:
+      - format
       - position
       - target
       - up
@@ -9646,9 +9667,9 @@ components:
             type: number
             format: double
           description: For 3D issues, use [x, y, z] or the 16 values of a CVAT cuboid.
-        view:
+        metadata:
           allOf:
-          - $ref: '#/components/schemas/IssueViewRequest'
+          - $ref: '#/components/schemas/IssueMetadataRequest'
           nullable: true
         job:
           type: integer

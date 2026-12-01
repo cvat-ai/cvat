@@ -13,7 +13,7 @@ import {
     QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
     ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken, AudioIntervalState,
-    Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue, IssueView,
+    Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue, IssueMetadata,
 } from 'cvat-core-wrapper';
 
 import type { IntelligentScissors, OpenCVTracker } from 'utils/opencv-wrapper/opencv-wrapper';
@@ -1172,7 +1172,7 @@ export interface ReviewState {
     newIssue: {
         position: number[] | null;
         source: NewIssueSource | null;
-        view: IssueView | null;
+        metadata: IssueMetadata | null;
     }
     issuesHidden: boolean;
     issuesResolvedHidden: boolean;

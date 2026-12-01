@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { PCDLoader } from 'three/examples/jsm/loaders/PCDLoader';
 import CameraControls from 'camera-controls';
+import { IssueViewFormat } from 'cvat-core/src/enums';
 import type { IssueView } from 'cvat-core/src/issue';
 import { Canvas3dController } from './canvas3dController';
 import { Listener, Master } from './master';
@@ -359,6 +360,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             camera.getWorldDirection(new THREE.Vector3()), controls.distance,
         );
         return {
+            format: IssueViewFormat.PERSPECTIVE_3D_V1,
             position: camera.position.toArray(),
             target: target.toArray(),
             up: camera.up.toArray(),
@@ -368,7 +370,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     public restoreReviewView(view: IssueView): void {
         const { camera, controls } = this.views.perspective;
-        if (!camera || !controls || !view ||
+        if (!camera || !controls || view?.format !== IssueViewFormat.PERSPECTIVE_3D_V1 ||
             ![view.position, view.target, view.up].every((vector) => (
                 Array.isArray(vector) && vector.length === 3 && vector.every(Number.isFinite)
             )) || !Number.isFinite(view.zoom) || view.zoom <= 0 ||

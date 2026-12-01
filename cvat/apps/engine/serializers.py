@@ -4588,6 +4588,7 @@ class CommentWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
 class IssueViewSerializer(serializers.Serializer):
     """Perspective camera state saved when a 3D issue is created."""
 
+    format = serializers.ChoiceField(choices=[("3d-perspective-v1", "3D Perspective v1")])
     position = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
     target = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
     up = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
@@ -4608,11 +4609,15 @@ class IssueViewSerializer(serializers.Serializer):
         return attrs
 
 
+class IssueMetadataSerializer(serializers.Serializer):
+    view = IssueViewSerializer(required=False)
+
+
 class IssueReadSerializer(serializers.ModelSerializer):
     owner = BasicUserSerializer(allow_null=True, required=False)
     assignee = BasicUserSerializer(allow_null=True, required=False)
     position = serializers.ListField(child=serializers.FloatField(), allow_empty=False)
-    view = IssueViewSerializer(read_only=True, allow_null=True)
+    metadata = IssueMetadataSerializer(read_only=True, allow_null=True)
     comments = CommentsSummarySerializer(models.Comment, url_filter_key="issue_id")
 
     class Meta:
@@ -4621,7 +4626,7 @@ class IssueReadSerializer(serializers.ModelSerializer):
             "id",
             "frame",
             "position",
-            "view",
+            "metadata",
             "job",
             "owner",
             "assignee",
@@ -4646,7 +4651,7 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         ),
     )
     message = serializers.CharField(style={"base_template": "textarea.html"})
-    view = IssueViewSerializer(required=False, allow_null=True)
+    metadata = IssueMetadataSerializer(required=False, allow_null=True)
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         instance: models.Issue | None = self.instance
@@ -4664,9 +4669,9 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {"frame": "The frame must belong to the job."}
                     )
-        elif attrs.get("view") is not None:
+        elif "view" in (attrs.get("metadata") or {}):
             raise serializers.ValidationError(
-                {"view": "Camera views are only supported for 3D issues."}
+                {"metadata": {"view": "3D Perspective views are only supported for 3D jobs."}}
             )
         return attrs
 
@@ -4691,8 +4696,8 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
 
     class Meta:
         model = models.Issue
-        fields = ("frame", "position", "view", "job", "assignee", "message", "resolved")
-        write_once_fields = ("frame", "job", "message", "view")
+        fields = ("frame", "position", "metadata", "job", "assignee", "message", "resolved")
+        write_once_fields = ("frame", "job", "message", "metadata")
 
 
 class ManifestSerializer(serializers.ModelSerializer):

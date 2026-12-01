@@ -9,6 +9,7 @@ import PluginRegistry from './plugins';
 import Comment, { RawCommentData } from './comment';
 import User from './user';
 import { ArgumentError } from './exceptions';
+import type { IssueViewFormat } from './enums';
 import serverProxy from './server-proxy';
 import type { SerializedUser } from './server-response-types';
 
@@ -22,7 +23,7 @@ interface RawIssueData {
     job: number;
     position: number[];
     frame: number;
-    view?: IssueView | null;
+    metadata?: IssueMetadata | null;
     id?: number;
     comments?: RawCommentData[];
     owner?: SerializedUser | User | null;
@@ -31,20 +32,29 @@ interface RawIssueData {
 }
 
 export interface IssueView {
+    format: IssueViewFormat.PERSPECTIVE_3D_V1;
     position: [number, number, number];
     target: [number, number, number];
     up: [number, number, number];
     zoom: number;
 }
 
-type IssueData = Omit<RawIssueData, 'comments' | 'owner'> & { comments: Comment[]; owner?: User | null };
+export interface IssueMetadata {
+    view?: IssueView;
+}
+
+type IssueData = Omit<RawIssueData, 'comments' | 'owner' | 'metadata'> & {
+    comments: Comment[];
+    owner?: User | null;
+    metadata: IssueMetadata | null;
+};
 type IssueWriteData = Omit<RawIssueData, 'owner'> & { owner?: number };
 
 export default class Issue {
     public readonly id?: number;
     public readonly job: number;
     public readonly frame: number;
-    public readonly view: IssueView | null;
+    public readonly metadata: IssueMetadata | null;
     public readonly owner?: User;
     public readonly comments: Comment[];
     public readonly resolved?: boolean;
@@ -58,7 +68,7 @@ export default class Issue {
         if (owner) issueOwner = owner instanceof User ? owner : new User(owner);
         const data: IssueData = {
             ...fields,
-            view: fields.view ?? null,
+            metadata: fields.metadata ?? null,
             created_date: fields.created_date ?? new Date().toISOString(),
             comments: Array.isArray(comments) ? comments.map((comment) => new Comment(comment)) : [],
             owner: issueOwner,
@@ -86,13 +96,8 @@ export default class Issue {
                 frame: {
                     get: () => data.frame,
                 },
-                view: {
-                    get: (): IssueView | null => (data.view ? {
-                        position: [...data.view.position],
-                        target: [...data.view.target],
-                        up: [...data.view.up],
-                        zoom: data.view.zoom,
-                    } : null),
+                metadata: {
+                    get: (): IssueMetadata | null => structuredClone(data.metadata),
                 },
                 createdDate: {
                     get: () => data.created_date,
@@ -162,7 +167,7 @@ export default class Issue {
             job: this.job,
             position: this.position,
             frame: this.frame,
-            view: this.view,
+            metadata: this.metadata,
         };
 
         if (typeof this.id === 'number') {

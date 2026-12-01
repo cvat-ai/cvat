@@ -27,7 +27,7 @@ const defaultState: ReviewState = {
     newIssue: {
         position: null,
         source: null,
-        view: null,
+        metadata: null,
     },
     issuesHidden: false,
     issuesResolvedHidden: false,
