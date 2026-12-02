@@ -7,7 +7,7 @@ description: 'Answers to frequently asked questions'
 
 ## How to migrate data from CVAT.org to CVAT Online
 
-Please follow the {{< ilink "/docs/dataset_management/backup#backup" "export tasks and projects guide" >}} to
+Please follow the {{< ilink "/docs/dataset_management/backup#create-backup" "export tasks and projects guide" >}} to
 download an archive with data which corresponds to your task or project. The backup for a
 project will have all tasks which are inside the project. Thus you don't need to export
 them separately.
