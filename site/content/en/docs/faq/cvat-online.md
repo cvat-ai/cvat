@@ -15,7 +15,7 @@ confirm the new address you want to use. Each CVAT account needs its own email a
 If you have lost access to the registered address, contact support and explain the situation.
 
 If you only want invoices sent to a different address, you can
-{{< ilink "/docs/account_management/subscription-management#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online" "update your billing email" >}}.
+[update your billing email](../../account_management/subscription-management/#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online).
 
 ### Why did I receive an account inactivity notice? {#account-inactivity-notice}
 
@@ -42,10 +42,14 @@ and confirm that you want the account deleted.
 
 ## Subscriptions and billing
 
-- {{< ilink "/docs/account_management/subscription-management#adding-and-removing-team-members" "Why am I still paying for the same number of seats after removing a team member?" >}}
-- {{< ilink "/docs/account_management/subscription-management#how-to-change-the-plan-from-solo-to-team" "How do I move from Solo to Team?" >}}
-- {{< ilink "/docs/account_management/subscription-management#where-can-i-find-my-invoices" "Where can I get an invoice after canceling my plan?" >}}
-- {{< ilink "/docs/account_management/subscription-management#can-a-paid-invoice-be-modified" "Can I change the details on a paid invoice?" >}}
+- {{< ilink "/docs/account_management/subscription-management#adding-and-removing-team-members"
+  "Why am I still paying for the same number of seats after removing a team member?" >}}
+- {{< ilink "/docs/account_management/subscription-management#how-to-change-the-plan-from-solo-to-team"
+  "How do I move from Solo to Team?" >}}
+- {{< ilink "/docs/account_management/subscription-management#where-can-i-find-my-invoices"
+  "Where can I get an invoice after canceling my plan?" >}}
+- {{< ilink "/docs/account_management/subscription-management#can-a-paid-invoice-be-modified"
+  "Can I change the details on a paid invoice?" >}}
 
 ## Annotation
 
@@ -55,5 +59,7 @@ Yes. You can run the SAM2 agent on your own hardware and register the tracker in
 your personal workspace or your organization. To share it with your team, set `ORG_SLUG`
 to your organization's slug in the Docker Compose `.env` file before starting the agent.
 
-See the {{< ilink "/docs/annotation/auto-annotation/segment-anything-2-tracker#ai-agent-sam2-tracker-cvat-online--enterprise" "SAM2 setup instructions" >}}
+See the {{< ilink
+  "/docs/annotation/auto-annotation/segment-anything-2-tracker#ai-agent-sam2-tracker-cvat-online--enterprise"
+  "SAM2 setup instructions" >}}
 and the {{< ilink "/docs/guides/compose-agents-userguide#environment-configuration" "Docker Compose settings" >}}.
