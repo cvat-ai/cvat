@@ -42,7 +42,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
 
     const systemModel = model.provider === ModelProviders.CVAT;
     const onOpenModel = (event: React.MouseEvent): void => {
-        const cancel = !systemModel && onClick(event);
+        const cancel = model.isSelectable && onClick(event);
         if (!cancel) {
             setIsModalShown(true);
         }
@@ -85,7 +85,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     onClick={handleContextMenuClick}
                 />
             ) : undefined}
-            selected={!systemModel && selected}
+            selected={model.isSelectable && selected}
             className='cvat-models-item-card'
             style={{ height }}
             onClick={onOpenModel}
