@@ -4585,10 +4585,14 @@ class CommentWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         write_once_fields = ("issue",)
 
 
-class IssueViewSerializer(serializers.Serializer):
+ISSUE_VIEW_FORMAT_3D = "3d-perspective-v1"
+ISSUE_VIEW_FORMAT_2D = "2d-image-v1"
+
+
+class IssuePerspectiveViewSerializer(serializers.Serializer):
     """Perspective camera state saved when a 3D issue is created."""
 
-    format = serializers.ChoiceField(choices=[("3d-perspective-v1", "3D Perspective v1")])
+    format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_3D, "3D Perspective v1")])
     position = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
     target = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
     up = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
@@ -4609,8 +4613,57 @@ class IssueViewSerializer(serializers.Serializer):
         return attrs
 
 
+class IssueImageViewSerializer(serializers.Serializer):
+    """Image viewport state saved when a 2D issue is created."""
+
+    format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_2D, "2D image v1")])
+    center = serializers.ListField(
+        child=serializers.FloatField(),
+        min_length=2,
+        max_length=2,
+        help_text="Viewport center in unrotated image pixel coordinates.",
+    )
+    scale = serializers.FloatField(help_text="Canvas pixels per image pixel.")
+    rotation = serializers.ChoiceField(
+        choices=[0, 90, 180, 270], help_text="Clockwise image rotation in degrees."
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not all(map(math.isfinite, attrs["center"])):
+            raise serializers.ValidationError({"center": "The center must contain finite values."})
+        if not math.isfinite(attrs["scale"]) or attrs["scale"] <= 0:
+            raise serializers.ValidationError({"scale": "Scale must be finite and positive."})
+        return attrs
+
+
+_ISSUE_VIEW_FORMATS = {
+    ISSUE_VIEW_FORMAT_3D: (models.DimensionType.DIM_3D, IssuePerspectiveViewSerializer),
+    ISSUE_VIEW_FORMAT_2D: (models.DimensionType.DIM_2D, IssueImageViewSerializer),
+}
+
+
+@extend_schema_field(
+    PolymorphicProxySerializer(
+        component_name="IssueView",
+        serializers={name: serializer for name, (_, serializer) in _ISSUE_VIEW_FORMATS.items()},
+        resource_type_field_name="format",
+    )
+)
+class IssueViewField(serializers.DictField):
+    def to_internal_value(self, data: Any) -> dict[str, Any]:
+        view = super().to_internal_value(data)
+        view_format = view.get("format")
+        if not isinstance(view_format, str) or view_format not in _ISSUE_VIEW_FORMATS:
+            raise serializers.ValidationError({"format": "A supported view format is required."})
+
+        _, serializer_class = _ISSUE_VIEW_FORMATS[view_format]
+        serializer = serializer_class(data=view, context=self.context)
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data
+
+
 class IssueMetadataSerializer(serializers.Serializer):
-    view = IssueViewSerializer(required=False)
+    view = IssueViewField(required=False)
 
 
 class IssueReadSerializer(serializers.ModelSerializer):
@@ -4660,19 +4713,20 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
 
         job = instance.job if instance else attrs["job"]
         segment = job.segment
-        if segment.task.dimension == models.DimensionType.DIM_3D:
-            if "position" in attrs:
-                self._validate_3d_position(attrs["position"])
-            if instance is None:
-                frame_provider = TaskFrameProvider(segment.task)
-                if not segment.contains_frame(frame_provider.get_abs_frame_number(attrs["frame"])):
-                    raise serializers.ValidationError(
-                        {"frame": "The frame must belong to the job."}
-                    )
-        elif "view" in (attrs.get("metadata") or {}):
+        dimension = segment.task.dimension
+        view = (attrs.get("metadata") or {}).get("view")
+        if view is not None and _ISSUE_VIEW_FORMATS[view["format"]][0] != dimension:
             raise serializers.ValidationError(
-                {"metadata": {"view": "3D Perspective views are only supported for 3D jobs."}}
+                {"metadata": {"view": {"format": "The view format must match the job dimension."}}}
             )
+
+        if dimension == models.DimensionType.DIM_3D and "position" in attrs:
+            self._validate_3d_position(attrs["position"])
+
+        if instance is None and (dimension == models.DimensionType.DIM_3D or view is not None):
+            frame_provider = TaskFrameProvider(segment.task)
+            if not segment.contains_frame(frame_provider.get_abs_frame_number(attrs["frame"])):
+                raise serializers.ValidationError({"frame": "The frame must belong to the job."})
         return attrs
 
     @staticmethod

@@ -19,6 +19,12 @@ CAMERA_VIEW = {
     "up": [0, 0, 1],
     "zoom": 1.5,
 }
+IMAGE_VIEW = {
+    "format": "2d-image-v1",
+    "center": [100.5, 200.25],
+    "scale": 2.5,
+    "rotation": 90,
+}
 
 
 class IssueReviewContextTest(APITestCase):
@@ -40,6 +46,15 @@ class IssueReviewContextTest(APITestCase):
         cls.shape = models.LabeledShape.objects.create(
             job=cls.job, frame=1, label=label, type=models.ShapeType.CUBOID, points=CUBOID
         )
+        image_data = models.Data.objects.create(size=3, stop_frame=2)
+        image_task = models.Task.objects.create(
+            name="2D review",
+            data=image_data,
+            dimension=models.DimensionType.DIM_2D,
+            media_type=models.MediaType.IMAGE,
+        )
+        image_segment = models.Segment.objects.create(task=image_task, start_frame=0, stop_frame=1)
+        cls.image_job = models.Job.objects.create(segment=image_segment)
 
     def setUp(self) -> None:
         super().setUp()
@@ -117,6 +132,7 @@ class IssueReviewContextTest(APITestCase):
     def test_cannot_save_invalid_camera_views(self) -> None:
         for changes in (
             {"format": "unknown-format"},
+            {"format": []},
             {"position": [1, 2]},
             {"position": CAMERA_VIEW["target"]},
             {"up": [0, 0, 0]},
@@ -129,20 +145,63 @@ class IssueReviewContextTest(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("view", response.data["metadata"])
 
-    def test_camera_view_is_rejected_for_2d_issues(self) -> None:
-        data = models.Data.objects.create(size=2, stop_frame=1)
-        task = models.Task.objects.create(
-            name="2D review", data=data, media_type=models.MediaType.IMAGE
-        )
-        segment = models.Segment.objects.create(task=task, start_frame=0, stop_frame=1)
-        job = models.Job.objects.create(segment=segment)
-
+    def test_2d_view_is_saved_at_creation(self) -> None:
+        metadata = {"view": IMAGE_VIEW}
         response = self.create_issue(
-            job=job.id, position=[0, 0, 1, 1], metadata={"view": CAMERA_VIEW}
+            job=self.image_job.id, position=[0, 0, 1, 1], metadata=metadata
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual(response.data["metadata"], metadata)
+        issue_url = f"/api/issues/{response.data['id']}"
+
+        response = self.client.patch(
+            issue_url,
+            {"resolved": True, "metadata": {"view": {**IMAGE_VIEW, "scale": 3}}},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(response.data["resolved"])
+        self.assertEqual(self.client.get(issue_url).data["metadata"], metadata)
+
+    def test_cannot_save_invalid_2d_views(self) -> None:
+        for changes in (
+            {"center": [1]},
+            {"center": [1, "inf"]},
+            {"scale": 0},
+            {"scale": "inf"},
+            {"rotation": 45},
+        ):
+            with self.subTest(changes=changes):
+                response = self.create_issue(
+                    job=self.image_job.id,
+                    position=[0, 0, 1, 1],
+                    metadata={"view": {**IMAGE_VIEW, **changes}},
+                )
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn(next(iter(changes)), response.data["metadata"]["view"])
+
+    def test_cannot_save_a_2d_view_outside_the_job(self) -> None:
+        response = self.create_issue(
+            job=self.image_job.id,
+            frame=2,
+            position=[0, 0, 1, 1],
+            metadata={"view": IMAGE_VIEW},
         )
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("view", response.data["metadata"])
+        self.assertIn("frame", response.data)
+
+    def test_view_format_must_match_job_dimension(self) -> None:
+        for job, position, view in (
+            (self.image_job, [0, 0, 1, 1], CAMERA_VIEW),
+            (self.job, [0, 0, 1], IMAGE_VIEW),
+        ):
+            with self.subTest(view_format=view["format"]):
+                response = self.create_issue(job=job.id, position=position, metadata={"view": view})
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("format", response.data["metadata"]["view"])
 
     def test_annotation_edits_and_deletion_preserve_the_issue(self) -> None:
         response = self.create_issue(position=CUBOID)
