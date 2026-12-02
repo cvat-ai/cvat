@@ -2,29 +2,25 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import Modal from 'antd/lib/modal';
 import Form from 'antd/lib/form';
-import Select from 'antd/lib/select';
 import Input from 'antd/lib/input';
 import Paragraph from 'antd/lib/typography/Paragraph';
 import Text from 'antd/lib/typography/Text';
-import notification from 'antd/lib/notification';
 
 import { transferOrganizationOwnershipAsync } from 'actions/organization-actions';
 import { CombinedState } from 'reducers';
-import { Membership, MembershipRole, Organization } from 'cvat-core-wrapper';
+import { Organization, User } from 'cvat-core-wrapper';
 import { useIsMounted, usePlugins } from 'utils/hooks';
 import { ThunkDispatch } from 'utils/redux';
+import MaintainerSelector from './maintainer-selector';
 
 interface Props {
     organization: Organization;
     onClose: () => void;
 }
-
-// the server caps page_size at this value (REST_FRAMEWORK_MAX_PAGE_SIZE)
-const MAX_PAGE_SIZE = 500;
 
 function TransferOwnershipModalExtras({ targetProps }: {
     targetProps: { organization: Organization; newOwnerID?: number };
@@ -50,33 +46,10 @@ function TransferOwnershipModal(props: Readonly<Props>): JSX.Element {
     const { organization, onClose } = props;
     const dispatch = useDispatch<ThunkDispatch>();
     const isMounted = useIsMounted();
-    const [maintainers, setMaintainers] = useState<Membership[]>([]);
-    const [fetchingMaintainers, setFetchingMaintainers] = useState(true);
-    const [newOwnerID, setNewOwnerID] = useState<number>();
+    const [newOwner, setNewOwner] = useState<User | null>(null);
+    const newOwnerID = newOwner?.id;
     const [confirmation, setConfirmation] = useState('');
     const [transferring, setTransferring] = useState(false);
-
-    useEffect(() => {
-        organization.members({
-            filter: JSON.stringify({ and: [{ '==': [{ var: 'role' }, MembershipRole.MAINTAINER] }] }),
-            page: 1,
-            pageSize: MAX_PAGE_SIZE,
-        }).then((members) => {
-            if (isMounted()) {
-                setMaintainers(members.filter((member) => member.isActive));
-            }
-        }).catch((error: unknown) => {
-            notification.error({
-                message: 'Could not fetch the organization maintainers',
-                description: error instanceof Error ? error.message : String(error),
-                className: 'cvat-notification-notice-fetch-organization-maintainers-failed',
-            });
-        }).finally(() => {
-            if (isMounted()) {
-                setFetchingMaintainers(false);
-            }
-        });
-    }, [organization]);
 
     const onTransfer = useCallback(async (): Promise<void> => {
         setTransferring(true);
@@ -105,7 +78,7 @@ function TransferOwnershipModal(props: Readonly<Props>): JSX.Element {
         >
             <Paragraph>
                 The new owner gets full control of the organization, and you become a maintainer.
-                The transfer takes effect immediately; only the new owner can transfer it back.
+                The transfer takes effect immediately. Only the new owner can transfer it back.
             </Paragraph>
             <Form layout='vertical'>
                 <Form.Item
@@ -117,18 +90,11 @@ function TransferOwnershipModal(props: Readonly<Props>): JSX.Element {
                         </>
                     )}
                 >
-                    <Select
+                    <MaintainerSelector
                         className='cvat-organization-transfer-ownership-new-owner'
-                        showSearch
-                        optionFilterProp='label'
-                        placeholder='Select a maintainer'
-                        loading={fetchingMaintainers}
-                        value={newOwnerID}
-                        onChange={setNewOwnerID}
-                        options={maintainers.map(({ user }) => ({
-                            value: user.id,
-                            label: user.username,
-                        }))}
+                        organization={organization}
+                        value={newOwner}
+                        onSelect={setNewOwner}
                     />
                 </Form.Item>
                 <TransferOwnershipModalExtras targetProps={{ organization, newOwnerID }} />
