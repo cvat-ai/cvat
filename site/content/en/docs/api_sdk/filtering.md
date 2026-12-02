@@ -13,7 +13,7 @@ This guide shows the same filter in three places: the REST API, the Python SDK a
 List endpoints such as `GET /api/tasks`, `GET /api/jobs` and `GET /api/projects` accept these query parameters:
 
 | Parameter | What it does |
-|---|---|
+| --- | --- |
 | `filter` | A JSON Logic expression for complex conditions. |
 | A field name, such as `project_id` or `name` | A simple equality check on one field. |
 | `search` | A search term, matched against the fields the endpoint lists as searchable. |
@@ -35,10 +35,11 @@ This filter matches completed objects that belong to project 1.
 
 ### Which fields can I filter on
 
-Each endpoint accepts its own list of fields. The list is shown in the description of the `filter` parameter in the API reference, and it can change between versions.
+Each endpoint accepts its own list of fields. 
+The list is shown in the description of the `filter` parameter in the API reference, and it can change between versions.
 
 | Endpoint | Filter fields |
-|---|---|
+| --- | --- |
 | Tasks | `assignee`, `created_date`, `dimension`, `id`, `media_type`, `mode`, `name`, `owner`, `project_id`, `project_name`, `status`, `subset`, `tracker_link`, `updated_date`, `validation_mode` |
 | Jobs | `assignee`, `dimension`, `id`, `media_type`, `mode`, `parent_job_id`, `project_id`, `project_name`, `stage`, `state`, `task_id`, `task_name`, `type`, `updated_date` |
 | Cloud storages | `credentials_type`, `description`, `id`, `name`, `owner`, `provider_type`, `resource` |
@@ -117,7 +118,8 @@ If you build the URL by hand in Python, encode the value with
 [`urllib.parse.quote_plus`](https://docs.python.org/3/library/urllib.parse.html#urllib.parse.quote_plus).
 The SDK encodes the filter for you.
 
-**Using a field the endpoint does not list.** Check the field table above, or the `filter` description of the endpoint you call.
+**Using a field the endpoint does not list.** 
+Check the field table above, or the `filter` description of the endpoint you call.
 
 ## Filter with the Python SDK
 
@@ -141,7 +143,7 @@ The SDK turns each expression into a JSON Logic filter and sends it in the `filt
 This table shows the result, so you can move a filter between the SDK and the REST API.
 
 | SDK expression | JSON Logic sent to the server |
-|---|---|
+| --- | --- |
 | `F.owner == "alice"` | `{"==": [{"var": "owner"}, "alice"]}` |
 | `F.id >= 10` | `{">=": [{"var": "id"}, 10]}` |
 | `F.project_id.one_of([1, 2, 3])` | `{"in": [{"var": "project_id"}, [1, 2, 3]]}` |
@@ -165,7 +167,8 @@ print(page.count)
 ## Filter in the web interface
 
 The Projects, Tasks, Jobs and Cloud storages pages have sort and filter controls.
-The pages use the same API as your scripts, so a filter you build on a page is a quick way to learn the right expression.
+The pages use the same API as your scripts.
+Therefore a filter you build on a page is a quick way to learn the right expression.
 
 1. Open the page, for example Tasks.
 2. Open the filter window, add your rules and apply them.
@@ -181,12 +184,14 @@ The pages use the same API as your scripts, so a filter you build on a page is a
    {"and": [{"in": ["balcony", {"var": "name"}]}]}
    ```
 
-   Use it as the `filter` parameter in your own request. Leave out `page` and `pageSize`, which only control the web page. The API parameter for page length is `page_size`.
+Use it as the `filter` parameter in your own request. 
+Leave out `page` and `pageSize`, which only control the web page. 
+The API parameter for page length is `page_size`.
 
 ## Which method should I use
 
 | You want to | Use |
-|---|---|
+| --- | --- |
 | Check one field for one value | A simple parameter, such as `?project_id=2` |
 | Run a one off query from a terminal | The REST API with `filter` |
 | Filter inside a Python application | The SDK with `F` |
