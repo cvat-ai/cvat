@@ -75,15 +75,27 @@ function getClientPoint(point, bounds) {
     };
 }
 
+function uncoveredCanvasPoint(canvas, points) {
+    return points.find(({ clientX, clientY }) => canvas.ownerDocument.elementFromPoint(clientX, clientY) === canvas);
+}
+
+function cuboidClickPoints(mesh, camera, bounds) {
+    const center = mesh.getWorldPosition(mesh.position.clone());
+    const vertices = mesh.geometry.attributes.position;
+    return [center, ...Array.from({ length: vertices.count }, (_, index) => (
+        center.clone().fromBufferAttribute(vertices, index).applyMatrix4(mesh.matrixWorld).lerp(center, 0.3)
+    ))].map((point) => getClientPoint(point.project(camera), bounds));
+}
+
 function issueCuboidBodyPoint(canvas, id) {
     return afterRender(canvas, (camera) => {
         const mesh = canvas.scene.getObjectByName(`cvat-issue-cuboid-${id}`);
-        const point = mesh.getWorldPosition(mesh.position.clone()).project(camera);
         const bounds = canvas.getBoundingClientRect();
-        const { clientX, clientY } = getClientPoint(point, bounds);
+        const point = uncoveredCanvasPoint(canvas, cuboidClickPoints(mesh, camera, bounds));
+        expect(point, 'issue cuboid has an uncovered location').to.exist;
+        const { clientX, clientY } = point;
         const x = clientX - bounds.left;
         const y = clientY - bounds.top;
-        expect(canvas.ownerDocument.elementFromPoint(clientX, clientY)).to.equal(canvas);
         return {
             canvas, x, y, clientX, clientY,
         };
@@ -98,11 +110,6 @@ function viewSnapshot(canvas, serverId, view = 'perspective', position) {
             mesh.getWorldPosition(mesh.position.clone());
         const projected = anchor.clone().project(camera);
         const rect = canvas.getBoundingClientRect();
-        const center = mesh.getWorldPosition(mesh.position.clone());
-        const vertices = mesh.geometry.attributes.position;
-        const clickPoints = [center, ...Array.from({ length: vertices.count }, (_, index) => (
-            center.clone().fromBufferAttribute(vertices, index).applyMatrix4(mesh.matrixWorld).lerp(center, 0.3)
-        ))].map((point) => getClientPoint(point.project(camera), rect));
         return {
             rotation: camera.quaternion.toArray(),
             position: camera.position.toArray(),
@@ -110,7 +117,7 @@ function viewSnapshot(canvas, serverId, view = 'perspective', position) {
             zoom: camera.zoom,
             localPoint: mesh.worldToLocal(anchor).toArray(),
             clipDepth: projected.z,
-            clickPoints,
+            clickPoints: cuboidClickPoints(mesh, camera, rect),
             point: getClientPoint(projected, rect),
         };
     });
@@ -173,10 +180,6 @@ function clickReviewPoint(canvas, point) {
     cy.wrap(canvas).trigger('mousedown', x, y, { ...point, button: 0, buttons: 1 });
     cy.wrap(canvas).trigger('mouseup', x, y, { ...point, button: 0, buttons: 0 });
     cy.wrap(canvas).trigger('click', x, y, { ...point, button: 0, detail: 1 });
-}
-
-function uncoveredCanvasPoint(canvas, points) {
-    return points.find(({ clientX, clientY }) => canvas.ownerDocument.elementFromPoint(clientX, clientY) === canvas);
 }
 
 function checkSimpleIssueForm() {
@@ -268,6 +271,30 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         });
     }
 
+    function seedCuboid(points) {
+        return cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => (
+            cy.request({
+                method: 'PATCH',
+                url: `/api/jobs/${jobId}/annotations?action=create`,
+                headers: { 'X-CSRFToken': cookie.value },
+                body: {
+                    shapes: [{
+                        type: 'cuboid',
+                        frame: 0,
+                        label_id: body.results[0].id,
+                        points,
+                        attributes: [],
+                        occluded: false,
+                        z_order: 0,
+                        rotation: 0,
+                    }],
+                    tracks: [],
+                    tags: [],
+                },
+            }).then(({ body: annotations }) => annotations.shapes[0].id)
+        )));
+    }
+
     before(() => {
         cy.prepareUserSession();
         const { taskSpec, dataSpec } = defaultTaskSpec({
@@ -283,7 +310,20 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.headlessCreateTask(taskSpec, dataSpec).then((result) => {
             taskId = result.taskId;
             [jobId] = result.jobIds;
-            cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
+        });
+    });
+
+    beforeEach(() => {
+        cy.getCookie('csrftoken').then((cookie) => {
+            const headers = { 'X-CSRFToken': cookie.value };
+            cy.request({
+                method: 'DELETE', url: `/api/jobs/${jobId}/annotations`, headers,
+            });
+            cy.request(`/api/issues?job_id=${jobId}&page_size=100`).then(({ body }) => {
+                body.results.forEach(({ id }) => cy.request({
+                    method: 'DELETE', url: `/api/issues/${id}`, headers,
+                }));
+            });
         });
     });
 
@@ -292,6 +332,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     });
 
     it('supports the 3D issue lifecycle, persistence, navigation and visibility', () => {
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         cy.get('.cvat-workspace-selector').should('have.text', 'Review');
         cy.get('.cvat-draw-cuboid-control').should('not.exist');
 
@@ -364,7 +405,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let issueId;
         let annotations;
         let position;
-        cy.changeWorkspace('Review');
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         cy.request(`/api/jobs/${jobId}/annotations`).then(({ body }) => { annotations = body; });
         cy.get('.cvat-issue-point-control').should('be.visible');
         cy.get('.cvat-issue-cuboid-control').should('be.visible').click();
@@ -508,7 +549,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             url: '/api/issues',
             headers: { 'X-CSRFToken': cookie.value },
             body: {
-                job: jobId, frame: 0, position: [0, 0, 1], message: 'Review an off-screen location',
+                job: jobId, frame: 0, position: [0.5, 0.5, 0.5], message: 'Review an off-screen location',
             },
         }).then(({ body }) => { issueId = body.id; }));
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review&frame=0`);
@@ -671,7 +712,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         const ids = [];
         let labelId;
         cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => { labelId = body.results[0].id; });
-        [4, -4, 1.2].forEach((depth) => {
+        [0.9, 0.1, 0.78].forEach((depth) => {
             cy.getCookie('csrftoken').then((cookie) => cy.request({
                 method: 'POST',
                 url: '/api/issues',
@@ -679,7 +720,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 body: {
                     job: jobId,
                     frame: 0,
-                    position: [0, depth, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+                    position: [0.5, depth, 0.5, 0, 0, 0, 0.2, 0.2, 0.2, 0, 0, 0, 0, 0, 0, 0],
                     message: `Review region at depth ${depth}`,
                 },
             }).then(({ body }) => { ids.push(body.id); }));
@@ -692,7 +733,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 frame: 0,
                 label_id: labelId,
                 type: 'cuboid',
-                points: [0, 0, 1, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0],
+                points: [0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0],
                 attributes: [],
                 occluded: false,
                 z_order: 0,
@@ -739,28 +780,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     });
 
     it('snapshots the cuboid geometry for both context menu issue actions', () => {
-        const points = [0, 0, 1, 0, 0, 0.25, 1.5, 1, 2, 0, 0, 0, 0, 0, 0, 0];
-        cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => {
-            cy.request({
-                method: 'PATCH',
-                url: `/api/jobs/${jobId}/annotations?action=create`,
-                headers: { 'X-CSRFToken': cookie.value },
-                body: {
-                    shapes: [{
-                        type: 'cuboid',
-                        frame: 0,
-                        label_id: body.results[0].id,
-                        points,
-                        attributes: [],
-                        occluded: false,
-                        z_order: 0,
-                        rotation: 0,
-                    }],
-                    tracks: [],
-                    tags: [],
-                },
-            });
-        }));
+        const points = [0.5, 0.5, 0.5, 0, 0, 0.25, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
+        seedCuboid(points);
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         cy.get('.cvat-canvas3d-perspective').should('be.visible');
         cy.get('.cvat-canvas3d-perspective .cvat-spinner-container').should('not.exist');
@@ -786,9 +807,10 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 expect(cuboid[view].getObjectByName('edges')).to.exist;
             });
         });
-        cy.get('.cvat-canvas3d-perspective canvas').trigger('mousemove', 50, 50);
         cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
         cy.get('.cvat-issue-dialog').should('not.exist');
+        cy.get('.cvat-canvas3d-perspective canvas').click(50, 50);
+        cy.get('.cvat-objects-sidebar-state-active-item').should('not.exist');
         cy.get('.cvat-canvas3d-perspective canvas').should(($canvas) => {
             const { cuboid } = $canvas[0].getDrawnObjects().find(({ state }) => state.clientID === 1);
             ['top', 'side', 'front'].forEach((view) => expect(cuboid[view].visible).to.equal(false));
@@ -849,6 +871,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
     it('keeps review points and labels below context menus, discussions and modal windows', () => {
         const issueIds = [];
+        seedCuboid([0, 0, 1, 0, 0, 0.25, 1.5, 1, 2, 0, 0, 0, 0, 0, 0, 0]);
         const checkCover = (cover, target) => {
             const bounds = cover.getBoundingClientRect();
             const rect = target.getBoundingClientRect();
@@ -1014,10 +1037,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 },
             }).then(({ body: annotations }) => { trackId = annotations.tracks[0].id; });
         }));
-        cy.intercept('GET', `/api/jobs/${jobId}/data*type=context_image*`).as('reviewFrameContext');
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review&frame=1`);
-        cy.wait('@reviewFrameContext');
-        rightClickCuboid(trackId);
+        cy.get('.cvat-context-image-canvas').first().should('be.visible');
+        cy.then(() => rightClickCuboid(trackId));
         cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
         checkSimpleIssueForm();
         cy.get('#issue_description').type('Check this track on the current frame');
@@ -1080,11 +1102,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     });
 
     it('snapshots an unsaved cuboid without saving the annotation', () => {
-        cy.getCookie('csrftoken').then((cookie) => cy.request({
-            method: 'DELETE',
-            url: `/api/jobs/${jobId}/annotations`,
-            headers: { 'X-CSRFToken': cookie.value },
-        }));
         cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
         cy.changeWorkspace('Standard 3D');
         cy.create3DCuboid({
@@ -1130,14 +1147,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 expect(rect.bottom, `${view} label bottom`).to.be.at.most(pane.bottom);
             });
         });
-        // Earlier cases leave pins at the same location; isolate the edge hit-area check.
-        cy.request(`/api/issues?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => {
-            body.results.forEach((issue) => cy.request({
-                method: 'DELETE',
-                url: `/api/issues/${issue.id}`,
-                headers: { 'X-CSRFToken': cookie.value },
-            }));
-        }));
         cy.getCookie('csrftoken').then((cookie) => cy.request({
             method: 'POST',
             url: '/api/issues',
@@ -1214,9 +1223,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 },
             }).then(({ body: issue }) => { issueId = issue.id; });
         }));
-        cy.intercept('GET', `/api/jobs/${jobId}/data*type=context_image*`).as('expandedContext');
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
-        cy.wait('@expandedContext');
+        cy.get('.cvat-context-image-canvas').first().should('be.visible');
         cy.contains('[role="tab"]', 'Issues').click();
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
         cy.get('.cvat-issue-dialog input').type('Keep this comment');
@@ -1265,30 +1273,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let shapeId;
         let before;
         let draftView;
-        cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => {
-            cy.request({
-                method: 'PATCH',
-                url: `/api/jobs/${jobId}/annotations?action=create`,
-                headers: { 'X-CSRFToken': cookie.value },
-                body: {
-                    tags: [],
-                    tracks: [],
-                    shapes: [{
-                        type: 'cuboid',
-                        frame: 0,
-                        label_id: body.results[0].id,
-                        points: [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
-                        attributes: [],
-                        occluded: false,
-                        z_order: 0,
-                        rotation: 0,
-                    }],
-                },
-            }).then(({ body: annotations }) => { shapeId = annotations.shapes[0].id; });
-        }));
-        cy.intercept('GET', `/api/jobs/${jobId}/data*type=context_image*`).as('rotationContext');
+        seedCuboid([0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]).then((id) => { shapeId = id; });
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
-        cy.wait('@rotationContext');
+        cy.get('.cvat-context-image-canvas').first().should('be.visible');
         cy.get('.cvat-issue-control:not(.cvat-disabled-canvas-control)').click();
         cy.get('.cvat-canvas3d-perspective canvas').then(($canvas) => (
             viewSnapshot($canvas[0], shapeId).then((snapshot) => { before = snapshot.rotation; })
@@ -1343,12 +1330,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let shapeId;
         let trackId;
         const createdIssues = [];
-        const points = [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
-        cy.getCookie('csrftoken').then((cookie) => cy.request({
-            method: 'DELETE',
-            url: `/api/jobs/${jobId}/annotations`,
-            headers: { 'X-CSRFToken': cookie.value },
-        }));
+        const shapePoints = [0.25, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
+        const trackPoints = [0.75, ...shapePoints.slice(1)];
         cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => (
             cy.request({
                 method: 'PATCH',
@@ -1360,7 +1343,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         type: 'cuboid',
                         frame: 0,
                         label_id: body.results[0].id,
-                        points: [-2, ...points.slice(1)],
+                        points: shapePoints,
                         attributes: [],
                         occluded: false,
                         z_order: 0,
@@ -1373,7 +1356,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         shapes: [0, 2].map((frame) => ({
                             frame,
                             type: 'cuboid',
-                            points: [2, ...points.slice(1)],
+                            points: trackPoints,
                             attributes: [],
                             occluded: false,
                             outside: false,
@@ -1431,10 +1414,10 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         // The right-clicked track wins over the prior shape selection.
         cy.then(() => { rightClickCuboid(trackId); });
         cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
-        cy.then(() => { submitIssue([2, ...points.slice(1)]); });
+        cy.then(() => { submitIssue(trackPoints); });
         cy.then(() => { rightClickCuboid(shapeId); });
         cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
-        cy.then(() => { submitIssue([-2, ...points.slice(1)]); });
+        cy.then(() => { submitIssue(shapePoints); });
 
         ['top', 'side', 'front'].forEach((view) => {
             cy.contains('.cvat-objects-sidebar-state-item', 'CUBOID TRACK').trigger('mouseover');
@@ -1442,7 +1425,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 .should('have.class', 'cvat-objects-sidebar-state-active-item');
             cy.then(() => { rightClickCuboid(trackId, view); });
             cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
-            cy.then(() => { submitIssue([2, ...points.slice(1)]); });
+            cy.then(() => { submitIssue(trackPoints); });
         });
 
         // A selected object must not provide a context menu for unrelated cloud points.
@@ -1471,12 +1454,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let savedView;
         cy.getCookie('csrftoken').then((cookie) => {
             const headers = { 'X-CSRFToken': cookie.value };
-            cy.request({ method: 'DELETE', url: `/api/jobs/${jobId}/annotations`, headers });
-            cy.request(`/api/issues?job_id=${jobId}`).then(({ body }) => {
-                body.results.forEach((issue) => cy.request({
-                    method: 'DELETE', url: `/api/issues/${issue.id}`, headers,
-                }));
-            });
             cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.request({
                 method: 'PATCH',
                 url: `/api/jobs/${jobId}/annotations?action=create`,
@@ -1562,12 +1539,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     });
     it('creates precise quick issues for 3D properties, attributes and track identity', () => {
         const createdIssues = [];
-        const points = [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
-        cy.getCookie('csrftoken').then((cookie) => cy.request({
-            method: 'DELETE',
-            url: `/api/jobs/${jobId}/annotations`,
-            headers: { 'X-CSRFToken': cookie.value },
-        }));
+        const shapePoints = [0.25, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
+        const trackPoints = [0.75, ...shapePoints.slice(1)];
         cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => (
             cy.request({
                 method: 'PATCH',
@@ -1579,7 +1552,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         type: 'cuboid',
                         frame: 0,
                         label_id: body.results.find((label) => label.name === 'car').id,
-                        points: [-2, ...points.slice(1)],
+                        points: shapePoints,
                         attributes: [],
                         occluded: false,
                         z_order: 0,
@@ -1592,7 +1565,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         shapes: [0, 2].map((frame) => ({
                             frame,
                             type: 'cuboid',
-                            points: [2, ...points.slice(1)],
+                            points: trackPoints,
                             attributes: [],
                             occluded: false,
                             outside: false,
@@ -1622,7 +1595,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.wait('@propertyIssue').then(({ request, response }) => {
                 expect(request.body.message).to.equal(message);
                 expect(response.statusCode).to.equal(201);
-                expect(response.body.position).to.deep.equal([objectType === 'track' ? 2 : -2, ...points.slice(1)]);
+                expect(response.body.position).to.deep.equal(objectType === 'track' ? trackPoints : shapePoints);
                 expect(response.body.metadata.view.position).to.have.length(3);
                 createdIssues.push(response.body.id);
                 cy.request(`/api/comments?issue_id=${response.body.id}`).then(({ body }) => {
@@ -1692,11 +1665,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let trackId;
         const issueIds = [];
         const trackPoints = [0, 0, 1, 0.2, -0.15, 0.4, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
-        cy.getCookie('csrftoken').then((cookie) => cy.request({
-            method: 'DELETE',
-            url: `/api/jobs/${jobId}/annotations`,
-            headers: { 'X-CSRFToken': cookie.value },
-        }));
         cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.getCookie('csrftoken').then((cookie) => (
             cy.request({
                 method: 'PATCH',
