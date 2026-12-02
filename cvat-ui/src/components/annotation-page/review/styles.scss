@@ -44,6 +44,10 @@
     }
 }
 
+.cvat-create-issue-dialog-3d {
+    width: $grid-unit-size * 40;
+}
+
 .cvat-conflict-label {
     position: absolute;
     min-width: 2 * $grid-unit-size;
@@ -76,48 +80,49 @@
     pointer-events: auto;
     background: $background-color-2;
     padding: $grid-unit-size;
+    display: flex;
+    flex-direction: column;
+    gap: $grid-unit-size;
     transform-origin: top left;
     box-shadow: $box-shadow-base;
     border-radius: $border-radius-base;
 
+    .cvat-issue-dialog-title {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: $grid-unit-size * 0.25;
+        min-width: 0;
+    }
+
+    .cvat-issue-restore-view,
+    .cvat-issue-dialog-remove-button {
+        padding-inline: 0;
+        border: 0;
+    }
+
+    .cvat-issue-restore-view {
+        height: auto;
+        text-align: left;
+        white-space: normal;
+    }
+
     .cvat-issue-dialog-chat {
-        > div {
-            width: 100%;
-        }
-
-        .ant-comment {
-            user-select: auto;
-            padding: $grid-unit-size;
-            padding-bottom: 0;
-
-            .ant-comment-content {
-                line-height: 14px;
-            }
-
-            .ant-comment-avatar {
-                margin: 0;
-            }
-        }
-
-        user-select: all;
         background: $background-color-1;
         padding: $grid-unit-size;
+        border-radius: $border-radius-base;
         max-height: $grid-unit-size * 45;
         overflow-y: auto;
-        width: 100%;
-    }
+        overflow-wrap: anywhere;
+        user-select: text;
 
-    .cvat-issue-dialog-input {
-        background: $background-color-1;
-        margin-top: $grid-unit-size;
-    }
+        .ant-comment + .ant-comment {
+            margin-top: $grid-unit-size;
+        }
 
-    .cvat-issue-dialog-footer {
-        margin-top: $grid-unit-size;
-    }
-
-    .ant-comment > .ant-comment-inner {
-        padding: 0;
+        .ant-comment > .ant-comment-inner {
+            padding: 0;
+        }
     }
 
     &:hover {
@@ -127,6 +132,122 @@
 
 .cvat-hidden-issue-indicator {
     margin-right: $grid-unit-size;
+}
+
+.cvat-canvas3d-issues {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+
+    // Keep review content above the canvas and below workspace menus and dialogs.
+    z-index: 1;
+}
+
+.cvat-canvas3d-issues-view {
+    position: absolute;
+
+    // Contain label stacking so issue discussions always appear above them.
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+
+    .cvat-hidden-issue-label {
+        min-width: min($grid-unit-size * 8, calc(100% - 16px));
+        max-width: min($grid-unit-size * 16, calc(100% - 16px));
+        margin: 0;
+        background: $background-color-1;
+        opacity: 1;
+        cursor: pointer;
+        user-select: none;
+
+        &:focus-visible {
+            outline: 2px solid $border-color-hover;
+            outline-offset: 2px;
+        }
+    }
+}
+
+// The dot and handle share a small visible circle inside a larger pointer target.
+.cvat-canvas3d-issue-region::after,
+.cvat-canvas3d-issue-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    box-sizing: border-box;
+    width: $grid-unit-size;
+    height: $grid-unit-size;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.cvat-canvas3d-issue-region {
+    position: absolute;
+    width: $grid-unit-size * 4;
+    height: $grid-unit-size * 4;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    border: 0;
+    background: transparent;
+    outline: none;
+
+    &::after {
+        background: #d9b300;
+        border: 1px solid rgba(0, 0, 0, 70%);
+    }
+
+    &.cvat-canvas3d-issue-highlighted::after {
+        background: #40a9ff;
+    }
+
+    &:focus-visible::after {
+        outline: 2px solid $border-color-hover;
+        outline-offset: 2px;
+    }
+}
+
+.cvat-canvas3d-issue-resize-handle {
+    position: absolute;
+    width: $grid-unit-size * 3;
+    height: $grid-unit-size * 3;
+    transform: translate(-50%, -50%);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    pointer-events: auto;
+    cursor: nwse-resize;
+    touch-action: none;
+    z-index: 1;
+
+    &::after {
+        background: $background-color-1;
+        border: 1px solid $danger-icon-color;
+    }
+}
+
+button.cvat-canvas3d-issue-region,
+.cvat-issue-label-draggable {
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+}
+
+button.cvat-canvas3d-issue-region {
+    cursor: pointer;
+    padding: 0;
+
+    &[data-view='perspective'] {
+        width: $grid-unit-size * 2;
+        height: $grid-unit-size * 2;
+    }
+}
+
+.cvat-canvas3d-issues-dragging {
+    button.cvat-canvas3d-issue-region,
+    .cvat-issue-label-draggable {
+        cursor: grabbing;
+    }
 }
 
 .cvat-hidden-issue-resolved-indicator {

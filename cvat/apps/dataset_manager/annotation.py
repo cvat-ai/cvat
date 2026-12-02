@@ -19,6 +19,7 @@ from cvat.apps.dataset_manager.util import (
     faster_deepcopy,
     make_getter_by_frame_for_annotation_stream,
 )
+from cvat.apps.engine.cuboid import CUBOID_3D_DIMENSIONS
 from cvat.apps.engine.models import DimensionType, ShapeType
 from cvat.apps.engine.serializers import LabeledDataSerializer
 
@@ -586,8 +587,8 @@ class ShapeManager(ObjectManager):
                 [x_c0, y_c0, z_c0] = obj0["points"][0:3]
                 [x_c1, y_c1, z_c1] = obj1["points"][0:3]
 
-                [x_len0, y_len0, z_len0] = obj0["points"][6:9]
-                [x_len1, y_len1, z_len1] = obj1["points"][6:9]
+                [x_len0, y_len0, z_len0] = obj0["points"][CUBOID_3D_DIMENSIONS]
+                [x_len1, y_len1, z_len1] = obj1["points"][CUBOID_3D_DIMENSIONS]
 
                 top_view_0 = [
                     x_c0 - x_len0 / 2,

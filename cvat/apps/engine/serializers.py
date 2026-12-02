@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 import mimetypes
 import os
 import re
@@ -50,6 +51,7 @@ from cvat.apps.engine.cloud_provider import (
     Status,
     get_cloud_storage_client,
 )
+from cvat.apps.engine.cuboid import CUBOID_3D_DIMENSIONS, CUBOID_POINTS_LENGTH
 from cvat.apps.engine.label_colors import get_label_color
 from cvat.apps.engine.log import ServerLogManager
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
@@ -4345,7 +4347,7 @@ class ShapeSerializer(serializers.Serializer):
         elif shape_type == models.ShapeType.POINTS:
             bad_num_points_unless(num_points >= 2 and num_points % 2 == 0)
         elif shape_type == models.ShapeType.CUBOID:
-            bad_num_points_unless(num_points == 16)
+            bad_num_points_unless(num_points == CUBOID_POINTS_LENGTH)
         elif shape_type == models.ShapeType.MASK:
             bad_num_points_unless(num_points >= 5)
         elif shape_type == models.ShapeType.SKELETON:
@@ -4583,10 +4585,92 @@ class CommentWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         write_once_fields = ("issue",)
 
 
+ISSUE_VIEW_FORMAT_3D = "3d-perspective-v1"
+ISSUE_VIEW_FORMAT_2D = "2d-image-v1"
+
+
+class IssuePerspectiveViewSerializer(serializers.Serializer):
+    """Perspective camera state saved when a 3D issue is created."""
+
+    format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_3D, "3D Perspective v1")])
+    position = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
+    target = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
+    up = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
+    zoom = serializers.FloatField()
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        values = [*attrs["position"], *attrs["target"], *attrs["up"], attrs["zoom"]]
+        if not all(map(math.isfinite, values)):
+            raise serializers.ValidationError("Camera values must be finite.")
+        if attrs["position"] == attrs["target"]:
+            raise serializers.ValidationError(
+                {"target": "The target must differ from the camera position."}
+            )
+        if not any(attrs["up"]):
+            raise serializers.ValidationError({"up": "The up direction must be nonzero."})
+        if attrs["zoom"] <= 0:
+            raise serializers.ValidationError({"zoom": "Zoom must be positive."})
+        return attrs
+
+
+class IssueImageViewSerializer(serializers.Serializer):
+    """Image viewport state saved when a 2D issue is created."""
+
+    format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_2D, "2D image v1")])
+    center = serializers.ListField(
+        child=serializers.FloatField(),
+        min_length=2,
+        max_length=2,
+        help_text="Viewport center in unrotated image pixel coordinates.",
+    )
+    scale = serializers.FloatField(help_text="Canvas pixels per image pixel.")
+    rotation = serializers.ChoiceField(
+        choices=[0, 90, 180, 270], help_text="Clockwise image rotation in degrees."
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not all(map(math.isfinite, attrs["center"])):
+            raise serializers.ValidationError({"center": "The center must contain finite values."})
+        if not math.isfinite(attrs["scale"]) or attrs["scale"] <= 0:
+            raise serializers.ValidationError({"scale": "Scale must be finite and positive."})
+        return attrs
+
+
+_ISSUE_VIEW_FORMATS = {
+    ISSUE_VIEW_FORMAT_3D: (models.DimensionType.DIM_3D, IssuePerspectiveViewSerializer),
+    ISSUE_VIEW_FORMAT_2D: (models.DimensionType.DIM_2D, IssueImageViewSerializer),
+}
+
+
+@extend_schema_field(
+    PolymorphicProxySerializer(
+        component_name="IssueView",
+        serializers={name: serializer for name, (_, serializer) in _ISSUE_VIEW_FORMATS.items()},
+        resource_type_field_name="format",
+    )
+)
+class IssueViewField(serializers.DictField):
+    def to_internal_value(self, data: Any) -> dict[str, Any]:
+        view = super().to_internal_value(data)
+        view_format = view.get("format")
+        if not isinstance(view_format, str) or view_format not in _ISSUE_VIEW_FORMATS:
+            raise serializers.ValidationError({"format": "A supported view format is required."})
+
+        _, serializer_class = _ISSUE_VIEW_FORMATS[view_format]
+        serializer = serializer_class(data=view, context=self.context)
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data
+
+
+class IssueMetadataSerializer(serializers.Serializer):
+    view = IssueViewField(required=False)
+
+
 class IssueReadSerializer(serializers.ModelSerializer):
     owner = BasicUserSerializer(allow_null=True, required=False)
     assignee = BasicUserSerializer(allow_null=True, required=False)
     position = serializers.ListField(child=serializers.FloatField(), allow_empty=False)
+    metadata = IssueMetadataSerializer(read_only=True, allow_null=True)
     comments = CommentsSummarySerializer(models.Comment, url_filter_key="issue_id")
 
     class Meta:
@@ -4595,6 +4679,7 @@ class IssueReadSerializer(serializers.ModelSerializer):
             "id",
             "frame",
             "position",
+            "metadata",
             "job",
             "owner",
             "assignee",
@@ -4614,8 +4699,44 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
     position = serializers.ListField(
         child=serializers.FloatField(),
         allow_empty=False,
+        help_text=(
+            f"For 3D issues, use [x, y, z] or the {CUBOID_POINTS_LENGTH} values of a CVAT cuboid."
+        ),
     )
     message = serializers.CharField(style={"base_template": "textarea.html"})
+    metadata = IssueMetadataSerializer(required=False, allow_null=True)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        instance: models.Issue | None = self.instance
+        if instance and "position" not in attrs:
+            return attrs
+
+        job = instance.job if instance else attrs["job"]
+        segment = job.segment
+        dimension = segment.task.dimension
+        view = (attrs.get("metadata") or {}).get("view")
+        if view is not None and _ISSUE_VIEW_FORMATS[view["format"]][0] != dimension:
+            raise serializers.ValidationError(
+                {"metadata": {"view": {"format": "The view format must match the job dimension."}}}
+            )
+
+        if dimension == models.DimensionType.DIM_3D and "position" in attrs:
+            self._validate_3d_position(attrs["position"])
+
+        if instance is None and (dimension == models.DimensionType.DIM_3D or view is not None):
+            frame_provider = TaskFrameProvider(segment.task)
+            if not segment.contains_frame(frame_provider.get_abs_frame_number(attrs["frame"])):
+                raise serializers.ValidationError({"frame": "The frame must belong to the job."})
+        return attrs
+
+    @staticmethod
+    def _validate_3d_position(position: list[float]) -> None:
+        if len(position) not in (3, CUBOID_POINTS_LENGTH) or not all(map(math.isfinite, position)):
+            raise serializers.ValidationError(
+                {"position": "Use finite coordinates for a 3D point or cuboid."}
+            )
+        if len(position) == CUBOID_POINTS_LENGTH and min(position[CUBOID_3D_DIMENSIONS]) <= 0:
+            raise serializers.ValidationError({"position": "Cuboid dimensions must be positive."})
 
     def to_representation(self, instance):
         serializer = IssueReadSerializer(instance, context=self.context)
@@ -4629,8 +4750,8 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
 
     class Meta:
         model = models.Issue
-        fields = ("frame", "position", "job", "assignee", "message", "resolved")
-        write_once_fields = ("frame", "job", "message")
+        fields = ("frame", "position", "metadata", "job", "assignee", "message", "resolved")
+        write_once_fields = ("frame", "job", "message", "metadata")
 
 
 class ManifestSerializer(serializers.ModelSerializer):

@@ -32,6 +32,20 @@ export function makeCornerPointsMatrix(x: number, y: number, z: number): number[
     ]);
 }
 
+export function resizeCuboid(
+    cuboid: Pick<THREE.Object3D, 'position' | 'quaternion' | 'scale'>, corner: number, localOffset: THREE.Vector3,
+): { position: THREE.Vector3; scale: THREE.Vector3 } | null {
+    const signs = Number.isInteger(corner) ? makeCornerPointsMatrix(1, 1, 1)[corner] : null;
+    if (!signs) return null;
+
+    const scale = cuboid.scale.clone().add(localOffset.clone().multiply(new THREE.Vector3().fromArray(signs)));
+    if (scale.toArray().some((size) => !Number.isFinite(size) || size <= 0)) return null;
+
+    // Moving the center by half the corner offset keeps the opposite corner fixed.
+    const position = localOffset.clone().multiplyScalar(0.5).applyQuaternion(cuboid.quaternion).add(cuboid.position);
+    return { position, scale };
+}
+
 export const CUBOID_EDGES = [
     [0, 1], [0, 2], [0, 4],
     [1, 3], [1, 5],
@@ -135,16 +149,6 @@ export class CuboidModel {
         planeFront.rotation.set(0, Math.PI / 2, 0);
         planeTop.position.set(0.5, 0, 0);
         planeFront.name = constants.PLANE_ROTATION_HELPER;
-
-        const cornerPoints = makeCornerPointsMatrix(0.5, 0.5, 0.5);
-        for (let i = 0; i < cornerPoints.length; i++) {
-            const point = new THREE.Vector3().fromArray(cornerPoints[i]);
-            const helper = new THREE.Mesh(new THREE.SphereGeometry(0.1));
-            helper.visible = false;
-            helper.name = `cuboidNodeHelper_${i}`;
-            this.perspective.add(helper);
-            helper.position.copy(point);
-        }
 
         const camRotateHelper = new THREE.Object3D();
         camRotateHelper.translateX(-2);

@@ -40,7 +40,7 @@ import type { CalibratedRelatedImageMetadata } from 'cvat-core/src/frames';
 import { ServerError, RequestError } from 'cvat-core/src/exceptions';
 import {
     ShapeType, ObjectType, LabelType, ModelKind, ModelProviders, HistoryActions,
-    DimensionType, JobType, Source, MembershipRole,
+    DimensionType, IssueViewFormat, JobType, Source, MembershipRole,
     JobStage, JobState, RQStatus, StorageLocation, MediaType,
 } from 'cvat-core/src/enums';
 import { Storage, StorageData } from 'cvat-core/src/storage';
@@ -112,6 +112,7 @@ export {
     ModelKind,
     ModelProviders,
     DimensionType,
+    IssueViewFormat,
     MediaType,
     AnnotationFormats,
     Dumper,
@@ -182,3 +183,5 @@ export type {
     WebhookEvent,
     CalibratedRelatedImageMetadata,
 };
+
+export type { IssueMetadata, IssueView } from 'cvat-core/src/issue';
