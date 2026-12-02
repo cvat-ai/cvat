@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import * as THREE from 'three';
-import { CuboidModel, makeCornerPointsMatrix } from './cuboid';
+import { CuboidModel, makeCornerPointsMatrix, resizeCuboid } from './cuboid';
 import { ViewType } from './canvas3dModel';
 
 const ISSUE_CUBOID_COLOR = 'red';
@@ -43,7 +43,7 @@ export function issueCuboidCorners(position: number[]): THREE.Vector3[] {
 export function resizeIssueCuboid(
     position: number[], corner: number, delta: THREE.Vector3, cameraDirection: THREE.Vector3,
 ): number[] | null {
-    if (!isIssueCuboid(position) || !Number.isInteger(corner) || corner < 0 || corner > 7) return null;
+    if (!isIssueCuboid(position)) return null;
     const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...position.slice(3, 6)));
     const inverse = rotation.clone().invert();
     const normal = cameraDirection.clone().applyQuaternion(inverse);
@@ -54,16 +54,14 @@ export function resizeIssueCuboid(
     // Preserve one local dimension while making the corner follow the pointer in the view plane.
     offset.addScaledVector(normal, -offset.getComponent(hiddenAxis) / normal.getComponent(hiddenAxis));
     offset.setComponent(hiddenAxis, 0);
-    const signs = makeCornerPointsMatrix(1, 1, 1)[corner];
-    const result = [...position];
-    for (let axis = 0; axis < 3; axis++) {
-        result[6 + axis] = position[6 + axis] + signs[axis] * offset.getComponent(axis);
-        if (result[6 + axis] <= 0) return null;
-        offset.setComponent(axis, (signs[axis] * (result[6 + axis] - position[6 + axis])) / 2);
-    }
-    offset.applyQuaternion(rotation);
-    result.splice(0, 3, ...new THREE.Vector3(...position.slice(0, 3)).add(offset).toArray());
-    return result;
+    const resized = resizeCuboid({
+        position: new THREE.Vector3(...position.slice(0, 3)),
+        quaternion: rotation,
+        scale: new THREE.Vector3(...position.slice(6, 9)),
+    }, corner, offset);
+    return resized ? [
+        ...resized.position.toArray(), ...position.slice(3, 6), ...resized.scale.toArray(), ...position.slice(9),
+    ] : null;
 }
 
 export class IssueCuboids {

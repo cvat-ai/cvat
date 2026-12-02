@@ -17,7 +17,7 @@ import {
 import {
     createRotationHelper, removeRotationHelper,
     createResizeHelper, removeResizeHelper,
-    createCuboidEdges, removeCuboidEdges, CuboidModel, makeCornerPointsMatrix,
+    createCuboidEdges, removeCuboidEdges, CuboidModel, resizeCuboid,
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
@@ -114,6 +114,17 @@ const BOTTOM_VIEWS = [
 ];
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
+
+function orthographicDragDelta(camera: THREE.Camera, from: THREE.Vector2, to: THREE.Vector2): THREE.Vector3 {
+    // Both positions can be unprojected at the same depth because orthographic rays are parallel.
+    const delta = new THREE.Vector3(to.x, to.y, 0).unproject(camera)
+        .sub(new THREE.Vector3(from.x, from.y, 0).unproject(camera));
+    // Keep an axis-aligned view's hidden coordinate exact despite small camera rotations from lookAt.
+    const axis = camera.getWorldDirection(new THREE.Vector3()).toArray()
+        .findIndex((direction) => Math.abs(direction) > 1 - 1e-6);
+    if (axis !== -1) delta.setComponent(axis, 0);
+    return delta;
+}
 
 function drawnDataFromState(state: ObjectState): DrawnObjectData {
     return {
@@ -386,19 +397,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (view === ViewType.PERSPECTIVE || !camera || !rect.width || !rect.height ||
             (position.length !== 3 && !isIssueCuboid(position)) || !position.every(Number.isFinite)) return null;
 
-        const direction = camera.getWorldDirection(new THREE.Vector3());
-        // In an orthographic view, the pointer delta is independent of depth.
-        // Unproject on one plane so markers outside the displayed slice can move too.
-        const unproject = ([clientX, clientY]: [number, number]): THREE.Vector3 => new THREE.Vector3(
+        const toNDC = ([clientX, clientY]: [number, number]): THREE.Vector2 => new THREE.Vector2(
             ((clientX - rect.left) / rect.width) * 2 - 1,
             1 - ((clientY - rect.top) / rect.height) * 2,
-            0,
-        ).unproject(camera);
-        const delta = unproject(to).sub(unproject(from));
-        // lookAt slightly perturbs cameras whose up vector is parallel to the viewing axis.
-        // Keep their hidden coordinate exact so repeated drags cannot accumulate depth drift.
-        const axis = direction.toArray().findIndex((value) => Math.abs(value) > 1 - 1e-6);
-        if (axis !== -1) delta.setComponent(axis, 0);
+        );
+        const delta = orthographicDragDelta(camera, toNDC(from), toNDC(to));
         const moved = new THREE.Vector3(...position.slice(0, 3)).add(delta).toArray();
         return moved.every(Number.isFinite) ? [...moved, ...position.slice(3)] : null;
     }
@@ -411,7 +414,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private action: {
-        translation: any;
+        translation: { origin: THREE.Vector3; pointer: THREE.Vector2 } | null;
         resize: {
             status: boolean;
             previousPosition: null | THREE.Vector3;
@@ -420,7 +423,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         scan: any;
         rotation: any;
         detected: any;
-        initialMouseVector: any;
     };
 
     private cameraSettings: {
@@ -491,14 +493,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.action = {
             scan: null,
             detected: false,
-            initialMouseVector: new THREE.Vector2(),
-            translation: {
-                status: false,
-                helper: null,
-                coordinates: null,
-                offset: new THREE.Vector3(),
-                inverseMatrix: new THREE.Matrix4(),
-            },
+            translation: null,
             rotation: {
                 status: false,
                 helper: null,
@@ -1344,10 +1339,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             ...this.action,
             scan: null,
             detected: false,
-            translation: {
-                status: false,
-                helper: null,
-            },
+            translation: null,
             rotation: {
                 status: false,
                 helper: null,
@@ -2406,12 +2398,12 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 viewType.rayCaster.renderer.setFromCamera(viewType.rayCaster.mouseVector, viewType.camera);
                 // First Scan
                 if (this.action.scan === view) {
-                    if (!(this.action.translation.status || this.action.resize.status || this.action.rotation.status)) {
+                    if (!(this.action.translation || this.action.resize.status || this.action.rotation.status)) {
                         this.initiateAction(view as ViewType, viewType);
                     }
                     // Action Operations
                     if (this.action.detected) {
-                        if (this.action.translation.status) {
+                        if (this.action.translation) {
                             this.renderTranslateAction(view as ViewType, viewType);
                         } else if (this.action.resize.status) {
                             this.renderResizeAction(view as ViewType, viewType);
@@ -2451,133 +2443,58 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         cameraFront.updateProjectionMatrix();
     }
 
-    private renderTranslateAction(view: ViewType, viewType: any): void {
-        if (
-            this.action.translation.helper.x === this.views[view].rayCaster.mouseVector.x &&
-            this.action.translation.helper.y === this.views[view].rayCaster.mouseVector.y
-        ) {
-            return;
-        }
-        const intersects = viewType.rayCaster.renderer.intersectObjects(
-            [viewType.scene.getObjectByName(`${view}Plane`)],
-            true,
-        );
+    private renderTranslateAction(view: ViewType, { camera, rayCaster }: RenderView): void {
+        const { origin, pointer } = this.action.translation;
+        const cuboid = this.selectedCuboid.perspective;
+        const delta = orthographicDragDelta(camera, pointer, rayCaster.mouseVector);
+        const position = cuboid.parent.worldToLocal(origin.clone().add(delta));
+        if (position.equals(cuboid.position)) return;
 
-        if (intersects.length !== 0 && intersects[0].point) {
-            const coordinates = intersects[0].point;
-            this.action.translation.coordinates = coordinates;
-            this.moveObject(coordinates);
-            this.detachCamera(view);
-            this.updateCameraFrustumPlane(view);
-        }
+        this.moveObject(position);
+        this.detachCamera(view);
+        this.updateCameraFrustumPlane(view);
     }
 
-    private moveObject(coordinates: THREE.Vector3): void {
-        const {
-            perspective, top, side, front,
-        } = this.selectedCuboid;
-        let localCoordinates = coordinates;
-        if (this.action.translation.status) {
-            localCoordinates = coordinates
-                .clone()
-                .sub(this.action.translation.offset)
-                .applyMatrix4(this.action.translation.inverseMatrix);
-        }
-        perspective.position.copy(localCoordinates.clone());
-        top.position.copy(localCoordinates.clone());
-        side.position.copy(localCoordinates.clone());
-        front.position.copy(localCoordinates.clone());
-
+    private moveObject(position: THREE.Vector3): void {
+        this.selectedCuboid.setPosition(position.x, position.y, position.z);
         this.updateResizeHelperPos();
         this.updateRotationHelperPos();
     }
 
-    private renderResizeAction(view: ViewType, viewType: any): void {
+    private renderResizeAction(view: ViewType, { rayCaster, scene }: RenderView): void {
         const cuboid = this.selectedCuboid;
-        const intersects = viewType.rayCaster.renderer
-            .intersectObjects([viewType.scene.getObjectByName(`${view}Plane`)], true);
+        const [hit] = rayCaster.renderer.intersectObjects([scene.getObjectByName(`${view}Plane`)], true);
+        if (!cuboid || !hit) return;
 
-        if (
-            cuboid === null || intersects.length === 0) {
+        const pointer = hit.object.worldToLocal(hit.point);
+        const { previousPosition, helperElement } = this.action.resize;
+        if (!previousPosition) {
+            this.action.resize.previousPosition = pointer;
             return;
         }
 
-        if (!this.action.resize.previousPosition) {
-            this.action.resize.previousPosition = intersects[0].object.worldToLocal(intersects[0].point.clone());
-            return;
-        }
+        const x = pointer.x - previousPosition.x;
+        const y = pointer.y - previousPosition.y;
+        if (x === 0 && y === 0) return;
 
-        if (Math.abs(this.action.resize.previousPosition.x - intersects[0].point.x) < Number.EPSILON ||
-            Math.abs(this.action.resize.previousPosition.y - intersects[0].point.y) < Number.EPSILON) {
-            return;
-        }
-
-        // first let's find the point that is used to resize
-        // and the opposite point in another corner
-        const currentPointNumber = +this.action.resize.helperElement.name.split('_')[1];
-        const cuboidNodes = makeCornerPointsMatrix(0.5, 0.5, 0.5);
-        const crosslyingPointInternalCoordinates = (new THREE.Vector3())
-            .fromArray(cuboidNodes[+currentPointNumber]).multiply(new THREE.Vector3(-1, -1, -1));
-        const crosslyingHelperIndex = cuboidNodes
-            .findIndex(([x, y, z]): boolean => (
-                Math.sign(crosslyingPointInternalCoordinates.x) === Math.sign(x) &&
-                Math.sign(crosslyingPointInternalCoordinates.y) === Math.sign(y) &&
-                Math.sign(crosslyingPointInternalCoordinates.z) === Math.sign(z)
-            ));
-        const crosslyingHelper = cuboid.perspective.getObjectByName(`cuboidNodeHelper_${crosslyingHelperIndex}`);
-        const crosslyingPointCoordinates = crosslyingHelper.getWorldPosition(new THREE.Vector3());
-
-        // after we've found two points
-        // we can get all the information from them (scale and center)
-        // but first we need to move the current point
-        // we will move point in "internal" cuboid coordinates
-        // and then using localToWorld we will receive world coordinates
-        const currentPointCoordOnPlane = intersects[0].object.worldToLocal(intersects[0].point.clone());
-        const scale = cuboid.perspective.scale.clone();
-        const currentPointInternalCoordinates = new THREE.Vector3();
+        let localOffset: THREE.Vector3;
         if (view === ViewType.FRONT) {
-            const diffX = currentPointCoordOnPlane.x - this.action.resize.previousPosition.x;
-            const diffY = currentPointCoordOnPlane.y - this.action.resize.previousPosition.y;
-            currentPointInternalCoordinates
-                .fromArray(cuboidNodes[currentPointNumber]).add(new THREE.Vector3(0, diffY, -diffX).divide(scale));
+            localOffset = new THREE.Vector3(0, y, -x);
         } else if (view === ViewType.SIDE) {
-            const diffX = currentPointCoordOnPlane.x - this.action.resize.previousPosition.x;
-            const diffY = currentPointCoordOnPlane.y - this.action.resize.previousPosition.y;
-            currentPointInternalCoordinates
-                .fromArray(cuboidNodes[currentPointNumber]).add(new THREE.Vector3(-diffX, 0, diffY).divide(scale));
-        } else if (view === ViewType.TOP) {
-            const diffX = currentPointCoordOnPlane.x - this.action.resize.previousPosition.x;
-            const diffY = currentPointCoordOnPlane.y - this.action.resize.previousPosition.y;
-            currentPointInternalCoordinates
-                .fromArray(cuboidNodes[currentPointNumber]).add(new THREE.Vector3(diffX, diffY, 0).divide(scale));
-        }
-        const perspectivePosition = cuboid.perspective.localToWorld(currentPointInternalCoordinates.clone());
-
-        // small check to avoid case when points change their relative orientation
-        if (
-            Math.sign(crosslyingPointInternalCoordinates.x - cuboidNodes[currentPointNumber][0]) !==
-            Math.sign(crosslyingPointInternalCoordinates.x - currentPointInternalCoordinates.x) ||
-            Math.sign(crosslyingPointInternalCoordinates.y - cuboidNodes[currentPointNumber][1]) !==
-            Math.sign(crosslyingPointInternalCoordinates.y - currentPointInternalCoordinates.y) ||
-            Math.sign(crosslyingPointInternalCoordinates.z - cuboidNodes[currentPointNumber][2]) !==
-            Math.sign(crosslyingPointInternalCoordinates.z - currentPointInternalCoordinates.z)
-        ) {
-            return;
+            localOffset = new THREE.Vector3(-x, 0, y);
+        } else {
+            localOffset = new THREE.Vector3(x, y, 0);
         }
 
-        // finally let's compute new center and scale
-        scale.x *= Math.abs(crosslyingPointInternalCoordinates.x - currentPointInternalCoordinates.x);
-        scale.y *= Math.abs(crosslyingPointInternalCoordinates.y - currentPointInternalCoordinates.y);
-        scale.z *= Math.abs(crosslyingPointInternalCoordinates.z - currentPointInternalCoordinates.z);
-        const newPosition = crosslyingPointCoordinates.clone().add(perspectivePosition).divideScalar(2);
+        const corner = Number(helperElement.name.split('_')[1]);
+        const resized = resizeCuboid(cuboid.perspective, corner, localOffset);
+        if (!resized) return;
 
-        // and apply them
-        this.moveObject(newPosition);
-        cuboid.setScale(scale.x, scale.y, scale.z);
+        cuboid.setScale(resized.scale.x, resized.scale.y, resized.scale.z);
+        this.moveObject(resized.position);
         this.adjustPerspectiveCameras();
         this.updateCameraFrustumPlane(view);
-
-        this.action.resize.previousPosition = currentPointCoordOnPlane;
+        this.action.resize.previousPosition = pointer;
     }
 
     private static isLeft(a: any, b: any, c: any): boolean {
@@ -2816,7 +2733,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.action.rotation.screenInit.y = this.action.rotation.screenMove.y;
     }
 
-    private initiateAction(view: ViewType, viewType: any): void {
+    private initiateAction(view: ViewType, viewType: RenderView): void {
         const { clientID } = this.model.data.activeElement;
         const { cuboid, data } = this.drawnObjects[+clientID] || {};
         if (!data || !cuboid || data.lock) return;
@@ -2859,17 +2776,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
 
         const intersectsBox = viewType.rayCaster.renderer.intersectObjects([cuboid[view]], false);
-        const intersectsPointCloud = viewType.rayCaster.renderer.intersectObjects(
-            [viewType.scene.getObjectByName(`${view}Plane`)],
-            true,
-        );
         if (intersectsBox.length !== 0 && !data.pinned) {
-            this.action.translation.helper = viewType.rayCaster.mouseVector.clone();
-            this.action.translation.inverseMatrix = intersectsBox[0].object.parent.matrixWorld.invert();
-            this.action.translation.offset = intersectsPointCloud[0].point.sub(
-                new THREE.Vector3().setFromMatrixPosition(intersectsBox[0].object.matrixWorld),
-            );
-            this.action.translation.status = true;
+            this.action.translation = {
+                origin: cuboid[view].getWorldPosition(new THREE.Vector3()),
+                pointer: viewType.rayCaster.mouseVector.clone(),
+            };
             this.action.detected = true;
             this.views.top.controls.enabled = false;
             this.views.side.controls.enabled = false;
