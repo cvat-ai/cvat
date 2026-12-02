@@ -244,14 +244,18 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
         i: typeof (value.viewIndex) !== 'undefined' ? `${value.viewType}_${value.viewIndex}` : `${value.viewType}`,
     }));
 
+    const setFullView = (key: string): void => {
+        setFullscreenKey(key);
+        window.dispatchEvent(new Event('resize'));
+    };
+
     const handlers = {
         TOGGLE_FULL_VIEW: (): boolean => {
             if (!fullscreenKey && !layout.some((item) => item.i === hoveredViewKey.current)) {
                 return true;
             }
 
-            setFullscreenKey(fullscreenKey ? '' : hoveredViewKey.current);
-            window.dispatchEvent(new Event('resize'));
+            setFullView(fullscreenKey ? '' : hoveredViewKey.current);
             return false;
         },
     };
@@ -385,20 +389,14 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                                     <CVATTooltip title={`Restore grid view ${normalizedKeyMap.TOGGLE_FULL_VIEW}`}>
                                         <FullscreenExitOutlined
                                             className='cvat-grid-item-fullscreen-handler'
-                                            onClick={() => {
-                                                window.dispatchEvent(new Event('resize'));
-                                                setFullscreenKey('');
-                                            }}
+                                            onClick={() => setFullView('')}
                                         />
                                     </CVATTooltip>
                                 ) : (
                                     <CVATTooltip title={`Expand view ${normalizedKeyMap.TOGGLE_FULL_VIEW}`}>
                                         <FullscreenOutlined
                                             className='cvat-grid-item-fullscreen-handler'
-                                            onClick={() => {
-                                                window.dispatchEvent(new Event('resize'));
-                                                setFullscreenKey(key);
-                                            }}
+                                            onClick={() => setFullView(key)}
                                         />
                                     </CVATTooltip>
                                 )}
