@@ -376,6 +376,10 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                                     <CloseOutlined
                                         className='cvat-grid-item-close-button'
                                         onClick={() => {
+                                            if (fullscreenKey === key) {
+                                                setFullView('');
+                                            }
+
                                             setLayoutConfig(
                                                 layoutConfig
                                                     .filter((item: ItemLayout) => !(
