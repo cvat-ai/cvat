@@ -23,7 +23,8 @@ import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
 import { displayPixelRatio, disposeObject3D, disposeScene } from './utils';
 import {
-    IssueCuboid, IssueCuboids, isIssueCuboid, isIssuePoint, issueCuboidCorners, resizeIssueCuboid,
+    IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
+    isIssueCuboid, isIssuePoint, issueCuboidCorners, resizeIssueCuboid,
 } from './issueCuboid';
 import { IssueSprite, IssueSprites } from './issueSprite';
 
@@ -1914,9 +1915,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
             this.cube.setName('drawTemplate');
             if (data.issueRegion) {
-                this.cube.setColor('red');
-                this.cube.setOpacity(20);
-                this.cube.setOrientationVisibility({ x: false, y: false, z: false });
+                applyIssueCuboidStyle(this.cube);
             }
             this.deactivateObject();
             this.views[ViewType.PERSPECTIVE].scene.children[0].add(this.cube.perspective);

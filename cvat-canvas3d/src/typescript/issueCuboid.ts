@@ -6,10 +6,19 @@ import * as THREE from 'three';
 import { CuboidModel, makeCornerPointsMatrix } from './cuboid';
 import { ViewType } from './canvas3dModel';
 
+const ISSUE_CUBOID_COLOR = 'red';
+const ISSUE_CUBOID_OPACITY = 20;
+
 export interface IssueCuboid {
     id: number;
     position: number[];
     highlighted: boolean;
+}
+
+export function applyIssueCuboidStyle(cuboid: CuboidModel): void {
+    cuboid.setColor(ISSUE_CUBOID_COLOR);
+    cuboid.setOpacity(ISSUE_CUBOID_OPACITY);
+    cuboid.setOrientationVisibility({ x: false, y: false, z: false });
 }
 
 // Use the annotation cuboid format: center, Euler rotation, dimensions, and seven reserved values.
@@ -78,9 +87,9 @@ export class IssueCuboids {
             if (!isIssueCuboid(region.position)) continue;
             let cuboid = this.cuboids.get(region.id);
             if (!cuboid) {
-                cuboid = new CuboidModel('line', 'red');
+                cuboid = new CuboidModel('line', ISSUE_CUBOID_COLOR);
                 cuboid.setName(`cvat-issue-cuboid-${region.id}`);
-                cuboid.setOrientationVisibility({ x: false, y: false, z: false });
+                applyIssueCuboidStyle(cuboid);
                 for (const view of Object.values(ViewType)) {
                     if (view !== ViewType.PERSPECTIVE) cuboid[view].add(cuboid.wireframe.clone());
                     this.scenes[view].children[0].add(cuboid[view]);
@@ -88,14 +97,13 @@ export class IssueCuboids {
                 const material = cuboid.perspective.material as THREE.MeshBasicMaterial;
                 material.depthWrite = false;
                 material.depthTest = false;
-                cuboid.setOpacity(20);
                 this.cuboids.set(region.id, cuboid);
             }
             const { position } = region;
             cuboid.setPosition(position[0], position[1], position[2]);
             cuboid.setRotation(position[3], position[4], position[5]);
             cuboid.setScale(position[6], position[7], position[8]);
-            cuboid.setColor(region.highlighted ? 'yellow' : 'red');
+            cuboid.setColor(region.highlighted ? 'yellow' : ISSUE_CUBOID_COLOR);
             for (const view of Object.values(ViewType)) {
                 cuboid[view].updateMatrixWorld(true);
             }
