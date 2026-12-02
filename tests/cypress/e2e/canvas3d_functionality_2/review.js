@@ -396,19 +396,22 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 cy.get('.cvat-issue-dialog').should('not.exist');
             } else {
                 cy.get('.cvat-issue-dialog').should('contain.text', 'Review this missing object region');
-                cy.get('.cvat-canvas3d-issue-resize-handle').should('exist');
-                cy.get(`.cvat-canvas3d-${view} canvas`).should(($canvas) => {
-                    const { scene } = $canvas[0];
-                    const prefix = `cvat-issue-sprite-${view.replace('view', '')}:${issueId}:`;
-                    const label = scene.getObjectByName(`${prefix}label`);
-                    const handles = scene.children.filter((object) => object.name.startsWith(`${prefix}handle-`));
-                    expect(label?.isSprite).to.equal(true);
-                    expect(handles).to.have.length.at.least(4);
-                    handles.forEach((handle) => {
-                        expect(handle.isSprite).to.equal(true);
-                        expect(handle.renderOrder).to.be.lessThan(label.renderOrder);
+                const pane = view.replace('view', '');
+                cy.then(() => cy.get(`#cvat-hidden-issue-label-${issueId}-${pane}`).should('be.visible'))
+                    .then(([label]) => {
+                        const handleSelector = '.cvat-canvas3d-issue-resize-handle' +
+                            `[data-view="${pane}"][data-issue-id="${issueId}"]`;
+                        const win = label.ownerDocument.defaultView;
+                        const labelLayer = Number(win.getComputedStyle(label).zIndex);
+                        cy.get(handleSelector).should(($handles) => {
+                            expect($handles).to.have.length.at.least(4);
+                            $handles.each((_, handle) => {
+                                expect(Number(win.getComputedStyle(handle).zIndex)).to.be.lessThan(labelLayer);
+                                expect(win.getComputedStyle(handle, '::after').backgroundColor)
+                                    .not.to.equal('rgba(0, 0, 0, 0)');
+                            });
+                        });
                     });
-                });
                 cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
                 cy.get('.cvat-issue-dialog').should('not.exist');
             }
@@ -592,37 +595,37 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-create-issue-dialog-cancel-button').click();
     });
 
-    it('renders review labels and point markers as sprites while retaining keyboard access', () => {
+    it('shows review labels and point markers while retaining keyboard access', () => {
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`, {
             onBeforeLoad: (win) => Object.defineProperty(win, 'devicePixelRatio', { value: 2 }),
         });
-        createIssue('Review this sprite anchor').then((id) => {
+        const description = 'Review this point anchor';
+        createIssue(description).then((id) => {
+            const marker = `.cvat-canvas3d-issue-region[data-issue-id="${id}"]`;
             ['perspective', 'top', 'side', 'front'].forEach((view) => {
                 const pane = view === 'perspective' ? view : `${view}view`;
-                cy.get(`.cvat-canvas3d-${pane} canvas`).should(($canvas) => {
-                    const {
-                        scene, width, height, clientWidth, clientHeight,
-                    } = $canvas[0];
-                    expect(width).to.equal(clientWidth * 2);
-                    expect(height).to.equal(clientHeight * 2);
-                    ['point', 'label'].forEach((kind) => {
-                        const sprite = scene.getObjectByName(`cvat-issue-sprite-${view}:${id}:${kind}`);
-                        expect(sprite?.isSprite, `${kind} is rendered in the scene`).to.equal(true);
-                        expect(sprite.material.map.isCanvasTexture).to.equal(true);
-                        expect(sprite.material.opacity).to.equal(1);
-                        expect(sprite.material.sizeAttenuation, 'readable at every zoom').to.equal(false);
-                    });
+                cy.get(`.cvat-canvas3d-${pane} canvas`).should(([canvas]) => {
+                    expect(canvas.width).to.equal(canvas.clientWidth * 2);
+                    expect(canvas.height).to.equal(canvas.clientHeight * 2);
+                });
+                cy.get(`${marker}[data-view="${view}"]`).should('be.visible').and(([dot]) => {
+                    expect(dot.ownerDocument.defaultView.getComputedStyle(dot, '::after').backgroundColor)
+                        .not.to.equal('rgba(0, 0, 0, 0)');
+                });
+                cy.get(`#cvat-hidden-issue-label-${id}-${view}`).should('be.visible').and(([label]) => {
+                    expect(label.textContent).to.contain(description);
+                    expect(label.ownerDocument.defaultView.getComputedStyle(label).color)
+                        .not.to.equal('rgba(0, 0, 0, 0)');
                 });
             });
             cy.get(`#cvat-hidden-issue-label-${id}-top`).focus();
             cy.get(`#cvat-hidden-issue-label-${id}-top`).type('{enter}');
-            cy.get('.cvat-issue-dialog').should('contain.text', 'Review this sprite anchor');
+            cy.get('.cvat-issue-dialog').should('contain.text', description);
             cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
             cy.contains('[role="tab"]', 'Issues').click();
             cy.get('.cvat-issues-sidebar-shown-issues').click();
-            cy.get('.cvat-canvas3d-perspective canvas').should(($canvas) => {
-                expect($canvas[0].scene.children.some((child) => child.isSprite)).to.equal(false);
-            });
+            cy.get(marker).should('not.exist');
+            cy.get(`#cvat-hidden-issue-label-${id}-perspective`).should('not.exist');
             cy.get('.cvat-issues-sidebar-hidden-issues').click();
             cy.get(`#cvat-hidden-issue-label-${id}-perspective`).should('be.visible');
         });

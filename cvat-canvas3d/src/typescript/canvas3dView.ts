@@ -26,7 +26,6 @@ import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
     isIssueCuboid, isIssuePoint, issueCuboidCorners, resizeIssueCuboid,
 } from './issueCuboid';
-import { IssueSprite, IssueSprites } from './issueSprite';
 
 export interface Canvas3dView {
     html(): ViewsDOM;
@@ -34,7 +33,6 @@ export interface Canvas3dView {
     cameraControl(action: CameraAction): void;
     focusObjectByClientId(clientID: number, animate?: boolean): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
-    setupIssueSprites(sprites: IssueSprite[]): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     projectIssueCuboid(position: number[], view: ViewType): ([number, number] | null)[];
     resizeIssueCuboid(
@@ -158,17 +156,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     private hoverNeedsUpdate: boolean;
     private cameraRayHelpers: ThickArrowHelper[];
     private issueCuboids: IssueCuboids | null = null;
-    private issueSprites: IssueSprites | null = null;
     private activeIssueCuboidID: number | null = null;
-
-    public setupIssueSprites(sprites: IssueSprite[]): void {
-        if (!this.issueSprites && sprites.length && this.views.perspective.scene.children.length) {
-            this.issueSprites = new IssueSprites(Object.fromEntries(
-                Object.values(ViewType).map((view) => [view, this.views[view].scene]),
-            ) as Record<ViewType, THREE.Scene>);
-        }
-        this.issueSprites?.setup(sprites);
-    }
 
     public setupIssueCuboids(regions: IssueCuboid[], activeID: number | null = null): void {
         const previousID = this.activeIssueCuboidID;
@@ -2013,8 +2001,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private clearScene(): void {
-        this.issueSprites?.setup([]);
-        this.issueSprites = null;
         this.issueCuboids?.clear();
         this.issueCuboids = null;
         this.activeIssueCuboidID = null;
@@ -2412,7 +2398,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             } else {
                 viewType.camera.updateProjectionMatrix();
             }
-            this.issueSprites?.update(view as ViewType, viewType.camera, viewType.renderer.domElement.clientHeight);
             viewType.renderer.render(viewType.scene, viewType.camera);
             if (view === ViewType.PERSPECTIVE && viewType.scene.children.length !== 0) {
                 this.renderRayCaster(viewType);

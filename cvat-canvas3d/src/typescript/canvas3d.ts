@@ -28,7 +28,6 @@ import { CUBOID_EDGES, CUBOID_FACES } from './cuboid';
 import type { CameraCalibration } from './geometry/camera-projection';
 import type { Master } from './master';
 import type { IssueCuboid } from './issueCuboid';
-import type { IssueSprite } from './issueSprite';
 
 interface Canvas3d {
     html(): ViewsDOM;
@@ -46,7 +45,6 @@ interface Canvas3d {
     fit(): void;
     focus(clientID: number): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
-    setupIssueSprites(sprites: IssueSprite[]): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     projectIssueCuboid(position: number[], view: ViewType): ([number, number] | null)[];
     resizeIssueCuboid(
@@ -145,10 +143,6 @@ class Canvas3dImpl implements Canvas3d {
         this.view.setupIssueCuboids(regions, activeID);
     }
 
-    public setupIssueSprites(sprites: IssueSprite[]): void {
-        this.view.setupIssueSprites(sprites);
-    }
-
     public pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null {
         return this.view.pickIssueCuboid(clientX, clientY, view);
     }
@@ -213,7 +207,7 @@ export {
 };
 
 export type {
-    ViewsDOM, CameraCalibration, CameraRayData, IssueSprite,
+    ViewsDOM, CameraCalibration, CameraRayData,
 };
 
 export { isIssueCuboid, isIssuePoint } from './issueCuboid';

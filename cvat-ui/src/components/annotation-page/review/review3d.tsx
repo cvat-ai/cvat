@@ -11,7 +11,7 @@ import {
     CombinedState, ActiveControl, ContextMenuType, NewIssueSource, Workspace,
 } from 'reducers';
 import {
-    Canvas3d, CanvasMode, ViewType, IssueSprite, isIssueCuboid, isIssuePoint,
+    Canvas3d, CanvasMode, ViewType, isIssueCuboid, isIssuePoint,
 } from 'cvat-canvas3d-wrapper';
 import { Issue, DimensionType } from 'cvat-core-wrapper';
 import {
@@ -26,12 +26,11 @@ import { clamp } from 'utils/math';
 import { isReviewableCuboid } from 'utils/review/reviewable-cuboid';
 import { showIssueGeometry, visibleFrameIssues } from 'utils/review/issue-visibility';
 import CreateIssueDialog from './create-issue-dialog';
-import HiddenIssueLabel, { getIssueLabelPosition } from './hidden-issue-label';
+import HiddenIssueLabel from './hidden-issue-label';
 import IssueDialog from './issue-dialog';
 
 const DRAFT_ISSUE_ID = 0;
 const ISSUE_DRAG_THRESHOLD = 3;
-const ISSUE_RESIZE_HANDLE_SIZE = 8;
 const OVERLAY_GAP = 15;
 const FALLBACK_INSET_TOP = 24;
 
@@ -168,7 +167,6 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
     ]);
 
     useEffect(() => () => canvas.setupIssueCuboids([]), [canvas]);
-    useEffect(() => () => canvas.setupIssueSprites([]), [canvas]);
 
     const beginDrag = (
         event: React.PointerEvent<HTMLElement> | PointerEvent, id: number, view: ViewType, corner: number | null = null,
@@ -423,27 +421,22 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
     useEffect(() => {
         if (!ready || (!visibleIssues.length && !newPosition)) {
             setLayout({ placements: [], fallbackPane: null });
-            canvas.setupIssueSprites([]);
             return undefined;
         }
         const pins = [
             ...visibleIssues.map((issue) => ({
                 id: issue.id,
-                issue,
                 position: preview?.drag.id === issue.id ? preview.position : issue.position,
             })),
             ...(newPosition ? [{
                 id: DRAFT_ISSUE_ID,
-                issue: null,
                 position: preview?.drag.id === DRAFT_ISSUE_ID ? preview.position : newPosition,
             }] : []),
         ].map((pin) => ({ ...pin, cuboid: isIssueCuboid(pin.position) }));
         let animationFrame: number;
         let previous: string | null = null;
-        let previousSprites: string | null = null;
         const updatePositions = (): void => {
             const next: Placement[] = [];
-            const sprites: IssueSprite[] = [];
             const views = canvas.html();
             const expandedItem = views.perspective.closest('.cvat-canvas-grid-root')
                 ?.querySelector('.cvat-canvas-grid-fullscreen-item');
@@ -476,64 +469,9 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                             cuboid: pin.cuboid,
                             corners,
                         });
-                        corners.forEach((corner, index) => {
-                            if (!corner) return;
-                            sprites.push({
-                                id: pin.id,
-                                view,
-                                position: pin.position,
-                                width: ISSUE_RESIZE_HANDLE_SIZE,
-                                height: ISSUE_RESIZE_HANDLE_SIZE,
-                                offset: [corner[0] - point[0], corner[1] - point[1]],
-                                highlighted: false,
-                                corner: index,
-                            });
-                        });
-                        const { issue } = pin;
-                        const highlighted = highlightedIssueId === pin.id || preview?.drag.id === pin.id;
-                        if (isIssuePoint(pin.position) &&
-                            (!issue || showIssueGeometry(issue, activeIssueId, geometryHighlightId))) {
-                            sprites.push({
-                                id: pin.id,
-                                view,
-                                position: pin.position,
-                                highlighted,
-                                width: 12,
-                                height: 12,
-                                offset: [0, 0],
-                            });
-                        }
-                        const label = document.getElementById(`cvat-hidden-issue-label-${pin.id}-${view}`);
-                        if (issue && label) {
-                            const { width, height } = label.getBoundingClientRect();
-                            const style = window.getComputedStyle(label);
-                            const { left, top } = getIssueLabelPosition(
-                                point[1] + OVERLAY_GAP, point[0] + OVERLAY_GAP, canvasRect, { width, height },
-                            );
-                            sprites.push({
-                                id: pin.id,
-                                view,
-                                position: pin.position,
-                                highlighted,
-                                width,
-                                height,
-                                offset: [left - point[0], top - point[1]],
-                                label: {
-                                    text: issue.comments[0]?.message || '',
-                                    resolved: issue.resolved,
-                                    font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-                                    order: Array.from(label.parentElement.children).indexOf(label),
-                                },
-                            });
-                        }
                     }
                 });
             });
-            const spriteSignature = JSON.stringify([window.devicePixelRatio, sprites]);
-            if (spriteSignature !== previousSprites) {
-                previousSprites = spriteSignature;
-                canvas.setupIssueSprites(sprites);
-            }
             const placementSignature = next.map((placement) => {
                 const {
                     id, x, y, cuboid, corners,
@@ -551,8 +489,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         updatePositions();
         return () => cancelAnimationFrame(animationFrame);
     }, [
-        canvas, ready, visibleIssues, newPosition, newSource, preview, highlightedIssueId, geometryHighlightId,
-        activeIssueId, canDragIssues,
+        canvas, ready, visibleIssues, newPosition, newSource, preview, activeIssueId, canDragIssues,
     ]);
 
     useEffect(() => {

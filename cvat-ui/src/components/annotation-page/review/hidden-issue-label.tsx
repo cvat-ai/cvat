@@ -16,7 +16,7 @@ import { clamp } from 'utils/math';
 
 type Size = { width: number; height: number };
 
-export function getIssueLabelPosition(top: number, left: number, bounds: Size, label: Size): {
+function getIssueLabelPosition(top: number, left: number, bounds: Size, label: Size): {
     top: number;
     left: number;
 } {
