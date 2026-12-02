@@ -147,9 +147,6 @@ class Cuboid3DBackend(QualityBackend):
             raise ValueError("3D quality comparison supports only cuboid requirements")
         return sample
 
-    def shape_area(self, annotations: Sequence[cdm.Annotation]) -> float:
-        raise NotImplementedError("3D cuboids do not have a 2D shape area")
-
     def compare(
         self,
         sample: ComparisonSample,
