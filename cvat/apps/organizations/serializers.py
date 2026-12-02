@@ -52,22 +52,31 @@ class OrganizationWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Organization
         fields = ["slug", "name", "description", "contact", "owner_id"]
+        update_only_fields = ("owner_id",)
 
-    def validate(self, attrs: dict) -> dict:
-        if self.instance is None and "owner_id" in attrs:
-            raise serializers.ValidationError(
-                {"owner_id": "The owner cannot be set when an organization is created"}
-            )
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
 
-        return super().validate(attrs)
+        if not self.partial:
+            for field in self.Meta.update_only_fields:
+                self.fields.pop(field)
 
     @transaction.atomic
     def update(self, instance: Organization, validated_data: dict) -> Organization:
         owner_id = validated_data.pop("owner_id", None)
+        update_fields = list(validated_data)
+
         if owner_id is not None and owner_id != instance.owner_id:
             self._transfer_ownership(instance, new_owner_id=owner_id)
+            update_fields.append("owner")
 
-        return super().update(instance, validated_data)
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+
+        if update_fields:
+            instance.save(update_fields=list(set(update_fields) | {"updated_date"}))
+
+        return instance
 
     def _transfer_ownership(self, instance: Organization, new_owner_id: int) -> None:
         current_owner_id = (
@@ -77,7 +86,7 @@ class OrganizationWriteSerializer(serializers.ModelSerializer):
         )
         if current_owner_id != instance.owner_id:
             raise serializers.ValidationError(
-                {"owner_id": "The organization owner has changed. Reload and try again"}
+                {"owner_id": "The organization owner has been changed. Please try again"}
             )
 
         new_owner_membership = Membership.objects.filter(
