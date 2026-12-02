@@ -6,7 +6,7 @@
 import React from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Pagination from 'antd/lib/pagination';
-import { MLModel, ModelProviders } from 'cvat-core-wrapper';
+import { MLModel } from 'cvat-core-wrapper';
 import dimensions from 'utils/dimensions';
 import BulkWrapper from 'components/bulk-wrapper';
 import { ModelsQuery, SelectedResourceType } from 'reducers';
@@ -26,7 +26,7 @@ export default function DeployedModelsListComponent(props: Readonly<Props>): JSX
     } = props;
     const { page, pageSize } = query;
 
-    const selectableModels = models.filter((model) => model.provider !== ModelProviders.CVAT);
+    const selectableModels = models.filter((model) => model.isSelectable);
     const modelIdToIndex = new Map<string | number, number>();
     selectableModels.forEach((model, index) => modelIdToIndex.set(model.id, index));
     const groupedModels = models.reduce<MLModel[][]>((groups, model, index) => {

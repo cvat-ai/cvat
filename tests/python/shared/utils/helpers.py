@@ -4,7 +4,7 @@
 
 import io
 import subprocess
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
@@ -51,11 +51,16 @@ def generate_image_files(
     return images
 
 
+def make_grey_image(index: int, size: tuple[int, int]) -> Image.Image:
+    return Image.new("RGB", size=size, color=(index, index, index))
+
+
 def generate_video_file(
     num_frames: int,
     *,
     size: tuple[int, int] = (100, 50),
     invalid_keyframes: bool = False,
+    make_image: Callable[[int, tuple[int, int]], Image.Image] = make_grey_image,
 ) -> BytesIO:
     f = BytesIO()
     f.name = "video.mkv"
@@ -77,7 +82,8 @@ def generate_video_file(
         stream.color_range = av.video.reformatter.ColorRange.JPEG
 
         for i in range(num_frames):
-            frame = av.VideoFrame.from_image(Image.new("RGB", size=size, color=(i, i, i)))
+            image = make_image(i, size)
+            frame = av.VideoFrame.from_image(image)
             for packet in stream.encode(frame):
                 if invalid_keyframes:
                     # Specify pts/dts values that result in 0 valid keyframes
