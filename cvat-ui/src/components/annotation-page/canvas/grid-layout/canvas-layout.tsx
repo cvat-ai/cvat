@@ -51,7 +51,7 @@ const componentShortcuts = {
     TOGGLE_FULL_VIEW: {
         name: 'Toggle full view',
         description: 'Expand the hovered view or restore the grid view',
-        sequences: ['shift+f'],
+        sequences: ['shift+v'],
         scope: ShortcutScope.ANNOTATION_PAGE,
     },
 };
