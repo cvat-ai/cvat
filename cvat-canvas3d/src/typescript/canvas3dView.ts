@@ -120,10 +120,8 @@ const BOTTOM_VIEWS = [
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
 
-function orthographicDragDelta(camera: THREE.Camera, from: THREE.Vector2, to: THREE.Vector2): THREE.Vector3 {
-    // Both positions can be unprojected at the same depth because orthographic rays are parallel.
-    const delta = new THREE.Vector3(to.x, to.y, 0).unproject(camera)
-        .sub(new THREE.Vector3(from.x, from.y, 0).unproject(camera));
+function orthographicDragDelta(camera: THREE.Camera, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
+    const delta = to.clone().sub(from);
     // Keep an axis-aligned view's hidden coordinate exact despite small camera rotations from lookAt.
     const axis = camera.getWorldDirection(new THREE.Vector3()).toArray()
         .findIndex((direction) => Math.abs(direction) > 1 - 1e-6);
@@ -401,11 +399,13 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (view === ViewType.PERSPECTIVE || !camera || !rect.width || !rect.height ||
             (position.length !== 3 && !isIssueCuboid(position)) || !position.every(Number.isFinite)) return null;
 
-        const toNDC = ([clientX, clientY]: [number, number]): THREE.Vector2 => new THREE.Vector2(
+        // Orthographic rays are parallel, so both pointers can be unprojected at the same depth.
+        const toWorld = ([clientX, clientY]: [number, number]): THREE.Vector3 => new THREE.Vector3(
             ((clientX - rect.left) / rect.width) * 2 - 1,
             1 - ((clientY - rect.top) / rect.height) * 2,
-        );
-        const delta = orthographicDragDelta(camera, toNDC(from), toNDC(to));
+            0,
+        ).unproject(camera);
+        const delta = orthographicDragDelta(camera, toWorld(from), toWorld(to));
         const moved = new THREE.Vector3(...position.slice(0, 3)).add(delta).toArray();
         return moved.every(Number.isFinite) ? [...moved, ...position.slice(3)] : null;
     }
@@ -418,7 +418,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private action: {
-        translation: { origin: THREE.Vector3; pointer: THREE.Vector2 } | null;
+        translation: { origin: THREE.Vector3; pointerOrigin: THREE.Vector3 } | null;
         resize: {
             status: boolean;
             previousPosition: null | THREE.Vector3;
@@ -2448,9 +2448,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private renderTranslateAction(view: ViewType, { camera, rayCaster }: RenderView): void {
-        const { origin, pointer } = this.action.translation;
+        const { origin, pointerOrigin } = this.action.translation;
         const cuboid = this.selectedCuboid.perspective;
-        const delta = orthographicDragDelta(camera, pointer, rayCaster.mouseVector);
+        const delta = orthographicDragDelta(camera, pointerOrigin, rayCaster.renderer.ray.origin);
         const position = cuboid.parent.worldToLocal(origin.clone().add(delta));
         if (position.equals(cuboid.position)) return;
 
@@ -2783,7 +2783,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (intersectsBox.length !== 0 && !data.pinned) {
             this.action.translation = {
                 origin: cuboid[view].getWorldPosition(new THREE.Vector3()),
-                pointer: viewType.rayCaster.mouseVector.clone(),
+                // Keep the grab point fixed when the camera zoom changes.
+                pointerOrigin: viewType.rayCaster.renderer.ray.origin.clone(),
             };
             this.action.detected = true;
             this.views.top.controls.enabled = false;
