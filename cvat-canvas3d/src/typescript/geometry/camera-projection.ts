@@ -138,6 +138,14 @@ function projectCameraPoint(
     return isFiniteVector(projectedPoint) ? projectedPoint : null;
 }
 
+/**
+ * Projects a LiDAR point onto a calibrated image plane.
+ *
+ * @param calibration - A 3x3 camera intrinsic matrix and a 3x4 LiDAR-to-camera extrinsic matrix.
+ * @param position - Exactly three finite LiDAR coordinates in `[x, y, z]` order.
+ * @returns Unclipped image pixel coordinates `[u, v]`, or `null` for invalid input, a point at or
+ * behind the projection's near plane, or a degenerate projection.
+ */
 export function projectPoint(calibration: CameraCalibration, position: number[]): ProjectedPoint | null {
     const { intrinsicMatrix, extrinsicMatrix } = calibration;
     if (position.length !== 3 || !isFiniteVector(position) ||
