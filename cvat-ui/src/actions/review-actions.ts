@@ -4,8 +4,9 @@
 // SPDX-License-Identifier: MIT
 
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
+import type { PerspectiveView } from 'cvat-canvas3d-wrapper';
 import {
-    getCore, Issue, IssueView, DimensionType, User,
+    getCore, Issue, IssueViewFormat, DimensionType, User,
 } from 'cvat-core-wrapper';
 import { NewIssueSource, ReviewState } from 'reducers';
 import { ensureError } from 'utils/error-handling';
@@ -44,13 +45,13 @@ export enum ReviewActionTypes {
 export const reviewActions = {
     startIssue: (
         position: number[], source = NewIssueSource.ISSUE_TOOL,
-        view: IssueView | null = null,
+        view: PerspectiveView | null = null,
         dimension = DimensionType.DIMENSION_2D,
     ) => (
         createAction(ReviewActionTypes.START_ISSUE, {
             position: dimension === DimensionType.DIMENSION_3D ? [...position] : cvat.classes.Issue.hull(position),
             source,
-            metadata: view ? { view } : null,
+            metadata: view ? { view: { format: IssueViewFormat.PERSPECTIVE_3D_V1, ...view } } : null,
         })
     ),
     selectIssue: (issueId: number | null) => createAction(ReviewActionTypes.SELECT_ISSUE, { issueId }),

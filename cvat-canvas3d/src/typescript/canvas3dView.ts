@@ -6,8 +6,6 @@
 import * as THREE from 'three';
 import { PCDLoader } from 'three/examples/jsm/loaders/PCDLoader';
 import CameraControls from 'camera-controls';
-import { IssueViewFormat } from 'cvat-core/src/enums';
-import type { IssueView } from 'cvat-core/src/issue';
 import { Canvas3dController } from './canvas3dController';
 import { Listener, Master } from './master';
 import consts from './consts';
@@ -41,9 +39,16 @@ export interface Canvas3dView {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    getReviewView(): IssueView | null;
-    restoreReviewView(view: IssueView): void;
+    getView(): PerspectiveView | null;
+    restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
+}
+
+export interface PerspectiveView {
+    position: [number, number, number];
+    target: [number, number, number];
+    up: [number, number, number];
+    zoom: number;
 }
 
 export interface PickResult {
@@ -351,7 +356,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         });
     }
 
-    public getReviewView(): IssueView | null {
+    public getView(): PerspectiveView | null {
         const { camera, controls } = this.views.perspective;
         if (!camera || !controls || controls.distance <= 0) return null;
         // Capture the rendered view, including any in-progress camera movement.
@@ -360,7 +365,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             camera.getWorldDirection(new THREE.Vector3()), controls.distance,
         );
         return {
-            format: IssueViewFormat.PERSPECTIVE_3D_V1,
             position: camera.position.toArray(),
             target: target.toArray(),
             up: camera.up.toArray(),
@@ -368,9 +372,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         };
     }
 
-    public restoreReviewView(view: IssueView): void {
+    public restoreView(view: PerspectiveView): void {
         const { camera, controls } = this.views.perspective;
-        if (!camera || !controls || view?.format !== IssueViewFormat.PERSPECTIVE_3D_V1 ||
+        if (!camera || !controls || !view ||
             ![view.position, view.target, view.up].every((vector) => (
                 Array.isArray(vector) && vector.length === 3 && vector.every(Number.isFinite)
             )) || !Number.isFinite(view.zoom) || view.zoom <= 0 ||

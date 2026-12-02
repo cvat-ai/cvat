@@ -282,7 +282,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         dispatch(reviewActions.startIssue(
             position,
             NewIssueSource.ISSUE_TOOL,
-            canvas.getReviewView(),
+            canvas.getView(),
             DimensionType.DIMENSION_3D,
         ));
     }, [canvas, dispatch]);

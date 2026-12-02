@@ -106,7 +106,7 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
             innerDispatch(reviewActions.startIssue(
                 position,
                 source,
-                is3D ? instance.getReviewView() : null,
+                is3D ? instance.getView() : null,
                 dimension,
             ));
             if (message !== undefined) innerDispatch(finishIssueAsync(message));

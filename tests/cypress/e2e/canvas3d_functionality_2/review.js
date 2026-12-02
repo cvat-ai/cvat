@@ -546,6 +546,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             position = response.body.position;
             expect(position).to.have.length(3);
             expect(response.body.frame).to.equal(0);
+            expect(response.body.metadata.view.format).to.equal('3d-perspective-v1');
         });
         cy.get('.cvat-canvas3d-perspective canvas').should(($canvas) => {
             const cloud = $canvas[0].scene.children.find((child) => child.isPoints);

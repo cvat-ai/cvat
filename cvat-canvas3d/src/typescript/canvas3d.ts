@@ -3,7 +3,6 @@
 //
 // SPDX-License-Identifier: MIT
 
-import type { IssueView } from 'cvat-core/src/issue';
 import { Canvas3dController, Canvas3dControllerImpl } from './canvas3dController';
 import {
     Canvas3dModel,
@@ -19,7 +18,7 @@ import {
     MergeData,
 } from './canvas3dModel';
 import {
-    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult,
+    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView,
 } from './canvas3dView';
 import {
     cameraRayFromImagePoint, projectCuboid, projectPoint,
@@ -54,8 +53,8 @@ interface Canvas3d {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    getReviewView(): IssueView | null;
-    restoreReviewView(view: IssueView): void;
+    getView(): PerspectiveView | null;
+    restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
     group(groupData: GroupData): void;
     merge(mergeData: MergeData): void;
@@ -173,12 +172,12 @@ class Canvas3dImpl implements Canvas3d {
         this.view.focusPosition(position);
     }
 
-    public getReviewView(): IssueView | null {
-        return this.view.getReviewView();
+    public getView(): PerspectiveView | null {
+        return this.view.getView();
     }
 
-    public restoreReviewView(view: IssueView): void {
-        this.view.restoreReviewView(view);
+    public restoreView(view: PerspectiveView): void {
+        this.view.restoreView(view);
     }
 
     public movePosition(
@@ -207,7 +206,7 @@ export {
 };
 
 export type {
-    ViewsDOM, CameraCalibration, CameraRayData,
+    ViewsDOM, CameraCalibration, CameraRayData, PerspectiveView,
 };
 
 export { isIssueCuboid, isIssuePoint } from './issueCuboid';

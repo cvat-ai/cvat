@@ -31,7 +31,7 @@ export default function RestoreReviewViewButton({ view }: {
             disabled={!ready || activeControl !== ActiveControl.CURSOR || navigationBlocked}
             onClick={(event) => {
                 event.stopPropagation();
-                canvas.restoreReviewView(view);
+                canvas.restoreView(view);
             }}
         >
             Restore review view
