@@ -23,7 +23,8 @@ import {
     hasUnsavedFrameChanges,
     clear as clearFrames,
     findFrame,
-    getContextImage,
+    getContextImageByName,
+    getContextImageNames,
     patchMeta,
     resolvePreviewResponse,
 } from './frames';
@@ -302,12 +303,22 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         },
     });
 
-    Object.defineProperty(Job.prototype.frames.contextImage, 'implementation', {
-        value: function contextImageImplementation(
+    Object.defineProperty(Job.prototype.frames.contextImageByName, 'implementation', {
+        value: function contextImageByNameImplementation(
             this: JobClass,
-            frameId: Parameters<typeof JobClass.prototype.frames.contextImage>[0],
-        ): ReturnType<typeof JobClass.prototype.frames.contextImage> {
-            return getContextImage(this.id, frameId, (frame) => this.frames.contextImageData(frame));
+            frameId: Parameters<typeof JobClass.prototype.frames.contextImageByName>[0],
+            name: Parameters<typeof JobClass.prototype.frames.contextImageByName>[1],
+        ): ReturnType<typeof JobClass.prototype.frames.contextImageByName> {
+            return getContextImageByName(this.id, frameId, name, (frame) => this.frames.contextImageData(frame));
+        },
+    });
+
+    Object.defineProperty(Job.prototype.frames.contextImageNames, 'implementation', {
+        value: function contextImageNamesImplementation(
+            this: JobClass,
+            frameId: number,
+        ): Promise<string[]> {
+            return getContextImageNames(this.id, frameId, (frame) => this.frames.contextImageData(frame));
         },
     });
 
@@ -1184,10 +1195,18 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
         },
     });
 
-    Object.defineProperty(Task.prototype.frames.contextImage, 'implementation', {
-        value: function contextImageImplementation(
+    Object.defineProperty(Task.prototype.frames.contextImageByName, 'implementation', {
+        value: function contextImageByNameImplementation(
             this: TaskClass,
-        ): ReturnType<typeof TaskClass.prototype.frames.contextImage> {
+        ): ReturnType<typeof TaskClass.prototype.frames.contextImageByName> {
+            throw new Error('Not implemented for Task');
+        },
+    });
+
+    Object.defineProperty(Task.prototype.frames.contextImageNames, 'implementation', {
+        value: function contextImageNamesImplementation(
+            this: TaskClass,
+        ): Promise<string[]> {
             throw new Error('Not implemented for Task');
         },
     });

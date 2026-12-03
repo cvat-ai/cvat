@@ -2,38 +2,68 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
 import Text from 'antd/lib/typography/Text';
+import Spin from 'antd/lib/spin';
 import { CloseOutlined } from '@ant-design/icons';
 
 interface Props {
-    images: Record<string, ImageBitmap>;
+    names: string[];
+    getImage: (name: string) => Promise<ImageBitmap>;
     offset: number;
     onChangeOffset: (offset: number) => void;
     onClose: () => void;
 }
 
 function CanvasWithRef({
-    image, isActive, onClick, name,
-}: { image: ImageBitmap, name: string, isActive: boolean, onClick: () => void }): JSX.Element {
+    getImage, isActive, onClick, name,
+}: {
+    getImage: (name: string) => Promise<ImageBitmap>;
+    name: string;
+    isActive: boolean;
+    onClick: () => void;
+}): JSX.Element {
     const ref = useRef<HTMLCanvasElement>(null);
+    const [failed, setFailed] = useState(false);
+    const [loading, setLoading] = useState(true);
 
-    useEffect((): void => {
+    useEffect(() => {
+        let unmounted = false;
+        setLoading(true);
+        setFailed(false);
         if (ref.current) {
-            const context = ref.current.getContext('2d');
-            if (context) {
-                ref.current.width = image.width;
-                ref.current.height = image.height;
-                context.drawImage(image, 0, 0);
-            }
+            ref.current.getContext('2d')?.clearRect(0, 0, ref.current.width, ref.current.height);
         }
-    }, [image, ref]);
+        getImage(name).then((image) => {
+            if (!unmounted && ref.current) {
+                const context = ref.current.getContext('2d');
+                if (context) {
+                    ref.current.width = image.width;
+                    ref.current.height = image.height;
+                    context.drawImage(image, 0, 0);
+                }
+            }
+        }).catch(() => {
+            if (!unmounted) {
+                setFailed(true);
+            }
+        }).finally(() => {
+            if (!unmounted) {
+                setLoading(false);
+            }
+        });
+        return () => {
+            unmounted = true;
+        };
+    }, [getImage, name]);
 
     return (
         <div className={(isActive ? ['cvat-context-image-gallery-item cvat-context-image-gallery-item-current'] : ['cvat-context-image-gallery-item']).join(' ')}>
             <Text strong className='cvat-context-image-gallery-item-name'>{name}</Text>
+            {loading && <Spin size='small' />}
+            {failed && <Text>No data</Text>}
             <canvas
                 ref={ref}
                 onClick={onClick}
@@ -44,10 +74,8 @@ function CanvasWithRef({
 
 function ContextImageSelector(props: Props): React.ReactPortal {
     const {
-        images, offset, onChangeOffset, onClose,
+        names, getImage, offset, onChangeOffset, onClose,
     } = props;
-
-    const keys = Object.keys(images).sort();
 
     return ReactDOM.createPortal((
         <div className='cvat-context-image-overlay'>
@@ -59,16 +87,16 @@ function ContextImageSelector(props: Props): React.ReactPortal {
                     <CloseOutlined className='cvat-context-image-close-button' onClick={onClose} />
                 </div>
                 <div className='cvat-context-image-gallery-items'>
-                    { keys.map((key, i: number) => (
+                    { names.map((key, i: number) => (
                         <CanvasWithRef
                             name={key}
-                            image={images[key]}
+                            getImage={getImage}
                             isActive={offset === i}
                             onClick={() => {
                                 onChangeOffset(i);
                                 onClose();
                             }}
-                            key={i}
+                            key={key}
                         />
                     ))}
                 </div>
@@ -78,7 +106,7 @@ function ContextImageSelector(props: Props): React.ReactPortal {
 }
 
 ContextImageSelector.PropType = {
-    images: PropTypes.arrayOf(PropTypes.string),
+    names: PropTypes.arrayOf(PropTypes.string),
     offset: PropTypes.number,
     onChangeOffset: PropTypes.func,
     onClose: PropTypes.func,

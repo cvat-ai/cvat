@@ -339,10 +339,19 @@ function buildDuplicatedAPI(prototype): void {
                     );
                     return result;
                 },
-                async contextImage(frameId) {
+                async contextImageByName(frameId, name) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
-                        prototype.frames.contextImage,
+                        prototype.frames.contextImageByName,
+                        frameId,
+                        name,
+                    );
+                    return result;
+                },
+                async contextImageNames(frameId) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.frames.contextImageNames,
                         frameId,
                     );
                     return result;
@@ -535,7 +544,8 @@ export class Session {
         cachedChunks: () => Promise<number[]>;
         frameNumbers: () => Promise<number[]>;
         preview: () => Promise<string>;
-        contextImage: (frame: number) => Promise<Record<string, ImageBitmap>>;
+        contextImageByName: (frame: number, name: string) => Promise<ImageBitmap>;
+        contextImageNames: (frame: number) => Promise<string[]>;
         contextImageData: (frame: number) => Promise<ArrayBuffer>;
         search: (
             filters: {
@@ -612,7 +622,8 @@ export class Session {
             frameNumbers: Object.getPrototypeOf(this).frames.frameNumbers.bind(this),
             preview: Object.getPrototypeOf(this).frames.preview.bind(this),
             search: Object.getPrototypeOf(this).frames.search.bind(this),
-            contextImage: Object.getPrototypeOf(this).frames.contextImage.bind(this),
+            contextImageByName: Object.getPrototypeOf(this).frames.contextImageByName.bind(this),
+            contextImageNames: Object.getPrototypeOf(this).frames.contextImageNames.bind(this),
             contextImageData: Object.getPrototypeOf(this).frames.contextImageData.bind(this),
             chunk: Object.getPrototypeOf(this).frames.chunk.bind(this),
             hasUnsavedChanges: Object.getPrototypeOf(this).frames.hasUnsavedChanges.bind(this),

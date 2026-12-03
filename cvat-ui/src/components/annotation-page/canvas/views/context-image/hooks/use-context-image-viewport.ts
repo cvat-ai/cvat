@@ -138,6 +138,8 @@ export default function useContextImageViewport({
     const previousImageSizeRef = useRef<Size | undefined>(undefined);
     const previousViewportSizeRef = useRef<Size | null>(null);
     const zoomReferenceViewportSizeRef = useRef<Size | null>(null);
+    const viewportWidth = viewportSize?.width;
+    const viewportHeight = viewportSize?.height;
 
     // Updates viewport size when the viewport element is resized
     useLayoutEffect(() => {
@@ -174,14 +176,16 @@ export default function useContextImageViewport({
         const imageChanged = previousImageSizeRef.current !== imageSize;
         const previousViewportSize = previousViewportSizeRef.current;
         const zoomReferenceViewportSize = zoomReferenceViewportSizeRef.current;
+        const currentViewportSize = viewportWidth === undefined || viewportHeight === undefined ?
+            null : { width: viewportWidth, height: viewportHeight };
 
         previousImageSizeRef.current = imageSize;
-        previousViewportSizeRef.current = viewportSize;
+        previousViewportSizeRef.current = currentViewportSize;
         if (imageChanged) {
             isFittedRef.current = true;
         }
 
-        if (!imageSize || !viewportSize?.width || !viewportSize.height) {
+        if (!imageSize || !currentViewportSize?.width || !currentViewportSize.height) {
             isFittedRef.current = true;
             zoomReferenceViewportSizeRef.current = null;
             setViewport(null);
@@ -190,27 +194,27 @@ export default function useContextImageViewport({
 
         // Calculate if we want to adjust zoom based on this change in viewport size.
         const resizeZoomFactor = !isFittedRef.current && zoomReferenceViewportSize ?
-            getResizeZoomFactor(viewportSize, zoomReferenceViewportSize) : 1;
+            getResizeZoomFactor(currentViewportSize, zoomReferenceViewportSize) : 1;
         if (isFittedRef.current || resizeZoomFactor !== 1) {
-            zoomReferenceViewportSizeRef.current = viewportSize;
+            zoomReferenceViewportSizeRef.current = currentViewportSize;
         }
 
         setViewport((currentViewport) => {
             if (!currentViewport || isFittedRef.current) {
-                return getFittedViewport(imageSize, viewportSize.width, viewportSize.height);
+                return getFittedViewport(imageSize, currentViewportSize.width, currentViewportSize.height);
             }
 
             const adjustedViewport = previousViewportSize ? resizeViewport(
                 currentViewport,
                 imageSize,
                 previousViewportSize,
-                viewportSize,
+                currentViewportSize,
                 resizeZoomFactor,
-            ) : clampViewport(currentViewport, imageSize, viewportSize);
+            ) : clampViewport(currentViewport, imageSize, currentViewportSize);
 
             return areViewportsEqual(currentViewport, adjustedViewport) ? currentViewport : adjustedViewport;
         });
-    }, [imageSize, viewportSize]);
+    }, [imageSize, viewportWidth, viewportHeight]);
 
     const finishMoving = useCallback((pointerID: number): void => {
         const move = moveRef.current;
