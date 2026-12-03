@@ -9763,10 +9763,10 @@ components:
           items:
             type: number
             format: double
-          description: For 2D issues, use a flat list of image pixel coordinates [x1,
-            y1, x2, y2, ...]. For 3D issues, use [x, y, z] for a point or the 16-value
-            CVAT cuboid format. The first nine cuboid values define its center, Euler
-            rotation, and dimensions.
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
         metadata:
           allOf:
           - $ref: '#/components/schemas/IssueMetadataRequest'
@@ -11281,10 +11281,10 @@ components:
           items:
             type: number
             format: double
-          description: For 2D issues, use a flat list of image pixel coordinates [x1,
-            y1, x2, y2, ...]. For 3D issues, use [x, y, z] for a point or the 16-value
-            CVAT cuboid format. The first nine cuboid values define its center, Euler
-            rotation, and dimensions.
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
         assignee:
           type: integer
           nullable: true

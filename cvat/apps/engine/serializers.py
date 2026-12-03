@@ -4704,7 +4704,8 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         child=serializers.FloatField(),
         allow_empty=False,
         help_text=(
-            "For 2D issues, use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. "
+            "For a 2D point, use [x, y] in image pixels. For a 2D region, use a flat list of "
+            "image pixel coordinates [x1, y1, x2, y2, ...]. "
             f"For 3D issues, use [x, y, z] for a point or the {CUBOID_POINTS_LENGTH}-value CVAT "
             "cuboid format. The first nine cuboid values define its center, Euler rotation, "
             "and dimensions."
