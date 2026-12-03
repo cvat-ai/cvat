@@ -74,7 +74,7 @@ export interface CommonUpdateFlags {
 
 export interface UpdateFlags extends CommonUpdateFlags {
     description?: boolean;
-    points?: boolean;
+    points?: boolean | { maskEdit: true };
     rotation?: boolean;
     outside?: boolean;
     occluded?: boolean;

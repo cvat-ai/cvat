@@ -1036,12 +1036,17 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         onUpdateEditedObject(event.detail.state);
     };
 
-    private onCanvasEditDone = (event: any): void => {
+    private onCanvasEditDone = (
+        event: CustomEvent<{ state: ObjectState; points: number[]; rotation: ObjectState['rotation'] }>,
+    ): void => {
         const {
             activeControl, onUpdateAnnotations, onUpdateAnnotationsBatch, updateActiveControl, onUpdateEditedObject,
         } = this.props;
         const { state, points, rotation } = event.detail;
         state.points = points;
+        if (state.shapeType === ShapeType.MASK && activeControl === ActiveControl.EDIT) {
+            state.updateFlags.points = { maskEdit: true };
+        }
         const rotationChanged = state.rotation !== rotation;
         if (rotationChanged) {
             state.rotation = rotation;

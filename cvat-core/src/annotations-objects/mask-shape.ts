@@ -14,7 +14,7 @@ import { Shape } from './shape';
 import { computeNewSource } from './utils';
 import type { AnnotationInjection } from './types';
 
-type ValidatedMaskPoints = number[] & { initialPoints: number[] };
+type ValidatedMaskPoints = number[] & { isTranslation: boolean };
 
 export class MaskShape extends Shape {
     public left: number;
@@ -36,19 +36,28 @@ export class MaskShape extends Shape {
 
     protected validateStateBeforeSave(data: ObjectState, updated: ObjectState['updateFlags'], frame?: number): number[] {
         super.validateStateBeforeSave(data, updated, frame);
-        let maskPoints: number[] = [];
-        if (updated.points) {
-            const { width, height } = this.framesInfo[frame];
-            maskPoints = cropMask(data.points, width, height);
-            if (maskPoints.length < 6) {
-                // empty RLE after cropping (e.g. mask moved is outside of the frame) is invalid result
-                maskPoints = [];
-            }
+        if (!updated.points) {
+            return [];
         }
 
-        // keep original points to distinguish between redraw and drag feature
-        // they use similar update path, but the second should not apply removing underlying pixels
-        return Object.assign(maskPoints, { initialPoints: data.points });
+        const { width, height } = this.framesInfo[frame];
+        const initialPoints = data.points;
+        const maskPoints = cropMask(initialPoints, width, height);
+        if (maskPoints.length < 6) {
+            // Reject moves that leave no visible pixels after cropping.
+            return [];
+        }
+
+        const [initialLeft, initialTop, initialRight, initialBottom] = initialPoints.slice(-4);
+        const initialRLE = initialPoints.slice(0, -4);
+        // Brush edits can keep the same RLE as the original mask.
+        const isTranslation = updated.points === true &&
+            initialRight - initialLeft === this.right - this.left &&
+            initialBottom - initialTop === this.bottom - this.top &&
+            initialRLE.length === this.points.length &&
+            initialRLE.every((value, index) => value === this.points[index]);
+
+        return Object.assign(maskPoints, { isTranslation });
     }
 
     public removeUnderlyingPixels(frame: number):
@@ -160,16 +169,8 @@ export class MaskShape extends Shape {
 
     protected savePoints(maskPoints: number[], frame: number): void {
         const validatedMaskPoints = maskPoints as ValidatedMaskPoints;
-        const { initialPoints } = validatedMaskPoints;
-        delete validatedMaskPoints.initialPoints;
-
-        const [initialLeft, initialTop, initialRight, initialBottom] = initialPoints.slice(-4);
-        const initialRLE = initialPoints.slice(0, -4);
-        const isTranslation =
-            initialRight - initialLeft === this.right - this.left &&
-            initialBottom - initialTop === this.bottom - this.top &&
-            initialRLE.length === this.points.length &&
-            initialRLE.every((value, index) => value === this.points[index]);
+        const { isTranslation } = validatedMaskPoints;
+        delete validatedMaskPoints.isTranslation;
 
         const undoPoints = this.points;
         const undoLeft = this.left;
