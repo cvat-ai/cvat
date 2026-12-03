@@ -135,6 +135,13 @@ export default class QualityReport {
         return this.#assignee;
     }
 
+    get conflictTypes(): string[] {
+        return Object.entries(this.#summary.conflicts_by_type ?? {})
+            .filter(([, count]) => count > 0)
+            .map(([type]) => type)
+            .sort();
+    }
+
     get summary(): QualitySummary {
         return {
             totalFrames: this.#summary.total_frames,

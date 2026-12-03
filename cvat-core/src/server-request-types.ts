@@ -67,6 +67,7 @@ export type ConsensusSettingsFilter = Camelized<APIConsensusSettingsFilter>;
 
 export interface APIQualityConflictsFilter extends APICommonFilterParams {
     report_id?: number;
+    requirement_id?: number;
     job_id?: number;
     frame?: number;
     type?: string;

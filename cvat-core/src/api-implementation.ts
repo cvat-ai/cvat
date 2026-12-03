@@ -473,18 +473,25 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
         );
         return reports;
     });
-    implementationMixin(cvat.analytics.quality.conflicts, async (filter: QualityConflictsFilter) => {
+    implementationMixin(cvat.analytics.quality.conflicts, async (filter: QualityConflictsFilter, aggregate = true) => {
         checkFilter(filter, {
+            page: isInteger,
+            pageSize: isInteger,
             reportID: isInteger,
+            requirementID: isInteger,
             jobID: isInteger,
             frame: isInteger,
             type: isString,
+            sort: isString,
         });
 
         const params = fieldsToSnakeCase(filter);
 
-        const conflictsData = await serverProxy.analytics.quality.conflicts(params);
+        const conflictsData = await serverProxy.analytics.quality.conflicts(params, aggregate);
         const conflicts = conflictsData.map((conflict) => new QualityConflict({ ...conflict }));
+        // Keep individual conflicts when paginating so rows and totals match the server.
+        if (!aggregate) return Object.assign(conflicts, { count: conflictsData.count });
+
         const frames = Array.from(new Set(conflicts.map((conflict) => conflict.frame)))
             .sort((a, b) => a - b);
 
@@ -560,7 +567,7 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
             }
         }
 
-        return mergedConflicts;
+        return Object.assign(mergedConflicts, { count: mergedConflicts.length });
     });
     implementationMixin(
         cvat.analytics.quality.settings.get, async (

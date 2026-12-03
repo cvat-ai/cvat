@@ -132,6 +132,8 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 interface StateToProps {
+    canvasReady: boolean;
+    initialObject: CombinedState['annotation']['job']['queryParameters']['initialObject'];
     opacity: number;
     selectedOpacity: number;
     outlined: boolean;
@@ -178,12 +180,13 @@ function mapStateToProps(state: CombinedState): StateToProps {
     const {
         annotation: {
             canvas: {
+                ready: canvasReady,
                 instance: canvasInstance,
                 contextMenu: { visible: contextMenuVisibility },
                 cameraRays,
             },
             drawing: { activeLabelID, activeObjectType },
-            job: { instance: jobInstance },
+            job: { instance: jobInstance, queryParameters: { initialObject } },
             player: {
                 frame: { data: frameData, number: frame, fetching: frameFetching },
             },
@@ -208,6 +211,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
     } = state;
 
     return {
+        canvasReady,
+        initialObject,
         canvasInstance: canvasInstance as Canvas3d,
         jobInstance: jobInstance as Job,
         frameData,
@@ -617,8 +622,11 @@ export const FrontViewComponent = React.memo(
 
 const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     const animateId = useRef(0);
+    const focusedCanvas = useRef<Canvas3d | null>(null);
 
     const {
+        canvasReady,
+        initialObject,
         opacity,
         outlined,
         outlineColor,
@@ -807,6 +815,21 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     useEffect(() => {
         canvasInstance.activate(activatedStateID);
     }, [activatedStateID]);
+
+    useEffect(() => {
+        if (!canvasReady || !initialObject || focusedCanvas.current === canvasInstance) return;
+
+        const target = annotations.find((state) => (
+            state.serverID === initialObject.serverID && state.objectType === initialObject.type && !state.outside
+        ));
+        if (typeof target?.clientID !== 'number') return;
+
+        focusedCanvas.current = canvasInstance;
+        onActivateObject(target.clientID);
+        canvasInstance.activate(target.clientID);
+        canvasInstance.focus(target.clientID);
+        scrollAndExpandState(target, props.onExpandObject);
+    }, [canvasReady, initialObject, canvasInstance, annotations, onActivateObject, props.onExpandObject]);
 
     useEffect(() => {
         let listener: EventListener | null = null;

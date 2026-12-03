@@ -1387,6 +1387,7 @@ export function getJobAsync({
     initialFilters: object[];
     queryParameters: {
         initialOpenGuide: boolean;
+        initialObject?: { serverID: number; type: ObjectType } | null;
         initialWorkspace: Workspace | null;
         defaultLabel: string | null;
         defaultPointsCount: number | null;
@@ -1463,7 +1464,8 @@ export function getJobAsync({
             }
 
             let conflicts: QualityConflict[] = [];
-            if (gtJob) {
+            // 3D conflicts are inspected in the quality control table, without loading the full report here.
+            if (gtJob && job.dimension !== DimensionType.DIMENSION_3D) {
                 const [report] = await cvat.analytics.quality.reports({ jobID: job.id, target: 'job' });
                 if (report) {
                     conflicts = await cvat.analytics.quality.conflicts({ reportID: report.id });

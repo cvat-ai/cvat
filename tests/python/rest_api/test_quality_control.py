@@ -1227,6 +1227,8 @@ class TestListQualityConflicts(_PermissionTestBase):
             assert response.status_code == HTTPStatus.CREATED
             if filter_expression is None:
                 requirements.append(response.json())
+            else:
+                filtered_out_requirement_id = response.json()["id"]
 
         task_report = create_quality_report(user=admin_user, task_id=task["id"])
         conflicts = self._test_list_conflicts_200(admin_user, task_report["id"], page_size=1)
@@ -1237,6 +1239,15 @@ class TestListQualityConflicts(_PermissionTestBase):
         for conflict in conflicts:
             assert len(conflict["requirements"]) == len(expected_requirements)
             assert conflict["requirements"] == sorted(expected_requirements, key=lambda r: r["id"])
+
+        response = get_method(
+            admin_user,
+            "quality/conflicts",
+            report_id=task_report["id"],
+            requirement_id=filtered_out_requirement_id,
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert response.json()["count"] == 0
 
         with make_api_client(admin_user) as api_client:
             _, response = api_client.quality_api.retrieve_report_data(task_report["id"])
@@ -1268,6 +1279,26 @@ class TestListQualityConflicts(_PermissionTestBase):
         self._test_list_conflicts_200(
             admin_user, task_report["id"], expected_data=conflicts, page_size=1
         )
+
+        first = min(conflicts, key=lambda conflict: conflict["id"])
+        matching = [
+            conflict
+            for conflict in conflicts
+            if conflict["frame"] == first["frame"] and conflict["type"] == first["type"]
+        ]
+        response = get_method(
+            admin_user,
+            "quality/conflicts",
+            report_id=task_report["id"],
+            requirement_id=child_requirement["id"],
+            frame=first["frame"],
+            type=first["type"],
+            page_size=1,
+            sort="id",
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert response.json()["count"] == len(matching)
+        assert response.json()["results"] == [first]
 
     def test_legacy_report_conflicts_have_no_requirements(self, admin_user, quality_conflicts):
         report_id = next(iter(quality_conflicts))["report_id"]
@@ -1408,6 +1439,12 @@ class TestSimpleQualityConflictsFilters(CollectionSimpleFilterTestBase):
     )
     def test_can_use_simple_filter_for_object_list(self, field):
         return super()._test_can_use_simple_filter_for_object_list(field)
+
+    @pytest.mark.parametrize("requirement_id", [0, "invalid"])
+    def test_cannot_filter_conflicts_by_invalid_requirement_id(self, requirement_id):
+        response = get_method(self.user, "quality/conflicts", requirement_id=requirement_id)
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "requirement_id" in response.json()
 
     @pytest.mark.parametrize("filter_name", ["project_id", "task_id", "job_id"])
     def test_cannot_use_object_id_filters_without_permissions(
