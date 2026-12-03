@@ -4589,7 +4589,7 @@ ISSUE_VIEW_FORMAT_3D = "3d-perspective-v1"
 ISSUE_VIEW_FORMAT_2D = "2d-image-v1"
 
 
-class IssuePerspectiveViewSerializer(serializers.Serializer):
+class Issue3DViewSerializer(serializers.Serializer):
     """Perspective camera state saved when a 3D issue is created."""
 
     format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_3D, "3D Perspective v1")])
@@ -4613,7 +4613,7 @@ class IssuePerspectiveViewSerializer(serializers.Serializer):
         return attrs
 
 
-class IssueImageViewSerializer(serializers.Serializer):
+class Issue2DViewSerializer(serializers.Serializer):
     """Image viewport state saved when a 2D issue is created."""
 
     format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_2D, "2D image v1")])
@@ -4637,8 +4637,8 @@ class IssueImageViewSerializer(serializers.Serializer):
 
 
 _ISSUE_VIEW_FORMATS = {
-    ISSUE_VIEW_FORMAT_3D: (models.DimensionType.DIM_3D, IssuePerspectiveViewSerializer),
-    ISSUE_VIEW_FORMAT_2D: (models.DimensionType.DIM_2D, IssueImageViewSerializer),
+    ISSUE_VIEW_FORMAT_3D: (models.DimensionType.DIM_3D, Issue3DViewSerializer),
+    ISSUE_VIEW_FORMAT_2D: (models.DimensionType.DIM_2D, Issue2DViewSerializer),
 }
 
 

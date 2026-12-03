@@ -9521,12 +9521,12 @@ components:
       required:
       - email
       - role
-    IssueImageView:
+    Issue2DView:
       type: object
       description: Image viewport state saved when a 2D issue is created.
       properties:
         format:
-          $ref: '#/components/schemas/IssueImageViewFormatEnum'
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
         center:
           type: array
           items:
@@ -9554,17 +9554,17 @@ components:
       - format
       - rotation
       - scale
-    IssueImageViewFormatEnum:
+    Issue2DViewFormatEnum:
       enum:
       - 2d-image-v1
       type: string
       description: '* `2d-image-v1` - 2D image v1'
-    IssueImageViewRequest:
+    Issue2DViewRequest:
       type: object
       description: Image viewport state saved when a 2D issue is created.
       properties:
         format:
-          $ref: '#/components/schemas/IssueImageViewFormatEnum'
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
         center:
           type: array
           items:
@@ -9592,6 +9592,83 @@ components:
       - format
       - rotation
       - scale
+    Issue3DView:
+      type: object
+      description: Perspective camera state saved when a 3D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    Issue3DViewFormatEnum:
+      enum:
+      - 3d-perspective-v1
+      type: string
+      description: '* `3d-perspective-v1` - 3D Perspective v1'
+    Issue3DViewRequest:
+      type: object
+      description: Perspective camera state saved when a 3D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
     IssueMetadata:
       type: object
       properties:
@@ -9608,83 +9685,6 @@ components:
           additionalProperties:
             $ref: '#/components/schemas/IssueViewRequest'
           description: Saved camera or viewport states keyed by view ID.
-    IssuePerspectiveView:
-      type: object
-      description: Perspective camera state saved when a 3D issue is created.
-      properties:
-        format:
-          $ref: '#/components/schemas/IssuePerspectiveViewFormatEnum'
-        position:
-          type: array
-          items:
-            type: number
-            format: double
-          maxItems: 3
-          minItems: 3
-        target:
-          type: array
-          items:
-            type: number
-            format: double
-          maxItems: 3
-          minItems: 3
-        up:
-          type: array
-          items:
-            type: number
-            format: double
-          maxItems: 3
-          minItems: 3
-        zoom:
-          type: number
-          format: double
-      required:
-      - format
-      - position
-      - target
-      - up
-      - zoom
-    IssuePerspectiveViewFormatEnum:
-      enum:
-      - 3d-perspective-v1
-      type: string
-      description: '* `3d-perspective-v1` - 3D Perspective v1'
-    IssuePerspectiveViewRequest:
-      type: object
-      description: Perspective camera state saved when a 3D issue is created.
-      properties:
-        format:
-          $ref: '#/components/schemas/IssuePerspectiveViewFormatEnum'
-        position:
-          type: array
-          items:
-            type: number
-            format: double
-          maxItems: 3
-          minItems: 3
-        target:
-          type: array
-          items:
-            type: number
-            format: double
-          maxItems: 3
-          minItems: 3
-        up:
-          type: array
-          items:
-            type: number
-            format: double
-          maxItems: 3
-          minItems: 3
-        zoom:
-          type: number
-          format: double
-      required:
-      - format
-      - position
-      - target
-      - up
-      - zoom
     IssueRead:
       type: object
       properties:
@@ -9735,22 +9735,22 @@ components:
       - position
     IssueView:
       oneOf:
-      - $ref: '#/components/schemas/IssuePerspectiveView'
-      - $ref: '#/components/schemas/IssueImageView'
+      - $ref: '#/components/schemas/Issue3DView'
+      - $ref: '#/components/schemas/Issue2DView'
       discriminator:
         propertyName: format
         mapping:
-          3d-perspective-v1: '#/components/schemas/IssuePerspectiveView'
-          2d-image-v1: '#/components/schemas/IssueImageView'
+          3d-perspective-v1: '#/components/schemas/Issue3DView'
+          2d-image-v1: '#/components/schemas/Issue2DView'
     IssueViewRequest:
       oneOf:
-      - $ref: '#/components/schemas/IssuePerspectiveViewRequest'
-      - $ref: '#/components/schemas/IssueImageViewRequest'
+      - $ref: '#/components/schemas/Issue3DViewRequest'
+      - $ref: '#/components/schemas/Issue2DViewRequest'
       discriminator:
         propertyName: format
         mapping:
-          3d-perspective-v1: '#/components/schemas/IssuePerspectiveViewRequest'
-          2d-image-v1: '#/components/schemas/IssueImageViewRequest'
+          3d-perspective-v1: '#/components/schemas/Issue3DViewRequest'
+          2d-image-v1: '#/components/schemas/Issue2DViewRequest'
     IssueWriteRequest:
       type: object
       properties:
