@@ -64,7 +64,7 @@ Standard JS events are used.
     - canvas.reshape
     - canvas.fit
     - canvas.regionselected => {points: number[]}
-    - canvas.dragshape => {duration: number, state: ObjectState}
+    - canvas.dragshape => {duration: number, state: ObjectState, points?: number[]}
     - canvas.roiselected => {points: number[]}
     - canvas.resizeshape => {duration: number, state: ObjectState}
     - canvas.contextmenu => { mouseEvent: MouseEvent, objectState: ObjectState,  pointID: number }

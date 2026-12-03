@@ -1768,6 +1768,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                 }
 
                 if (hasMoved) {
+                    let movedMaskPoints: number[] | undefined;
                     if (groupDragging) {
                         // Move all editable members together and record them as a single change.
                         const movedStates = groupStates.map((movedState: any) => ({
@@ -1788,16 +1789,16 @@ export class CanvasViewImpl implements CanvasView, Listener {
                                 },
                             }),
                         );
+                    } else if (state.shapeType === 'mask') {
+                        movedMaskPoints = [...state.points];
+                        const x = Math.trunc(shape.x()) - this.geometry.offset;
+                        const y = Math.trunc(shape.y()) - this.geometry.offset;
+                        movedMaskPoints.splice(-4, 4, x, y, x + shape.width() - 1, y + shape.height() - 1);
+                        this.canvas.style.cursor = '';
+                        this.markStateEdited(state);
                     } else {
                         let draggedPoints: number[];
-                        if (state.shapeType === 'mask') {
-                            const points = [...state.points];
-                            const x = Math.trunc(shape.x()) - this.geometry.offset;
-                            const y = Math.trunc(shape.y()) - this.geometry.offset;
-                            points.splice(-4);
-                            points.push(x, y, x + shape.width() - 1, y + shape.height() - 1);
-                            draggedPoints = points;
-                        } else if (state.shapeType === 'skeleton') {
+                        if (state.shapeType === 'skeleton') {
                             const points = [];
                             state.elements.forEach((element: any) => {
                                 const elementShape = (shape as SVG.G).children()
@@ -1825,16 +1826,18 @@ export class CanvasViewImpl implements CanvasView, Listener {
                         this.onEditDone(state, draggedPoints);
                     }
 
-                    this.canvas.dispatchEvent(
-                        new CustomEvent('canvas.dragshape', {
-                            bubbles: false,
-                            cancelable: true,
-                            detail: {
-                                state,
-                                duration: Date.now() - start,
-                            },
-                        }),
-                    );
+                    const dragEvent = new CustomEvent('canvas.dragshape', {
+                        bubbles: false,
+                        cancelable: true,
+                        detail: {
+                            state,
+                            duration: Date.now() - start,
+                            points: movedMaskPoints,
+                        },
+                    });
+                    if (this.canvas.dispatchEvent(dragEvent) && movedMaskPoints) {
+                        this.onEditDone(state, movedMaskPoints);
+                    }
                 }
                 if (groupDragging) {
                     this.setSelectedObjectsOverlayDragging(false);

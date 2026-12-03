@@ -37,6 +37,7 @@ import {
     updateActiveControl as updateActiveControlAction,
     updateAnnotationsAsync,
     updateAnnotationsBatchAsync,
+    moveAnnotationsAsync,
     createAnnotationsAsync,
     mergeAnnotationsAsync,
     groupAnnotationsAsync,
@@ -148,6 +149,7 @@ interface DispatchToProps {
     updateActiveControl: (activeControl: ActiveControl) => void;
     onUpdateAnnotations(states: ObjectState[]): void;
     onUpdateAnnotationsBatch(states: ObjectState[]): Promise<void>;
+    onMoveAnnotations(states: ObjectState[]): Promise<void>;
     onCreateAnnotations(states: ObjectState[], source?: AnnotationSource): void;
     onMergeAnnotations(states: ObjectState[]): void;
     onSplitAnnotations(state: ObjectState): void;
@@ -341,6 +343,9 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         },
         onUpdateAnnotationsBatch(states: ObjectState[]): Promise<void> {
             return dispatch(updateAnnotationsBatchAsync(states));
+        },
+        onMoveAnnotations(states: ObjectState[]): Promise<void> {
+            return dispatch(moveAnnotationsAsync(states));
         },
         onCreateAnnotations(
             states: ObjectState[],
@@ -905,9 +910,17 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
     };
 
-    private onCanvasShapeDragged = (e: CustomEvent<{ duration: number; state: ObjectState }>): void => {
-        const { jobInstance } = this.props;
-        const { detail: { duration, state: { serverID } } } = e;
+    private onCanvasShapeDragged = (
+        e: CustomEvent<{ duration: number; state: ObjectState; points?: number[] }>,
+    ): void => {
+        const { jobInstance, onMoveAnnotations } = this.props;
+        const { detail: { duration, state, points } } = e;
+        if (points) {
+            e.preventDefault();
+            state.points = points;
+            onMoveAnnotations([state]);
+        }
+        const { serverID } = state;
         jobInstance.logger.log(
             EventScope.dragObject,
             { duration, ...(serverID ? { obj_id: serverID } : {}) },
@@ -918,7 +931,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         e: CustomEvent<{ duration: number; states: { state: ObjectState; points: number[] }[] }>,
     ): Promise<void> => {
         const {
-            selectedStatesID, onUpdateAnnotationsBatch, onSelectObjects,
+            selectedStatesID, onMoveAnnotations, onSelectObjects,
         } = this.props;
         const { detail: { states } } = e;
 
@@ -928,7 +941,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             objectState.points = moved.points;
             return objectState;
         });
-        await onUpdateAnnotationsBatch(updatedStates);
+        await onMoveAnnotations(updatedStates);
         onSelectObjects(selectedStatesID);
     };
 
@@ -1044,9 +1057,6 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         } = this.props;
         const { state, points, rotation } = event.detail;
         state.points = points;
-        if (state.shapeType === ShapeType.MASK && activeControl === ActiveControl.EDIT) {
-            state.updateFlags.points = { maskEdit: true };
-        }
         const rotationChanged = state.rotation !== rotation;
         if (rotationChanged) {
             state.rotation = rotation;
