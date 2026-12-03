@@ -10,7 +10,7 @@ import logging
 import os
 from contextlib import AbstractContextManager
 from http import HTTPStatus
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
 import urllib3
@@ -19,8 +19,11 @@ from cvat_sdk.api_client.api_client import ApiClient, ApiException, Endpoint
 from cvat_sdk.core.exceptions import CvatSdkException
 from cvat_sdk.core.helpers import StreamWithProgress, expect_status, make_request_headers
 from cvat_sdk.core.progress import NullProgressReporter, ProgressReporter
+from cvat_sdk.core.proxies.types import Location
 
 if TYPE_CHECKING:
+    from _typeshed import StrPath
+
     from cvat_sdk.core.client import Client
 
 MAX_REQUEST_SIZE = 100 * 2**20
@@ -216,12 +219,73 @@ class Uploader:
         expect_status(202, response)
         return response
 
+    def _import_file_and_wait(
+        self,
+        url: str,
+        filename: StrPath,
+        *,
+        query_params: dict[str, Any],
+        location: Location | str | None,
+        cloud_storage_id: int | None,
+        pbar: ProgressReporter | None,
+        status_check_period: int | None,
+    ) -> None:
+        # The location is always sent: without it, the server uses the resource's source storage
+        location = Location(location) if location is not None else Location.LOCAL
+        if cloud_storage_id is not None and location != Location.CLOUD_STORAGE:
+            raise ValueError(
+                f"Cloud storage ID can only be specified with {Location.CLOUD_STORAGE!r} location"
+            )
+
+        query_params["location"] = location.value
+
+        match location:
+            case Location.CLOUD_STORAGE:
+                if cloud_storage_id is None:
+                    raise ValueError(
+                        f"Cloud storage ID must be specified when {location!r} location is used"
+                    )
+
+                query_params["cloud_storage_id"] = cloud_storage_id
+                query_params["filename"] = (
+                    filename.as_posix() if isinstance(filename, PurePath) else os.fspath(filename)
+                )
+                response = self._start_import_from_cloud_storage(url, query_params=query_params)
+            case Location.LOCAL:
+                filename = Path(filename)
+                query_params["filename"] = filename.name
+                response = self.upload_file(
+                    url,
+                    filename,
+                    pbar=pbar,
+                    query_params=query_params,
+                    meta={"filename": filename.name},
+                )
+            case _:
+                raise AssertionError(f"Unexpected location {location!r}")
+
+        rq_id = json.loads(response.data).get("rq_id")
+        assert rq_id, "The rq_id was not found in the response"
+
+        self._client.wait_for_completion(rq_id, status_check_period=status_check_period)
+
+    def _start_import_from_cloud_storage(
+        self, url: str, *, query_params: dict[str, Any]
+    ) -> urllib3.HTTPResponse:
+        response = self._client.api_client.rest_client.POST(
+            url,
+            query_params=query_params,
+            headers=make_request_headers(self._client.api_client),
+        )
+        expect_status(202, response)
+        return response
+
 
 class AnnotationUploader(Uploader):
     def upload_file_and_wait(
         self,
         endpoint: Endpoint,
-        filename: Path,
+        filename: StrPath,
         format_name: str,
         *,
         conv_mask_to_poly: bool | None = None,
@@ -229,49 +293,56 @@ class AnnotationUploader(Uploader):
         url_params: dict[str, Any] | None = None,
         pbar: ProgressReporter | None = None,
         status_check_period: int | None = None,
+        location: Location | str | None = None,
+        cloud_storage_id: int | None = None,
     ):
         url = self._client.api_map.make_endpoint_url(endpoint.path, kwsub=url_params)
-        params = {"format": format_name, "filename": filename.name}
+        params = {"format": format_name}
         if conv_mask_to_poly is not None:
             params["conv_mask_to_poly"] = "true" if conv_mask_to_poly else "false"
         if import_mode is not None:
             params["import_mode"] = import_mode
 
-        response = self.upload_file(
-            url, filename, pbar=pbar, query_params=params, meta={"filename": params["filename"]}
+        self._import_file_and_wait(
+            url,
+            filename,
+            query_params=params,
+            location=location,
+            cloud_storage_id=cloud_storage_id,
+            pbar=pbar,
+            status_check_period=status_check_period,
         )
-
-        rq_id = json.loads(response.data).get("rq_id")
-        assert rq_id, "The rq_id was not found in the response"
-
-        self._client.wait_for_completion(rq_id, status_check_period=status_check_period)
 
 
 class DatasetUploader(Uploader):
     def upload_file_and_wait(
         self,
         upload_endpoint: Endpoint,
-        filename: Path,
+        filename: StrPath,
         format_name: str,
         *,
         url_params: dict[str, Any] | None = None,
         conv_mask_to_poly: bool | None = None,
         pbar: ProgressReporter | None = None,
         status_check_period: int | None = None,
+        location: Location | str | None = None,
+        cloud_storage_id: int | None = None,
     ):
         url = self._client.api_map.make_endpoint_url(upload_endpoint.path, kwsub=url_params)
-        params = {"format": format_name, "filename": filename.name}
+        params = {"format": format_name}
 
         if conv_mask_to_poly is not None:
             params["conv_mask_to_poly"] = "true" if conv_mask_to_poly else "false"
 
-        response = self.upload_file(
-            url, filename, pbar=pbar, query_params=params, meta={"filename": params["filename"]}
+        self._import_file_and_wait(
+            url,
+            filename,
+            query_params=params,
+            location=location,
+            cloud_storage_id=cloud_storage_id,
+            pbar=pbar,
+            status_check_period=status_check_period,
         )
-        rq_id = json.loads(response.data).get("rq_id")
-        assert rq_id, "The rq_id was not found in the response"
-
-        self._client.wait_for_completion(rq_id, status_check_period=status_check_period)
 
 
 class DataUploader(Uploader):

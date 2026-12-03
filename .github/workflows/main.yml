@@ -191,6 +191,16 @@ jobs:
             -e './cvat-sdk[masks,pytorch]' -e ./cvat-cli \
             --extra-index-url https://download.pytorch.org/whl/cpu
 
+      - name: Download OpenH264
+        env:
+          OPENH264_URL: https://ciscobinary.openh264.org/libopenh264-2.7.0-linux64.8.so.bz2
+          OPENH264_SHA256: 44ad0dd2c5af2bac84d26f89f2eb4e268708b8739323d15d33837f7221ce4980
+        run: |
+          curl -fsSL "${OPENH264_URL}" -o /tmp/libopenh264.so.bz2
+          echo "${OPENH264_SHA256}  /tmp/libopenh264.so.bz2" | sha256sum --check
+          bunzip2 /tmp/libopenh264.so.bz2
+          echo "CVAT_OPENH264_LIBRARY=/tmp/libopenh264.so" >> "${GITHUB_ENV}"
+
       # Fail fast on failed test data integrity checks.
       # Other tests rely on the test data, so their results are meaningless if it is broken.
       # The containers are started with coverage enabled, so that they aren't recreated
@@ -467,7 +477,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # Use the latest stable Python release.
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Start minikube
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
@@ -527,6 +537,16 @@ jobs:
       - name: Install test requirements
         run: |
           pip3 install --user cvat-sdk/ cvat-cli/ -r tests/python/requirements.txt
+
+      - name: Download OpenH264
+        env:
+          OPENH264_URL: https://ciscobinary.openh264.org/libopenh264-2.7.0-linux64.8.so.bz2
+          OPENH264_SHA256: 44ad0dd2c5af2bac84d26f89f2eb4e268708b8739323d15d33837f7221ce4980
+        run: |
+          curl -fsSL "${OPENH264_URL}" -o /tmp/libopenh264.so.bz2
+          echo "${OPENH264_SHA256}  /tmp/libopenh264.so.bz2" | sha256sum --check
+          bunzip2 /tmp/libopenh264.so.bz2
+          echo "CVAT_OPENH264_LIBRARY=/tmp/libopenh264.so" >> "${GITHUB_ENV}"
 
       - name: Wait for CVAT to be ready
         run: |
