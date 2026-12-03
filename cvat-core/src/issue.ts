@@ -31,7 +31,7 @@ interface RawIssueData {
     created_date?: string;
 }
 
-export interface IssueView {
+interface IssuePerspectiveView {
     format: IssueViewFormat.PERSPECTIVE_3D_V1;
     position: [number, number, number];
     target: [number, number, number];
@@ -39,8 +39,17 @@ export interface IssueView {
     zoom: number;
 }
 
+interface IssueImageView {
+    format: IssueViewFormat.IMAGE_2D_V1;
+    center: [number, number];
+    scale: number;
+    rotation: 0 | 90 | 180 | 270;
+}
+
+export type IssueView = IssuePerspectiveView | IssueImageView;
+
 export interface IssueMetadata {
-    view?: IssueView;
+    views?: Partial<Record<string, IssueView>>;
 }
 
 type IssueData = Omit<RawIssueData, 'comments' | 'owner' | 'metadata'> & {

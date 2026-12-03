@@ -9595,13 +9595,19 @@ components:
     IssueMetadata:
       type: object
       properties:
-        view:
-          $ref: '#/components/schemas/IssueView'
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueView'
+          description: Saved camera or viewport states keyed by view ID.
     IssueMetadataRequest:
       type: object
       properties:
-        view:
-          $ref: '#/components/schemas/IssueViewRequest'
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueViewRequest'
+          description: Saved camera or viewport states keyed by view ID.
     IssuePerspectiveView:
       type: object
       description: Perspective camera state saved when a 3D issue is created.

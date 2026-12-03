@@ -587,7 +587,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             position = response.body.position;
             expect(position).to.have.length(3);
             expect(response.body.frame).to.equal(0);
-            expect(response.body.metadata.view.format).to.equal('3d-perspective-v1');
+            expect(response.body.metadata.views.perspective.format).to.equal('3d-perspective-v1');
         });
         cy.get('.cvat-canvas3d-perspective canvas').should(($canvas) => {
             const cloud = $canvas[0].scene.children.find((child) => child.isPoints);
@@ -793,9 +793,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.wait('@cuboidIssue').then(({ response }) => {
             expect(response.statusCode).to.equal(201);
             expect(response.body.position).to.deep.equal(points);
-            expect(response.body.metadata.view.position).to.have.length(3);
-            expect(response.body.metadata.view.target).to.have.length(3);
-            expect(response.body.metadata.view.zoom).to.be.greaterThan(0);
+            expect(response.body.metadata.views.perspective.position).to.have.length(3);
+            expect(response.body.metadata.views.perspective.target).to.have.length(3);
+            expect(response.body.metadata.views.perspective.zoom).to.be.greaterThan(0);
             cy.get(`#cvat-hidden-issue-label-${response.body.id}-perspective`).click();
         });
         cy.get('.cvat-issue-dialog').should('be.visible');
@@ -1501,9 +1501,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-create-issue-dialog').contains('button', 'Submit').click();
         cy.wait('@saveReviewView').then(({ request, response }) => {
             expect(response.statusCode).to.equal(201);
-            savedView = response.body.metadata.view;
+            savedView = response.body.metadata.views.perspective;
             expect(savedView.format).to.equal('3d-perspective-v1');
-            expect(savedView).to.deep.equal(request.body.metadata.view);
+            expect(savedView).to.deep.equal(request.body.metadata.views.perspective);
             savedView.position.forEach((value, index) => expect(value).to.be.closeTo(expected.position[index], 1e-5));
             expect(savedView.up).to.deep.equal(expected.up);
             expect(savedView.zoom).to.equal(expected.zoom);
@@ -1527,14 +1527,14 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         });
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
             expect(body.position).to.deep.equal(savedPosition);
-            expect(body.metadata.view).to.deep.equal(savedView);
+            expect(body.metadata.views.perspective).to.deep.equal(savedView);
         }));
         cy.intercept('PATCH', '/api/issues/*').as('moveSavedReviewView');
         cy.then(() => dragMarker(issueId, 'top', 8, -6, false, true));
         cy.wait('@moveSavedReviewView').then(({ response }) => {
             expect(response.statusCode).to.equal(200);
             expect(response.body.position).not.to.deep.equal(savedPosition);
-            expect(response.body.metadata.view).to.deep.equal(savedView);
+            expect(response.body.metadata.views.perspective).to.deep.equal(savedView);
         });
     });
     it('creates precise quick issues for 3D properties, attributes and track identity', () => {
@@ -1596,7 +1596,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 expect(request.body.message).to.equal(message);
                 expect(response.statusCode).to.equal(201);
                 expect(response.body.position).to.deep.equal(objectType === 'track' ? trackPoints : shapePoints);
-                expect(response.body.metadata.view.position).to.have.length(3);
+                expect(response.body.metadata.views.perspective.position).to.have.length(3);
                 createdIssues.push(response.body.id);
                 cy.request(`/api/comments?issue_id=${response.body.id}`).then(({ body }) => {
                     expect(body.results[0].message).to.equal(message);
@@ -1752,7 +1752,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 cy.wait('@orthographicIssue').then(({ response }) => {
                     expect(response.statusCode).to.equal(201);
                     expect(response.body.frame).to.equal(0);
-                    expect(response.body.metadata.view.position).to.have.length(3);
+                    expect(response.body.metadata.views.perspective.position).to.have.length(3);
                     issueIds.push(response.body.id);
                     cy.get(`${pane} canvas`).then(($canvas) => (
                         viewSnapshot($canvas[0], trackId, view, response.body.position)

@@ -4663,7 +4663,11 @@ class IssueViewField(serializers.DictField):
 
 
 class IssueMetadataSerializer(serializers.Serializer):
-    view = IssueViewField(required=False)
+    views = serializers.DictField(
+        child=IssueViewField(),
+        required=False,
+        help_text="Saved camera or viewport states keyed by view ID.",
+    )
 
 
 class IssueReadSerializer(serializers.ModelSerializer):
@@ -4714,16 +4718,16 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         job = instance.job if instance else attrs["job"]
         segment = job.segment
         dimension = segment.task.dimension
-        view = (attrs.get("metadata") or {}).get("view")
-        if view is not None and _ISSUE_VIEW_FORMATS[view["format"]][0] != dimension:
-            raise serializers.ValidationError(
-                {"metadata": {"view": {"format": "The view format must match the job dimension."}}}
-            )
+        views = (attrs.get("metadata") or {}).get("views", {})
+        for view_id, view in views.items():
+            if _ISSUE_VIEW_FORMATS[view["format"]][0] != dimension:
+                error = {view_id: {"format": "The view format must match the job dimension."}}
+                raise serializers.ValidationError({"metadata": {"views": error}})
 
         if dimension == models.DimensionType.DIM_3D and "position" in attrs:
             self._validate_3d_position(attrs["position"])
 
-        if instance is None and (dimension == models.DimensionType.DIM_3D or view is not None):
+        if instance is None and (dimension == models.DimensionType.DIM_3D or views):
             frame_provider = TaskFrameProvider(segment.task)
             if not segment.contains_frame(frame_provider.get_abs_frame_number(attrs["frame"])):
                 raise serializers.ValidationError({"frame": "The frame must belong to the job."})

@@ -51,7 +51,11 @@ export const reviewActions = {
         createAction(ReviewActionTypes.START_ISSUE, {
             position: dimension === DimensionType.DIMENSION_3D ? [...position] : cvat.classes.Issue.hull(position),
             source,
-            metadata: view ? { view: { format: IssueViewFormat.PERSPECTIVE_3D_V1, ...view } } : null,
+            metadata: view ? {
+                views: {
+                    perspective: { format: IssueViewFormat.PERSPECTIVE_3D_V1 as const, ...view },
+                },
+            } : null,
         })
     ),
     selectIssue: (issueId: number | null) => createAction(ReviewActionTypes.SELECT_ISSUE, { issueId }),

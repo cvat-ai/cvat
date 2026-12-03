@@ -48,6 +48,7 @@ export enum DimensionType {
 
 export enum IssueViewFormat {
     PERSPECTIVE_3D_V1 = '3d-perspective-v1',
+    IMAGE_2D_V1 = '2d-image-v1',
 }
 
 export enum RQStatus {

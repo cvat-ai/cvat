@@ -161,7 +161,7 @@ export default function IssueDialog(props: Props): JSX.Element {
             <Row className='cvat-issue-dialog-header' justify='space-between' wrap={false}>
                 <Col className='cvat-issue-dialog-title'>
                     <Text strong>{typeof id === 'number' ? `Issue #${id}` : 'Issue'}</Text>
-                    <RestoreReviewViewButton view={issue.metadata?.view} />
+                    <RestoreReviewViewButton view={issue.metadata?.views?.perspective} />
                 </Col>
                 <Col>
                     <CVATTooltip title='Collapse the chat'>
