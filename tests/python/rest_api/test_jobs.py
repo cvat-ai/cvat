@@ -1177,6 +1177,44 @@ class TestGetGtJobData:
             )
             assert response.status == HTTPStatus.OK
 
+    @pytest.mark.usefixtures("restore_db_per_function")
+    @pytest.mark.parametrize("data_type", ["frame", "chunk"])
+    def test_static_gt_original_data_preserves_png(self, admin_user: str, data_type: str) -> None:
+        [image] = generate_image_files(1, filenames=["original.png"])
+        original = image.getvalue()
+        task_id, _ = create_task(
+            admin_user,
+            spec={"name": "static-gt-original-png", "labels": [{"name": "car"}]},
+            data={
+                "image_quality": 70,
+                "client_files": [image],
+                "use_cache": False,
+                "validation_params": {
+                    "mode": "gt",
+                    "frame_selection_method": "random_uniform",
+                    "frame_count": 1,
+                },
+            },
+        )
+        gt_job = self._get_gt_job(admin_user, task_id)
+
+        with make_api_client(admin_user) as api_client:
+            _, response = api_client.jobs_api.retrieve_data(
+                gt_job.id,
+                type=data_type,
+                quality="original",
+                _parse_response=False,
+                **({"number": 0} if data_type == "frame" else {"index": 0}),
+            )
+            assert response.status == HTTPStatus.OK
+            content = response.data
+
+        if data_type == "chunk":
+            with zipfile.ZipFile(BytesIO(content)) as chunk:
+                assert chunk.namelist() == ["000000.png"]
+                content = chunk.read("000000.png")
+        assert content == original
+
 
 @pytest.mark.usefixtures("restore_db_per_class")
 class TestListJobs:

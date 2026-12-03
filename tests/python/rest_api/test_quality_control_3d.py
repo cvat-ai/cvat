@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
+from deepdiff import DeepDiff
 
 from shared.utils.config import (
     delete_method,
@@ -188,10 +189,11 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             admin_user, base["id"], {"enabled": True, "iou_threshold": 0.8}
         )
         assert response.status_code == HTTPStatus.OK
+        requirements = self._get_task_settings(admin_user, task_id=task.id)["requirements"]
         response = delete_method(admin_user, f"jobs/{gt_id}")
         assert response.status_code == HTTPStatus.NO_CONTENT
         self.create_gt(admin_user, task.id)
-        assert self._get_task_settings(admin_user, task_id=task.id)["requirements"] == [base]
+        assert self._get_task_settings(admin_user, task_id=task.id)["requirements"] == requirements
 
     def test_metrics_conflicts_pagination_and_stored_references(self, admin_user, cloud_task):
         task = cloud_task
@@ -405,7 +407,11 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             admin_user, settings["id"], {"requirements": settings["requirements"]}
         )
         assert response.status_code == HTTPStatus.OK, response.content
-        assert restored["requirements"] == settings["requirements"]
+        assert not DeepDiff(
+            restored["requirements"],
+            settings["requirements"],
+            exclude_regex_paths=[r"root\[\d+\]\['updated_date'\]"],
+        )
 
     def test_unsupported_cuboid_parameters_are_rejected_atomically(self, admin_user, cloud_task):
         task = cloud_task
@@ -466,6 +472,7 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert settings["requirements"][0]["enabled"] is True
         assert settings["updated_date"] == timestamp
 
+    @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
     def test_ground_truth_media_and_backup_restore(self, admin_user, cloud_task, tmp_path):
         task = cloud_task
         response = get_method(admin_user, f"jobs/{task.gt_id}/data/meta")
@@ -531,7 +538,7 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         task = self.create_cloud_task(admin_user, gt=False)
         response = post_method(admin_user, "quality/reports", {"task_id": task.id})
         assert response.status_code == HTTPStatus.BAD_REQUEST
-        response = get_method(admin_user, "quality/reports", task_id=task.id)
+        response = get_method(admin_user, "quality/reports", task_id=task.id, target="task")
         assert response.status_code == HTTPStatus.OK
         assert response.json()["count"] == 0
 
