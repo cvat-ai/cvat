@@ -638,18 +638,11 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     });
 
     it('shows review labels and point markers while retaining keyboard access', () => {
-        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`, {
-            onBeforeLoad: (win) => Object.defineProperty(win, 'devicePixelRatio', { value: 2 }),
-        });
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         const description = 'Review this point anchor';
         createIssue(description).then((id) => {
             const marker = `.cvat-canvas3d-issue-region[data-issue-id="${id}"]`;
             ['perspective', 'top', 'side', 'front'].forEach((view) => {
-                const pane = view === 'perspective' ? view : `${view}view`;
-                cy.get(`.cvat-canvas3d-${pane} canvas`).should(([canvas]) => {
-                    expect(canvas.width).to.equal(canvas.clientWidth * 2);
-                    expect(canvas.height).to.equal(canvas.clientHeight * 2);
-                });
                 cy.get(`${marker}[data-view="${view}"]`).should('be.visible').and(([dot]) => {
                     expect(dot.ownerDocument.defaultView.getComputedStyle(dot, '::after').backgroundColor)
                         .not.to.equal('rgba(0, 0, 0, 0)');

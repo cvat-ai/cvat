@@ -19,7 +19,7 @@ import {
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
-import { displayPixelRatio, disposeObject3D, disposeScene } from './utils';
+import { disposeObject3D, disposeScene } from './utils';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
     isIssueCuboid, isIssuePoint, issueCuboidCorners, resizeIssueCuboid,
@@ -2299,8 +2299,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const width = canvas.parentElement.clientWidth;
         const height = canvas.parentElement.clientHeight;
         const shouldResize = canvas.clientWidth !== width || canvas.clientHeight !== height;
-        const pixelRatio = displayPixelRatio();
-        if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
         if (shouldResize && camera && view.camera) {
             if (camera instanceof THREE.PerspectiveCamera) {
                 camera.aspect = width / height;
