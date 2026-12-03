@@ -44,4 +44,4 @@ class LibrarySource(enum.StrEnum):
     """Where an OpenH264 library was found."""
 
     ENV_VAR = enum.auto()
-    CLI_INSTALL = enum.auto()
+    USER_DATA_DIR = enum.auto()

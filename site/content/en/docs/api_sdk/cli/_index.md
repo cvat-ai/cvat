@@ -608,10 +608,10 @@ For example, with the variable set and a downloaded copy:
 
 ```
 $ cvat-cli openh264 status
-Source                     Major  Version  Path                                                        Used   Can be loaded
--------------------------  -----  -------  ----------------------------------------------------------  -----  -------------
-CVAT_OPENH264_LIBRARY      2      2.6.0    /path/to/libopenh264.so                                     True   True
-cvat-cli openh264 install  2      2.7.0    /home/user/.local/share/cvat-sdk/openh264-2/libopenh264.so  False  True
+Source                 Major  Version  Path                                                        Used   Can be loaded
+---------------------  -----  -------  ----------------------------------------------------------  -----  -------------
+CVAT_OPENH264_LIBRARY  2      2.6.0    /path/to/libopenh264.so                                     True   True
+User data directory    2      2.7.0    /home/user/.local/share/cvat-sdk/openh264-2/libopenh264.so  False  True
 
 Video tasks can be read with OpenH264 2.6.0 from /path/to/libopenh264.so
 ```

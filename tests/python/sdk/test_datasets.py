@@ -36,8 +36,8 @@ def fxt_no_openh264_library(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     monkeypatch.delenv("CVAT_OPENH264_LIBRARY", raising=False)
     monkeypatch.setattr(
         openh264_services,
-        "get_library_install_path",
-        lambda major_version: tmp_path / "no-openh264",
+        "get_expected_install_path",
+        lambda major_version=None: tmp_path / "no-openh264",
     )
 
 
