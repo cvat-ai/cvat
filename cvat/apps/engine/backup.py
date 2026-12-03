@@ -1114,7 +1114,8 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
         # Older backups omit it and restore with no disabled validation frames.
         disabled_validation_frames = data.pop("disabled_validation_frames", [])
         if not isinstance(disabled_validation_frames, list) or any(
-            type(frame) is not int or frame < 0 for frame in disabled_validation_frames
+            not isinstance(frame, int) or isinstance(frame, bool) or frame < 0
+            for frame in disabled_validation_frames
         ):
             raise ValidationError("Disabled validation frames must be nonnegative frame indices")
 
