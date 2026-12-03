@@ -6,7 +6,8 @@
 Download Cisco's OpenH264 binary into the user data directory, remove it, or show its status.
 
 Used by ``cvat-cli openh264 install|remove|status``. Nothing here runs on import or on
-decoding: the library is downloaded only when the user asks for it.
+decoding: the library is downloaded only when the user asks for it. Where the library goes
+and how it is loaded is decided by the SDK's video chunk reader.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ import bz2
 import hashlib
 import http.client
 import platform
-import re
 import shutil
 import sys
 import urllib.request
@@ -24,26 +24,22 @@ from pathlib import Path
 from typing import Literal
 
 import attrs
-
 from cvat_sdk.core.utils import atomic_writer
 from cvat_sdk.datasets._video_chunks.openh264.consts import (
-    INSTALL_VERSION,
+    LIBRARY_NOT_FOUND_MESSAGE,
     SUPPORTED_MAJOR_VERSION,
 )
-from cvat_sdk.datasets._video_chunks.openh264.exceptions import (
-    OpenH264CommandError,
-    UnsupportedPlatformError,
-    VideoDecoderUnavailableError,
-)
+from cvat_sdk.datasets._video_chunks.openh264.exceptions import VideoDecoderUnavailableError
 from cvat_sdk.datasets._video_chunks.openh264.schemas import LibrarySource
-from cvat_sdk.datasets._video_chunks.openh264.services import find_library
-from cvat_sdk.datasets._video_chunks.openh264.utils import (
-    get_install_root,
-    get_library_install_path,
-    load_library_from_path,
-    probe_version,
+from cvat_sdk.datasets._video_chunks.openh264.services import (
+    find_installed_libraries,
+    find_library,
+    get_expected_install_path,
+    probe_library,
 )
 from cvat_sdk.settings import OPENH264_LIBRARY_ENV_VAR
+
+from .common import CriticalError
 
 OPENH264_NOTICE = "OpenH264 Video Codec provided by Cisco Systems, Inc."
 
@@ -51,22 +47,16 @@ OPENH264_LICENSE_PATH = Path(__file__).with_name("OPENH264_BINARY_LICENSE.txt")
 
 OPENH264_BASE_URL = "https://ciscobinary.openh264.org/"
 
-_DOWNLOAD_TIMEOUT = 60  # seconds
+# The version `cvat-cli openh264 install` downloads.
+INSTALL_VERSION = "2.7.0"
 
-_INSTALL_DIR_NAME_PATTERN = re.compile(r"openh264-([1-9])")
+_DOWNLOAD_TIMEOUT = 60  # seconds
 
 
 @attrs.frozen
 class OpenH264Binary:
     url: str
     sha256: str
-
-
-@attrs.frozen
-class InstallResult:
-    library_path: Path
-    version: tuple[int, int, int]
-    downloaded: bool
 
 
 @attrs.frozen
@@ -81,13 +71,6 @@ class LibraryStatus:
     loaded: bool | None
     """None if the library was not checked: it belongs to another major version."""
     load_error: str | None = None
-
-
-@attrs.frozen
-class OpenH264Status:
-    libraries: Sequence[LibraryStatus]
-    update_available: bool
-    """Whether ``install()`` would replace the installed copy of the supported major version."""
 
 
 _BINARIES: Mapping[tuple[str, str], OpenH264Binary] = {
@@ -121,18 +104,39 @@ _ARCHITECTURE_ALIASES: Mapping[str, str] = {
 }
 
 
+_SOURCE_LABELS: Mapping[LibrarySource, str] = {
+    LibrarySource.ENV_VAR: OPENH264_LIBRARY_ENV_VAR,
+    LibrarySource.CLI_INSTALL: "cvat-cli openh264 install",
+}
+
+
+def _format_version(version: tuple[int, int, int]) -> str:
+    return ".".join(map(str, version))
+
+
+def _print_notice() -> None:
+    print(OPENH264_NOTICE)
+    print(f"License: {OPENH264_LICENSE_PATH}", flush=True)
+
+
+def _print_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+    widths = [max(map(len, column)) for column in zip(header, *rows)]
+    for line in [header, ["-" * width for width in widths], *rows]:
+        print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
+
+
 def _get_platform() -> tuple[str, str]:
     machine = platform.machine().lower()
     return sys.platform, _ARCHITECTURE_ALIASES.get(machine, machine)
 
 
 def _find_binary_to_download() -> OpenH264Binary:
-    """Return the Cisco binary for the running interpreter, or raise UnsupportedPlatformError."""
+    """Return the Cisco binary for the running interpreter."""
 
     os_name, architecture = _get_platform()
     binary = _BINARIES.get((os_name, architecture))
     if binary is None:
-        raise UnsupportedPlatformError(
+        raise CriticalError(
             f"There is no OpenH264 binary to download for {os_name} {architecture}. "
             f"Set {OPENH264_LIBRARY_ENV_VAR} to the path of an OpenH264 2.x library you supply."
         )
@@ -150,22 +154,6 @@ def _is_binary_installed(path: Path, binary: OpenH264Binary) -> bool:
         return hashlib.file_digest(file, "sha256").hexdigest() == binary.sha256
 
 
-def _find_install_dirs() -> dict[int, Path]:
-    """Return the ``openh264-<major>`` folders in the user data directory, by major version."""
-
-    install_root = get_install_root()
-    if not install_root.is_dir():
-        return {}
-
-    install_dirs = {}
-    for entry in install_root.iterdir():
-        match = _INSTALL_DIR_NAME_PATTERN.fullmatch(entry.name)
-        if match and entry.is_dir():
-            install_dirs[int(match[1])] = entry
-
-    return dict(sorted(install_dirs.items()))
-
-
 def _download(binary: OpenH264Binary) -> bytes:
     try:
         with urllib.request.urlopen(  # nosec B310 - a fixed https URL from _BINARIES
@@ -173,11 +161,11 @@ def _download(binary: OpenH264Binary) -> bytes:
         ) as response:
             library = bz2.decompress(response.read())
     except (OSError, ValueError, http.client.HTTPException) as e:
-        raise OpenH264CommandError(f"Could not download {binary.url}: {e}") from e
+        raise CriticalError(f"Could not download {binary.url}: {e}") from e
 
     actual_sha256 = hashlib.sha256(library).hexdigest()
     if actual_sha256 != binary.sha256:
-        raise OpenH264CommandError(
+        raise CriticalError(
             f"The checksum of {binary.url} does not match: "
             f"expected SHA-256 {binary.sha256}, got {actual_sha256}"
         )
@@ -185,15 +173,17 @@ def _download(binary: OpenH264Binary) -> bytes:
     return library
 
 
-def install() -> InstallResult:
+def install() -> None:
     """
     Download Cisco's OpenH264 binary for this system and check that it loads.
 
     Downloads nothing if the pinned version is already installed. Replaces any other file.
     """
 
+    _print_notice()
+
     binary = _find_binary_to_download()
-    path = get_library_install_path(major_version=SUPPORTED_MAJOR_VERSION)
+    path = get_expected_install_path()
 
     try:
         installed = _is_binary_installed(path=path, binary=binary)
@@ -203,40 +193,45 @@ def install() -> InstallResult:
             with atomic_writer(path=path, mode="wb") as file:
                 file.write(library_data)
     except OSError as e:
-        raise OpenH264CommandError(f"Could not write {path}: {e}") from e
+        raise CriticalError(f"Could not write {path}: {e}") from e
 
     try:
-        library = load_library_from_path(library_path=str(path))
+        version = probe_library(library_path=str(path))
     except VideoDecoderUnavailableError as e:
-        raise OpenH264CommandError(f"The OpenH264 library at {path} cannot be loaded: {e}") from e
+        raise CriticalError(f"The OpenH264 library at {path} cannot be loaded: {e}") from e
 
-    return InstallResult(
-        library_path=path,
-        version=probe_version(library=library),
-        downloaded=not installed,
-    )
+    if installed:
+        print(f"OpenH264 {_format_version(version)} is already installed at {path}")
+    else:
+        print(f"Downloaded OpenH264 {_format_version(version)} to {path}")
 
 
-def remove(major_version: int | Literal["all"] = SUPPORTED_MAJOR_VERSION) -> list[Path]:
+def remove(major_version: int | Literal["all"] = SUPPORTED_MAJOR_VERSION) -> None:
     """
     Delete the ``openh264-<major>`` folder made by ``install()``, or every such folder for "all".
-
-    Returns the deleted folders.
     """
 
+    _print_notice()
+
     if major_version == "all":
-        install_dirs = list(_find_install_dirs().values())
+        install_dirs = [path.parent for path in find_installed_libraries().values()]
     else:
-        install_dir = get_library_install_path(major_version=major_version).parent
+        install_dir = get_expected_install_path(major_version=major_version).parent
         install_dirs = [install_dir] if install_dir.is_dir() else []
 
     for install_dir in install_dirs:
         try:
             shutil.rmtree(install_dir)
         except OSError as e:
-            raise OpenH264CommandError(f"Could not remove {install_dir}: {e}") from e
+            raise CriticalError(f"Could not remove {install_dir}: {e}") from e
 
-    return install_dirs
+        print(f"Removed {install_dir}")
+
+    if not install_dirs:
+        if major_version == "all":
+            print("OpenH264 is not installed, nothing to remove")
+        else:
+            print(f"OpenH264 {major_version}.x is not installed, nothing to remove")
 
 
 def _check_library(
@@ -246,7 +241,7 @@ def _check_library(
     used: bool,
 ) -> LibraryStatus:
     try:
-        library = load_library_from_path(library_path=path)
+        version = probe_library(library_path=path)
     except VideoDecoderUnavailableError as e:
         return LibraryStatus(
             source=source,
@@ -258,7 +253,6 @@ def _check_library(
             load_error=" ".join(str(e).splitlines()),
         )
 
-    version = probe_version(library=library)
     return LibraryStatus(
         source=source,
         major=version[0],
@@ -269,9 +263,9 @@ def _check_library(
     )
 
 
-def status() -> OpenH264Status:
+def _find_libraries() -> list[LibraryStatus]:
     """
-    List the OpenH264 libraries the SDK can find and say which one the video chunk reader uses.
+    Return the OpenH264 libraries the SDK can find, marking the one the video chunk reader uses.
 
     Loads the CVAT_OPENH264_LIBRARY file and the installed copy of the supported major version.
     """
@@ -282,11 +276,8 @@ def status() -> OpenH264Status:
     if used_source == LibrarySource.ENV_VAR:
         libraries.append(_check_library(source=used_source, path=used_path, major=None, used=True))
 
-    for major in _find_install_dirs():
-        path = str(get_library_install_path(major_version=major))
-        if not Path(path).is_file():
-            continue
-
+    for major, installed_path in find_installed_libraries().items():
+        path = str(installed_path)
         if major == SUPPORTED_MAJOR_VERSION:
             libraries.append(
                 _check_library(
@@ -308,15 +299,82 @@ def status() -> OpenH264Status:
                 )
             )
 
+    return libraries
+
+
+def _is_update_available() -> bool:
+    """Whether ``install()`` would replace the installed copy of the supported major version."""
+
     binary = _BINARIES.get(_get_platform())
-    install_path = get_library_install_path(major_version=SUPPORTED_MAJOR_VERSION)
+    install_path = get_expected_install_path()
     try:
-        update_available = (
+        return (
             binary is not None
             and install_path.is_file()
             and not _is_binary_installed(path=install_path, binary=binary)
         )
     except OSError:
-        update_available = False
+        return False
 
-    return OpenH264Status(libraries=libraries, update_available=update_available)
+
+def status() -> None:
+    """
+    Print the OpenH264 libraries the SDK can find and say which one the video chunk reader uses.
+    """
+
+    rows = []
+    load_errors = []
+    used_library = None
+    used_note = None
+    for library in _find_libraries():
+        if library.loaded is None:
+            can_be_loaded = f"Not checked: this SDK uses {SUPPORTED_MAJOR_VERSION}.x"
+        elif library.loaded:
+            can_be_loaded = "True"
+        else:
+            load_errors.append(library.load_error)
+            can_be_loaded = f"False [{len(load_errors)}]"
+            if library.used:
+                used_note = len(load_errors)
+
+        if library.used:
+            used_library = library
+
+        rows.append(
+            [
+                _SOURCE_LABELS[library.source],
+                "-" if library.major is None else str(library.major),
+                "-" if library.version is None else _format_version(library.version),
+                library.path,
+                str(library.used),
+                can_be_loaded,
+            ]
+        )
+
+    if rows:
+        _print_table(
+            header=["Source", "Major", "Version", "Path", "Used", "Can be loaded"], rows=rows
+        )
+        print()
+
+    for number, load_error in enumerate(load_errors, start=1):
+        print(f"[{number}] {load_error}")
+
+    if load_errors:
+        print()
+
+    if used_library is None:
+        print(f"Video tasks cannot be read: {LIBRARY_NOT_FOUND_MESSAGE}")
+    elif used_library.loaded:
+        print(
+            f"Video tasks can be read with OpenH264 {_format_version(used_library.version)} "
+            f"from {used_library.path}"
+        )
+    else:
+        print(
+            f"Video tasks cannot be read: the library at {used_library.path} "
+            f"cannot be loaded (see [{used_note}])"
+        )
+
+    if _is_update_available():
+        print(f"This SDK installs {INSTALL_VERSION}, run `cvat-cli openh264 install` to update.")

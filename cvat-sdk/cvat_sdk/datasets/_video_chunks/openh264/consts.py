@@ -11,9 +11,6 @@ from cvat_sdk.settings import OPENH264_LIBRARY_ENV_VAR
 # The bindings mirror the OpenH264 2.x headers.
 SUPPORTED_MAJOR_VERSION = 2
 
-# The version `cvat-cli openh264 install` downloads.
-INSTALL_VERSION = "2.7.0"
-
 LIBRARY_NOT_FOUND_MESSAGE = (
     "OpenH264 library not found. "
     "Run `cvat-cli openh264 install` to download it from Cisco, "

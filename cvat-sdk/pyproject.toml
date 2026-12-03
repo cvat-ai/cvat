@@ -43,9 +43,6 @@ packages = {find = {include = ["cvat_sdk*"]}}
 [tool.setuptools.dynamic]
 version = {attr = "cvat_sdk.version.VERSION"}
 
-[tool.setuptools.package-data]
-"cvat_sdk.datasets._video_chunks.openh264.commands" = ["OPENH264_BINARY_LICENSE.txt"]
-
 [tool.isort]
 profile = "black"
 forced_separate = ["tests"]

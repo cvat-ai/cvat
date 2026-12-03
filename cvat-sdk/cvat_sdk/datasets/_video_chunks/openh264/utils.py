@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import ctypes
-import sys
 from pathlib import Path
 
 import PIL.Image
@@ -32,17 +31,6 @@ from cvat_sdk.datasets._video_chunks.openh264.schemas import VideoFrame
 
 def get_install_root() -> Path:
     return platformdirs.user_data_path("cvat-sdk", "CVAT.ai")
-
-
-def get_library_install_path(major_version: int) -> Path:
-    """Return where `cvat-cli openh264 install` puts the library; the file may not exist."""
-
-    file_names = {
-        "linux": "libopenh264.so",
-        "darwin": "libopenh264.dylib",
-        "win32": "openh264.dll",
-    }
-    return get_install_root() / f"openh264-{major_version}" / file_names[sys.platform]
 
 
 def format_version(version: tuple[int, int, int]) -> str:
