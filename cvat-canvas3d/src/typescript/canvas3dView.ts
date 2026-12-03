@@ -192,7 +192,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
-    private reviewRay(clientX: number, clientY: number, view: ViewType): {
+    private raycasterFromClientPoint(clientX: number, clientY: number, view: ViewType): {
         camera: THREE.OrthographicCamera | THREE.PerspectiveCamera;
         rect: DOMRect;
         raycaster: THREE.Raycaster;
@@ -221,7 +221,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     public pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null {
         if (!this.issueCuboids) return null;
-        const hitTest = this.reviewRay(clientX, clientY, view);
+        const hitTest = this.raycasterFromClientPoint(clientX, clientY, view);
         if (!hitTest) return null;
         const { camera, raycaster } = hitTest;
         if (camera instanceof THREE.PerspectiveCamera) {
@@ -247,7 +247,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
-        const hitTest = this.reviewRay(clientX, clientY, view);
+        const hitTest = this.raycasterFromClientPoint(clientX, clientY, view);
         if (!hitTest) return null;
         const { scene } = this.views[view];
         const {
