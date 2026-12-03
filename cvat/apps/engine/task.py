@@ -2569,10 +2569,10 @@ def _create_static_chunks(
     if db_data.original_chunk_type == models.DataChoice.VIDEO:
         original_chunk_writer_class = Mpeg4ChunkWriter
 
-        # Let's use QP=17 (that is 67 for 0-100 range) for the original chunks,
+        # Let's use QP=17 (that is 68 for 1-100 range) for the original chunks,
         # which should be visually lossless or nearly so.
         # A lower value will significantly increase the chunk size with a slight increase of quality.
-        original_quality = 67  # TODO: fix discrepancy in values in different parts of code
+        original_quality = 68  # TODO: fix discrepancy in values in different parts of code
     else:
         original_chunk_writer_class = ZipChunkWriter
         original_quality = 100
