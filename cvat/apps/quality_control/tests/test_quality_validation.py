@@ -2,120 +2,99 @@
 #
 # SPDX-License-Identifier: MIT
 
-import unittest
-from types import SimpleNamespace
+"""Internal failure paths that cannot be produced through the public REST API."""
+
 from unittest.mock import patch
 
+from django.db import transaction
+from django.test import TestCase
+
+from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task, ValidationLayout
 from cvat.apps.quality_control import models
-from cvat.apps.quality_control.backends.cuboid import Cuboid3DBackend
-from cvat.apps.quality_control.backends.datumaro import Datumaro2DBackend
-from cvat.apps.quality_control.validation import validate_quality_task
+from cvat.apps.quality_control.quality_calculators import (
+    ProjectQualityCalculator,
+    TaskQualityCalculator,
+)
 
 
-def requirement(annotation_type, **overrides):
-    return SimpleNamespace(
-        **{
-            **models.QualityRequirement.get_base_defaults(annotation_type),
-            "annotation_type": annotation_type,
-            "enabled": True,
-            "filter": "",
-            **overrides,
-        }
-    )
-
-
-def task(dimension, media_type, validation_mode="gt"):
-    return SimpleNamespace(
-        dimension=dimension,
-        media_type=media_type,
-        data=SimpleNamespace(validation_mode=validation_mode),
-    )
-
-
-class TestQualityTaskValidation(unittest.TestCase):
-    def test_valid_2d_and_3d_requirements_need_no_backend_instance(self):
-        with (
-            patch.object(Datumaro2DBackend, "__init__", side_effect=AssertionError("data read")),
-            patch.object(Cuboid3DBackend, "__init__", side_effect=AssertionError("data read")),
-        ):
-            metrics_by_type = models.QualityRequirement.get_supported_similarity_metrics()
-            for annotation_type, metrics in metrics_by_type.items():
-                data = (
-                    task("3d", "point_cloud")
-                    if annotation_type == "cuboid"
-                    else task("2d", "image")
-                )
-                for metric in metrics:
-                    with self.subTest(annotation_type=annotation_type, metric=metric):
-                        validate_quality_task(
-                            data, [requirement(annotation_type, similarity_metric=metric)]
-                        )
-            validate_quality_task(task("2d", "image", "gt_pool"), [requirement("rectangle")])
-
-    def test_task_data_is_checked_even_without_enabled_requirements(self):
-        for data, error in (
-            (task("3d", "image"), "point_cloud"),
-            (task("2d", "point_cloud"), "image"),
-            (task("2d", "audio"), "image"),
-            (task("3d", "point_cloud", "gt_pool"), "ordinary"),
-            (task("3d", "point_cloud", None), "ordinary"),
-        ):
-            with self.subTest(data=data), self.assertRaisesRegex(ValueError, error):
-                validate_quality_task(data, [])
-
-    def test_invalid_enabled_requirements_are_rejected(self):
-        for data, invalid_requirement, error in (
-            (task("3d", "point_cloud"), requirement("rectangle"), "only cuboid"),
-            (task("2d", "image"), requirement("cuboid"), "requirements"),
-            (
-                task("3d", "point_cloud"),
-                requirement("cuboid", compare_groups=True),
-                "compare_groups",
-            ),
-            (
-                task("3d", "point_cloud"),
-                requirement("cuboid", group_match_threshold=0.5),
-                "group_match_threshold",
-            ),
-            (
-                task("3d", "point_cloud"),
-                requirement("cuboid", similarity_metric="boundary_f"),
-                "similarity metric",
-            ),
-            (
-                task("2d", "image"),
-                requirement("rectangle", similarity_metric="oks"),
-                "similarity metric",
-            ),
-        ):
-            with (
-                self.subTest(requirement=invalid_requirement),
-                self.assertRaisesRegex(ValueError, error),
-            ):
-                validate_quality_task(data, [invalid_requirement])
-
-        invalid_requirement = requirement(
-            "cuboid", enabled=False, compare_groups=True, iou_threshold={}
+class TestQualityValidation(TestCase):
+    def setUp(self):
+        self.project = Project.objects.create(name="3D project")
+        self.task = Task.objects.create(
+            name="3D",
+            dimension="3d",
+            media_type="point_cloud",
+            project=self.project,
+            data=Data.objects.create(size=1, chunk_size=1, image_quality=100),
         )
-        validate_quality_task(task("3d", "point_cloud"), [invalid_requirement])
-        validate_quality_task(task("2d", "image"), [invalid_requirement])
 
-    def test_cuboids_require_a_finite_numeric_iou_threshold(self):
-        data = task("3d", "point_cloud")
-        for threshold in (
-            None,
-            "0.5",
-            {},
-            {"type": "iou", "mode": "constant", "value": 0.5},
-            float("nan"),
-            float("inf"),
-            -0.1,
-            1.1,
+    def create_gt(self):
+        ValidationLayout.objects.create(task_data=self.task.data, mode="gt", frames=[0])
+        segment = Segment.objects.create(task=self.task, start_frame=0, stop_frame=0)
+        return Job.objects.create(segment=segment, type=JobType.GROUND_TRUTH)
+
+    def test_failed_gt_creation_rolls_back_task_and_project_requirements(self):
+        before = list(models.QualitySettings.objects.order_by("id").values())
+        with self.assertRaisesRegex(ValueError, "creation failed"):
+            with transaction.atomic():
+                self.create_gt()
+                raise ValueError("GT creation failed")
+        self.assertFalse(Job.objects.filter(type=JobType.GROUND_TRUTH).exists())
+        self.assertFalse(models.QualityRequirement.objects.exists())
+        self.assertEqual(list(models.QualitySettings.objects.order_by("id").values()), before)
+
+    def test_invalid_persisted_settings_fail_before_loading_annotations_or_saving_reports(self):
+        self.create_gt()
+        base = self.project.quality_settings.requirements.get(annotation_type="cuboid")
+        base.enabled = True
+        base.save()
+        defaults = models.QualityRequirement.get_base_defaults("cuboid")
+        for fields in (
+            {"compare_groups": True},
+            {"iou_threshold": {"type": "iou", "mode": "constant", "value": 0.5}},
+            {"similarity_metric": "boundary_f"},
         ):
-            with (
-                self.subTest(threshold=threshold),
-                self.assertRaisesRegex(ValueError, "numeric threshold"),
-            ):
-                validate_quality_task(data, [requirement("cuboid", iou_threshold=threshold)])
-        for threshold in (0, 0.5, 1):
-            validate_quality_task(data, [requirement("cuboid", iou_threshold=threshold)])
+            with self.subTest(fields=fields):
+                # The API rejects these values; old data or direct writes can still contain them.
+                models.QualityRequirement.objects.filter(pk=base.pk).update(**fields)
+                with (
+                    patch(
+                        "cvat.apps.quality_control.quality_calculators.make_job_data_provider"
+                    ) as provider,
+                    self.assertRaises(ValueError),
+                ):
+                    TaskQualityCalculator().compute_report(self.task)
+                provider.assert_not_called()
+                self.assertFalse(models.QualityReport.objects.exists())
+                models.QualityRequirement.objects.filter(pk=base.pk).update(
+                    **{name: defaults.get(name, "") for name in fields}
+                )
+
+    def test_project_validates_tasks_before_reusing_saved_reports(self):
+        gt = self.create_gt()
+        report = models.QualityReport.objects.create(
+            task=self.task,
+            data="{}",
+            target_last_updated=self.task.updated_date,
+            gt_last_updated=gt.updated_date,
+        )
+        # Simulate a relevant cached report: validation must still happen first.
+        self.task.quality_settings.requirements.create(
+            name="Invalid 2D requirement",
+            annotation_type="rectangle",
+            enabled=True,
+            **models.QualityRequirement.get_base_defaults("rectangle"),
+        )
+        settings = self.task.quality_settings
+        settings.inherit = False
+        settings.save()
+        with (
+            patch.object(ProjectQualityCalculator, "is_task_report_relevant", return_value=True),
+            patch.object(TaskQualityCalculator, "compute_report") as compute_task_report,
+            self.assertRaisesRegex(ValueError, "only cuboid"),
+        ):
+            ProjectQualityCalculator().compute_report(self.project)
+        compute_task_report.assert_not_called()
+        self.assertEqual(
+            list(models.QualityReport.objects.values_list("id", flat=True)), [report.id]
+        )

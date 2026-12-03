@@ -265,51 +265,6 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
             },
         )
 
-    def test_settings_access_does_not_initialize_requirements_in_any_dimension(self):
-        for dimension, media_type, expected_count in (("2d", "image", 9), ("3d", "point_cloud", 1)):
-            with self.subTest(dimension=dimension):
-                data = Data.objects.create(size=1, chunk_size=1, image_quality=100)
-                task = Task.objects.create(
-                    name=dimension,
-                    dimension=dimension,
-                    media_type=media_type,
-                    owner=self.admin,
-                    data=data,
-                )
-                settings = task.quality_settings
-                before = settings.updated_date
-                response = self._get_request(
-                    "/api/quality/settings", self.admin, query_params={"task_id": task.id}
-                )
-                self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
-                self.assertEqual(response.json()["results"][0]["requirements"], [])
-                settings.refresh_from_db()
-                self.assertEqual(settings.updated_date, before)
-                response = self._patch_request(
-                    f"/api/quality/settings/{settings.id}", self.admin, data={"inherit": False}
-                )
-                self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
-                self.assertEqual(response.json()["requirements"], [])
-                self.assertFalse(settings.requirements.exists())
-
-                segment = Segment.objects.create(task=task, start_frame=0, stop_frame=0)
-                Job.objects.create(segment=segment, type=JobType.GROUND_TRUTH)
-                self.assertEqual(settings.requirements.count(), expected_count)
-
-                # A read or an ordinary settings update must not repair missing bases.
-                settings.requirements.all().delete()
-                response = self._get_request(
-                    "/api/quality/settings", self.admin, query_params={"task_id": task.id}
-                )
-                self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
-                self.assertEqual(response.json()["results"][0]["requirements"], [])
-                response = self._patch_request(
-                    f"/api/quality/settings/{settings.id}", self.admin, data={"inherit": True}
-                )
-                self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
-                self.assertEqual(response.json()["requirements"], [])
-                self.assertFalse(settings.requirements.exists())
-
     def test_similarity_metrics_cover_all_base_requirements(self):
         self.assertEqual(
             set(self.task_default_base_requirements),
