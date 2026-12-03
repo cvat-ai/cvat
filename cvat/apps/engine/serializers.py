@@ -51,7 +51,7 @@ from cvat.apps.engine.cloud_provider import (
     Status,
     get_cloud_storage_client,
 )
-from cvat.apps.engine.cuboid import CUBOID_3D_DIMENSIONS, CUBOID_POINTS_LENGTH
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS, CUBOID_POINTS_LENGTH
 from cvat.apps.engine.label_colors import get_label_color
 from cvat.apps.engine.log import ServerLogManager
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider

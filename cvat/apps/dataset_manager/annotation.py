@@ -19,7 +19,7 @@ from cvat.apps.dataset_manager.util import (
     faster_deepcopy,
     make_getter_by_frame_for_annotation_stream,
 )
-from cvat.apps.engine.cuboid import CUBOID_3D_DIMENSIONS
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS
 from cvat.apps.engine.models import DimensionType, ShapeType
 from cvat.apps.engine.serializers import LabeledDataSerializer
 
