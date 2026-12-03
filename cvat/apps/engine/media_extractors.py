@@ -1257,6 +1257,7 @@ class Mpeg4ChunkWriter(IChunkWriter):
         except av.codec.codec.UnknownCodecError:
             codec = av.codec.Codec("libx264", "w")
             self._codec_name = codec.name
+            self._quality = max(1, self._quality)
             self._codec_opts = {
                 "crf": str(self._quality),
                 "preset": "ultrafast",
