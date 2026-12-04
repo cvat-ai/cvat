@@ -80,7 +80,7 @@ agent:
   replicaCount: 1                   # Number of agent replicas
   org_slug: ""                      # Organization slug (leave empty for personal scope)
   use_cuda: false                   # Set to true if your image supports GPU
-  install_openh264: false           # Set to true to annotate video tasks (detectors only)
+  install_openh264: true            # Downloads the OpenH264 library for video tasks (detectors only)
   cvat_base_url: "https://app.cvat.ai"  # URL of your CVAT instance
   cvat_access_token: ""             # Access token (NOT recommended — use secret_env instead)
 ```
@@ -173,18 +173,18 @@ agent:
 
 Detector agents (YOLO, RF-DETR, Hugging Face Transformers) need the
 [OpenH264](https://github.com/cisco/openh264) library to annotate tasks created from video.
-The agent images don't include it. To download Cisco's OpenH264 library when the agent pod
-starts, set `install_openh264`:
-
-```yaml
-agent:
-  install_openh264: true
-```
-
-Each pod downloads its own copy at start, so the pods need access to
+The agent images don't include it. By default, each agent pod downloads its own copy of
+Cisco's OpenH264 library when it starts, so the pods need access to
 `https://ciscobinary.openh264.org`.
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To turn the download off, set `install_openh264` to `false`:
+
+```yaml
+agent:
+  install_openh264: false
+```
 
 Image tasks work without the library. Interactors and trackers, such as SAM2, don't need it.
 

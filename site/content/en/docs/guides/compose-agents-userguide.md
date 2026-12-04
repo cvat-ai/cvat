@@ -88,7 +88,7 @@ Detector agents (YOLO, RF-DETR, Hugging Face Transformers) need the
 [OpenH264](https://github.com/cisco/openh264) library to annotate tasks created from video.
 The agent images don't include it. There are two ways to provide it.
 
-**Download at start.** In `.env`, set:
+**Download at start.** This is the default. In `.env`:
 
 ```bash
 INSTALL_OPENH264=true
@@ -99,6 +99,8 @@ into a Docker volume, so later starts reuse it.
 The container needs access to `https://ciscobinary.openh264.org`.
 OpenH264 Video Codec provided by Cisco Systems, Inc.
 The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To turn the download off, set `INSTALL_OPENH264=false`.
 
 **Mount your own copy.**
 
@@ -112,6 +114,8 @@ The library is distributed under [Cisco's binary license](https://www.openh264.o
 
    To combine it with another mount, list all the files, for example,
    `COMPOSE_FILE=docker-compose.yaml:docker-compose-mount-userdata.yaml:docker-compose-mount-openh264.yaml`.
+
+With the mounted library, the agent doesn't download Cisco's library, even if `INSTALL_OPENH264=true`.
 
 Image tasks work without the library. Interactors and trackers, such as SAM2, don't need it.
 
@@ -193,8 +197,8 @@ docker compose down -v
   correct parameters for the model you are using.
   You can check the model documentation for more details on that.
 - If a detector fails on video tasks, look for the error in the agent log:
-  - "OpenH264 library not found" means neither is `INSTALL_OPENH264=true` set
-    nor is `docker-compose-mount-openh264.yaml` in `COMPOSE_FILE`.
+  - "OpenH264 library not found" means `INSTALL_OPENH264` is not `true`
+    and `docker-compose-mount-openh264.yaml` is not in `COMPOSE_FILE`.
   - "Could not download" at the agent start means the container cannot reach
     `https://ciscobinary.openh264.org`.
   - A loader message such as "invalid ELF header" or "wrong ELF class" means the library
