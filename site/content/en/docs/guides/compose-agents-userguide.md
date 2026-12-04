@@ -47,16 +47,11 @@ where you want to deploy your agent, and you should have an API key for authenti
 
 ## How to configure Docker Compose to run your CVAT agent
 
-First of all you need to clone the CVAT repository to get access to Docker Compose files and templates:
+Clone the [CVAT model zoo](https://github.com/cvat-ai/cvat-models) and open the SAM2 tracker agent directory.
 
 ```bash
-git clone git@github.com:cvat-ai/cvat.git
-```
-
-Then you need to navigate to the `cvat/ai-models/agents_deployment/sam2`
-
-```bash
-cd cvat/ai-models/agents_deployment/sam2
+git clone https://github.com/cvat-ai/cvat-models.git
+cd cvat-models/tracker/sam2/agent
 ```
 
 In this folder you will find all necessary files to either build your own images based on the provided Dockerfile or
@@ -85,8 +80,7 @@ Requires Linux + NVIDIA GPU + NVIDIA driver + NVIDIA Container Toolkit + GPU doc
 
 MODEL_CONFIG_PARAMS - Parameters to pass to the adapter function. Differs for each model.
 Refer to the model documentation.
-Also, some explanatory example could be found in
- `cvat/ai-models/agents_deployment/transformers/.env`
+See `**/**/agent/.env` in the model zoo for another example.
 
 ### Video tasks (detectors only)
 
