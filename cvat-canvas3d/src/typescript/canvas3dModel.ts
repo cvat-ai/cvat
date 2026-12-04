@@ -122,6 +122,7 @@ export interface Canvas3dDataModel {
     canvasSize: Size;
     image: { imageData: Blob } | null;
     imageID: number | null;
+    imageSourceVersion: string | null;
     imageOffset: number;
     imageSize: Size;
     imageIsDeleted: boolean;
@@ -137,6 +138,7 @@ export interface Canvas3dDataModel {
     nextSetupRequest: {
         frameData: any;
         objectStates: ObjectState[];
+        sourceVersion: string | null;
     } | null;
     exception: Error | null;
 }
@@ -149,7 +151,7 @@ export interface Canvas3dModel {
     readonly mergeData: MergeData;
     readonly objects: ObjectState[];
     readonly exception: Error | null;
-    setup(frameData: any, objectStates: ObjectState[]): void;
+    setup(frameData: any, objectStates: ObjectState[], sourceVersion: string | null): void;
     isAbleToChangeFrame(): boolean;
     draw(drawData: DrawData): void;
     cancel(): void;
@@ -183,6 +185,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
             objects: [],
             image: null,
             imageID: null,
+            imageSourceVersion: null,
             imageOffset: 0,
             imageSize: {
                 height: 0,
@@ -231,15 +234,15 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
         this.data.isFrameUpdating = false;
         if (this.data.nextSetupRequest) {
             try {
-                const { frameData, objectStates } = this.data.nextSetupRequest;
-                this.setup(frameData, objectStates);
+                const { frameData, objectStates, sourceVersion } = this.data.nextSetupRequest;
+                this.setup(frameData, objectStates, sourceVersion);
             } finally {
                 this.data.nextSetupRequest = null;
             }
         }
     }
 
-    public setup(frameData: any, objectStates: ObjectState[]): void {
+    public setup(frameData: any, objectStates: ObjectState[], sourceVersion: string | null): void {
         if (this.data.imageID !== frameData.number) {
             if ([Mode.EDIT].includes(this.data.mode)) {
                 throw Error(`Canvas is busy. Action: ${this.data.mode}`);
@@ -248,12 +251,13 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
 
         if (this.data.isFrameUpdating) {
             this.data.nextSetupRequest = {
-                frameData, objectStates,
+                frameData, objectStates, sourceVersion,
             };
             return;
         }
 
-        if (frameData.number === this.data.imageID && frameData.deleted === this.data.imageIsDeleted) {
+        if (frameData.number === this.data.imageID && frameData.deleted === this.data.imageIsDeleted &&
+            sourceVersion === this.data.imageSourceVersion) {
             this.data.objects = objectStates;
             this.notify(UpdateReasons.OBJECTS_UPDATED);
             return;
@@ -265,6 +269,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
         frameData
             .data((): void => {
                 this.data.image = null;
+                this.data.imageSourceVersion = null;
                 this.notify(UpdateReasons.IMAGE_CHANGED);
             })
             .then((data: { imageData: Blob }): void => {
@@ -274,6 +279,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
                 };
                 this.data.imageIsDeleted = frameData.deleted;
                 this.data.image = data;
+                this.data.imageSourceVersion = sourceVersion;
                 this.data.objects = objectStates;
                 this.notify(UpdateReasons.IMAGE_CHANGED);
             })

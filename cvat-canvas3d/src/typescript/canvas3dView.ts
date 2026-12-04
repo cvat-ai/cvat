@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { PCDLoader } from 'three/examples/jsm/loaders/PCDLoader';
 import CameraControls from 'camera-controls';
+import type { KeyValueStorage } from 'cvat-core/src/key-value-storage';
 import { Canvas3dController } from './canvas3dController';
 import { Listener, Master } from './master';
 import consts from './consts';
@@ -20,6 +21,8 @@ import {
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
 import { disposeObject3D, disposeScene } from './utils';
+import { getProcessedPCD, storeProcessedPCD } from './processed-pcd-store';
+import type { StoredGeometry } from './processed-pcd-store';
 
 export interface Canvas3dView {
     html(): ViewsDOM;
@@ -113,6 +116,7 @@ function drawnDataFromState(state: ObjectState): DrawnObjectData {
 
 export class Canvas3dViewImpl implements Canvas3dView, Listener {
     private controller: Canvas3dController;
+    private processedPCDStorage: KeyValueStorage<StoredGeometry> | null;
     private views: Views;
     private clock: THREE.Clock;
     private speed: number;
@@ -178,8 +182,13 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return this.controller.mode;
     }
 
-    public constructor(model: Canvas3dModel & Master, controller: Canvas3dController) {
+    public constructor(
+        model: Canvas3dModel & Master,
+        controller: Canvas3dController,
+        processedPCDStorage: KeyValueStorage<StoredGeometry> | null,
+    ) {
         this.controller = controller;
+        this.processedPCDStorage = processedPCDStorage;
         this.clock = new THREE.Clock();
         this.speed = consts.MOVEMENT_FACTOR;
         this.cube = new CuboidModel('line', '#ffffff');
@@ -1462,7 +1471,20 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                             model.unlockFrameUpdating();
                         }
                     } else {
-                        model.data.image.imageData.arrayBuffer().then((data) => {
+                        const { imageData } = model.data.image;
+                        const { imageSourceVersion } = model.data;
+                        const storageIdentity = typeof frameNumber === 'number' && imageSourceVersion ? {
+                            frame: frameNumber, sourceVersion: imageSourceVersion,
+                        } : null;
+                        const getStoredValue = storageIdentity ?
+                            getProcessedPCD(this.processedPCDStorage, storageIdentity) : Promise.resolve(null);
+                        getStoredValue.then(async (storedPoints) => {
+                            if (storedPoints) {
+                                onPCDLoadSuccess(storedPoints);
+                                return;
+                            }
+
+                            const data = await imageData.arrayBuffer();
                             const defaultImpl = console.error;
                             // loader.parse will throw some errors to console when nan values are in PCD file
                             // there is not way to prevent it, because three.js opinion is that nan values
@@ -1566,6 +1588,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
                             cloud.geometry.computeBoundingSphere();
                             onPCDLoadSuccess(cloud);
+                            if (storageIdentity) {
+                                window.setTimeout(() => {
+                                    storeProcessedPCD(this.processedPCDStorage, storageIdentity, cloud.geometry);
+                                }, 0);
+                            }
                         });
                         const [overlay] = window.document.getElementsByClassName('cvat_3d_canvas_deleted_overlay');
                         if (overlay) {

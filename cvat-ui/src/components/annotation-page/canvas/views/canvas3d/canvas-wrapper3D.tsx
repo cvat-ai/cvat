@@ -713,6 +713,7 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
                 annotations.filter((state) => (
                     state.objectType !== ObjectType.TAG && !hiddenZLayers.has(state.zOrder)
                 )),
+                frameData.chunksUpdatedDate,
             );
         }
     };

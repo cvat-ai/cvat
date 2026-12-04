@@ -15,6 +15,7 @@ import {
     DimensionType, getCore, JobStage, Label, LabelType, ObjectState, ObjectType, ShapeType,
 } from 'cvat-core-wrapper';
 import { sanitizeSelectedObjectIDs } from 'utils/multi-selection';
+import { getProcessedPCDStorage } from 'utils/processed-pcd-store';
 import {
     ActiveControl,
     AnnotationState,
@@ -263,7 +264,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
 
             let canvas: Canvas | Canvas3d | null = null;
             if (job.dimension === DimensionType.DIMENSION_3D) {
-                canvas = new Canvas3d();
+                canvas = new Canvas3d(getProcessedPCDStorage(job.id));
             } else if (job.dimension === DimensionType.DIMENSION_2D) {
                 canvas = new Canvas();
             }

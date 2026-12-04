@@ -400,12 +400,14 @@ export class FrameData {
     public readonly calibratedRelatedImagesMetadata: CalibratedRelatedImageMetadata[];
     public readonly deleted: boolean;
     public readonly jobID: number;
+    public readonly chunksUpdatedDate: string;
 
     constructor({
         width,
         height,
         name,
         jobID,
+        chunksUpdatedDate,
         frameNumber,
         deleted,
         related_files: relatedFiles,
@@ -443,6 +445,10 @@ export class FrameData {
                 },
                 jobID: {
                     value: jobID,
+                    writable: false,
+                },
+                chunksUpdatedDate: {
+                    value: chunksUpdatedDate,
                     writable: false,
                 },
                 number: {
@@ -1106,6 +1112,7 @@ export async function getFrame(
         frameNumber: frame,
         deleted: frame in meta.deletedFrames,
         jobID,
+        chunksUpdatedDate: meta.chunksUpdatedDate,
     });
 }
 

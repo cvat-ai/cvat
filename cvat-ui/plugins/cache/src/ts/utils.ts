@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { DatabaseStore } from './indexed-storage';
+import { DatabaseStore, IsProtectedRecordCallback } from './indexed-storage';
 
 const JOB_RELATED_STORES = [
     DatabaseStore.COMPRESSED_JOB_CHUNKS,
     DatabaseStore.CONTEXT_IMAGES,
+    DatabaseStore.PROCESSED_PCDS,
 ];
 
 export function extractJobIdFromKey(key: string): number | null {
@@ -19,8 +20,8 @@ export function extractJobIdFromKey(key: string): number | null {
 
 export function createProtectedJobRecordCallback(
     getProtectedJobIds: () => number[],
-): (store: DatabaseStore, key: string) => boolean {
-    return (store: DatabaseStore, key: string): boolean => {
+): IsProtectedRecordCallback {
+    return (store, key): boolean => {
         if (!JOB_RELATED_STORES.includes(store)) {
             return false;
         }
