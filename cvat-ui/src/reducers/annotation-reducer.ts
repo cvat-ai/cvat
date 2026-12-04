@@ -98,6 +98,7 @@ const defaultState: AnnotationState = {
         requestedId: null,
         queryParameters: {
             initialOpenGuide: false,
+            initialObject: null,
             defaultLabel: null,
             defaultPointsCount: null,
             defaultRotated: false,
@@ -290,6 +291,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                     },
                     queryParameters: {
                         initialOpenGuide: queryParameters.initialOpenGuide,
+                        initialObject: queryParameters.initialObject ?? null,
                         defaultLabel: queryParameters.defaultLabel,
                         defaultPointsCount: queryParameters.defaultPointsCount,
                         defaultRotated: queryParameters.defaultRotated,

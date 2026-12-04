@@ -473,15 +473,25 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
         );
         return reports;
     });
-    implementationMixin(cvat.analytics.quality.conflicts, async (filter: QualityConflictsFilter) => {
+    implementationMixin(cvat.analytics.quality.conflicts, async (filter: QualityConflictsFilter, aggregate = true) => {
         checkFilter(filter, {
+            page: isInteger,
+            pageSize: isInteger,
             reportID: isInteger,
+            requirementID: isInteger,
+            jobID: isInteger,
+            frame: isInteger,
+            type: isString,
+            sort: isString,
         });
 
         const params = fieldsToSnakeCase(filter);
 
-        const conflictsData = await serverProxy.analytics.quality.conflicts(params);
+        const conflictsData = await serverProxy.analytics.quality.conflicts(params, aggregate);
         const conflicts = conflictsData.map((conflict) => new QualityConflict({ ...conflict }));
+        // Keep individual conflicts when paginating so rows and totals match the server.
+        if (!aggregate) return Object.assign(conflicts, { count: conflictsData.count });
+
         const frames = Array.from(new Set(conflicts.map((conflict) => conflict.frame)))
             .sort((a, b) => a - b);
 
@@ -496,8 +506,8 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
             const conflictsByObject: Record<string, QualityConflict[]> = {};
 
             frameConflicts.forEach((qualityConflict: QualityConflict) => {
-                const { type, serverID } = qualityConflict.annotationConflicts[0];
-                const firstObjID = `${type}_${serverID}`;
+                const { type, serverID, jobID } = qualityConflict.annotationConflicts[0];
+                const firstObjID = `${jobID}_${type}_${serverID}`;
                 conflictsByObject[firstObjID] = conflictsByObject[firstObjID] || [];
                 conflictsByObject[firstObjID].push(qualityConflict);
             });
@@ -518,6 +528,7 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
                             for (const annotationConflict of objectConflict.annotationConflicts) {
                                 if (!mainObjectConflict.annotationConflicts.find((_annotationConflict) => (
                                     _annotationConflict.serverID === annotationConflict.serverID &&
+                                    _annotationConflict.jobID === annotationConflict.jobID &&
                                     _annotationConflict.type === annotationConflict.type))
                                 ) {
                                     mainObjectConflict.annotationConflicts.push(annotationConflict);
@@ -556,7 +567,7 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
             }
         }
 
-        return mergedConflicts;
+        return Object.assign(mergedConflicts, { count: mergedConflicts.length });
     });
     implementationMixin(
         cvat.analytics.quality.settings.get, async (

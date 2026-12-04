@@ -473,8 +473,11 @@ class SegmentFrameProvider(IFrameProvider):
         db_data = db_segment.task.require_data()
 
         if (
-            db_data.storage_method
-            == models.StorageMethodChoice.CACHE
+            db_data.storage_method == models.StorageMethodChoice.CACHE
+            or (
+                db_segment.type == models.SegmentType.SPECIFIC_FRAMES
+                and db_segment.task.media_type == models.MediaType.POINT_CLOUD
+            )
             # TODO: separate handling, extract cache creation logic from media cache
         ):
             cache = MediaCache()

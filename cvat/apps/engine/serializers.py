@@ -1523,7 +1523,7 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
 
         if task.media_type == models.MediaType.AUDIO:
             frames = []
-        elif task.media_type == models.MediaType.IMAGE:
+        elif task.media_type in (models.MediaType.IMAGE, models.MediaType.POINT_CLOUD):
             task_size = task.data.size
             valid_frame_ids = task.data.get_valid_frame_indices()
 
@@ -1651,7 +1651,14 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
         job.make_dirs()
 
         task.data.update_validation_layout(
-            models.ValidationLayout(mode=models.ValidationMode.GT, frames=frames)
+            models.ValidationLayout(
+                mode=models.ValidationMode.GT,
+                frames=(
+                    list(map(TaskFrameProvider(task).get_rel_frame_number, frames))
+                    if frames
+                    else []
+                ),
+            )
         )
 
         return job

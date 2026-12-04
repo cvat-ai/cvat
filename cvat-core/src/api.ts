@@ -435,8 +435,8 @@ function build(): CVATCore {
                     const result = await PluginRegistry.apiWrapper(cvat.analytics.quality.reports, filter, aggregate);
                     return result;
                 },
-                async conflicts(filter = {}) {
-                    const result = await PluginRegistry.apiWrapper(cvat.analytics.quality.conflicts, filter);
+                async conflicts(filter = {}, aggregate = true) {
+                    const result = await PluginRegistry.apiWrapper(cvat.analytics.quality.conflicts, filter, aggregate);
                     return result;
                 },
                 settings: {

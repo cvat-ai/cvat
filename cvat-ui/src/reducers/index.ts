@@ -950,6 +950,7 @@ export interface AnnotationState {
         frameNumbers: number[];
         queryParameters: {
             initialOpenGuide: boolean;
+            initialObject: { serverID: number; type: ObjectType } | null;
             defaultLabel: string | null;
             defaultPointsCount: number | null;
             defaultRotated: boolean;

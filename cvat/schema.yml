@@ -4749,6 +4749,12 @@ paths:
         schema:
           type: integer
         description: A simple equality filter for report id
+      - in: query
+        name: requirement_id
+        schema:
+          type: integer
+          minimum: 1
+        description: Only include conflicts associated with this requirement id
       - name: severity
         in: query
         description: A simple equality filter for the severity field
@@ -5349,6 +5355,7 @@ paths:
           - mask
           - polygon
           - ellipse
+          - cuboid
       - name: enabled
         in: query
         description: A simple equality filter for the enabled field
@@ -8154,6 +8161,7 @@ components:
       - mask
       - polygon
       - ellipse
+      - cuboid
       type: string
       description: |-
         * `tag` - Tag
@@ -8165,6 +8173,7 @@ components:
         * `mask` - Mask
         * `polygon` - Polygon
         * `ellipse` - Ellipse
+        * `cuboid` - Cuboid
     AssetRead:
       type: object
       properties:
@@ -11323,6 +11332,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -11352,7 +11362,8 @@ components:
           description: The minimal IoU for distinction between matched / unmatched
             objects. Only used with the 'iou' similarity metric. A constant threshold
             or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
+            inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12277,6 +12288,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -12306,7 +12318,8 @@ components:
           description: The minimal IoU for distinction between matched / unmatched
             objects. Only used with the 'iou' similarity metric. A constant threshold
             or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
+            inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12504,6 +12517,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -12533,7 +12547,8 @@ components:
           description: The minimal IoU for distinction between matched / unmatched
             objects. Only used with the 'iou' similarity metric. A constant threshold
             or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
+            inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12758,6 +12773,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -12787,7 +12803,8 @@ components:
           description: The minimal IoU for distinction between matched / unmatched
             objects. Only used with the 'iou' similarity metric. A constant threshold
             or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
+            inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12987,6 +13004,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -13016,7 +13034,8 @@ components:
           description: The minimal IoU for distinction between matched / unmatched
             objects. Only used with the 'iou' similarity metric. A constant threshold
             or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
+            inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -13208,6 +13227,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -13237,7 +13257,8 @@ components:
           description: The minimal IoU for distinction between matched / unmatched
             objects. Only used with the 'iou' similarity metric. A constant threshold
             or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
+            inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
