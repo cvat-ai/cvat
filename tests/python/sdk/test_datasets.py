@@ -5,7 +5,6 @@
 import io
 import itertools
 import math
-import os
 import tempfile
 import threading
 from logging import Logger
@@ -19,6 +18,7 @@ import pytest
 from cvat_sdk import Client, models
 from cvat_sdk.core.proxies.annotations import AnnotationUpdateAction
 from cvat_sdk.core.proxies.tasks import ResourceType
+from cvat_sdk.datasets._video_chunks.openh264 import services as openh264_services
 from cvat_sdk.datasets._video_chunks.openh264.schemas import VideoFrame
 
 from shared.utils.helpers import generate_image_files, generate_video_file
@@ -26,8 +26,19 @@ from shared.utils.helpers import generate_image_files, generate_video_file
 from .util import restrict_api_requests
 
 requires_openh264_library = pytest.mark.skipif(
-    not os.getenv("CVAT_OPENH264_LIBRARY"), reason="The OpenH264 library is not configured"
+    openh264_services.find_library() == (None, None),
+    reason="The OpenH264 library is not configured",
 )
+
+
+@pytest.fixture
+def fxt_no_openh264_library(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("CVAT_OPENH264_LIBRARY", raising=False)
+    monkeypatch.setattr(
+        openh264_services,
+        "get_expected_install_path",
+        lambda major_version=None: tmp_path / "no-openh264",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -524,11 +535,10 @@ class TestTaskDataset:
     )
     def test_video_task_without_openh264_library_is_rejected(
         self,
-        monkeypatch: pytest.MonkeyPatch,
+        fxt_no_openh264_library: None,
         media_download_policy: cvatds.MediaDownloadPolicy,
     ):
         video_task = self._create_video_task()
-        monkeypatch.delenv("CVAT_OPENH264_LIBRARY", raising=False)
 
         with pytest.raises(cvatds.UnsupportedDatasetError, match="CVAT_OPENH264_LIBRARY"):
             cvatds.TaskDataset(
@@ -539,10 +549,9 @@ class TestTaskDataset:
             )
 
     def test_video_task_without_openh264_library_works_with_fetch_frames_on_demand(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, fxt_no_openh264_library: None
     ):
         video_task = self._create_video_task()
-        monkeypatch.delenv("CVAT_OPENH264_LIBRARY", raising=False)
 
         dataset = cvatds.TaskDataset(
             self.client,

@@ -36,6 +36,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.dynamic]
 version = {attr = "cvat_cli.version.VERSION"}
 
+[tool.setuptools.package-data]
+"cvat_cli._internal" = ["OPENH264_BINARY_LICENSE.txt"]
+
 [tool.isort]
 profile = "black"
 forced_separate = ["tests"]
