@@ -50,11 +50,11 @@ nodes have `nvidia.com/gpu` in `.status.allocatable`.
 
 ## How to configure `values.yaml` for your CVAT agent
 
-Clone the CVAT repository and navigate to the chart directory:
+Clone the [CVAT model zoo](https://github.com/cvat-ai/cvat-models) and open the chart directory.
 
 ```bash
-git clone git@github.com:cvat-ai/cvat.git
-cd cvat/ai-models/agents_deployment/helm
+git clone https://github.com/cvat-ai/cvat-models.git
+cd cvat-models/agents_deployment/helm
 ```
 
 Open `values.yaml` and configure the following sections.
