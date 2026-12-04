@@ -33,6 +33,7 @@ from drf_spectacular.utils import (
     inline_serializer,
 )
 from PIL import Image
+from redis.exceptions import WatchError
 from rest_framework import serializers, status, viewsets
 from rest_framework.response import Response
 
@@ -49,6 +50,7 @@ from cvat.apps.engine.models import (
     ShapeType,
     SourceType,
     Task,
+    ValidationMode,
 )
 from cvat.apps.engine.permissions import TaskPermission
 from cvat.apps.engine.rq import RequestId, define_dependent_job
@@ -1056,6 +1058,9 @@ class LambdaJob:
         return self.get_status() == rq.job.JobStatus.SCHEDULED
 
     def delete(self):
+        # release jobs that depend on this one, otherwise they stay deferred forever
+        if self.is_queued or self.is_deferred:
+            self.job.cancel(enqueue_dependents=settings.ONE_RUNNING_JOB_IN_QUEUE_PER_USER)
         self.job.delete()
 
     @classmethod
@@ -1077,8 +1082,22 @@ class LambdaJob:
 
         frame_set = cls._get_frame_set(db_task, db_job)
 
+        # Honeypot annotations are copied from the GT pool on patch,
+        # so the detector results for them would be duplicated
+        skipped_frames = set()
+        if not db_job and db_task.data.validation_mode == ValidationMode.GT_POOL:
+            task_data = db_task.data
+            data_start_frame = task_data.start_frame
+            step = task_data.get_frame_step()
+            skipped_frames = set(
+                (abs_id - data_start_frame) // step
+                for abs_id in task_data.images.filter(is_placeholder=True).values_list(
+                    "frame", flat=True
+                )
+            )
+
         for frame in frame_set:
-            if frame in db_task.data.deleted_frames:
+            if frame in db_task.data.deleted_frames or frame in skipped_frames:
                 continue
 
             annotations = function.invoke(
@@ -1097,7 +1116,8 @@ class LambdaJob:
             invocation_count += 1
             progress = (frame + 1) / db_task.data.size
             if not cls._update_progress(progress):
-                break
+                # The request was cancelled, so drop the buffered results
+                return invocation_count
 
             collector.add(annotations)
 
@@ -1115,12 +1135,27 @@ class LambdaJob:
     def _update_progress(progress):
         job = rq.get_current_job()
         rq_job_meta = LambdaRQMeta.for_job(job)
-        # If the job has been deleted, get_status will return None. Thus it will
-        # exist the loop.
         rq_job_meta.progress = int(progress * 100)
-        rq_job_meta.save()
 
-        return job.get_status()
+        # Save meta only if the job still exists, otherwise HSET would recreate
+        # the hash of a deleted (cancelled) job
+        with job.connection.pipeline() as pipeline:
+            while True:
+                try:
+                    pipeline.watch(job.key)
+                    if not pipeline.hexists(job.key, "status"):
+                        break
+                    pipeline.multi()
+                    rq_job_meta.save(pipeline=pipeline)
+                    pipeline.execute()
+                    return True
+                except WatchError:
+                    continue
+
+        # With zero result TTL, RQ deletes the job on completion
+        # instead of writing it back as finished
+        job.result_ttl = 0
+        return False
 
     @classmethod
     def _get_frame_set(cls, db_task: Task, db_job: Job | None):
@@ -1194,7 +1229,7 @@ class LambdaJob:
                         paths[path_id].append(boxes1[idx1])
 
             if not LambdaJob._update_progress((i + 1) / len(frame_set)):
-                break
+                return invocation_count
 
         for box in boxes_by_frame[frame_set[-1]]:
             if "path_id" not in box:
@@ -1291,6 +1326,13 @@ class LambdaJob:
                 org_id=rq_job_meta.org_id,
                 count=count,
             )
+
+        # The request can be cancelled after the last progress check (e.g. while
+        # the results are being saved), so let RQ delete the job instead of
+        # writing it back as finished
+        rq_job = rq.get_current_job()
+        if not rq_job.connection.hexists(rq_job.key, "status"):
+            rq_job.result_ttl = 0
 
 
 def return_response(success_code=status.HTTP_200_OK):
