@@ -115,6 +115,8 @@ To turn the download off, set `INSTALL_OPENH264=false`.
    To combine it with another mount, list all the files, for example,
    `COMPOSE_FILE=docker-compose.yaml:docker-compose-mount-userdata.yaml:docker-compose-mount-openh264.yaml`.
 
+With the mounted library, the agent doesn't download Cisco's library, even if `INSTALL_OPENH264=true`.
+
 Image tasks work without the library. Interactors and trackers, such as SAM2, don't need it.
 
 ## How to run CVAT agent with Docker Compose
