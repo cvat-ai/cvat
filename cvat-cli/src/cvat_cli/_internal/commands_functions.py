@@ -38,7 +38,9 @@ class FunctionCreateNative:
         )
         parser.add_argument("--preview", type=Path, help="path to a JPEG preview image")
         parser.add_argument(
-            "--description", type=Path, help="path to a small file with description in Markdown format (up to 2048 characters)"
+            "--description",
+            type=Path,
+            help="path to a small file with description in Markdown format (up to 2048 characters)",
         )
 
         configure_function_implementation_arguments(parser)
