@@ -1475,74 +1475,93 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                                 console.error = defaultImpl;
                             }
 
-                            let {
+                            const {
                                 position, color, normal, intensity, label,
                             } = cloud.geometry.attributes;
                             cloud.material.vertexColors = true;
+                            const positions = position.array as Float32Array;
+                            const colors = color ? color.array as Float32Array : new Float32Array(positions.length);
+                            const normals = normal?.array as Float32Array | undefined;
+                            const intensities = intensity?.array as Float32Array | undefined;
+                            const labels = label ? new Float32Array(label.array.length) : undefined;
+                            // keeps track of the next valid point index to write
+                            let validPointCount = 0;
 
-                            ({
-                                color, position, normal, intensity, label,
-                            } = position.array.reduce((acc, _, i, array) => {
-                                if (
-                                    i % 3 === 0 &&
-                                    Number.isFinite(array[i]) &&
-                                    Number.isFinite(array[i + 1]) &&
-                                    Number.isFinite(array[i + 2])
-                                ) {
-                                    acc.position.push(array[i], array[i + 1], array[i + 2]);
+                            // process points inline for performance reasons,
+                            // since the number of points can be very large
+                            for (let i = 0; i < positions.length; i += 3) {
+                                const x = positions[i];
+                                const y = positions[i + 1];
+                                const z = positions[i + 2];
+                                if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+                                    continue;
+                                }
 
-                                    if (
-                                        color &&
-                                        Number.isFinite(color.array[i]) &&
-                                        Number.isFinite(color.array[i + 1]) &&
-                                        Number.isFinite(color.array[i + 2])
-                                    ) {
-                                        acc.color.push(color.array[i], color.array[i + 1], color.array[i + 2]);
+                                const target = validPointCount * 3;
+                                if (target !== i) {
+                                    positions[target] = x;
+                                    positions[target + 1] = y;
+                                    positions[target + 2] = z;
+                                }
+
+                                if (color && Number.isFinite(colors[i]) && Number.isFinite(colors[i + 1]) &&
+                                    Number.isFinite(colors[i + 2])) {
+                                    if (target !== i) {
+                                        colors[target] = colors[i];
+                                        colors[target + 1] = colors[i + 1];
+                                        colors[target + 2] = colors[i + 2];
+                                    }
+                                } else {
+                                    colors[target] = 255;
+                                    colors[target + 1] = 255;
+                                    colors[target + 2] = 255;
+                                }
+
+                                if (normals) {
+                                    if (Number.isFinite(normals[i]) && Number.isFinite(normals[i + 1]) &&
+                                        Number.isFinite(normals[i + 2])) {
+                                        if (target !== i) {
+                                            normals[target] = normals[i];
+                                            normals[target + 1] = normals[i + 1];
+                                            normals[target + 2] = normals[i + 2];
+                                        }
                                     } else {
-                                        acc.color.push(255, 255, 255);
-                                    }
-
-                                    if (
-                                        normal &&
-                                        Number.isFinite(normal.array[i]) &&
-                                        Number.isFinite(normal.array[i + 1]) &&
-                                        Number.isFinite(normal.array[i + 2])
-                                    ) {
-                                        acc.normal.push(normal.array[i], normal.array[i + 1], normal.array[i + 2]);
-                                    }
-
-                                    if (intensity) {
-                                        acc.intensity.push(intensity.array[i / 3]);
-                                    }
-
-                                    if (label) {
-                                        acc.label.push(label.array[i / 3]);
+                                        normals[target] = 0;
+                                        normals[target + 1] = 0;
+                                        normals[target + 2] = 0;
                                     }
                                 }
 
-                                return acc;
-                            }, {
-                                position: [], color: [], normal: [], intensity: [], label: [],
-                            }));
-
-                            if (position.length) {
-                                cloud.geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+                                if (intensities && validPointCount !== i / 3) {
+                                    intensities[validPointCount] = intensities[i / 3];
+                                }
+                                if (labels) {
+                                    labels[validPointCount] = label.array[i / 3];
+                                }
+                                validPointCount++;
                             }
 
-                            if (color.length) {
-                                cloud.geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-                            }
-
-                            if (normal.length) {
-                                cloud.geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-                            }
-
-                            if (intensity.length) {
-                                cloud.geometry.setAttribute('intensity', new THREE.Float32BufferAttribute(intensity, 1));
-                            }
-
-                            if (label.length) {
-                                cloud.geometry.setAttribute('label', new THREE.Float32BufferAttribute(label, 1));
+                            if (validPointCount) {
+                                if (validPointCount * 3 !== positions.length) {
+                                    cloud.geometry.setAttribute('position',
+                                        new THREE.BufferAttribute(positions.subarray(0, validPointCount * 3), 3));
+                                }
+                                if (!color || validPointCount * 3 !== colors.length) {
+                                    cloud.geometry.setAttribute('color',
+                                        new THREE.BufferAttribute(colors.subarray(0, validPointCount * 3), 3));
+                                }
+                                if (normals && validPointCount * 3 !== normals.length) {
+                                    cloud.geometry.setAttribute('normal',
+                                        new THREE.BufferAttribute(normals.subarray(0, validPointCount * 3), 3));
+                                }
+                                if (intensities && validPointCount !== intensities.length) {
+                                    cloud.geometry.setAttribute('intensity',
+                                        new THREE.BufferAttribute(intensities.subarray(0, validPointCount), 1));
+                                }
+                                if (labels) {
+                                    cloud.geometry.setAttribute('label',
+                                        new THREE.BufferAttribute(labels.subarray(0, validPointCount), 1));
+                                }
                             }
 
                             cloud.geometry.computeBoundingSphere();
