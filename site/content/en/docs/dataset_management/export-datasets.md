@@ -49,6 +49,12 @@ To export a dataset from Job follow these steps:
 
 5. Click **OK** to initiate the export.
 
+## Where can I download my export?
+
+Open the {{< ilink "/docs/workspace/requests-page#statuses-for-requests-list" "Requests page" >}}
+and find your export. If it is **Queued**, it is waiting to run. When it is **Finished**, open
+the request menu to download the archive. If it is **Failed**, check the error shown on the request.
+
 ## Data export video tutorial
 
 For more information on the process, see the following tutorial:

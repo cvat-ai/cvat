@@ -66,7 +66,7 @@ and save up to 30% on CVAT Online usage costs.
 The annual subscription offers all the benefits of our paid plans but at
 a more affordable monthly rate.
 
-For more information, see [How to switch from monthly subscription to annual?](#how-to-switch-from-monthly-subscription-to-annual)
+See [how to switch from a monthly subscription to an annual one](#how-to-switch-from-a-monthly-subscription-to-an-annual-one).
 
 ## Billing
 
@@ -77,7 +77,7 @@ There are two types of subscriptions available for both the Solo
 and Team plans: monthly and annual.
 
 For more information,
-see: [Pricing Plans](https://www.cvat.ai/post/new-pricing-plans)
+see [CVAT Online pricing](https://www.cvat.ai/pricing/cvat-online).
 
 ### How to add VAT/tax and other information to the CVAT Online invoice before the first payment?
 
@@ -126,9 +126,12 @@ invoices, making your financial transactions with CVAT Online transparent and co
 
 ### How to update VAT/tax information and other details for upcoming invoices from CVAT Online?
 
-In the top right corner, near the nickname, click on the arrow > manage plan.
-
-You will see the Stripe page. Go to the **Billing Information** > **Update Information**.
+Open the account menu in the workspace that pays for the subscription and select **Manage Solo plan**
+or **Manage Team plan**.
+In Stripe, open **Billing Information** > **Update Information** to change the company name,
+billing address, tax ID or billing email for future invoices. You can use a billing email
+different from your CVAT login. If a field is unavailable or you need to add a recipient,
+contact [CVAT Support](mailto:support@cvat.ai).
 
 ![Stripe Payment Info](/images/sm-profile-upd-inf-2.png)
 
@@ -150,7 +153,8 @@ If you require a quote from CVAT Online for payment via bank transfer, certain c
 - The **total subscription cost must be $396 and up per year**.
 - Quotes are available exclusively **for annual subscriptions**.
 
-Should you meet these requirements, please write to [support@cvat.ai](mailto:support@cvat.ai)
+To request a quote, email [CVAT Support](mailto:support@cvat.ai) with the plan, number of seats,
+subscription term and any PO number you need on the invoice.
 
 ### Can you sign an agreement before I subscribe?
 
@@ -163,14 +167,16 @@ Yes, it is available if you fit the quota criteria, for details contact [support
 
 ### Where can I find my invoices?
 
-In the top right corner, near the nickname, click on the arrow > manage plan.
+In your personal workspace for Solo, or the paying organization for Team, open the account
+menu and select **Manage Solo plan** or **Manage Team plan**. In the Stripe portal, scroll to **Invoice History** and
+select the invoice for the billing period you need. On a monthly plan, each month has its own
+invoice. The monthly invoices cannot be combined into one annual invoice.
 
-You will see the Stripe page.
-At the bottom of the page, you will see the **Invoice History** section with all invoices.
-
-Invoices are automatically sent to the account owner's address used for the registration.
-
-To see the invoice click on the **Show Invoice Icon**![Stripe Invoice Icon](/images/invoice-icon.png) icon.
+Invoices go to the billing email, which defaults to the account owner's email. You can
+[change the recipient for future invoices](#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online).
+If an invoice or payment receipt is missing, or you can no longer open the portal after
+canceling, email [CVAT Support](mailto:support@cvat.ai) with the billing period and the
+account or organization that paid.
 
 ![Show Invoice](/images/show-invoice.png)
 
@@ -186,8 +192,8 @@ To consider your request for a discount, we'd need a few details from you:
 - We'd also appreciate a positive LinkedIn post about your experience using CVAT Online,
    making sure to tag @CVAT.ai.
 
-All these details must be sent to [support@cvat.ai](mailto:support@cvat.ai). Once we have this
-information, we'll gladly offer you a 50% discount for one year.
+Send these details to [CVAT Support](mailto:support@cvat.ai) for review. The student discount
+is 50% for one year.
 
 ## Payment methods
 
@@ -200,9 +206,7 @@ At the moment this method of payment
 works only with US banks.
 {{% /alert %}}
 
-To pay with a bank transfer:
-
-1. Go to the **Upgrade to Solo**/**Team plan**> **Get started**.
+1. In the account menu, select **Upgrade to Solo** or **Upgrade to Team**, then **Get started**.
 2. Click **US Bank Transfer**.
 3. Upon successful completion of the payment, you will receive a receipt via email.
 
@@ -211,6 +215,12 @@ The completion of the payment process may take up to three banking days.
 {{% /alert %}}
 
 ![Bank Transfer Payment](/images/bank_transfer_payment.png)
+
+#### Can I pay by SWIFT transfer?
+
+If you need to pay by SWIFT for a subscription of at least six months, email
+[CVAT Support](mailto:support@cvat.ai) with your billing details, plan, number of seats and
+subscription term. The team will review your order and provide payment details.
 
 ### How to change the payment method?
 
@@ -266,7 +276,7 @@ If you have **monthly subscription**, and wish to switch to the
 
 ![Stripe Yearly Plan](/images/yearly-plan.png)
 
-The price will be adjusted according to the number of members, selected in the
+For Team, the price will be adjusted according to the number of seats selected in the
 **Quantity** field (if updated), taking into account the amount of money
 that was not spent in the current period.
 
