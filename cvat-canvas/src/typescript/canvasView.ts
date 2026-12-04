@@ -49,6 +49,11 @@ import {
 const SELECTED_OBJECTS_BOX_PADDING = 6;
 const SELECTED_OBJECTS_BOX_STROKE_WIDTH = 2;
 
+export enum CanvasEditOperation {
+    EDIT = 'edit',
+    MOVE = 'move',
+}
+
 interface SelectionPreviewHandler {
     el: SVG.Element;
     nested?: SVG.Container;
@@ -401,7 +406,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                 const [state] = this.controller.objects
                     .filter((_state: any): boolean => _state.clientID === clientID);
 
-                this.onEditDone(state, points, data.rotation);
+                this.onEditDone(state, points, { rotation: data.rotation });
                 this.dispatchCanceledEvent();
                 return;
             }
@@ -489,7 +494,11 @@ export class CanvasViewImpl implements CanvasView, Listener {
         }
     }
 
-    private onEditDone = (state: any, points: number[], rotation?: number): void => {
+    private onEditDone = (
+        state: any,
+        points: number[],
+        { rotation, operation = CanvasEditOperation.EDIT }: { rotation?: number; operation?: CanvasEditOperation } = {},
+    ): void => {
         this.canvas.style.cursor = '';
         this.mode = Mode.IDLE;
         if (state && points) {
@@ -502,6 +511,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                     state,
                     points,
                     rotation: typeof rotation === 'number' ? rotation : state.rotation,
+                    operation,
                 },
             });
 
@@ -1768,7 +1778,6 @@ export class CanvasViewImpl implements CanvasView, Listener {
                 }
 
                 if (hasMoved) {
-                    let movedMaskPoints: number[] | undefined;
                     if (groupDragging) {
                         // Move all editable members together and record them as a single change.
                         const movedStates = groupStates.map((movedState: any) => ({
@@ -1789,16 +1798,15 @@ export class CanvasViewImpl implements CanvasView, Listener {
                                 },
                             }),
                         );
-                    } else if (state.shapeType === 'mask') {
-                        movedMaskPoints = [...state.points];
-                        const x = Math.trunc(shape.x()) - this.geometry.offset;
-                        const y = Math.trunc(shape.y()) - this.geometry.offset;
-                        movedMaskPoints.splice(-4, 4, x, y, x + shape.width() - 1, y + shape.height() - 1);
-                        this.canvas.style.cursor = '';
-                        this.markStateEdited(state);
                     } else {
                         let draggedPoints: number[];
-                        if (state.shapeType === 'skeleton') {
+                        if (state.shapeType === 'mask') {
+                            const points = [...state.points];
+                            const x = Math.trunc(shape.x()) - this.geometry.offset;
+                            const y = Math.trunc(shape.y()) - this.geometry.offset;
+                            points.splice(-4, 4, x, y, x + shape.width() - 1, y + shape.height() - 1);
+                            draggedPoints = points;
+                        } else if (state.shapeType === 'skeleton') {
                             const points = [];
                             state.elements.forEach((element: any) => {
                                 const elementShape = (shape as SVG.G).children()
@@ -1823,21 +1831,19 @@ export class CanvasViewImpl implements CanvasView, Listener {
                             draggedPoints = this.translateFromCanvas(points);
                         }
 
-                        this.onEditDone(state, draggedPoints);
+                        this.onEditDone(state, draggedPoints, { operation: CanvasEditOperation.MOVE });
                     }
 
-                    const dragEvent = new CustomEvent('canvas.dragshape', {
-                        bubbles: false,
-                        cancelable: true,
-                        detail: {
-                            state,
-                            duration: Date.now() - start,
-                            points: movedMaskPoints,
-                        },
-                    });
-                    if (this.canvas.dispatchEvent(dragEvent) && movedMaskPoints) {
-                        this.onEditDone(state, movedMaskPoints);
-                    }
+                    this.canvas.dispatchEvent(
+                        new CustomEvent('canvas.dragshape', {
+                            bubbles: false,
+                            cancelable: true,
+                            detail: {
+                                state,
+                                duration: Date.now() - start,
+                            },
+                        }),
+                    );
                 }
                 if (groupDragging) {
                     this.setSelectedObjectsOverlayDragging(false);
@@ -2022,7 +2028,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                     if (resized) {
                         if (state.shapeType === 'skeleton') {
                             if (rotation) {
-                                this.onEditDone(state, state.points, rotation);
+                                this.onEditDone(state, state.points, { rotation });
                             } else {
                                 const points: number[] = [];
                                 state.elements.forEach((element: any) => {
@@ -2037,7 +2043,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                                         ));
                                     }
                                 });
-                                this.onEditDone(state, points, 0);
+                                this.onEditDone(state, points, { rotation: 0 });
                             }
                         } else {
                             // these points does not take into account possible transformations, applied on the element
@@ -2046,7 +2052,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                             if (rotation) {
                                 points = this.translatePointsFromRotatedShape(shape, points);
                             }
-                            this.onEditDone(state, this.translateFromCanvas(points), rotation);
+                            this.onEditDone(state, this.translateFromCanvas(points), { rotation });
                         }
 
                         this.canvas.dispatchEvent(

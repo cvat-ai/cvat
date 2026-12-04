@@ -19,7 +19,7 @@ import {
 } from 'reducers';
 import { EventScope } from 'cvat-logger';
 import {
-    Canvas, HighlightSeverity, RenderData, CanvasHistorySource,
+    Canvas, HighlightSeverity, RenderData, CanvasHistorySource, CanvasEditOperation,
 } from 'cvat-canvas-wrapper';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
@@ -910,17 +910,9 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
     };
 
-    private onCanvasShapeDragged = (
-        e: CustomEvent<{ duration: number; state: ObjectState; points?: number[] }>,
-    ): void => {
-        const { jobInstance, onMoveAnnotations } = this.props;
-        const { detail: { duration, state, points } } = e;
-        if (points) {
-            e.preventDefault();
-            state.points = points;
-            onMoveAnnotations([state]);
-        }
-        const { serverID } = state;
+    private onCanvasShapeDragged = (e: CustomEvent<{ duration: number; state: ObjectState }>): void => {
+        const { jobInstance } = this.props;
+        const { detail: { duration, state: { serverID } } } = e;
         jobInstance.logger.log(
             EventScope.dragObject,
             { duration, ...(serverID ? { obj_id: serverID } : {}) },
@@ -1050,12 +1042,17 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
     };
 
     private onCanvasEditDone = (
-        event: CustomEvent<{ state: ObjectState; points: number[]; rotation: ObjectState['rotation'] }>,
+        event: CustomEvent<{
+            state: ObjectState; points: number[]; rotation: ObjectState['rotation']; operation: CanvasEditOperation;
+        }>,
     ): void => {
         const {
-            activeControl, onUpdateAnnotations, onUpdateAnnotationsBatch, updateActiveControl, onUpdateEditedObject,
+            activeControl, onUpdateAnnotations, onUpdateAnnotationsBatch, onMoveAnnotations,
+            updateActiveControl, onUpdateEditedObject,
         } = this.props;
-        const { state, points, rotation } = event.detail;
+        const {
+            state, points, rotation, operation,
+        } = event.detail;
         state.points = points;
         const rotationChanged = state.rotation !== rotation;
         if (rotationChanged) {
@@ -1066,7 +1063,9 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             // do not need to reset and deactivate if it was just resizing/dragging and other simple actions
             updateActiveControl(ActiveControl.CURSOR);
         }
-        if (rotationChanged) {
+        if (operation === CanvasEditOperation.MOVE && state.shapeType === ShapeType.MASK) {
+            onMoveAnnotations([state]);
+        } else if (rotationChanged) {
             onUpdateAnnotationsBatch([state]);
         } else {
             onUpdateAnnotations([state]);
