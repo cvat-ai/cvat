@@ -49,7 +49,7 @@ Standard JS events are used.
     - canvas.drawn => {state: DrawnData}
     - canvas.interacted => {shapes: InteractionResult[], finished: boolean, ctrlKey: boolean}
     - canvas.editstart
-    - canvas.edited => {state: ObjectState, points: number[], rotation?: number}
+    - canvas.edited => {state: ObjectState, points: number[], rotation?: number, operation: 'edit' | 'move'}
     - canvas.splitted => {state: ObjectState, frame: number, duration: number}
     - canvas.grouped => {states: ObjectState[], duration: number}
     - canvas.joined => {states: ObjectState[], points: number[], duration: number}
@@ -72,6 +72,9 @@ Standard JS events are used.
     - canvas.error => { exception: Error, domain?: string }
     - canvas.destroy
 ```
+
+To save a mask moved through `canvas.edited` with `operation: 'move'`, set its new `points`
+and call `annotations.moveStates` to preserve overlapping pixels.
 
 ### WEB
 

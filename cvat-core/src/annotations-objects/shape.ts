@@ -248,6 +248,10 @@ export class Shape extends ScoredMixin(Drawn) {
     }
 
     public save(frame: number, data: ObjectState): ObjectState {
+        return this.saveState(frame, data, this.savePoints);
+    }
+
+    protected saveState(frame: number, data: ObjectState, savePoints: Shape['savePoints']): ObjectState {
         if (frame !== this.frame) {
             throw new ScriptingError('Received frame is not equal to the frame of the shape');
         }
@@ -282,7 +286,7 @@ export class Shape extends ScoredMixin(Drawn) {
         }
 
         if (updated.points && fittedPoints.length) {
-            this.savePoints(fittedPoints, frame);
+            savePoints.call(this, fittedPoints, frame);
         }
 
         if (updated.occluded) {
