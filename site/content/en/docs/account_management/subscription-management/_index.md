@@ -55,7 +55,7 @@ This section outlines the paid plans available on CVAT Online.
 | Name     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Solo** | The **Solo** plan has a fixed price and is designed **for personal use only**. <br><br>It does not assume collaboration with team members and is not suitable for use within organizations, but it removes all other limitations of the **Free** plan. <Br><br> **Note**: Although it allows the creation of an organization and access for up to 2 members -- it is _for trial purposes_ only! <br>Organization and members _will have all the limitations of the **Free** plan_.                           |
-| **Team** | The **Team** is **for collaboration**, it removes limitations of the **Free** plan for the whole organization, allowing you to share paid benefits with your colleagues. <br><br>The **monthly payment for the plan depends on the number of team members you've added**. All limits of the **Free** plan will be removed. <Br><br> **Note**: The organization owner is also part of the team. So, if you have two annotators working, you'll need to pay for 3 seats (2 annotators + 1 organization owner). |
+| **Team** | The **Team** plan covers your organization. The monthly price depends on the number of seats in your subscription. The owner needs a seat too. For example, an owner and two annotators need three seats. |
 
 ### Annual plans
 
@@ -91,7 +91,7 @@ Here’s how you can do it:
 2. (Optional) If you add the VAT/tax number to the organization,
    first create an {{< ilink "/docs/account_management/organization" "organization" >}} and
    switch to an **Organization** account.
-3. Navigate to the top right corner, next to the nickname,
+3. Navigate to the top right corner, next to your username,
    click on the arrow > upgrade to the plan.
 4. Switch on the **I would like the invoice to include additional
    data (address, phone number, VAT information)** toggle, select the
@@ -130,7 +130,7 @@ Open the Account menu and select **Manage Solo plan** or **Manage Team plan**, d
 In Stripe, open **Billing Information** > **Update Information** to change the company name,
 billing address, tax ID or billing email for future invoices. You can use a billing email
 different from your CVAT login. If a field is unavailable or you need to add a recipient,
-contact [CVAT Support](mailto:support@cvat.ai).
+[contact CVAT Support][support-form].
 
 ![Stripe Payment Info](/images/sm-profile-upd-inf-2.png)
 
@@ -152,21 +152,21 @@ If you require a quote from CVAT Online for payment via bank transfer, certain c
 - The **total subscription cost must be $396 and up per year**.
 - Quotes are available exclusively **for annual subscriptions**.
 
-To request a quote, email [CVAT Support](mailto:support@cvat.ai) with the plan, number of seats,
+To request a quote, use the [support form][support-form]. Include the plan, number of seats,
 subscription term and any PO number you need on the invoice.
 
 ### Can you sign an agreement before I subscribe?
 
-Sign of specific agreements and approvals are available if you meet specific criteria
-(the **total subscription cost must be $10,000 and up per year**), for more details contact [support@cvat.ai](mailto:support@cvat.ai)
+If your total subscription cost is **$10,000 or more per year**, you can
+[contact CVAT Support][support-form] to request a specific agreement or approval.
 
 ### Can you handle a bank transfer with 30-day payment terms?
 
-Yes, it is available if you fit the quota criteria, for details contact [support@cvat.ai](mailto:support@cvat.ai).
+Yes, for qualifying orders. [Contact CVAT Support][support-form] to check whether your order qualifies.
 
 ### Where can I find my invoices?
 
-In your personal workspace for Solo, or the paying organization for Team, open the account
+In your personal workspace for Solo, or the organization with the Team subscription, open the account
 menu and select **Manage Solo plan** or **Manage Team plan**. In the Stripe portal, scroll to **Invoice History** and
 select the invoice for the billing period you need. On a monthly plan, each month has its own
 invoice. The monthly invoices cannot be combined into one annual invoice.
@@ -174,8 +174,8 @@ invoice. The monthly invoices cannot be combined into one annual invoice.
 Invoices go to the billing email, which defaults to the account owner's email. You can
 [change the recipient for future invoices](#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online).
 If an invoice or payment receipt is missing, or you can no longer open the portal after
-canceling, email [CVAT Support](mailto:support@cvat.ai) with the billing period and the
-account or organization that paid.
+canceling, use the [support form][support-form]. Include the billing period and the account or
+organization the invoice is for.
 
 ![Show Invoice](/images/show-invoice.png)
 
@@ -191,7 +191,7 @@ To consider your request for a discount, we'd need a few details from you:
 - We'd also appreciate a positive LinkedIn post about your experience using CVAT Online,
    making sure to tag @CVAT.ai.
 
-Send these details to [CVAT Support](mailto:support@cvat.ai) for review. The student discount
+Submit these details through the [support form][support-form] for review. The student discount
 is 50% for one year.
 
 ## Payment methods
@@ -205,7 +205,7 @@ At the moment this method of payment
 works only with US banks.
 {{% /alert %}}
 
-1. In the account menu, select **Upgrade to Solo** or **Upgrade to Team**, then **Get started**.
+1. In the account menu, select **Upgrade to Solo** or **Upgrade to Team**, then click **Get started**.
 2. Click **US Bank Transfer**.
 3. Upon successful completion of the payment, you will receive a receipt via email.
 
@@ -217,13 +217,14 @@ The completion of the payment process may take up to three banking days.
 
 #### Can I pay by SWIFT transfer?
 
-If you need to pay by SWIFT for a subscription of at least six months, email
-[CVAT Support](mailto:support@cvat.ai) with your billing details, plan, number of seats and
-subscription term. The team will review your order and provide payment details.
+Yes, for subscriptions of six months or longer. To request a SWIFT transfer, use the
+[support form][support-form]. Include your billing details, plan, number of seats and subscription term.
+The team will review your order and provide payment details.
 
 ### How to change the payment method?
 
-In the top right corner, near the nickname, click on the arrow > manage plan > **+Add Payment Method**
+Open the account menu next to your username and select **Manage Solo plan** or **Manage Team plan**.
+In the billing portal, click **Add payment method**.
 
 ![Payment team](/images/update_payment_team.png)
 
@@ -233,20 +234,14 @@ In the top right corner, near the nickname, click on the arrow > manage plan > *
 **Solo plan** is **for personal use only**, you cannot add or remove team members.
 {{% /alert %}}
 
-**Team plan** is for collaboration. To add members to your
-{{< ilink "/docs/account_management/organization" "Organization" >}},
-go to the **Manage Team plan** > **Update quantity**.
+The Team plan bills you for the seats in your subscription. Adding or removing someone in your
+{{< ilink "/docs/account_management/organization" "organization" >}} does not change that quantity.
+To buy more seats or reduce the number you pay for, open **Manage Team plan** and select **Update quantity**.
 
 ![Add members](/images/change_members_number_team.gif)
 
-If you've added a user **before the current billing period ends**,
-the payment will be prorated for the remaining time until the
-next billing cycle begins. From the following month onward,
-the full payment will be charged.
-
-In case you **removed the user before the current billing period ends**,
-funds will not be returned to your account,
-but next month you will pay less by the amount of unused funds.
+If you change the seat quantity mid-period, Stripe adjusts the charge for the remaining time.
+Your next full billing period uses the new seat count.
 
 ## Change plan
 
@@ -257,7 +252,7 @@ The procedure is the same for both **Solo** and **Team** plans.
 If for some reason you want to change your plan, you need to:
 
 1. Unsubscribe from the previous plan.
-2. If you need a refund, contact us at [support@cvat.ai](mailto:support@cvat.ai).
+2. If you need a refund, request it through the [support form][support-form].
 3. Subscribe to a new plan.
 
 ### How to switch from a monthly subscription to an annual one?
@@ -265,7 +260,7 @@ If for some reason you want to change your plan, you need to:
 If you have **monthly subscription**, and wish to switch to the
 **Annual plan**, please follow these steps:
 
-1. In the top-right corner, near the nickname, click on the arrow.
+1. In the top-right corner, open the menu next to your username.
 2. Select **Manage Solo**/**Team Plan**.
 3. On the Stripe page that appears, click **Update Plan**.
 
@@ -275,12 +270,9 @@ If you have **monthly subscription**, and wish to switch to the
 
 ![Stripe Yearly Plan](/images/yearly-plan.png)
 
-For Team, the price will be adjusted according to the number of seats selected in the
-**Quantity** field (if updated), taking into account the amount of money
-that was not spent in the current period.
-
-Upon payment, your subscription will be renewed and the start
-date will be reset to the day you switch to the new plan.
+For Team, **Quantity** is the number of seats you are buying for the year.
+If you switch partway through a paid month, Stripe credits the unused part of that month
+toward the annual charge. Your new billing year starts on the day you switch.
 
 ## Can I subscribe to several plans?
 
@@ -305,7 +297,7 @@ For details about restrictions, recovery, and data retention, see
 
 ### How to cancel any plan?
 
-To cancel the plan, in the top right corner, near the nickname,
+To cancel the plan, in the top right corner, next to your username,
 click on the arrow> manage plan > **Cancel plan**
 
 Please, fill out the feedback form, to help us improve our platform.
@@ -318,7 +310,7 @@ To understand if you are eligible for a refund,
 see [Refund policy](https://www.cvat.ai/refund-policy).
 
 1. Cancel the subscription before asking for a refund.
-2. Contact our support team at [support@cvat.ai](mailto:support@cvat.ai)
+2. Use the [support form][support-form]
    or use the "Support" option in the app.cvat.ai interface.
 3. Provide your account details and a brief explanation of the reason for the refund:
    - Send us your last invoice.
@@ -330,9 +322,11 @@ payment method [within 5-10 business days](https://docs.stripe.com/refunds#traci
 
 ## Plan renewal
 
-To renew your CVAT Online subscription, in the top right corner, near the nickname,
+To renew your CVAT Online subscription, in the top right corner, next to your username,
 click on the arrow> manage plan > **Renew plan**.
 
 ## Subscription management video tutorial
 
 <iframe width="560" height="315" src="https://www.youtube.com/embed/AMPtbmqZKNY?si=2TLhdytDIlSJ3Fwd" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+
+[support-form]: https://youtrack.cvat.ai/form/447d9c98-ab4b-466e-bf9d-004f01b22f73

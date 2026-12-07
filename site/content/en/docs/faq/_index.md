@@ -5,18 +5,13 @@ weight: 10
 description: 'Answers to frequently asked questions'
 ---
 
-## How to migrate data from CVAT.org to CVAT Online
+## How do I move tasks and projects to CVAT Online? {#how-to-migrate-data-from-cvatorg-to-cvat-online}
 
-Please follow the {{< ilink "/docs/dataset_management/backup#create-backup" "export tasks and projects guide" >}} to
-download an archive with data which corresponds to your task or project. The backup for a
-project will have all tasks which are inside the project. Thus you don't need to export
-them separately.
+On the source CVAT instance, {{< ilink "/docs/dataset_management/backup#create-backup" "create a backup" >}}
+of the task or project and download it. A project backup includes its tasks.
 
-Please follow the {{< ilink "/docs/dataset_management/backup#create-from-backup" "import tasks and projects guide" >}}
-to upload your backup with a task or project to a CVAT instance.
-
-See a quick demo below. It is really a simple process. If your data is huge, it may take some time.
-Please be patient.
+Sign in to [CVAT Online](https://app.cvat.ai/) and
+{{< ilink "/docs/dataset_management/backup#create-from-backup" "create a task or project from the backup" >}}.
 
 ![Export and import backup demo](
   https://user-images.githubusercontent.com/40690625/180879954-44afcd95-1e94-451a-9a60-2f3bd6482cbf.gif)

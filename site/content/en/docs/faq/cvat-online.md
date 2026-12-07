@@ -8,37 +8,35 @@ products:
 
 ## Account
 
-### How do I change my registered email address?
+### How do I change my account's email address?
 
-Email [CVAT Support](mailto:support@cvat.ai) from your currently registered address and
-confirm the new address you want to use. Each CVAT account needs its own email address.
-If you have lost access to the registered address, contact support and explain the situation.
+Use your current account email as the contact address in the [support form][support-form].
+Include the new address you want to use. When support replies, confirm the change from your current address.
+Each CVAT account needs its own email address. If you have lost access to your registered address,
+explain this in the form and tell support how to reach you.
 
 If you only want invoices sent to a different address, you can
 [update your billing email](../../account_management/subscription-management/#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online).
 
 ### Why did I receive an account inactivity notice? {#account-inactivity-notice}
 
+CVAT Online sends this notice when your account has been inactive and is scheduled for deletion.
 To keep your account and its data, [sign in to CVAT Online](https://app.cvat.ai/) before
 the deadline in the email. Use the account registered to the address that received the notice.
 If you already use CVAT regularly, check which account you are signed in to and whether
 you usually work on CVAT Online or on your organization's self-hosted instance.
 
-If you cannot sign in or you keep receiving notices after signing in to that account, email
-[CVAT Support](mailto:support@cvat.ai) with the affected username or email address.
+If you cannot sign in or you keep receiving notices after signing in to that account,
+use the [support form][support-form] and include the affected username or email address.
 If your notice is about an expired subscription, see
 {{< ilink "/docs/account_management/subscription-management/plan-expiration" "Plan expiration" >}}.
 
 ### How do I delete my account?
 
-If you want to stop future subscription renewals, you can
-{{< ilink "/docs/account_management/subscription-management#how-to-cancel-any-plan" "cancel your plan" >}}
-and keep your account.
-
 Deleting your account permanently deletes the data it owns. Support cannot recover it.
 First {{< ilink "/docs/dataset_management/backup#create-backup" "back up any tasks or projects you want to keep" >}}.
-Then email [CVAT Support](mailto:support@cvat.ai) from the address registered to the account
-and confirm that you want the account deleted.
+Request deletion through the [support form][support-form] using your registered email address.
+Reply from that address to confirm deletion.
 
 ## Subscriptions and billing
 
@@ -53,13 +51,15 @@ and confirm that you want the account deleted.
 
 ## Annotation
 
-### Can I use the SAM2 tracker in my organization?
+### Can I use the SAM 2 tracker in my organization?
 
-Yes. You can run the SAM2 agent on your own hardware and register the tracker in either
+Yes. You can run the SAM 2 agent on your own hardware and register the tracker in either
 your personal workspace or your organization. To share it with your team, set `ORG_SLUG`
 to your organization's slug in the Docker Compose `.env` file before starting the agent.
 
 See the {{< ilink
   "/docs/annotation/auto-annotation/segment-anything-2-tracker#ai-agent-sam2-tracker-cvat-online--enterprise"
-  "SAM2 setup instructions" >}}
+  "SAM 2 setup instructions" >}}
 and the {{< ilink "/docs/guides/compose-agents-userguide#environment-configuration" "Docker Compose settings" >}}.
+
+[support-form]: https://youtrack.cvat.ai/form/447d9c98-ab4b-466e-bf9d-004f01b22f73
