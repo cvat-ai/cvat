@@ -12,9 +12,8 @@ import { CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
 
 import { Issue } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import type { Size } from 'utils/geometry';
 import { clamp } from 'utils/math';
-
-type Size = { width: number; height: number };
 
 function getIssueLabelPosition(top: number, left: number, bounds: Size, label: Size): {
     top: number;
