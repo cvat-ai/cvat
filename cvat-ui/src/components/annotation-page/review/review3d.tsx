@@ -11,7 +11,7 @@ import {
     CombinedState, ActiveControl, ContextMenuType, NewIssueSource, Workspace,
 } from 'reducers';
 import {
-    Canvas3d, CanvasMode, ViewType, isIssueCuboid, isIssuePoint,
+    Canvas3d, CanvasMode, ViewType, IssueCuboidResize, isIssueCuboid, isIssuePoint,
 } from 'cvat-canvas3d-wrapper';
 import { Issue, DimensionType } from 'cvat-core-wrapper';
 import {
@@ -48,7 +48,6 @@ interface DialogAnchor extends IssuePane {
 
 interface Placement extends DialogAnchor {
     cuboid: boolean;
-    corners: ([number, number] | null)[];
 }
 
 interface MarkerDrag {
@@ -59,7 +58,7 @@ interface MarkerDrag {
     origin: number[];
     position: number[];
     moved: boolean;
-    corner: number | null;
+    resize: IssueCuboidResize['update'] | null;
     fromCanvas: boolean;
 }
 
@@ -153,23 +152,27 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 id: issue.id,
                 position: preview?.drag.id === issue.id ? preview.position : issue.position,
                 highlighted: issue.id === highlightedIssueId || preview?.drag.id === issue.id,
+                resizable: canDragIssues,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {
             regions.push({
                 id: DRAFT_ISSUE_ID,
                 position: preview?.drag.id === DRAFT_ISSUE_ID ? preview.position : newPosition,
                 highlighted: false,
+                resizable: canDragIssues && newSource === NewIssueSource.ISSUE_TOOL,
             });
         }
         canvas.setupIssueCuboids(regions, isIssueCuboid(newPosition) ? DRAFT_ISSUE_ID : activeIssueId);
     }, [
-        canvas, ready, visibleIssues, highlightedIssueId, geometryHighlightId, newPosition, preview, activeIssueId,
+        canvas, ready, visibleIssues, highlightedIssueId, geometryHighlightId,
+        newPosition, preview, activeIssueId, canDragIssues, newSource,
     ]);
 
     useEffect(() => () => canvas.setupIssueCuboids([]), [canvas]);
 
     const beginDrag = (
-        event: React.PointerEvent<HTMLElement> | PointerEvent, id: number, view: ViewType, corner: number | null = null,
+        event: React.PointerEvent<HTMLElement> | PointerEvent, id: number, view: ViewType,
+        resize: IssueCuboidResize['update'] | null = null,
     ): void => {
         if (event.button !== 0 || view === ViewType.PERSPECTIVE || !ready || creating || fetching ||
             activeControl !== ActiveControl.CURSOR || navigationBlocked || dragRef.current) return;
@@ -186,7 +189,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             origin: [...origin],
             position: [...origin],
             moved: false,
-            corner,
+            resize,
             fromCanvas: event.currentTarget === canvas.html()[view],
         };
         dragRef.current = drag;
@@ -207,7 +210,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             const drag = dragRef.current;
             if (!drag) return;
             dragRef.current = null;
-            if (drag.moved && drag.corner === null && !drag.fromCanvas) {
+            if (drag.moved && !drag.fromCanvas) {
                 suppressClick.current = { id: drag.id, until: Date.now() + 250 };
             }
             try {
@@ -231,8 +234,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 clamp(event.clientX, rect.left, rect.right),
                 clamp(event.clientY, rect.top, rect.bottom),
             ];
-            const next = drag.corner === null ? canvas.movePosition(drag.origin, drag.view, drag.start, destination) :
-                canvas.resizeIssueCuboid(drag.origin, drag.corner, drag.view, drag.start, destination);
+            const next = drag.resize ? drag.resize(...destination, drag.origin) :
+                canvas.movePosition(drag.origin, drag.view, drag.start, destination);
             if (next) {
                 drag.moved = true;
                 drag.position = next;
@@ -244,7 +247,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             if (!drag || event.pointerId !== drag.pointerId) return;
             if (drag.fromCanvas && event.target === canvas.html()[drag.view]) {
                 const click = !drag.moved &&
-                    Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < ISSUE_DRAG_THRESHOLD;
+                    !drag.resize && Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) <
+                    ISSUE_DRAG_THRESHOLD;
                 completedCanvasPress.current = { view: drag.view, issueId: click ? drag.id : null };
             }
             finishDrag(false);
@@ -368,10 +372,11 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 completedCanvasPress.current = null;
                 if (workspace !== Workspace.REVIEW || view === ViewType.PERSPECTIVE || event.button !== 0 ||
                     activeControl !== ActiveControl.CURSOR || creating || fetching || navigationBlocked) return;
-                const id = canvas.pickIssueCuboid(event.clientX, event.clientY, view);
+                const resize = canvas.beginIssueCuboidResize(event.clientX, event.clientY, view);
+                const id = resize?.id ?? canvas.pickIssueCuboid(event.clientX, event.clientY, view);
                 if (id === null) return;
                 event.stopImmediatePropagation();
-                beginDrag(event, id, view);
+                beginDrag(event, id, view, resize?.update);
             };
             const onRegionClick = (event: MouseEvent): void => {
                 if (activeControl !== ActiveControl.CURSOR) return;
@@ -451,32 +456,21 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 pins.forEach((pin) => {
                     const point = canvas.projectPosition(pin.position, view);
                     if (point) {
-                        const isActive = pin.id === DRAFT_ISSUE_ID ?
-                            newSource === NewIssueSource.ISSUE_TOOL : pin.id === activeIssueId;
-                        const canResize = canDragIssues && pin.cuboid && isActive && view !== ViewType.PERSPECTIVE;
-                        const corners = canResize ? canvas.projectIssueCuboid(pin.position, view).map(
-                            (corner, index, projected) => (
-                                corner && !projected.slice(0, index).some((other) => (
-                                    other && Math.hypot(other[0] - corner[0], other[1] - corner[1]) < 2
-                                )) ? corner : null
-                            ),
-                        ) : [];
                         next.push({
                             ...pane,
                             id: pin.id,
                             x: Math.round((canvasRect.left + point[0]) * 100) / 100,
                             y: Math.round((canvasRect.top + point[1]) * 100) / 100,
                             cuboid: pin.cuboid,
-                            corners,
                         });
                     }
                 });
             });
             const placementSignature = next.map((placement) => {
                 const {
-                    id, x, y, cuboid, corners,
+                    id, x, y, cuboid,
                 } = placement;
-                return [id, x, y, cuboid, getPaneSignature(placement), JSON.stringify(corners)].join(':');
+                return [id, x, y, cuboid, getPaneSignature(placement)].join(':');
             }).join('|');
             const fallbackSignature = nextFallbackPane ? getPaneSignature(nextFallbackPane) : '';
             const signature = `${placementSignature}|${fallbackSignature}`;
@@ -489,7 +483,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         updatePositions();
         return () => cancelAnimationFrame(animationFrame);
     }, [
-        canvas, ready, visibleIssues, newPosition, newSource, preview, activeIssueId, canDragIssues,
+        canvas, ready, visibleIssues, newPosition, preview,
     ]);
 
     useEffect(() => {
@@ -551,7 +545,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                     return (
                         <ViewOverlay key={view} canvasRect={canvasRect}>
                             {(container) => viewPlacements.map(({
-                                id, x, y, expanded, cuboid, corners,
+                                id, x, y, expanded, cuboid,
                             }) => {
                                 const issue = visibleIssuesById.get(id);
                                 const isDraft = id === DRAFT_ISSUE_ID;
@@ -562,7 +556,6 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                                     activeControl === ActiveControl.CURSOR);
                                 const highlighted = highlightedIssueId === id || preview?.drag.id === id;
                                 const hasDialog = activeIssueId === id && (view === ViewType.PERSPECTIVE || expanded);
-                                const resizeHandles = draggable && corners.length && (isDraft || activeIssueId === id);
                                 const regionProps = {
                                     className: `cvat-canvas3d-issue-region ${highlighted ?
                                         'cvat-canvas3d-issue-highlighted' : ''}`,
@@ -593,22 +586,6 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                                                 onClick={() => { if (issue) openIssue(issue); }}
                                             />
                                         ) : <div {...regionProps} aria-hidden />)}
-                                        {!!resizeHandles && corners.map((corner, index) => {
-                                            if (!corner) return null;
-                                            return (
-                                                <button
-                                                    key={index}
-                                                    type='button'
-                                                    className='cvat-canvas3d-issue-resize-handle'
-                                                    data-issue-id={id}
-                                                    data-view={view}
-                                                    style={{ left: corner[0], top: corner[1] }}
-                                                    aria-label={`Resize issue region in ${view} view`}
-                                                    title='Drag to resize the issue region. Press Escape to cancel.'
-                                                    onPointerDown={(event) => beginDrag(event, id, view, index)}
-                                                />
-                                            );
-                                        })}
                                         {issue && !hasDialog && (
                                             <HiddenIssueLabel
                                                 container={container}

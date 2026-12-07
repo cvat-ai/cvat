@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 
-import { CUBOID_EDGES, CUBOID_FACES, makeCornerPointsMatrix } from '../cuboid';
+import { CUBOID_EDGES, CUBOID_FACES, cuboidCorners } from '../cuboid';
 import { isFiniteMatrixOfShape, isFiniteVector } from './utils';
 
 export interface CameraCalibration {
@@ -254,15 +254,8 @@ export function projectCuboid(
         return null;
     }
 
-    const [x, y, z, rotationX, rotationY, rotationZ, width, height, depth] = cuboidPoints;
     const lidarToCamera = lidarToCameraMatrix(extrinsicMatrix);
-    const rotation = new THREE.Euler(rotationX, rotationY, rotationZ);
-    const cameraPoints = makeCornerPointsMatrix(width / 2, height / 2, depth / 2)
-        .map(([cornerX, cornerY, cornerZ]) => new THREE.Vector3(
-            cornerX,
-            cornerY,
-            cornerZ,
-        ).applyEuler(rotation).add(new THREE.Vector3(x, y, z)).applyMatrix4(lidarToCamera));
+    const cameraPoints = cuboidCorners(cuboidPoints).map((point) => point.applyMatrix4(lidarToCamera));
     const numberOfPointsInFront = cameraPoints.filter((cameraPoint) => cameraPoint.z > CAMERA_NEAR_DEPTH).length;
 
     if (!numberOfPointsInFront) {

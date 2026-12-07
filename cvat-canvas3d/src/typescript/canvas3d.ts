@@ -18,7 +18,7 @@ import {
     MergeData,
 } from './canvas3dModel';
 import {
-    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView,
+    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView, IssueCuboidResize,
 } from './canvas3dView';
 import {
     cameraRayFromImagePoint, projectCuboid, projectPoint,
@@ -45,10 +45,7 @@ interface Canvas3d {
     focus(clientID: number): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
-    projectIssueCuboid(position: number[], view: ViewType): ([number, number] | null)[];
-    resizeIssueCuboid(
-        position: number[], corner: number, view: ViewType, from: [number, number], to: [number, number],
-    ): number[] | null;
+    beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
     selectRegion(enabled: boolean): void;
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
@@ -146,14 +143,8 @@ class Canvas3dImpl implements Canvas3d {
         return this.view.pickIssueCuboid(clientX, clientY, view);
     }
 
-    public projectIssueCuboid(position: number[], view: ViewType): ([number, number] | null)[] {
-        return this.view.projectIssueCuboid(position, view);
-    }
-
-    public resizeIssueCuboid(
-        position: number[], corner: number, view: ViewType, from: [number, number], to: [number, number],
-    ): number[] | null {
-        return this.view.resizeIssueCuboid(position, corner, view, from, to);
+    public beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null {
+        return this.view.beginIssueCuboidResize(clientX, clientY, view);
     }
 
     public selectRegion(enabled: boolean): void {
@@ -206,7 +197,7 @@ export {
 };
 
 export type {
-    ViewsDOM, CameraCalibration, CameraRayData, PerspectiveView,
+    ViewsDOM, CameraCalibration, CameraRayData, PerspectiveView, IssueCuboidResize,
 };
 
 export { isIssueCuboid, isIssuePoint } from './issueCuboid';

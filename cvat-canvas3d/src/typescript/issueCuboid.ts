@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import * as THREE from 'three';
-import { CuboidModel, makeCornerPointsMatrix, resizeCuboid } from './cuboid';
+import { CuboidModel } from './cuboid';
 import { ViewType } from './canvas3dModel';
 
 const ISSUE_CUBOID_COLOR = 'red';
@@ -13,6 +13,7 @@ export interface IssueCuboid {
     id: number;
     position: number[];
     highlighted: boolean;
+    resizable: boolean;
 }
 
 export function applyIssueCuboidStyle(cuboid: CuboidModel): void {
@@ -32,38 +33,6 @@ export function isIssuePoint(position: number[] | null | undefined): boolean {
     return Array.isArray(position) && position.length === 3 && position.every(Number.isFinite);
 }
 
-export function issueCuboidCorners(position: number[]): THREE.Vector3[] {
-    if (!isIssueCuboid(position)) return [];
-    const center = new THREE.Vector3(...position.slice(0, 3));
-    const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...position.slice(3, 6)));
-    return makeCornerPointsMatrix(...position.slice(6, 9).map((value) => value / 2) as [number, number, number])
-        .map((corner) => new THREE.Vector3(...corner).applyQuaternion(rotation).add(center));
-}
-
-export function resizeIssueCuboid(
-    position: number[], corner: number, delta: THREE.Vector3, cameraDirection: THREE.Vector3,
-): number[] | null {
-    if (!isIssueCuboid(position)) return null;
-    const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...position.slice(3, 6)));
-    const inverse = rotation.clone().invert();
-    const normal = cameraDirection.clone().applyQuaternion(inverse);
-    const offset = delta.clone().applyQuaternion(inverse);
-    const hiddenAxis = normal.toArray().reduce((best, value, axis, values) => (
-        Math.abs(value) > Math.abs(values[best]) ? axis : best
-    ), 0);
-    // Preserve one local dimension while making the corner follow the pointer in the view plane.
-    offset.addScaledVector(normal, -offset.getComponent(hiddenAxis) / normal.getComponent(hiddenAxis));
-    offset.setComponent(hiddenAxis, 0);
-    const resized = resizeCuboid({
-        position: new THREE.Vector3(...position.slice(0, 3)),
-        quaternion: rotation,
-        scale: new THREE.Vector3(...position.slice(6, 9)),
-    }, corner, offset);
-    return resized ? [
-        ...resized.position.toArray(), ...position.slice(3, 6), ...resized.scale.toArray(), ...position.slice(9),
-    ] : null;
-}
-
 export class IssueCuboids {
     private cuboids = new Map<number, CuboidModel>();
     private scenes: Record<ViewType, THREE.Scene>;
@@ -72,7 +41,11 @@ export class IssueCuboids {
         this.scenes = scenes;
     }
 
-    public setup(regions: IssueCuboid[]): void {
+    public get(id: number | null): CuboidModel | undefined {
+        return this.cuboids.get(id);
+    }
+
+    public setup(regions: IssueCuboid[], activeID: number | null): void {
         const ids = new Set(regions.map((region) => region.id));
         for (const [id, cuboid] of this.cuboids) {
             if (!ids.has(id)) {
@@ -104,7 +77,11 @@ export class IssueCuboids {
             cuboid.setColor(region.highlighted ? 'yellow' : ISSUE_CUBOID_COLOR);
             for (const view of Object.values(ViewType)) {
                 cuboid[view].updateMatrixWorld(true);
+                if (view !== ViewType.PERSPECTIVE) {
+                    cuboid.setResizeHelpers(view, region.id === activeID && region.resizable, false);
+                }
             }
+            cuboid.updateResizeHelpers();
         }
     }
 
@@ -117,6 +94,6 @@ export class IssueCuboids {
     }
 
     public clear(): void {
-        this.setup([]);
+        this.setup([], null);
     }
 }

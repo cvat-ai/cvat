@@ -26,32 +26,6 @@ function dragMarker(id, view, dx, dy, cancel = false, label = false) {
     });
 }
 
-function resizeIssueRegion(id, view, dx, dy, cancel = false) {
-    const selector = `.cvat-canvas3d-issue-resize-handle[data-issue-id="${id}"][data-view="${view}"]`;
-    let handle;
-    return cy.get(selector).should(($handles) => {
-        handle = Array.from($handles).find((candidate) => {
-            const rect = candidate.getBoundingClientRect();
-            return candidate.ownerDocument.elementFromPoint(
-                rect.left + rect.width / 2, rect.top + rect.height / 2,
-            ) === candidate;
-        });
-        expect(!!handle, 'an uncovered resize handle').to.equal(true);
-    }).then(() => {
-        const rect = handle.getBoundingClientRect();
-        const options = {
-            eventConstructor: 'PointerEvent', pointerId: 1, button: 0, isPrimary: true,
-        };
-        const from = { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
-        cy.wrap(handle).trigger('pointerdown', { ...options, ...from });
-        cy.get('body').trigger('pointermove', {
-            ...options, clientX: from.clientX + dx, clientY: from.clientY + dy,
-        });
-        if (cancel) cy.get('body').type('{esc}');
-        cy.get('body').trigger('pointerup', options);
-    });
-}
-
 function afterRender(canvas, callback) {
     return new Cypress.Promise((resolve, reject) => {
         const { scene } = canvas;
@@ -77,6 +51,42 @@ function getClientPoint(point, bounds) {
 
 function uncoveredCanvasPoint(canvas, points) {
     return points.find(({ clientX, clientY }) => canvas.ownerDocument.elementFromPoint(clientX, clientY) === canvas);
+}
+
+function getResizeHandles(view) {
+    return cy.get(`.cvat-canvas3d-${view}view canvas`).should(([canvas]) => {
+        expect(canvas.scene.getObjectByName('2DResizeHelper_0'), 'canvas resize handles').to.exist;
+    });
+}
+
+function resizeHandlePoint(canvas) {
+    return afterRender(canvas, (camera) => {
+        const bounds = canvas.getBoundingClientRect();
+        const points = [];
+        canvas.scene.traverse((object) => {
+            if (!object.isSprite || !object.name.startsWith('2DResizeHelper_')) return;
+            const point = object.getWorldPosition(object.position.clone()).project(camera);
+            if (Math.abs(point.z) <= 1) points.push(getClientPoint(point, bounds));
+        });
+        const point = uncoveredCanvasPoint(canvas, points);
+        expect(point, 'an uncovered resize handle').to.exist;
+        return point;
+    });
+}
+
+function resizeIssueRegion(view, dx, dy, cancel = false) {
+    return getResizeHandles(view).then(([canvas]) => (
+        resizeHandlePoint(canvas).then((from) => ({ canvas, from }))
+    )).then(({ canvas, from }) => {
+        const pointer = {
+            eventConstructor: 'PointerEvent', pointerId: 1, button: 0, isPrimary: true,
+        };
+        const to = { clientX: from.clientX + dx, clientY: from.clientY + dy };
+        cy.wrap(canvas).trigger('pointerdown', { ...pointer, ...from });
+        cy.get('body').trigger('pointermove', { ...pointer, ...to });
+        if (cancel) cy.get('body').type('{esc}');
+        cy.get('body').trigger('pointerup', { ...pointer, ...to });
+    });
 }
 
 function cuboidClickPoints(mesh, camera, bounds) {
@@ -418,7 +428,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-canvas3d-perspective canvas').dblclick(200, 150);
         checkSimpleIssueForm();
         cy.get('#issue_description').type('Review this missing object region');
-        resizeIssueRegion(0, 'top', 18, 14);
+        resizeIssueRegion('top', 18, 14);
         cy.intercept('POST', '/api/issues**').as('createCuboidIssue');
         cy.get('.cvat-create-issue-dialog-submit-button').click();
         cy.wait('@createCuboidIssue').then(({ response }) => {
@@ -438,21 +448,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             } else {
                 cy.get('.cvat-issue-dialog').should('contain.text', 'Review this missing object region');
                 const pane = view.replace('view', '');
-                cy.then(() => cy.get(`#cvat-hidden-issue-label-${issueId}-${pane}`).should('be.visible'))
-                    .then(([label]) => {
-                        const handleSelector = '.cvat-canvas3d-issue-resize-handle' +
-                            `[data-view="${pane}"][data-issue-id="${issueId}"]`;
-                        const win = label.ownerDocument.defaultView;
-                        const labelLayer = Number(win.getComputedStyle(label).zIndex);
-                        cy.get(handleSelector).should(($handles) => {
-                            expect($handles).to.have.length.at.least(4);
-                            $handles.each((_, handle) => {
-                                expect(Number(win.getComputedStyle(handle).zIndex)).to.be.lessThan(labelLayer);
-                                expect(win.getComputedStyle(handle, '::after').backgroundColor)
-                                    .not.to.equal('rgba(0, 0, 0, 0)');
-                            });
-                        });
-                    });
+                cy.then(() => cy.get(`#cvat-hidden-issue-label-${issueId}-${pane}`).should('be.visible'));
+                getResizeHandles(pane);
                 cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
                 cy.get('.cvat-issue-dialog').should('not.exist');
             }
@@ -468,7 +465,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             position = response.body.position;
         });
         ['top', 'side', 'front'].forEach((view) => {
-            cy.then(() => resizeIssueRegion(issueId, view, 12, 10));
+            resizeIssueRegion(view, 12, 10);
             cy.wait('@editCuboidIssue').then(({ response }) => {
                 expect(response.statusCode).to.equal(200);
                 expect(response.body.position.slice(6, 9)).not.to.deep.equal(position.slice(6, 9));
@@ -476,21 +473,21 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 position = response.body.position;
             });
         });
-        cy.then(() => resizeIssueRegion(issueId, 'side', 12, 12, true));
+        resizeIssueRegion('side', 12, 12, true);
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
             expect(body.position).to.deep.equal(position);
         }));
         cy.then(() => cy.intercept({ method: 'PATCH', url: `/api/issues/${issueId}`, times: 1 }, {
             statusCode: 403, body: { detail: 'Test rejected resize' },
         }).as('rejectedResize'));
-        cy.then(() => resizeIssueRegion(issueId, 'top', 12, 12));
+        resizeIssueRegion('top', 12, 12);
         cy.wait('@rejectedResize');
         cy.contains('Could not move the issue').should('be.visible');
         cy.reload();
         cy.contains('[role="tab"]', 'Issues').click();
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
         cy.get('.cvat-issue-dialog').should('contain.text', 'Review this missing object region');
-        cy.get('.cvat-canvas3d-issue-resize-handle').should('have.length.at.least', 12);
+        ['top', 'side', 'front'].forEach(getResizeHandles);
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
             expect(body.position).to.deep.equal(position);
         }));
@@ -771,7 +768,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.get(`#cvat-hidden-issue-label-${ids[0]}-perspective`).click();
             cy.get(`#cvat-hidden-issue-label-${ids[0]}-side`).should('be.visible');
         });
-        cy.get('.cvat-canvas3d-issue-resize-handle').should('have.length.at.least', 12);
+        ['top', 'side', 'front'].forEach(getResizeHandles);
         cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
         cy.getCookie('csrftoken').then((cookie) => ids.forEach((id) => cy.request({
             method: 'DELETE', url: `/api/issues/${id}`, headers: { 'X-CSRFToken': cookie.value },
@@ -779,7 +776,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     });
 
     it('snapshots the cuboid geometry for both context menu issue actions', () => {
-        const points = [0.5, 0.5, 0.5, 0, 0, 0.25, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
+        const points = [0.5, 0.5, 0.5, 0.16, -0.24, 0.25, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
         seedCuboid(points);
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         cy.get('.cvat-canvas3d-perspective').should('be.visible');
@@ -831,15 +828,16 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             const draft = scene.getObjectByName('cvat-issue-cuboid-0');
             expect(draft.position.toArray()).to.deep.equal(points.slice(0, 3));
             expect(draft.scale.toArray()).to.deep.equal(points.slice(6, 9));
-            expect(scene.getObjectByName('2DResizeHelper_0')).not.to.exist;
+            expect(scene.getObjectByName('2DResizeHelper_0')).to.exist;
         });
-        resizeIssueRegion(0, 'top', 12, 10);
+        resizeIssueRegion('top', 12, 10);
         cy.get('.cvat-create-issue-dialog').within(() => {
             cy.get('#issue_description').type('Check the cuboid extents');
             cy.contains('button', 'Submit').click();
         });
         cy.wait('@cuboidIssue').then(({ response }) => {
             expect(response.statusCode).to.equal(201);
+            expect(response.body.position.slice(3, 6)).to.deep.equal(points.slice(3, 6));
             expect(response.body.position.slice(6, 9)).not.to.deep.equal(points.slice(6, 9));
             cy.get('.cvat-canvas3d-topview canvas').should(($canvas) => {
                 const { state } = $canvas[0].getDrawnObjects().find((object) => object.state.clientID === 1);
@@ -860,8 +858,22 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         cy.changeWorkspace('Standard 3D');
         cy.get('#cvat-objects-sidebar-state-item-1').trigger('mouseover');
-        cy.get('.cvat-canvas3d-topview canvas').should(($canvas) => {
-            expect($canvas[0].scene.getObjectByName('2DResizeHelper_0')).to.exist;
+        getResizeHandles('top').then(([canvas]) => (
+            resizeHandlePoint(canvas).then((from) => ({ canvas, from }))
+        )).then(({ canvas, from }) => {
+            const mouse = { eventConstructor: 'MouseEvent', button: 0, detail: 1 };
+            const to = { clientX: from.clientX + 12, clientY: from.clientY + 10 };
+            cy.wrap(canvas).trigger('mousedown', { ...mouse, ...from, buttons: 1 });
+            cy.then(() => afterRender(canvas, () => undefined));
+            cy.wrap(canvas).trigger('mousemove', { ...mouse, ...to, buttons: 1 });
+            cy.then(() => afterRender(canvas, () => undefined));
+            cy.wrap(canvas).trigger('mouseup', { ...mouse, ...to });
+        });
+        cy.get('.cvat-canvas3d-topview canvas').should(([canvas]) => {
+            const { state } = canvas.getDrawnObjects()[0];
+            expect(state.points.slice(3, 6)).to.deep.equal(points.slice(3, 6));
+            expect(state.points.slice(6, 8)).not.to.deep.equal(points.slice(6, 8));
+            expect(state.points[8], 'hidden dimension').to.equal(points[8]);
         });
         cy.get('#cvat-objects-sidebar-state-item-1').find('.cvat-object-item-menu-button').click();
         cy.contains('.cvat-object-item-menu:visible button', 'Remove').should('be.visible');
@@ -1063,7 +1075,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-issues-sidebar-previous-frame').click();
         cy.checkFrameNum(1);
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
-        cy.get('.cvat-canvas3d-issue-resize-handle').should('exist');
+        getResizeHandles('top');
         cy.then(() => {
             cy.intercept('PATCH', `/api/issues/${issueId}`).as('moveTrackFrameIssue');
             dragMarker(issueId, 'top', 10, -6, false, true);
@@ -1440,7 +1452,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         cy.contains('[role="tab"]', 'Issues').click();
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${createdIssues[3].id}`).click());
-        cy.get('.cvat-canvas3d-issue-resize-handle').should('exist');
+        getResizeHandles('top');
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${createdIssues[0].id}`).click());
         cy.get('.cvat-issue-dialog').should('be.visible');
     });

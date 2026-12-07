@@ -167,21 +167,6 @@
     }
 }
 
-// The dot and handle share a small visible circle inside a larger pointer target.
-.cvat-canvas3d-issue-region::after,
-.cvat-canvas3d-issue-resize-handle::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    box-sizing: border-box;
-    width: $grid-unit-size;
-    height: $grid-unit-size;
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-}
-
 .cvat-canvas3d-issue-region {
     position: absolute;
     width: $grid-unit-size * 4;
@@ -193,6 +178,16 @@
     outline: none;
 
     &::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        box-sizing: border-box;
+        width: $grid-unit-size;
+        height: $grid-unit-size;
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
         background: #d9b300;
         border: 1px solid rgba(0, 0, 0, 70%);
     }
@@ -204,25 +199,6 @@
     &:focus-visible::after {
         outline: 2px solid $border-color-hover;
         outline-offset: 2px;
-    }
-}
-
-.cvat-canvas3d-issue-resize-handle {
-    position: absolute;
-    width: $grid-unit-size * 3;
-    height: $grid-unit-size * 3;
-    transform: translate(-50%, -50%);
-    background: transparent;
-    border: 0;
-    padding: 0;
-    pointer-events: auto;
-    cursor: nwse-resize;
-    touch-action: none;
-    z-index: 1;
-
-    &::after {
-        background: $background-color-1;
-        border: 1px solid $danger-icon-color;
     }
 }
 

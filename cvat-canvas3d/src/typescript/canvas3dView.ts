@@ -14,15 +14,14 @@ import {
 } from './canvas3dModel';
 import {
     createRotationHelper, removeRotationHelper,
-    createResizeHelper, removeResizeHelper,
-    createCuboidEdges, removeCuboidEdges, CuboidModel, resizeCuboid,
+    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners,
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
 import { disposeObject3D, disposeScene } from './utils';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
-    isIssueCuboid, isIssuePoint, issueCuboidCorners, resizeIssueCuboid,
+    isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
 
 export interface Canvas3dView {
@@ -32,10 +31,7 @@ export interface Canvas3dView {
     focusObjectByClientId(clientID: number, animate?: boolean): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
-    projectIssueCuboid(position: number[], view: ViewType): ([number, number] | null)[];
-    resizeIssueCuboid(
-        position: number[], corner: number, view: ViewType, from: [number, number], to: [number, number],
-    ): number[] | null;
+    beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
@@ -54,6 +50,11 @@ export interface PerspectiveView {
 export interface PickResult {
     position: number[];
     clientID: number | null;
+}
+
+export interface IssueCuboidResize {
+    id: number;
+    update: (clientX: number, clientY: number, position: number[]) => number[] | null;
 }
 
 export enum CameraAction {
@@ -186,10 +187,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 Object.values(ViewType).map((view) => [view, this.views[view].scene]),
             ) as Record<ViewType, THREE.Scene>);
         }
-        this.issueCuboids?.setup(regions);
+        this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
         if (activeRegion && activeRegion.id !== previousID) {
             this.focusOrthographicViews(activeRegion.position);
         }
+        if (activeRegion?.resizable) BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
     }
 
     private raycasterFromClientPoint(clientX: number, clientY: number, view: ViewType): {
@@ -231,19 +233,25 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return this.issueCuboids.pick(raycaster, view, this.activeIssueCuboidID);
     }
 
-    public projectIssueCuboid(position: number[], view: ViewType): ([number, number] | null)[] {
-        return issueCuboidCorners(position).map((corner) => this.projectPosition(corner.toArray(), view));
-    }
-
-    public resizeIssueCuboid(
-        position: number[], corner: number, view: ViewType, from: [number, number], to: [number, number],
-    ): number[] | null {
+    public beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null {
         if (view === ViewType.PERSPECTIVE) return null;
-        const moved = this.movePosition(position.slice(0, 3), view, from, to);
-        return moved ? resizeIssueCuboid(
-            position, corner, new THREE.Vector3(...moved).sub(new THREE.Vector3(...position.slice(0, 3))),
-            this.views[view].camera.getWorldDirection(new THREE.Vector3()),
-        ) : null;
+        const id = this.activeIssueCuboidID;
+        const cuboid = this.issueCuboids?.get(id);
+        const hit = cuboid && this.raycasterFromClientPoint(clientX, clientY, view);
+        const resize = hit && cuboid.beginResize(view, hit.raycaster);
+        if (!resize) return null;
+
+        return {
+            id,
+            update: (x, y, position) => {
+                const pointer = this.raycasterFromClientPoint(x, y, view);
+                const resized = pointer && resize(pointer.raycaster.ray);
+                return resized ? [
+                    ...resized.position.toArray(), ...position.slice(3, 6),
+                    ...resized.scale.toArray(), ...position.slice(9),
+                ] : null;
+            },
+        };
     }
 
     public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
@@ -294,7 +302,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const cuboid = isIssueCuboid(position);
         if (!camera || (!cuboid && !isIssuePoint(position))) return null;
         if (cuboid) {
-            const corners = issueCuboidCorners(position);
+            const corners = cuboidCorners(position);
             const frustum = new THREE.Frustum().setFromProjectionMatrix(
                 new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
             );
@@ -342,13 +350,14 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 ortho.far = distance * 2;
                 const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
                 const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-                const corners = issueCuboidCorners(position).map((corner) => corner.sub(target));
+                const corners = cuboidCorners(position).map((corner) => corner.sub(target));
                 const width = Math.max(...corners.map((corner) => corner.dot(right))) -
                     Math.min(...corners.map((corner) => corner.dot(right)));
                 const height = Math.max(...corners.map((corner) => corner.dot(up))) -
                     Math.min(...corners.map((corner) => corner.dot(up)));
                 ortho.zoom = Math.min((ortho.right - ortho.left) / width, (ortho.top - ortho.bottom) / height) / 1.5;
                 ortho.updateProjectionMatrix();
+                this.updateHelperPointsSize(view);
             }
             camera.updateMatrixWorld();
         });
@@ -419,11 +428,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     private action: {
         translation: { origin: THREE.Vector3; pointerOrigin: THREE.Vector3 } | null;
-        resize: {
-            status: boolean;
-            previousPosition: null | THREE.Vector3;
-            helperElement: THREE.Object3D;
-        };
+        resize: CuboidResize | null;
         scan: any;
         rotation: any;
         detected: any;
@@ -511,11 +516,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                     y: 0,
                 },
             },
-            resize: {
-                status: false,
-                helperElement: null,
-                previousPosition: null,
-            },
+            resize: null,
         };
 
         this.views = {
@@ -1349,12 +1350,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 helper: null,
                 recentMouseVector: new THREE.Vector2(0, 0),
             },
-            resize: {
-                ...this.action.resize,
-                status: false,
-                helperElement: null,
-                previousPosition: null,
-            },
+            resize: null,
         };
         this.model.mode = Mode.IDLE;
     }
@@ -1552,7 +1548,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             cuboid.setOpacity(shapeOpacity);
             this.updateOrthographicCuboidVisibility(cuboid, false);
             for (const view of BOTTOM_VIEWS) {
-                removeResizeHelper(cuboid[view]);
+                cuboid.setResizeHelpers(view, false);
                 removeRotationHelper(cuboid[view]);
             }
             this.activatedElementID = null;
@@ -1569,7 +1565,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
             if (cuboidEditingEnabled && !data.lock) {
                 for (const view of BOTTOM_VIEWS) {
-                    createResizeHelper(cuboid, view);
+                    cuboid.setResizeHelpers(view, true);
                     createRotationHelper(cuboid, view);
                 }
                 BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
@@ -2060,29 +2056,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         });
     }
 
-    private updateResizeHelperPos(): void {
-        const cuboid = this.selectedCuboid;
-        if (cuboid === null) {
-            return;
-        }
-
-        BOTTOM_VIEWS.forEach((view: ViewType): void => {
-            const positions = cuboid.getResizeHelperPositions();
-            const pointsToBeUpdated = cuboid[view].parent.children
-                .filter((child: THREE.Object3D) => child.name.startsWith(consts.RESIZE_HELPER_NAME))
-                .sort((child1: THREE.Object3D, child2: THREE.Object3D) => {
-                    const order1 = +child1.name.split('_')[1];
-                    const order2 = +child2.name.split('_')[1];
-                    return order1 - order2;
-                });
-
-            for (let i = 0; i < positions.length; i++) {
-                const position = positions[i];
-                pointsToBeUpdated[i].position.copy(position);
-            }
-        });
-    }
-
     private updateHelperPointsSize(viewType: ViewType): void {
         const helperWorldPointsSize = this.computeHelperSphereWorldSize(viewType);
         if (BOTTOM_VIEWS.includes(viewType)) {
@@ -2400,14 +2373,14 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 viewType.rayCaster.renderer.setFromCamera(viewType.rayCaster.mouseVector, viewType.camera);
                 // First Scan
                 if (this.action.scan === view) {
-                    if (!(this.action.translation || this.action.resize.status || this.action.rotation.status)) {
+                    if (!(this.action.translation || this.action.resize || this.action.rotation.status)) {
                         this.initiateAction(view as ViewType, viewType);
                     }
                     // Action Operations
                     if (this.action.detected) {
                         if (this.action.translation) {
                             this.renderTranslateAction(view as ViewType, viewType);
-                        } else if (this.action.resize.status) {
+                        } else if (this.action.resize) {
                             this.renderResizeAction(view as ViewType, viewType);
                         } else {
                             this.renderRotateAction(view as ViewType, viewType);
@@ -2459,44 +2432,21 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     private moveObject(position: THREE.Vector3): void {
         this.selectedCuboid.setPosition(position.x, position.y, position.z);
-        this.updateResizeHelperPos();
+        this.selectedCuboid.updateResizeHelpers();
         this.updateRotationHelperPos();
     }
 
-    private renderResizeAction(view: ViewType, { rayCaster, scene }: RenderView): void {
+    private renderResizeAction(view: ViewType, { rayCaster }: RenderView): void {
         const cuboid = this.selectedCuboid;
-        const [hit] = rayCaster.renderer.intersectObjects([scene.getObjectByName(`${view}Plane`)], true);
-        if (!cuboid || !hit) return;
-
-        const pointer = hit.object.worldToLocal(hit.point);
-        const { previousPosition, helperElement } = this.action.resize;
-        if (!previousPosition) {
-            this.action.resize.previousPosition = pointer;
-            return;
-        }
-
-        const x = pointer.x - previousPosition.x;
-        const y = pointer.y - previousPosition.y;
-        if (x === 0 && y === 0) return;
-
-        let localOffset: THREE.Vector3;
-        if (view === ViewType.FRONT) {
-            localOffset = new THREE.Vector3(0, y, -x);
-        } else if (view === ViewType.SIDE) {
-            localOffset = new THREE.Vector3(-x, 0, y);
-        } else {
-            localOffset = new THREE.Vector3(x, y, 0);
-        }
-
-        const corner = Number(helperElement.name.split('_')[1]);
-        const resized = resizeCuboid(cuboid.perspective, corner, localOffset);
-        if (!resized) return;
+        if (!cuboid) return;
+        const resized = this.action.resize(rayCaster.renderer.ray);
+        if (!resized || (resized.position.equals(cuboid.perspective.position) &&
+            resized.scale.equals(cuboid.perspective.scale))) return;
 
         cuboid.setScale(resized.scale.x, resized.scale.y, resized.scale.z);
         this.moveObject(resized.position);
         this.adjustPerspectiveCameras();
         this.updateCameraFrustumPlane(view);
-        this.action.resize.previousPosition = pointer;
     }
 
     private static isLeft(a: any, b: any, c: any): boolean {
@@ -2726,7 +2676,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.rotateCube(this.selectedCuboid, angle, view);
         this.rotatePlane(angle, view);
 
-        this.updateResizeHelperPos();
+        this.selectedCuboid.updateResizeHelpers();
         this.updateRotationHelperPos();
         this.detachCamera();
         this.updateCameraFrustumPlane();
@@ -2740,25 +2690,13 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const { cuboid, data } = this.drawnObjects[+clientID] || {};
         if (!data || !cuboid || data.lock) return;
 
-        const intersectsHelperResize = viewType.rayCaster.renderer.intersectObjects(
-            cuboid[view].parent.children
-                .filter((child: THREE.Object3D) => child.name.startsWith(consts.RESIZE_HELPER_NAME)),
-            false,
-        );
-
-        const intersectsPlane = viewType.rayCaster.renderer.intersectObjects(
-            [viewType.scene.getObjectByName(`${view}Plane`)],
-            false,
-        );
-
-        if (intersectsHelperResize.length !== 0 && intersectsPlane.length !== 0) {
+        const resize = cuboid.beginResize(view, viewType.rayCaster.renderer);
+        if (resize) {
             this.action.detected = true;
             this.views.top.controls.enabled = false;
             this.views.side.controls.enabled = false;
             this.views.front.controls.enabled = false;
-            this.action.resize.status = true;
-            this.action.resize.helperElement = intersectsHelperResize[0].object;
-            this.action.resize.previousPosition = null;
+            this.action.resize = resize;
             return;
         }
 
