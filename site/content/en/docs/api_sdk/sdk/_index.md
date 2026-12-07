@@ -57,6 +57,41 @@ request the `pytorch` extra:
 pip install "cvat-sdk[pytorch]"
 ```
 
+To read frames of tasks whose chunks are stored as video files
+(for example, through the dataset API or auto-annotation), the SDK needs the
+[OpenH264](https://github.com/cisco/openh264) 2.x shared library. The SDK doesn't include it.
+Download Cisco's build of the library with `cvat-cli`:
+
+```bash
+pip install cvat-cli
+cvat-cli openh264 install
+```
+
+The command supports Linux (x86_64 and arm64), macOS (x86_64 and arm64)
+and Windows (x86_64). It stores the library in your user data directory:
+
+| OS | Path |
+| --- | --- |
+| Linux | `~/.local/share/cvat-sdk/openh264-2/libopenh264.so` |
+| macOS | `~/Library/Application Support/cvat-sdk/openh264-2/libopenh264.dylib` |
+| Windows | `%LOCALAPPDATA%\CVAT.ai\cvat-sdk\openh264-2\openh264.dll` |
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To use your own copy instead, set the `CVAT_OPENH264_LIBRARY` environment variable to its path:
+
+```bash
+export CVAT_OPENH264_LIBRARY=/path/to/libopenh264.so
+```
+
+The SDK looks for the library in this order:
+
+1. The file `CVAT_OPENH264_LIBRARY` points to, if the variable is set.
+2. The copy downloaded by `cvat-cli openh264 install`.
+
+`cvat-cli openh264 status` shows the libraries it finds and which one is used.
+
 We support Python versions 3.11 and higher.
 
 ## Usage

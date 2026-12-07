@@ -11,6 +11,7 @@ import SVGSelectIcon from './assets/select-icon.svg';
 import SVGIssueIcon from './assets/issue-icon.svg';
 import SVGMoveIcon from './assets/move-icon.svg';
 import SVGRotateIcon from './assets/rotate-icon.svg';
+import SVGCameraRotateRightIcon from './assets/rotate-3d-right-icon.svg';
 import SVGFitIcon from './assets/fit-to-window-icon.svg';
 import SVGZoomIcon from './assets/zoom-icon.svg';
 import SVGRectangleIcon from './assets/rectangle-icon.svg';
@@ -85,6 +86,7 @@ import SVGIntervalToolsIcon from './assets/interval-tools-icon.svg';
 import SVGPlayRangeIcon from './assets/play-range-icon.svg';
 import SVGSeekToStartIcon from './assets/seek-to-start-icon.svg';
 import SVGSeekToEndIcon from './assets/seek-to-end-icon.svg';
+import SVGFourDirectionArrowsIcon from './assets/four-direction-arrows-icon.svg';
 
 export const CVATIcon = React.memo((): JSX.Element => <SVGCVATIcon />);
 export const IssueIcon = React.memo((): JSX.Element => <SVGIssueIcon />);
@@ -92,6 +94,7 @@ export const SelectIcon = React.memo((): JSX.Element => <SVGSelectIcon />);
 export const CursorIcon = React.memo((): JSX.Element => <SVGCursorIcon />);
 export const MoveIcon = React.memo((): JSX.Element => <SVGMoveIcon />);
 export const RotateIcon = React.memo((): JSX.Element => <SVGRotateIcon />);
+export const CameraRotateRightIcon = React.memo((): JSX.Element => <SVGCameraRotateRightIcon />);
 export const FitIcon = React.memo((): JSX.Element => <SVGFitIcon />);
 export const ZoomIcon = React.memo((): JSX.Element => <SVGZoomIcon />);
 export const RectangleIcon = React.memo((): JSX.Element => <SVGRectangleIcon />);
@@ -166,3 +169,4 @@ export const IntervalToolsIcon = React.memo((): JSX.Element => <SVGIntervalTools
 export const PlayRangeIcon = React.memo((): JSX.Element => <SVGPlayRangeIcon />);
 export const SeekToStartIcon = React.memo((): JSX.Element => <SVGSeekToStartIcon />);
 export const SeekToEndIcon = React.memo((): JSX.Element => <SVGSeekToEndIcon />);
+export const FourDirectionArrowsIcon = React.memo((): JSX.Element => <SVGFourDirectionArrowsIcon />);

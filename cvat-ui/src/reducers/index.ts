@@ -9,8 +9,8 @@ import {
 } from 'cvat-canvas-wrapper';
 import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
 import {
-    Webhook, MLModel, Organization, Job, Task, Project, Label, User,
-    QualityConflict, FramesMetaData, RQStatus, Event, Invitation, SerializedAPISchema,
+    Webhook, MLModel, Organization, Job, Task, Project, Label, User, QualityConflict,
+    QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
     ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken, AudioIntervalState,
     Membership, AnnotationFormats, CloudStorage, UserGrowthData,
@@ -405,6 +405,10 @@ export interface PluginsState {
             header: {
                 saveAnnotationButton: (() => JSX.Element)[];
             };
+            conflictRequirement: ((props: {
+                job: Job;
+                requirement: QualityConflictRequirement;
+            }) => JSX.Element)[];
         };
         qualityControlPage: {
             task: {
@@ -447,6 +451,16 @@ export interface PluginsState {
         };
     },
     components: {
+        signingLayout: {
+            footer: {
+                items: PluginComponent[];
+            };
+        };
+        profilePage: {
+            privacyConsent: {
+                items: PluginComponent[];
+            };
+        };
         qualityControlPage: {
             tabs: {
                 items: PluginComponent[];
@@ -490,11 +504,6 @@ export interface PluginsState {
                 menu: {
                     items: PluginComponent[];
                 };
-                topBar:{
-                    menu: {
-                        items: PluginComponent[];
-                    };
-                };
             };
         };
         projectActions: {
@@ -505,12 +514,6 @@ export interface PluginsState {
         };
         jobActions: {
             items: PluginComponent[];
-        };
-        taskItem: {
-            ribbon: PluginComponent[];
-        };
-        projectItem: {
-            ribbon: PluginComponent[];
         };
         settings: {
             player: PluginComponent[];
@@ -850,6 +853,7 @@ export enum ActiveControl {
     DRAW_ELLIPSE = 'draw_ellipse',
     DRAW_MASK = 'draw_mask',
     DRAW_CUBOID = 'draw_cuboid',
+    PICK_CAMERA_RAY = 'pick_camera_ray',
     DRAW_SKELETON = 'draw_skeleton',
     PASTE_SELECTION = 'paste_selection',
     GROUP = 'group',
@@ -863,6 +867,13 @@ export enum ActiveControl {
     OPENCV_TOOLS = 'opencv_tools',
     AUDIO_REGION_CREATE = 'audio_region_create',
     AUDIO_REGION_RECORD = 'audio_region_record',
+}
+
+export interface CameraRayPoint {
+    id: string;
+    relatedImageName: string;
+    pixel: [number, number];
+    color: string;
 }
 
 export enum StatesOrdering {
@@ -903,6 +914,8 @@ export interface AnnotationState {
         };
     };
     canvas: {
+        // Currently, contains individual 2D/3D state,
+        // need refactor later with cleaner separation
         contextMenu: {
             visible: boolean;
             top: number;
@@ -926,6 +939,8 @@ export interface AnnotationState {
         ready: boolean;
         activeControl: ActiveControl;
         activeObjectHidden: boolean;
+        // 3D only
+        cameraRays: Record<number, CameraRayPoint[]>;
     };
     job: {
         openTime: null | number;
@@ -954,7 +969,7 @@ export interface AnnotationState {
             number: number;
             filename: string;
             relatedFiles: number;
-            data: any | null;
+            data: FrameData | null;
             fetching: boolean;
             delay: number;
             changeTime: number | null;
@@ -1107,6 +1122,7 @@ export interface WorkspaceSettingsState {
     controlPointsSize: number;
     textPosition: 'auto' | 'center';
     textContent: string;
+    showConflictRequirements: boolean;
     showTagsOnFrame: boolean;
 }
 

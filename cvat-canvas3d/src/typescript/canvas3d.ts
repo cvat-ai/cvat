@@ -11,6 +11,7 @@ import {
     DrawData,
     ViewType,
     MouseInteraction,
+    CameraRayData,
     Configuration,
     GroupData,
     SplitData,
@@ -19,7 +20,12 @@ import {
 import {
     Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction,
 } from './canvas3dView';
-import { Master } from './master';
+import {
+    cameraRayFromImagePoint, projectCuboid,
+} from './geometry/camera-projection';
+import { CUBOID_EDGES, CUBOID_FACES } from './cuboid';
+import type { CameraCalibration, ProjectedPoint } from './geometry/camera-projection';
+import type { Master } from './master';
 
 interface Canvas3d {
     html(): ViewsDOM;
@@ -27,7 +33,7 @@ interface Canvas3d {
     isAbleToChangeFrame(): boolean;
     mode(): Mode;
     render(): void;
-    keyControls(keys: KeyboardEvent): void;
+    cameraControl(action: CameraAction): void;
     draw(drawData: DrawData): void;
     cancel(): void;
     dragCanvas(enable: boolean): void;
@@ -38,6 +44,7 @@ interface Canvas3d {
     focus(clientID: number): void;
     group(groupData: GroupData): void;
     merge(mergeData: MergeData): void;
+    setCameraRays(cameraRays: CameraRayData[]): void;
     split(splitData: SplitData): void;
     destroy(): void;
 }
@@ -57,8 +64,8 @@ class Canvas3dImpl implements Canvas3d {
         return this.view.html();
     }
 
-    public keyControls(keys: KeyboardEvent): void {
-        this.view.keyControls(keys);
+    public cameraControl(action: CameraAction): void {
+        this.view.cameraControl(action);
     }
 
     public render(): void {
@@ -87,6 +94,10 @@ class Canvas3dImpl implements Canvas3d {
 
     public merge(mergeData: MergeData): void {
         this.model.merge(mergeData);
+    }
+
+    public setCameraRays(cameraRays: CameraRayData[]): void {
+        this.model.setCameraRays(cameraRays);
     }
 
     public isAbleToChangeFrame(): boolean {
@@ -128,7 +139,10 @@ class Canvas3dImpl implements Canvas3d {
 }
 
 export {
-    Canvas3dImpl as Canvas3d, ViewType, MouseInteraction, CameraAction, Mode as CanvasMode,
+    cameraRayFromImagePoint, CUBOID_EDGES, CUBOID_FACES, projectCuboid, Canvas3dImpl as Canvas3d,
+    ViewType, MouseInteraction, CameraAction, Mode as CanvasMode,
 };
 
-export type { ViewsDOM };
+export type {
+    ViewsDOM, CameraCalibration, CameraRayData, ProjectedPoint,
+};

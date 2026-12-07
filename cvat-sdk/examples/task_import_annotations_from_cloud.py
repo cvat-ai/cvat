@@ -8,16 +8,13 @@ uploaded from this machine. Handy when a model writes its predictions to a
 bucket, or when the annotation archive is too big to push through your own
 connection.
 
-The high-level Task.import_annotations() always uploads a local file, so the
-import request is made with the low-level API (client.api_client.tasks_api)
-and awaited with client.wait_for_completion.
-
 Steps:
   1. Retrieve the task and count the objects it already has.
   2. Fetch the server's import format list and validate --import-format.
   3. Resolve the storage to read from: --cloud-storage-id, or the task's own
      source storage when the flag is omitted.
-  4. Start the import and wait for the background request to finish.
+  4. Import with Task.import_annotations(location=Location.CLOUD_STORAGE),
+     which waits for the background request to finish.
   5. Count the objects again to show what the import added.
 
 Register a bucket first with cloud_storage_register.py to get the storage id.
@@ -29,7 +26,6 @@ Usage (run ``python task_import_annotations_from_cloud.py --help`` for the full 
 """
 
 import argparse
-import json
 import sys
 
 from cvat_sdk import make_client
@@ -110,22 +106,16 @@ def main() -> None:
         cloud_storage_id = resolve_cloud_storage_id(task, args.cloud_storage_id)
         print(f"Reading {args.filename!r} from cloud storage {cloud_storage_id}")
 
-        # 4. location=cloud_storage makes the server fetch the file itself; the
-        # response only starts a background request, whose id is awaited below.
-        _, response = client.api_client.tasks_api.create_annotations(
-            task.id,
-            format=args.import_format,
-            filename=args.filename,
-            location=Location.CLOUD_STORAGE,
-            cloud_storage_id=cloud_storage_id,
-            import_mode=args.import_mode,
-        )
-        rq_id = json.loads(response.data).get("rq_id") if response.data else None
-        if not rq_id:
-            sys.exit("The server did not return a request id (rq_id) for the import")
-
+        # 4. location=CLOUD_STORAGE makes the server fetch the file itself;
+        # the call returns once the server has finished the import.
         try:
-            client.wait_for_completion(rq_id, log_prefix=f"Task {task.id} annotation import")
+            task.import_annotations(
+                args.import_format,
+                args.filename,
+                import_mode=args.import_mode,
+                location=Location.CLOUD_STORAGE,
+                cloud_storage_id=cloud_storage_id,
+            )
         except BackgroundRequestException as error:
             sys.exit(
                 f"Import of {args.filename!r} from cloud storage {cloud_storage_id} failed: {error}"
