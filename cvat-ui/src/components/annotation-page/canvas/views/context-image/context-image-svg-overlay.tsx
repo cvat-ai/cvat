@@ -10,6 +10,7 @@ import type { ObjectState } from 'cvat-core-wrapper';
 export enum SVGObjectType {
     CAMERA_RAY = 'camera-ray',
     CUBOID_PROJECTION = 'cuboid-projection',
+    ISSUE_PROJECTION = 'issue-projection',
 }
 
 export type SVGObject = {
@@ -29,7 +30,6 @@ interface Props {
     imageSize: ImageSize;
     scale: number;
     objects: SVGObject[];
-    children?: React.ReactNode;
     className?: string;
     onBackgroundClick(point: [number, number]): void;
     onObjectClick(object: SVGObject, event: React.MouseEvent<SVGGElement>): void;
@@ -42,7 +42,6 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
         imageSize,
         scale,
         objects,
-        children,
         className,
         onBackgroundClick,
         onObjectClick,
@@ -71,24 +70,22 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
                 width={imageWidth}
                 height={imageHeight}
             />
-            {objects.map((object) => (
-                <g
-                    key={object.id}
-                    className={object.className}
-                    onClick={(event) => {
-                        onObjectClick(object, event);
-                    }}
-                    onMouseEnter={() => {
-                        onObjectMouseEnter(object);
-                    }}
-                    onDoubleClick={() => {
-                        onObjectDoubleClick(object);
-                    }}
-                >
-                    {object.render(scale)}
-                </g>
-            ))}
-            {children}
+            {objects.map((object) => {
+                const passive = object.type === SVGObjectType.ISSUE_PROJECTION;
+                return (
+                    <g
+                        key={object.id}
+                        className={object.className}
+                        pointerEvents={passive ? 'none' : undefined}
+                        aria-hidden={passive || undefined}
+                        onClick={passive ? undefined : (event) => onObjectClick(object, event)}
+                        onMouseEnter={passive ? undefined : () => onObjectMouseEnter(object)}
+                        onDoubleClick={passive ? undefined : () => onObjectDoubleClick(object)}
+                    >
+                        {object.render(scale)}
+                    </g>
+                );
+            })}
         </svg>
     );
 }

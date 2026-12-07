@@ -692,7 +692,13 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.get(`.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"]`).first()
                 .find('polygon').should('have.length', 6);
         });
-        cy.get('.cvat-context-image-issue-projections').find('text').should('not.exist');
+        cy.get('.cvat-context-image-issue-projection')
+            .should(($projections) => {
+                $projections.find('circle, polygon, line').each((_, projection) => {
+                    expect(projection.ownerDocument.defaultView.getComputedStyle(projection).pointerEvents)
+                        .to.equal('none');
+                });
+            }).find('text').should('not.exist');
         cy.getCookie('csrftoken').then((cookie) => {
             issueIds.forEach((id) => cy.request({
                 method: 'DELETE', url: `/api/issues/${id}`, headers: { 'X-CSRFToken': cookie.value },

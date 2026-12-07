@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useSelector } from 'react-redux';
 
 import { isIssueCuboid, projectPoint } from 'cvat-canvas3d-wrapper';
@@ -10,12 +10,14 @@ import { CombinedState } from 'reducers';
 import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 import { shallowEqual } from 'utils/redux';
 import { showIssueGeometry, visibleFrameIssues } from 'utils/review/issue-visibility';
-import type { ContextImageOverlayProps } from './context-image';
-import CuboidProjection from './cuboid-projection';
+import type { ContextImageOverlayProps } from '../context-image';
+import { SVGObjectType } from '../context-image-svg-overlay';
+import type { SVGObject } from '../context-image-svg-overlay';
+import CuboidProjection from '../cuboid-projection';
 
-export default function IssueProjections({
-    contextImageName, imageSize, scale,
-}: ContextImageOverlayProps): JSX.Element | null {
+export default function useIssueProjections({
+    contextImageName, imageSize,
+}: Pick<ContextImageOverlayProps, 'contextImageName' | 'imageSize'>): SVGObject[] {
     const {
         ready, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId, draft, calibration,
     } = useSelector((state: CombinedState) => ({
@@ -31,23 +33,29 @@ export default function IssueProjections({
         ),
     }), shallowEqual);
 
-    if (!ready || !calibration) return null;
-
-    const issues = visibleFrameIssues(frameIssues, issuesHidden, issuesResolvedHidden).filter((issue) => (
-        showIssueGeometry(issue, activeIssueId, highlightedIssueId)
-    ));
-    const regions = draft ? [...issues, { id: 0, position: draft }] : issues;
     const { width, height } = imageSize;
 
-    return (
-        <g className='cvat-context-image-issue-projections' pointerEvents='none' aria-hidden='true'>
-            {regions.map(({ id, position }) => {
-                if (!position) return null;
-                const highlighted = id === activeIssueId || id === highlightedIssueId;
-                if (isIssueCuboid(position)) {
-                    const color = highlighted ? 'yellow' : 'red';
-                    return (
-                        <g className='cvat-context-image-issue-cuboid' key={id} data-issue-id={id}>
+    return useMemo<SVGObject[]>(() => {
+        if (!ready || !calibration) return [];
+
+        const issues = visibleFrameIssues(frameIssues, issuesHidden, issuesResolvedHidden).filter((issue) => (
+            showIssueGeometry(issue, activeIssueId, highlightedIssueId)
+        ));
+        const regions = draft ? [...issues, { id: 0, position: draft }] : issues;
+        return regions.flatMap<SVGObject>(({ id, position }) => {
+            if (!position) return [];
+            const object = {
+                id: `issue-projection:${id}`,
+                type: SVGObjectType.ISSUE_PROJECTION,
+                className: 'cvat-context-image-issue-projection',
+            };
+            const highlighted = id === activeIssueId || id === highlightedIssueId;
+            if (isIssueCuboid(position)) {
+                const color = highlighted ? 'yellow' : 'red';
+                return [{
+                    ...object,
+                    render: (scale) => (
+                        <g className='cvat-context-image-issue-cuboid' data-issue-id={id}>
                             <CuboidProjection
                                 calibration={calibration}
                                 cuboidPoints={position}
@@ -59,14 +67,16 @@ export default function IssueProjections({
                                 scale={scale}
                             />
                         </g>
-                    );
-                }
+                    ),
+                }];
+            }
 
-                const pixel = projectPoint(calibration, position);
-                if (!pixel || pixel[0] < 0 || pixel[0] >= width || pixel[1] < 0 || pixel[1] >= height) return null;
-                return (
+            const pixel = projectPoint(calibration, position);
+            if (!pixel || pixel[0] < 0 || pixel[0] >= width || pixel[1] < 0 || pixel[1] >= height) return [];
+            return [{
+                ...object,
+                render: (scale) => (
                     <circle
-                        key={id}
                         className='cvat-context-image-issue-point'
                         data-issue-id={id}
                         cx={pixel[0]}
@@ -76,8 +86,11 @@ export default function IssueProjections({
                         stroke='rgba(0, 0, 0, 0.7)'
                         strokeWidth={1 / scale}
                     />
-                );
-            })}
-        </g>
-    );
+                ),
+            }];
+        });
+    }, [
+        ready, calibration, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId,
+        draft, width, height,
+    ]);
 }
