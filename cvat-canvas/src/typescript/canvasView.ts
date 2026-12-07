@@ -66,7 +66,7 @@ interface SelectionPreviewShape {
 
 export interface CanvasView {
     html(): HTMLDivElement;
-    setupConflictRegions(clientID: number): number[];
+    setupConflictRegions(clientID: number): [number, number] | null;
     translateFromSVG(points: number[]): number[];
     undo(): boolean;
     redo(): boolean;
@@ -3088,15 +3088,12 @@ export class CanvasViewImpl implements CanvasView, Listener {
         return this.masksHandler.redo();
     }
 
-    public setupConflictRegions(state: any): number[] {
-        let cx = 0;
-        let cy = 0;
-        const shape = this.svgShapes[state.clientID];
-        if (!shape) return [];
-        const box = (shape.node as any).getBBox();
-        cx = box.x + (box.width) / 2;
-        cy = box.y;
-        return [cx, cy];
+    public setupConflictRegions(clientID: number): [number, number] | null {
+        const node: Element | undefined = this.svgShapes[clientID]?.node;
+        if (!(node instanceof SVGGraphicsElement) || node.closest('.cvat_canvas_hidden')) return null;
+
+        const box = node.getBBox();
+        return [box.x + box.width / 2, box.y];
     }
 
     public translateFromSVG(point: number[]): number[] {
@@ -3854,7 +3851,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
         if (this.highlightedElements.elementsIDs.length) {
             this.deactivate();
             const clientID = this.highlightedElements.elementsIDs[0];
-            this.activate({ clientID, attributeID: null });
+            if (this.drawnStates[clientID]) {
+                this.activate({ clientID, attributeID: null });
+            }
         }
     }
 
