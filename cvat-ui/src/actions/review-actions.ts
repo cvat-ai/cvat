@@ -4,9 +4,8 @@
 // SPDX-License-Identifier: MIT
 
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
-import type { PerspectiveView } from 'cvat-canvas3d-wrapper';
 import {
-    getCore, Issue, IssueViewFormat, DimensionType, User,
+    getCore, Issue, IssueViewFormat, DimensionType, User, type IssueView,
 } from 'cvat-core-wrapper';
 import { NewIssueSource, ReviewState } from 'reducers';
 import { ensureError } from 'utils/error-handling';
@@ -42,12 +41,17 @@ export enum ReviewActionTypes {
     MOVE_DRAFT_ISSUE = 'MOVE_DRAFT_ISSUE',
 }
 
+type ReviewPerspectiveView = Omit<
+    Extract<IssueView, { format: IssueViewFormat.PERSPECTIVE_3D_V1 }>,
+    'format'
+>;
+
 export const reviewActions = {
     startIssue: (
         position: number[],
         source = NewIssueSource.ISSUE_TOOL,
         // Capturing and restoring saved views in the 2D workspace is a follow-up.
-        view: PerspectiveView | null = null,
+        view: ReviewPerspectiveView | null = null,
         dimension = DimensionType.DIMENSION_2D,
     ) => (
         createAction(ReviewActionTypes.START_ISSUE, {
