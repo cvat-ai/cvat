@@ -237,61 +237,55 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
     } : { ...handlers };
 
     const controlsDisabled = !applicableLabels.length;
-    if (isReview) {
-        return (
-            <Layout.Sider className='cvat-canvas-controls-sidebar' theme='light' width={44}>
-                <ObservedCursorControl
-                    cursorShortkey={normalizedKeyMap.CANCEL}
-                    canvasInstance={canvasInstance}
-                    activeControl={activeControl}
-                />
-                <ObservedMoveControl canvasInstance={canvasInstance} activeControl={activeControl} />
-                <hr />
-                <IssueControl
-                    canvasInstance={canvasInstance}
-                    activeControl={activeControl}
-                    updateActiveControl={updateActiveControl}
-                    disabled={!!frameIsDeleted}
-                />
-            </Layout.Sider>
-        );
-    }
-
     return (
         <Layout.Sider className='cvat-canvas-controls-sidebar' theme='light' width={44}>
-            <GlobalHotKeys
-                keyMap={applicableLabels.length ? subKeyMap(componentShortcuts, keyMap) : {}}
-                handlers={handlers}
-            />
+            {!isReview && (
+                <GlobalHotKeys
+                    keyMap={applicableLabels.length ? subKeyMap(componentShortcuts, keyMap) : {}}
+                    handlers={handlers}
+                />
+            )}
             <ObservedCursorControl
                 cursorShortkey={normalizedKeyMap.CANCEL}
                 canvasInstance={canvasInstance}
                 activeControl={activeControl}
             />
             <ObservedMoveControl canvasInstance={canvasInstance} activeControl={activeControl} />
-            <ObservedDrawCuboidControl
-                canvasInstance={canvasInstance}
-                isDrawing={activeControl === ActiveControl.DRAW_CUBOID}
-                disabled={controlsDisabled}
-            />
-
-            <hr />
-
-            <ObservedMergeControl
-                canvasInstance={canvasInstance}
-                dynamicIconProps={dynamicMergeIconProps}
-                disabled={controlsDisabled}
-            />
-            <ObservedGroupControl
-                canvasInstance={canvasInstance}
-                dynamicIconProps={dynamicGroupIconProps}
-                disabled={controlsDisabled}
-            />
-            <ObservedSplitControl
-                canvasInstance={canvasInstance}
-                dynamicIconProps={dynamicTrackIconProps}
-                disabled={controlsDisabled}
-            />
+            {isReview ? (
+                <>
+                    <hr />
+                    <IssueControl
+                        canvasInstance={canvasInstance}
+                        activeControl={activeControl}
+                        updateActiveControl={updateActiveControl}
+                        disabled={!!frameIsDeleted}
+                    />
+                </>
+            ) : (
+                <>
+                    <ObservedDrawCuboidControl
+                        canvasInstance={canvasInstance}
+                        isDrawing={activeControl === ActiveControl.DRAW_CUBOID}
+                        disabled={controlsDisabled}
+                    />
+                    <hr />
+                    <ObservedMergeControl
+                        canvasInstance={canvasInstance}
+                        dynamicIconProps={dynamicMergeIconProps}
+                        disabled={controlsDisabled}
+                    />
+                    <ObservedGroupControl
+                        canvasInstance={canvasInstance}
+                        dynamicIconProps={dynamicGroupIconProps}
+                        disabled={controlsDisabled}
+                    />
+                    <ObservedSplitControl
+                        canvasInstance={canvasInstance}
+                        dynamicIconProps={dynamicTrackIconProps}
+                        disabled={controlsDisabled}
+                    />
+                </>
+            )}
         </Layout.Sider>
     );
 }
