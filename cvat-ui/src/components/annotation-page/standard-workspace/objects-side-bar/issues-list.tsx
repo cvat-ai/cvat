@@ -24,12 +24,15 @@ import Paragraph from 'antd/lib/typography/Paragraph';
 import {
     ConflictSeverity, QualityConflict, Issue, DimensionType,
 } from 'cvat-core-wrapper';
-import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { changeShowGroundTruth } from 'actions/settings-actions';
 import { ShowGroundTruthIcon } from 'icons';
 import ConflictRequirements from '../../review/conflict-requirements';
 
-export default function IssuesListComponent(): JSX.Element {
+interface Props {
+    onFocusIssue?(issue: Issue): void;
+}
+
+export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Element {
     const dispatch = useDispatch();
     const {
         job,
@@ -47,7 +50,6 @@ export default function IssuesListComponent(): JSX.Element {
         activeControl,
         is3D,
         activeIssueId,
-        canvas,
     } = useSelector((state: CombinedState) => ({
         job: state.annotation.job.instance,
         frame: state.annotation.player.frame.number,
@@ -64,7 +66,6 @@ export default function IssuesListComponent(): JSX.Element {
         activeControl: state.annotation.canvas.activeControl,
         is3D: state.annotation.job.instance?.dimension === DimensionType.DIMENSION_3D,
         activeIssueId: state.review.activeIssueId,
-        canvas: state.annotation.canvas.instance,
     }), shallowEqual);
 
     if (workspace === Workspace.AUDIO) {
@@ -72,7 +73,7 @@ export default function IssuesListComponent(): JSX.Element {
     }
 
     const selectIssue = (issue: Issue): void => {
-        if (canvas instanceof Canvas3d) canvas.focusPosition(issue.position);
+        onFocusIssue?.(issue);
         dispatch(reviewActions.selectIssue(issue.id));
     };
 
