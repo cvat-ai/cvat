@@ -21,6 +21,7 @@ export default function RestoreReviewViewButton({ view }: {
         activeControl: state.annotation.canvas.activeControl,
         navigationBlocked: state.annotation.player.navigationBlocked,
     }), shallowEqual);
+    // Restoring saved 2D views in the UI is a follow-up.
     if (view?.format !== IssueViewFormat.PERSPECTIVE_3D_V1 || !(canvas instanceof Canvas3d)) return null;
 
     return (
