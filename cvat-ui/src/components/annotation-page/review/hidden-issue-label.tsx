@@ -45,7 +45,7 @@ interface Props {
 
 export default function HiddenIssueLabel(props: Props): ReactPortal {
     const {
-        issue, top, left, angle, scale, resolved, onClick, highlight, blur, bounds,
+        issue, top, left, angle, scale, resolved, onClick, highlight, blur, bounds, container, idSuffix, onPointerDown,
     } = props;
 
     const { id, comments } = issue;
@@ -81,14 +81,14 @@ export default function HiddenIssueLabel(props: Props): ReactPortal {
         return () => {};
     }, [ref.current]);
 
-    const elementID = `cvat-hidden-issue-label-${id}${props.idSuffix || ''}`;
+    const elementID = `cvat-hidden-issue-label-${id}${idSuffix || ''}`;
     return ReactDOM.createPortal(
         <CVATTooltip title={comments[0]?.message || 'No comments found'}>
             <Tag
                 ref={ref}
                 id={elementID}
                 onClick={onClick}
-                onPointerDown={props.onPointerDown}
+                onPointerDown={onPointerDown}
                 role='button'
                 aria-label={`${resolved ? 'Resolved' : 'Open'} issue #${id}: ${comments[0]?.message || 'No comments found'}`}
                 tabIndex={0}
@@ -101,7 +101,7 @@ export default function HiddenIssueLabel(props: Props): ReactPortal {
                 onMouseEnter={highlight}
                 onMouseLeave={blur}
                 style={{ ...(bounds ? position : { top, left }), transform: `scale(${scale}) rotate(${angle}deg)` }}
-                className={`cvat-hidden-issue-label ${props.onPointerDown ? 'cvat-issue-label-draggable' : ''}`}
+                className={`cvat-hidden-issue-label ${onPointerDown ? 'cvat-issue-label-draggable' : ''}`}
             >
                 {resolved ? (
                     <CheckCircleOutlined className='cvat-hidden-issue-resolved-indicator' />
@@ -111,6 +111,6 @@ export default function HiddenIssueLabel(props: Props): ReactPortal {
                 {comments[0]?.message || null}
             </Tag>
         </CVATTooltip>,
-        props.container || window.document.getElementById('cvat_canvas_attachment_board') as HTMLElement,
+        container || window.document.getElementById('cvat_canvas_attachment_board') as HTMLElement,
     );
 }
