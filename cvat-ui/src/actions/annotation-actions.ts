@@ -1715,7 +1715,10 @@ async function updateObjectsLayers(
     }
 }
 
-export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = false): ThunkAction {
+function updateAnnotationStatesAsync(
+    statesToUpdate: ObjectState[],
+    saveBatch?: (job: Job, states: ObjectState[]) => Promise<void>,
+): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
         const { jobInstance, workspace } = receiveAnnotationsParameters();
         try {
@@ -1729,8 +1732,8 @@ export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = fa
                 return;
             }
 
-            if (batch) {
-                await jobInstance.annotations.saveStates(statesToSave);
+            if (saveBatch) {
+                await saveBatch(jobInstance, statesToSave);
                 dispatch(fetchAnnotationsAsync());
                 return;
             }
@@ -1768,10 +1771,19 @@ export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = fa
     };
 }
 
-// Updates several objects at once and records the change as a single undo step
-// (used when a multi-selection is moved together).
+export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = false): ThunkAction {
+    return updateAnnotationStatesAsync(
+        statesToUpdate,
+        batch ? (job, states) => job.annotations.saveStates(states) : undefined,
+    );
+}
+
 export function updateAnnotationsBatchAsync(statesToUpdate: ObjectState[]): ThunkAction {
-    return (dispatch: ThunkDispatch): Promise<void> => dispatch(updateAnnotationsAsync(statesToUpdate, true));
+    return updateAnnotationsAsync(statesToUpdate, true);
+}
+
+export function moveAnnotationsAsync(statesToMove: ObjectState[]): ThunkAction {
+    return updateAnnotationStatesAsync(statesToMove, (job, states) => job.annotations.moveStates(states));
 }
 
 export function rotateActiveObjectOrFrame(rotation: Rotation): ThunkAction {

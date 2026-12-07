@@ -65,6 +65,7 @@ export default function useIssueProjections({
                                 outlineColor={color}
                                 occluded={false}
                                 scale={scale}
+                                imageSize={{ width, height }}
                             />
                         </g>
                     ),

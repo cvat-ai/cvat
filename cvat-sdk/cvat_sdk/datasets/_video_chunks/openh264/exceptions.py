@@ -11,3 +11,7 @@ class VideoDecoderUnavailableError(VideoDecoderError):
 
 class DecoderVersionMismatchError(VideoDecoderUnavailableError):
     """Raised when an OpenH264 library has an unsupported version."""
+
+
+class UnsupportedPlatformError(Exception):
+    """Raised when OpenH264 cannot be installed into the user data directory on this platform."""

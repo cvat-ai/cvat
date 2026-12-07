@@ -24,7 +24,7 @@ import {
     cameraRayFromImagePoint, projectCuboid, projectPoint,
 } from './geometry/camera-projection';
 import { CUBOID_EDGES, CUBOID_FACES } from './cuboid';
-import type { CameraCalibration } from './geometry/camera-projection';
+import type { CameraCalibration, ProjectedPoint } from './geometry/camera-projection';
 import type { Master } from './master';
 import type { IssueCuboid } from './issueCuboid';
 
@@ -197,7 +197,7 @@ export {
 };
 
 export type {
-    ViewsDOM, CameraCalibration, CameraRayData, PerspectiveView, IssueCuboidResize,
+    ViewsDOM, CameraCalibration, CameraRayData, ProjectedPoint, PerspectiveView, IssueCuboidResize,
 };
 
 export { isIssueCuboid, isIssuePoint } from './issueCuboid';
