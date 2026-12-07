@@ -155,6 +155,66 @@ Before starting, ensure that the following prerequisites are met:
      nuctl deploy --project-name cvat --path serverless/tensorflow/faster_rcnn_inception_v2_coco/nuclio --registry localhost:5000
      ```
 
+#### Deploying models with custom base images
+
+Some OpenVINO models require custom base images that must be built before
+deploying their Nuclio functions.
+
+The following example uses the OpenVINO Face Detection 0205 model with
+the Docker-based Nuclio CLI builder.
+
+Ensure that Docker is running, Nuclio is installed in your Kubernetes
+cluster, the `cvat` project exists, and a container registry is configured.
+
+1. From the root of the CVAT repository, build the shared OpenVINO base image:
+
+   ```bash
+   docker build -t cvat.openvino.base serverless/openvino/base
+   ```
+
+1. Build the model-specific base image:
+
+   ```bash
+   docker build \
+     -t cvat.openvino.omz.intel.face-detection-0205.base \
+     serverless/openvino/omz/intel/face-detection-0205/nuclio
+   ```
+
+1. Deploy the function:
+
+   ```bash
+   nuctl deploy \
+     --platform kube \
+     --namespace cvat \
+     --project-name cvat \
+     --path serverless/openvino/omz/intel/face-detection-0205/nuclio \
+     --base-image cvat.openvino.omz.intel.face-detection-0205.base:latest \
+     --registry localhost:5000
+   ```
+
+   Replace `cvat` in the namespace option and `localhost:5000` with
+   the namespace and registry address appropriate for your installation.
+   Ensure that the Kubernetes nodes can pull the resulting function image.
+   If the pull registry differs from the push registry, specify
+   `--run-registry` accordingly.
+
+1. Verify the function status:
+
+   ```bash
+   nuctl get functions --platform kube --namespace cvat
+   ```
+
+   Check that the function reaches the `ready` state.
+
+If deployment fails with a `pull access denied` or `failed to resolve
+source metadata` error for a custom base image, verify that the image
+has been built and that it is accessible to the builder.
+
+For a registry-based builder such as Kaniko, the custom base image must
+be available in an accessible container registry rather than only in
+the local Docker image store.
+
+
 ### Analytics
 Analytics is enabled by default, to disable set `analytics.enabled: false` in your `values.override.yaml`
 
