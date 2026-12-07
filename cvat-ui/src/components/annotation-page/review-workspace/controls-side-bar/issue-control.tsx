@@ -42,12 +42,12 @@ function CreateIssueControl(props: Props): JSX.Element {
 
     const { keyMap } = useSelector((state: CombinedState) => state.shortcuts);
     const is3D = canvasInstance instanceof Canvas3d;
-    const [regionSelected, setRegionSelected] = useState(is3D && canvasInstance.mode() === CanvasMode.DRAW);
+    const isDrawingRegion = (): boolean => is3D && canvasInstance.mode() === CanvasMode.DRAW;
+    const [regionSelected, setRegionSelected] = useState(isDrawingRegion);
 
     const handler = (region = false): void => {
         setRegionSelected(region);
-        const drawingRegion = canvasInstance instanceof Canvas3d && canvasInstance.mode() === CanvasMode.DRAW;
-        if (activeControl === ActiveControl.OPEN_ISSUE && drawingRegion === region) {
+        if (activeControl === ActiveControl.OPEN_ISSUE && isDrawingRegion() === region) {
             canvasInstance.cancel();
             canvasInstance.selectRegion(false);
             updateActiveControl(ActiveControl.CURSOR);
