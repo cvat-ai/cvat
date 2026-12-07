@@ -51,14 +51,6 @@ class AnnotationConflictRequirementSerializer(serializers.Serializer):
     name = serializers.CharField(read_only=True)
 
 
-class QualityConflictsListQuerySerializer(serializers.Serializer):
-    requirement_id = serializers.IntegerField(
-        min_value=1,
-        required=False,
-        help_text="Only include conflicts associated with this requirement id",
-    )
-
-
 class AnnotationConflictSerializer(serializers.ModelSerializer):
     annotation_ids = AnnotationIdSerializer(many=True)
     attribute_names = serializers.ListField(child=serializers.CharField(), read_only=True)

@@ -180,10 +180,7 @@ export default interface CVATCore {
     analytics: {
         quality: {
             reports: (filter: QualityReportsFilter, aggregate?: boolean) => Promise<PaginatedResource<QualityReport>>;
-            conflicts: (
-                filter: QualityConflictsFilter,
-                aggregate?: boolean,
-            ) => Promise<PaginatedResource<QualityConflict>>;
+            conflicts: (filter: QualityConflictsFilter) => Promise<QualityConflict[]>;
             settings: {
                 get: (
                     filter: QualitySettingsFilter,

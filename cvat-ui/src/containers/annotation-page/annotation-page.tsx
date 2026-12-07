@@ -14,7 +14,6 @@ import {
 } from 'actions/annotation-actions';
 
 import { CombinedState, Workspace } from 'reducers';
-import { ObjectType } from 'cvat-core-wrapper';
 
 type OwnProps = RouteComponentProps<{
     tid: string;
@@ -69,7 +68,6 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
     const jobID = +params.jid;
     const searchParams = new URLSearchParams(window.location.search);
     const initialFilters: object[] = [];
-    let initialObject: CombinedState['annotation']['job']['queryParameters']['initialObject'] = null;
     const initialOpenGuide = searchParams.has('openGuide');
 
     const parsedPointsCount = +(searchParams.get('defaultPointsCount') || 'NaN');
@@ -89,10 +87,6 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
             initialFilters.push({
                 and: [{ '==': [{ var: 'serverID' }, serverID] }, { '==': [{ var: 'type' }, type] }],
             });
-            if (Number.isInteger(+serverID) && +serverID > 0 &&
-                (type === ObjectType.SHAPE || type === ObjectType.TRACK)) {
-                initialObject = { serverID: +serverID, type };
-            }
         }
     }
 
@@ -115,7 +109,6 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
                 initialFilters,
                 queryParameters: {
                     initialOpenGuide,
-                    initialObject,
                     defaultLabel,
                     defaultPointsCount,
                     defaultRotated,

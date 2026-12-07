@@ -50,7 +50,6 @@ from cvat.apps.quality_control.permissions import (
 from cvat.apps.quality_control.queue_manager import QualityReportQueueManager
 from cvat.apps.quality_control.serializers import (
     AnnotationConflictSerializer,
-    QualityConflictsListQuerySerializer,
     QualityReportConfusionMatrixSerializer,
     QualityReportCreateSerializer,
     QualityReportListQuerySerializer,
@@ -70,7 +69,6 @@ from cvat.utils import django_database as db_utils
     list=extend_schema(
         summary="List annotation conflicts in a quality report",
         parameters=[
-            QualityConflictsListQuerySerializer,
             # These filters are implemented differently from others
             OpenApiParameter(
                 "report_id",
@@ -105,11 +103,6 @@ class QualityConflictsViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
         queryset = super().get_queryset()
 
         if self.action == "list":
-            query_serializer = QualityConflictsListQuerySerializer(data=self.request.query_params)
-            query_serializer.is_valid(raise_exception=True)
-            if requirement_id := query_serializer.validated_data.get("requirement_id"):
-                queryset = queryset.filter(requirements__contains=[{"id": requirement_id}])
-
             if report_id := self.request.query_params.get("report_id", None):
                 # NOTE: This filter is too complex to be implemented by other means,
                 # it has a dependency on the report type

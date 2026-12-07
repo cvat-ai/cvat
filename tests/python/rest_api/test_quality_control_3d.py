@@ -237,7 +237,6 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             admin_user,
             "quality/conflicts",
             report_id=report["id"],
-            requirement_id=task.base["id"],
             job_id=task.job_id,
             frame=0,
             page_size=1,

@@ -2696,20 +2696,19 @@ async function updateConsensusSettings(
 
 async function getQualityConflicts(
     filter: APIQualityConflictsFilter,
-    aggregate = true,
-): Promise<PaginatedResource<SerializedQualityConflictData>> {
+): Promise<SerializedQualityConflictData[]> {
     const params = enableOrganization();
     const { backendAPI } = config;
 
     try {
-        const query = { ...params, ...filter };
-        const response = aggregate ?
-            await fetchAll<SerializedQualityConflictData & { id: number }>(
-                `${backendAPI}/quality/conflicts`, query,
-            ) :
-            (await Axios.get(`${backendAPI}/quality/conflicts`, { params: query })).data;
+        const response = await fetchAll<SerializedQualityConflictData & { id: number }>(
+            `${backendAPI}/quality/conflicts`, {
+                ...params,
+                ...filter,
+            },
+        );
 
-        return Object.assign(response.results, { count: response.count });
+        return response.results;
     } catch (errorData) {
         throw generateError(errorData);
     }

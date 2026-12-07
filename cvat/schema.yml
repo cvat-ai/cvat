@@ -4749,12 +4749,6 @@ paths:
         schema:
           type: integer
         description: A simple equality filter for report id
-      - in: query
-        name: requirement_id
-        schema:
-          type: integer
-          minimum: 1
-        description: Only include conflicts associated with this requirement id
       - name: severity
         in: query
         description: A simple equality filter for the severity field
