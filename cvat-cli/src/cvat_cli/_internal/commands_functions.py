@@ -36,9 +36,9 @@ class FunctionCreateNative:
             default="private",
             help="visibility setting for the function",
         )
-        parser.add_argument("--preview", type=Path, help="path to a JPEG preview image")
+        parser.add_argument("--preview-file", type=Path, help="path to a JPEG preview image")
         parser.add_argument(
-            "--description",
+            "--description-file",
             type=Path,
             help="path to a small file with description in Markdown format (up to 2048 characters)",
         )
@@ -52,8 +52,8 @@ class FunctionCreateNative:
         name: str,
         visibility: str,
         function_loader: FunctionLoader,
-        preview: Path | None = None,
-        description: Path | None = None,
+        preview_file: Path | None = None,
+        description_file: Path | None = None,
     ) -> None:
         function = function_loader.load()
         driver_class = get_function_driver_class(function.spec)
@@ -65,10 +65,10 @@ class FunctionCreateNative:
             "kind": driver_class.FUNCTION_KIND,
             **driver_class.get_remote_function_fields(function.spec),
         }
-        if preview is not None:
-            remote_function["preview"] = base64.b64encode(preview.read_bytes()).decode("ascii")
-        if description is not None:
-            remote_function["description"] = description.read_text(encoding="utf-8")
+        if preview_file is not None:
+            remote_function["preview"] = base64.b64encode(preview_file.read_bytes()).decode("ascii")
+        if description_file is not None:
+            remote_function["description"] = description_file.read_text(encoding="utf-8")
 
         _, response = client.api_client.call_api(
             "/api/functions",
