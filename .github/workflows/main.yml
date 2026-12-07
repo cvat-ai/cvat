@@ -192,14 +192,7 @@ jobs:
             --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: Download OpenH264
-        env:
-          OPENH264_URL: https://ciscobinary.openh264.org/libopenh264-2.7.0-linux64.8.so.bz2
-          OPENH264_SHA256: 44ad0dd2c5af2bac84d26f89f2eb4e268708b8739323d15d33837f7221ce4980
-        run: |
-          curl -fsSL "${OPENH264_URL}" -o /tmp/libopenh264.so.bz2
-          echo "${OPENH264_SHA256}  /tmp/libopenh264.so.bz2" | sha256sum --check
-          bunzip2 /tmp/libopenh264.so.bz2
-          echo "CVAT_OPENH264_LIBRARY=/tmp/libopenh264.so" >> "${GITHUB_ENV}"
+        run: python3 -m cvat_cli openh264 install
 
       # Fail fast on failed test data integrity checks.
       # Other tests rely on the test data, so their results are meaningless if it is broken.
@@ -539,14 +532,7 @@ jobs:
           pip3 install --user cvat-sdk/ cvat-cli/ -r tests/python/requirements.txt
 
       - name: Download OpenH264
-        env:
-          OPENH264_URL: https://ciscobinary.openh264.org/libopenh264-2.7.0-linux64.8.so.bz2
-          OPENH264_SHA256: 44ad0dd2c5af2bac84d26f89f2eb4e268708b8739323d15d33837f7221ce4980
-        run: |
-          curl -fsSL "${OPENH264_URL}" -o /tmp/libopenh264.so.bz2
-          echo "${OPENH264_SHA256}  /tmp/libopenh264.so.bz2" | sha256sum --check
-          bunzip2 /tmp/libopenh264.so.bz2
-          echo "CVAT_OPENH264_LIBRARY=/tmp/libopenh264.so" >> "${GITHUB_ENV}"
+        run: python3 -m cvat_cli openh264 install
 
       - name: Wait for CVAT to be ready
         run: |
@@ -595,6 +581,9 @@ jobs:
     if: github.ref == 'refs/heads/develop'
     needs: [rest_api_testing, unit_testing, e2e_testing]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -619,20 +608,19 @@ jobs:
 
       - name: Login to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
 
       - name: Push to Docker Hub
         env:
-          SERVER_IMAGE_REPO: ${{ secrets.DOCKERHUB_WORKSPACE }}/server
-          UI_IMAGE_REPO: ${{ secrets.DOCKERHUB_WORKSPACE }}/ui
+          DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
         run: |
-          docker tag "cvat/server:${CVAT_VERSION}" "${SERVER_IMAGE_REPO}:dev"
-          docker push "${SERVER_IMAGE_REPO}:dev"
-
-          docker tag "cvat/ui:${CVAT_VERSION}" "${UI_IMAGE_REPO}:dev"
-          docker push "${UI_IMAGE_REPO}:dev"
+          for image in server ui; do
+            docker tag "cvat/${image}:${CVAT_VERSION}" "${DOCKERHUB_ORGANIZATION}/${image}:dev"
+            docker push "${DOCKERHUB_ORGANIZATION}/${image}:dev"
+          done
 
   codecov:
     runs-on: ubuntu-latest
