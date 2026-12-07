@@ -5,7 +5,7 @@
 
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
 import {
-    getCore, Issue, IssueViewFormat, DimensionType, User, type IssueView,
+    getCore, Issue, IssueViewFormat, DimensionType, User,
 } from 'cvat-core-wrapper';
 import { NewIssueSource, ReviewState } from 'reducers';
 import { ensureError } from 'utils/error-handling';
@@ -41,10 +41,12 @@ export enum ReviewActionTypes {
     MOVE_DRAFT_ISSUE = 'MOVE_DRAFT_ISSUE',
 }
 
-type ReviewPerspectiveView = Omit<
-    Extract<IssueView, { format: IssueViewFormat.PERSPECTIVE_3D_V1 }>,
-    'format'
->;
+interface ReviewPerspectiveView {
+    position: [number, number, number];
+    target: [number, number, number];
+    up: [number, number, number];
+    zoom: number;
+}
 
 export const reviewActions = {
     startIssue: (
