@@ -126,8 +126,7 @@ invoices, making your financial transactions with CVAT Online transparent and co
 
 ### How to update VAT/tax information and other details for upcoming invoices from CVAT Online?
 
-Open the account menu in the workspace that pays for the subscription and select **Manage Solo plan**
-or **Manage Team plan**.
+Open the Account menu and select **Manage Solo plan** or **Manage Team plan**, depending on the subscription plan.
 In Stripe, open **Billing Information** > **Update Information** to change the company name,
 billing address, tax ID or billing email for future invoices. You can use a billing email
 different from your CVAT login. If a field is unavailable or you need to add a recipient,
