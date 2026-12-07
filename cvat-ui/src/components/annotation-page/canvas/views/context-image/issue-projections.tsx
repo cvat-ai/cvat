@@ -11,7 +11,7 @@ import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 import { shallowEqual } from 'utils/redux';
 import { showIssueGeometry, visibleFrameIssues } from 'utils/review/issue-visibility';
 import type { ContextImageOverlayProps } from './context-image';
-import { CuboidProjection } from './hooks/use-3d-cuboid-projections';
+import CuboidProjection from './cuboid-projection';
 
 export default function IssueProjections({
     contextImageName, imageSize, scale,
