@@ -45,6 +45,7 @@ export enum ReviewActionTypes {
 export const reviewActions = {
     startIssue: (
         position: number[], source = NewIssueSource.ISSUE_TOOL,
+        // Capturing and restoring saved views in the 2D workspace is a follow-up.
         view: PerspectiveView | null = null,
         dimension = DimensionType.DIMENSION_2D,
     ) => (
