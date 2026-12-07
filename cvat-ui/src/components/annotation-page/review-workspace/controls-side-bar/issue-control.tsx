@@ -53,7 +53,7 @@ function CreateIssueControl(props: Props): JSX.Element {
             updateActiveControl(ActiveControl.CURSOR);
         } else {
             canvasInstance.cancel();
-            if (region && canvasInstance instanceof Canvas3d) {
+            if (region && is3D) {
                 canvasInstance.draw({ enabled: true, issueRegion: true });
             } else {
                 canvasInstance.selectRegion(true);
