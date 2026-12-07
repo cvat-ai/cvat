@@ -32,8 +32,8 @@ class _Quality3DDataExtractor(CvatDataExtractor):
         return {}
 
     def _process_one_frame_data(self, frame_data: CommonData.Frame) -> dm.DatasetItem:
-        # Frame indices are unique even when PCD basenames collide. Neither PCD
-        # contents nor context images are needed to compare annotation geometry.
+        # Frame indices distinguish both repeated PCD basenames and multiple
+        # honeypot copies of the same source frame within a job.
         return dm.DatasetItem(
             id=str(frame_data.idx),
             subset=frame_data.subset,
@@ -145,6 +145,9 @@ class DatumaroJobDataProvider(JobDataProvider):
         self._annotation_memo = _MemoizingAnnotationConverterFactory(
             self._get_attribute_spec_ids_by_label()
         )
+        self._source_frame_ids = (
+            self._get_source_frame_ids() if self.dimension == DimensionType.DIM_3D else {}
+        )
 
     def _get_attribute_spec_ids_by_label(self) -> dict[str, dict[str, int]]:
         return {
@@ -183,6 +186,18 @@ class DatumaroJobDataProvider(JobDataProvider):
             return int(item.id)
         return match_dm_item(item, self.job_data)
 
+    def _get_source_frame_ids(self) -> dict[int, int]:
+        # Honeypot allocation normalizes frame numbers to task indices.
+        return {
+            image.frame: image.real_frame
+            for image in self.job_data.db_data.images.all()
+            if image.is_placeholder
+        }
+
+    def get_source_frame_id(self, frame_id: int) -> int:
+        """Return the task frame index of a honeypot's source or the frame itself."""
+        return self._source_frame_ids.get(frame_id, frame_id)
+
     def dm_ann_to_annotation_reference(self, ann: dm.Annotation) -> cdm.AnnotationReference:
         source_ann = self._annotation_memo.get_source_ann(ann)
         if hasattr(source_ann, "track_id"):
@@ -215,4 +230,5 @@ class DatumaroJobDataProvider(JobDataProvider):
         """Release both views and conversion caches without constructing a dataset."""
         self.__dict__.pop("dataset", None)
         self.__dict__.pop("dm_dataset", None)
+        self.__dict__.pop("_source_frame_ids", None)
         self._annotation_memo.clear()

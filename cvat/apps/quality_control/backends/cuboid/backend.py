@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 from cvat.apps.dataset_manager import data_model as cdm
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import DatumaroCuboidAdapter
-from cvat.apps.engine.models import ValidationMode
 from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
 from cvat.apps.quality_control.backends.base import (
     ComparisonSample,
@@ -32,7 +31,6 @@ from cvat.apps.quality_control.matching import (
 from cvat.apps.quality_control.models import QualityRequirementAnnotationType
 
 if TYPE_CHECKING:
-    from cvat.apps.engine.models import Task
     from cvat.apps.quality_control.backends.datumaro.data_provider import DatumaroJobDataProvider
     from cvat.apps.quality_control.quality_handlers import EffectiveQualityRequirement
 
@@ -84,12 +82,6 @@ class Cuboid3DBackend(QualityBackend):
     capabilities = CAPABILITIES
 
     @classmethod
-    def validate_task(cls, task: Task) -> None:
-        super().validate_task(task)
-        if task.data.validation_mode != ValidationMode.GT:
-            raise ValueError("3D quality reports require ordinary point cloud ground truth")
-
-    @classmethod
     def validate_requirement(cls, requirement: EffectiveQualityRequirement) -> None:
         super().validate_requirement(requirement)
         if (
@@ -127,9 +119,10 @@ class Cuboid3DBackend(QualityBackend):
                 and not provider._annotation_memo.get_source_ann(view.native_annotation).outside
             )
 
-        for gt_item in self._gt_provider.dataset:
-            ds_item = self._ds_provider.dataset.get(gt_item.id, subset=gt_item.subset)
-            if ds_item is None:
+        for ds_item in self._ds_provider.dataset:
+            source_frame = self._ds_provider.get_source_frame_id(ds_item.frame_id)
+            gt_item = self._gt_provider.dataset.get(str(source_frame), subset=ds_item.subset)
+            if gt_item is None:
                 continue
             try:
                 yield FrameComparisonSample(
