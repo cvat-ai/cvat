@@ -54,6 +54,17 @@ export enum CanvasEditOperation {
     MOVE = 'move',
 }
 
+interface EditableState {
+    clientID: number;
+    parentID?: number | null;
+    rotation?: number | null;
+}
+
+interface EditDoneOptions {
+    rotation?: number;
+    operation?: CanvasEditOperation;
+}
+
 interface SelectionPreviewHandler {
     el: SVG.Element;
     nested?: SVG.Container;
@@ -466,7 +477,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
     // Mark a drawn state as edited so the diff logic redraws it during the next objects setup.
     // (points is set to an empty array on purpose — see the note below.)
-    private markStateEdited(state: any): void {
+    private markStateEdited(state: EditableState): void {
         // we need to store "updated" and set "points" to an empty array
         // as this information is used to define "updated" objects in diff logic during canvas objects setup
         // if because of any reason updating was actually rejected somewhere, we must reset view inside this logic
@@ -495,9 +506,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
     }
 
     private onEditDone = (
-        state: any,
-        points: number[],
-        { rotation, operation = CanvasEditOperation.EDIT }: { rotation?: number; operation?: CanvasEditOperation } = {},
+        state: EditableState | null | undefined,
+        points: number[] | null,
+        { rotation, operation = CanvasEditOperation.EDIT }: EditDoneOptions = {},
     ): void => {
         this.canvas.style.cursor = '';
         this.mode = Mode.IDLE;
