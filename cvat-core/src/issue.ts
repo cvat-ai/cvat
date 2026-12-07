@@ -49,6 +49,7 @@ interface Issue2DView {
 export type IssueView = Issue3DView | Issue2DView;
 
 export interface IssueMetadata {
+    /** Saved states keyed by view name within the issue. CVAT uses `perspective` for the main 3D pane. */
     views?: Partial<Record<string, IssueView>>;
 }
 
