@@ -42,6 +42,7 @@ export default function IssueProjections({
     return (
         <g className='cvat-context-image-issue-projections' pointerEvents='none' aria-hidden='true'>
             {regions.map(({ id, position }) => {
+                if (!position) return null;
                 const highlighted = id === activeIssueId || id === highlightedIssueId;
                 if (isIssueCuboid(position)) {
                     const color = highlighted ? 'yellow' : 'red';
