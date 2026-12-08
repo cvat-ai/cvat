@@ -255,26 +255,25 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
                 activeControl={activeControl}
             />
             <ObservedMoveControl canvasInstance={canvasInstance} activeControl={activeControl} />
+            {!isReview && (
+                <ObservedDrawCuboidControl
+                    canvasInstance={canvasInstance}
+                    isDrawing={activeControl === ActiveControl.DRAW_CUBOID}
+                    disabled={controlsDisabled}
+                />
+            )}
+            <hr />
+            <ObservedCameraRayControl canvasInstance={canvasInstance} activeControl={activeControl} />
+            <hr />
             {isReview ? (
-                <>
-                    <hr />
-                    <IssueControl
-                        canvasInstance={canvasInstance}
-                        activeControl={activeControl}
-                        updateActiveControl={updateActiveControl}
-                        disabled={!!frameIsDeleted}
-                    />
-                </>
+                <IssueControl
+                    canvasInstance={canvasInstance}
+                    activeControl={activeControl}
+                    updateActiveControl={updateActiveControl}
+                    disabled={!!frameIsDeleted}
+                />
             ) : (
                 <>
-                    <ObservedDrawCuboidControl
-                        canvasInstance={canvasInstance}
-                        isDrawing={activeControl === ActiveControl.DRAW_CUBOID}
-                        disabled={controlsDisabled}
-                    />
-                    <hr />
-                    <ObservedCameraRayControl canvasInstance={canvasInstance} activeControl={activeControl} />
-                    <hr />
                     <ObservedMergeControl
                         canvasInstance={canvasInstance}
                         dynamicIconProps={dynamicMergeIconProps}
