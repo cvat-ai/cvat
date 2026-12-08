@@ -9,7 +9,7 @@ import Icon from '@ant-design/icons';
 import { ActiveControl, CombinedState } from 'reducers';
 import { Canvas } from 'cvat-canvas-wrapper';
 import { Canvas3d, CanvasMode } from 'cvat-canvas3d-wrapper';
-import { CubeIcon, IssueIcon } from 'icons';
+import { CuboidIssueIcon, IssueIcon, PointIssueIcon } from 'icons';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import GlobalHotKeys from 'utils/mousetrap-react';
 import { ShortcutScope } from 'utils/enums';
@@ -72,6 +72,7 @@ function CreateIssueControl(props: Props): JSX.Element {
     const renderControl = (region: boolean): JSX.Element => {
         const active = activeControl === ActiveControl.OPEN_ISSUE && regionSelected === region;
         const label = region ? 'Create cuboid issue' : 'Create point issue';
+        const issueIcon = is3D ? PointIssueIcon : IssueIcon;
         let stateClass = '';
         if (disabled) stateClass = 'cvat-disabled-canvas-control';
         else if (active) stateClass = 'cvat-active-canvas-control';
@@ -83,7 +84,7 @@ function CreateIssueControl(props: Props): JSX.Element {
         return (
             <CVATTooltip title={title} placement='right'>
                 <Icon
-                    component={region ? CubeIcon : IssueIcon}
+                    component={region ? CuboidIssueIcon : issueIcon}
                     className={[
                         region ? 'cvat-issue-cuboid-control' : 'cvat-issue-control',
                         is3D && !region ? 'cvat-issue-point-control' : '',
