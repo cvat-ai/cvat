@@ -941,7 +941,7 @@ class MediaCache:
         writer = ZipCompressedChunkWriter(quality=image_quality, dimension=db_task.dimension)
 
         dummy_frame = io.BytesIO()
-        if db_task.dimension == models.DimensionType.DIM_3D:
+        if db_task.media_type == models.MediaType.POINT_CLOUD:
             dummy_frame.write(
                 b"VERSION 0.7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\n"
                 b"WIDTH 0\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS 0\nDATA binary\n"

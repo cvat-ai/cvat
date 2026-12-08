@@ -472,35 +472,31 @@ class SegmentFrameProvider(IFrameProvider):
 
         db_data = db_segment.task.require_data()
 
-        if (
-            db_data.storage_method == models.StorageMethodChoice.CACHE
-            or (
-                db_segment.type == models.SegmentType.SPECIFIC_FRAMES
-                and db_segment.task.media_type == models.MediaType.POINT_CLOUD
-            )
-            # TODO: separate handling, extract cache creation logic from media cache
-        ):
-            cache = MediaCache()
+        cache = MediaCache()
 
-            def make_loader(quality: models.FrameQuality) -> ChunkLoader:
-                chunk_type = db_data.get_chunk_type(quality)
+        def make_loader(quality: models.FrameQuality) -> ChunkLoader:
+            reader_factory = self._READER_FACTORIES[db_segment.get_chunk_type(quality)]
+
+            def get_cached_chunk(chunk_idx: int) -> DataWithMime:
+                return cache.get_or_set_segment_chunk(db_segment, chunk_idx, quality=quality)
+
+            if db_data.storage_method == models.StorageMethodChoice.CACHE:
                 return BufferChunkLoader(
-                    reader_factory=self._READER_FACTORIES[chunk_type],
-                    get_chunk_callback=lambda chunk_idx: cache.get_or_set_segment_chunk(
-                        db_segment, chunk_idx, quality=quality
-                    ),
+                    reader_factory=reader_factory, get_chunk_callback=get_cached_chunk
                 )
 
-        else:
-
-            def make_loader(quality: models.FrameQuality) -> ChunkLoader:
-                chunk_type = db_data.get_chunk_type(quality)
-                return FileChunkLoader(
-                    reader_factory=self._READER_FACTORIES[chunk_type],
-                    get_chunk_path_callback=lambda chunk_idx: db_data.get_static_segment_chunk_path(
-                        chunk_idx, segment_id=db_segment.id, quality=quality
-                    ),
-                )
+            # A GT segment added after upload has no prebuilt chunk files.
+            return FileChunkLoader(
+                reader_factory=reader_factory,
+                get_chunk_path_callback=lambda chunk_idx: db_segment.get_static_chunk_path(
+                    chunk_idx, quality
+                ),
+                missing_chunk_callback=(
+                    get_cached_chunk
+                    if db_segment.type == models.SegmentType.SPECIFIC_FRAMES
+                    else None
+                ),
+            )
 
         self._loaders = {quality: make_loader(quality) for quality in models.FrameQuality}
 
