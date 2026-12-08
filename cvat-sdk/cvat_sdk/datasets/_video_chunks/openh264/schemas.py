@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: MIT
 
+import enum
+
 import attrs
 import PIL.Image
 
@@ -36,3 +38,10 @@ class VideoFrame:
                 ),
             ),
         ).convert("RGB")
+
+
+class LibrarySource(enum.StrEnum):
+    """Where an OpenH264 library was found."""
+
+    ENV_VAR = enum.auto()
+    USER_DATA_DIR = enum.auto()

@@ -6,8 +6,16 @@
 
 import enum
 
+from cvat_sdk.settings import OPENH264_LIBRARY_ENV_VAR
+
 # The bindings mirror the OpenH264 2.x headers.
 SUPPORTED_MAJOR_VERSION = 2
+
+LIBRARY_NOT_FOUND_MESSAGE = (
+    "OpenH264 library not found. "
+    "Run `cvat-cli openh264 install` to download it from Cisco, "
+    f"or set {OPENH264_LIBRARY_ENV_VAR} to the path of an OpenH264 2.x shared library."
+)
 
 # codec_app_def.h: VIDEO_BITSTREAM_TYPE
 VIDEO_BITSTREAM_AVC = 0
