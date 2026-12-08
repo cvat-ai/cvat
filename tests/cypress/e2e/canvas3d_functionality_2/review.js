@@ -806,6 +806,28 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         .to.equal('none');
                 });
             }).find('text').should('not.exist');
+
+        function checkCuboidColor(color, hex) {
+            cy.then(() => {
+                cy.get(`.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"] g[fill]`).first()
+                    .should('have.attr', 'fill', color);
+            });
+            ['perspective', 'topview', 'sideview', 'frontview'].forEach((view) => {
+                cy.get(`.cvat-canvas3d-${view} canvas`).should(([canvas]) => {
+                    const cuboid = canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueIds[1]}`);
+                    expect(cuboid.material.color.getHexString(), view).to.equal(hex);
+                });
+            });
+        }
+
+        checkCuboidColor('red', 'ff0000');
+        cy.contains('[role="tab"]', 'Issues').click();
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueIds[1]}`).trigger('click'));
+        cy.get('.cvat-issue-dialog').should('be.visible');
+        checkCuboidColor('yellow', 'ffff00');
+        cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
+        checkCuboidColor('red', 'ff0000');
+
         cy.getCookie('csrftoken').then((cookie) => {
             issueIds.forEach((id) => cy.request({
                 method: 'DELETE', url: `/api/issues/${id}`, headers: { 'X-CSRFToken': cookie.value },

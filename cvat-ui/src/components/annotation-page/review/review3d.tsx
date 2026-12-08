@@ -153,7 +153,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 id: issue.id,
                 position: issue.position,
                 previewPosition: preview?.drag.id === issue.id ? preview.position : undefined,
-                highlighted: issue.id === highlightedIssueId || preview?.drag.id === issue.id,
+                highlighted: issue.id === activeIssueId || issue.id === highlightedIssueId ||
+                    preview?.drag.id === issue.id,
                 resizable: canDragCuboids,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {
