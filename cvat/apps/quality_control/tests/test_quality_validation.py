@@ -6,8 +6,7 @@
 
 from unittest.mock import patch
 
-from django.db import transaction
-from django.test import TestCase
+from django.test import TransactionTestCase
 
 from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task, ValidationLayout
 from cvat.apps.quality_control import models
@@ -17,7 +16,7 @@ from cvat.apps.quality_control.quality_calculators import (
 )
 
 
-class TestQualityValidation(TestCase):
+class TestQualityValidation(TransactionTestCase):
     def setUp(self):
         self.project = Project.objects.create(name="3D project")
         self.task = Task.objects.create(
@@ -32,16 +31,6 @@ class TestQualityValidation(TestCase):
         ValidationLayout.objects.create(task_data=self.task.data, mode="gt", frames=[0])
         segment = Segment.objects.create(task=self.task, start_frame=0, stop_frame=0)
         return Job.objects.create(segment=segment, type=JobType.GROUND_TRUTH)
-
-    def test_failed_gt_creation_rolls_back_task_and_project_requirements(self):
-        before = list(models.QualitySettings.objects.order_by("id").values())
-        with self.assertRaisesRegex(ValueError, "creation failed"):
-            with transaction.atomic():
-                self.create_gt()
-                raise ValueError("GT creation failed")
-        self.assertFalse(Job.objects.filter(type=JobType.GROUND_TRUTH).exists())
-        self.assertFalse(models.QualityRequirement.objects.exists())
-        self.assertEqual(list(models.QualitySettings.objects.order_by("id").values()), before)
 
     def test_invalid_persisted_settings_fail_before_loading_annotations_or_saving_reports(self):
         self.create_gt()
@@ -80,10 +69,13 @@ class TestQualityValidation(TestCase):
         )
         # Simulate a relevant cached report: validation must still happen first.
         self.task.quality_settings.requirements.create(
-            name="Invalid 2D requirement",
-            annotation_type="rectangle",
+            name="Invalid cuboid requirement",
+            annotation_type="cuboid",
             enabled=True,
-            **models.QualityRequirement.get_base_defaults("rectangle"),
+            **{
+                **models.QualityRequirement.get_base_defaults("cuboid"),
+                "similarity_metric": "boundary_f",
+            },
         )
         settings = self.task.quality_settings
         settings.inherit = False
@@ -91,7 +83,7 @@ class TestQualityValidation(TestCase):
         with (
             patch.object(ProjectQualityCalculator, "is_task_report_relevant", return_value=True),
             patch.object(TaskQualityCalculator, "compute_report") as compute_task_report,
-            self.assertRaisesRegex(ValueError, "only cuboid"),
+            self.assertRaisesRegex(ValueError, "similarity metric"),
         ):
             ProjectQualityCalculator().compute_report(self.project)
         compute_task_report.assert_not_called()

@@ -24,6 +24,7 @@ import {
 import { validateThresholdPolicy } from 'cvat-core/src/quality/threshold-policy';
 import {
     ANNOTATION_TYPES,
+    ANNOTATION_TYPE_GROUPS,
     formatAnnotationType,
     formatBaseMetric,
     formatMetric,
@@ -759,10 +760,14 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                         rules={[{ required: true, message: 'This field is required' }]}
                     >
                         <Select disabled>
-                            {ANNOTATION_TYPES.map((value) => (
-                                <Select.Option key={value} value={value}>
-                                    {formatAnnotationType(value)}
-                                </Select.Option>
+                            {ANNOTATION_TYPE_GROUPS.map((group) => (
+                                <Select.OptGroup key={group.label} label={group.label}>
+                                    {group.types.map((value) => (
+                                        <Select.Option key={value} value={value}>
+                                            {formatAnnotationType(value)}
+                                        </Select.Option>
+                                    ))}
+                                </Select.OptGroup>
                             ))}
                         </Select>
                     </Form.Item>

@@ -981,29 +981,6 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
                     }
                 )
 
-    def _validate_annotation_dimension(
-        self,
-        attrs: dict[str, Any],
-        annotation_type: str,
-        *,
-        quality_settings: models.QualitySettings,
-    ) -> None:
-        dimension = quality_settings.get_dimension()
-
-        enabled = attrs.get("enabled", getattr(self.instance, "enabled", True))
-        if not enabled or dimension not in ("2d", "3d"):
-            return
-
-        capabilities = get_backend_capabilities(annotation_type)
-        if capabilities.dimension != dimension:
-            raise serializers.ValidationError(
-                {
-                    "annotation_type": (
-                        f"Annotation type '{annotation_type}' requires {capabilities.dimension} data."
-                    )
-                }
-            )
-
     def _validate_backend_parameters(
         self,
         attrs: dict[str, Any],
@@ -1030,7 +1007,7 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
                     }
                 )
 
-    def validate(self, attrs):
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
 
         if self.instance is None:
@@ -1110,9 +1087,6 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         self._validate_similarity_metric(attrs, effective_annotation_type)
         self._validate_similarity_threshold(attrs, effective_annotation_type)
-        self._validate_annotation_dimension(
-            attrs, effective_annotation_type, quality_settings=quality_settings
-        )
         self._validate_backend_parameters(
             attrs, effective_annotation_type, parent_requirement=parent_requirement
         )
@@ -1750,10 +1724,17 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
             seen_requirement_names.add(requirement_name)
             child_serializer.save()
 
-    def update(self, instance, validated_data):
+    def to_representation(self, instance: models.QualitySettings) -> dict[str, Any]:
+        models.ensure_base_quality_requirements(instance)
+        return super().to_representation(instance)
+
+    def update(
+        self, instance: models.QualitySettings, validated_data: dict[str, Any]
+    ) -> models.QualitySettings:
         requirements_data = validated_data.pop("requirements", serializers.empty)
 
         with transaction.atomic():
+            models.ensure_base_quality_requirements(instance)
             instance = super().update(instance, validated_data)
 
             if requirements_data is not serializers.empty:

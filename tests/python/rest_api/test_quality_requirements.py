@@ -59,6 +59,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         "polygon",
         "ellipse",
     }
+    _base_annotation_types = _base_standalone_annotation_types | {"cuboid"}
 
     @staticmethod
     def _as_report_data_requirements_summary(summary: dict[str, Any]) -> dict[str, Any]:
@@ -1249,7 +1250,7 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
             if requirement["is_base"]
         } == {
             self._base_requirement_name(annotation_type)
-            for annotation_type in self._base_standalone_annotation_types
+            for annotation_type in self._base_annotation_types
         }
 
         replacement_payload = self._build_requirement_payload(
@@ -2262,7 +2263,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
 
 @pytest.mark.usefixtures("restore_db_per_function")
 class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
-    def test_task_gets_disabled_base_requirements_after_gt_creation(self, admin_user):
+    def test_task_gets_all_disabled_base_requirements_before_gt_creation(self, admin_user):
         task_id, _ = create_task(
             admin_user,
             spec={
@@ -2279,17 +2280,15 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
             },
         )
 
-        assert self._get_task_settings(admin_user, task_id=task_id)["requirements"] == []
-        create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         requirements = settings["requirements"]
 
         assert {
             requirement["annotation_type"] for requirement in requirements
-        } == self._base_standalone_annotation_types
+        } == self._base_annotation_types
         assert {requirement["name"] for requirement in requirements} == {
             self._base_requirement_name(annotation_type)
-            for annotation_type in self._base_standalone_annotation_types
+            for annotation_type in self._base_annotation_types
         }
         assert all(requirement["enabled"] is False for requirement in requirements)
         assert all(requirement["is_base"] is True for requirement in requirements)
@@ -2317,6 +2316,7 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
         assert all(
             all(requirement[field_name] == value for field_name, value in expected_defaults.items())
             for requirement in requirements
+            if requirement["annotation_type"] != "cuboid"
         )
         assert {
             requirement["annotation_type"]: requirement["similarity_metric"]
@@ -2331,9 +2331,10 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
             "mask": "iou",
             "polygon": "iou",
             "ellipse": "iou",
+            "cuboid": "iou",
         }
 
-    def test_project_gets_disabled_base_requirements_after_gt_creation(self, admin_user):
+    def test_empty_project_gets_all_disabled_base_requirements(self, admin_user):
         with make_api_client(admin_user) as api_client:
             project, response = api_client.projects_api.create(
                 {
@@ -2346,22 +2347,15 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
             )
             assert response.status == HTTPStatus.CREATED
 
-        assert self._get_project_settings(admin_user, project_id=project.id)["requirements"] == []
-        task_id, _ = create_task(
-            admin_user,
-            spec={"name": "project-base-quality-task", "project_id": project.id},
-            data={"image_quality": 70, "client_files": generate_image_files(2)},
-        )
-        create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_project_settings(admin_user, project_id=project.id)
         requirements = settings["requirements"]
 
         assert {
             requirement["annotation_type"] for requirement in requirements
-        } == self._base_standalone_annotation_types
+        } == self._base_annotation_types
         assert {requirement["name"] for requirement in requirements} == {
             self._base_requirement_name(annotation_type)
-            for annotation_type in self._base_standalone_annotation_types
+            for annotation_type in self._base_annotation_types
         }
         assert all(requirement["enabled"] is False for requirement in requirements)
         assert all(requirement["is_base"] is True for requirement in requirements)
@@ -3876,7 +3870,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         report_data = self._get_report_data(admin_user, report["id"])
 
         expected_requirements_summary = {
-            "total": len(settings["requirements"]) + 2,
+            "total": sum(r["annotation_type"] != "cuboid" for r in settings["requirements"]) + 2,
             "enabled": 2,
             "completed": 2,
             "not_computed": 0,
@@ -4019,7 +4013,9 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             )
         self._complete_job(admin_user, gt_job.id)
 
-        expected_requirements_total = len(settings["requirements"]) + 2
+        expected_requirements_total = (
+            sum(r["annotation_type"] != "cuboid" for r in settings["requirements"]) + 2
+        )
         expected_requirements_summary = {
             "total": expected_requirements_total,
             "enabled": 1,
@@ -4448,6 +4444,13 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
         project_settings = self._get_project_settings(admin_user, project_id=project.id)
         task_settings = self._get_task_settings(admin_user, task_id=task_id)
 
+        for settings in (project_settings, task_settings):
+            cuboid_base = next(
+                r for r in settings["requirements"] if r["annotation_type"] == "cuboid"
+            )
+            _, response = self._patch_requirement(admin_user, cuboid_base["id"], {"enabled": True})
+            assert response.status_code == HTTPStatus.OK, response.content
+
         project_requirement_name = f"project-requirement-{project.id}-{inherit}"
         project_requirement, response = self._create_requirement(
             admin_user,
@@ -4512,7 +4515,8 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
 
         source_settings = project_settings if inherit else task_settings
         expected_requirements_summary = {
-            "total": len(source_settings["requirements"]) + 1,
+            "total": sum(r["annotation_type"] != "cuboid" for r in source_settings["requirements"])
+            + 1,
             "enabled": 1,
             "completed": 1,
             "not_computed": 0,

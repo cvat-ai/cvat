@@ -1133,10 +1133,12 @@ class DatasetQualityEstimator:
         requirements: list[EffectiveQualityRequirement],
         report_parameters: ComparisonReportParameters,
     ) -> None:
-        self._requirements = resolve_effective_requirements(requirements)
         self._report_parameters = report_parameters
 
         self._backend = make_quality_backend(ds_data_provider, gt_data_provider)
+        self._requirements = self._backend.get_applicable_requirements(
+            resolve_effective_requirements(requirements)
+        )
 
         self._results: dict[str, dict[int, ComparisonReportFrameComparisonSummary]] = {}
         self._calculations: dict[str, ComparisonReportRequirementCalculation] = {}

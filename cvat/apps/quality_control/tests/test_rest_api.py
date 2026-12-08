@@ -265,14 +265,10 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
             },
         )
 
-    def test_similarity_metrics_cover_all_base_requirements(self):
+    def test_similarity_metrics_cover_all_base_requirements(self) -> None:
         self.assertEqual(
             set(self.task_default_base_requirements),
-            {
-                t
-                for t in models.QualityRequirementAnnotationType
-                if t != models.QualityRequirementAnnotationType.CUBOID
-            },
+            set(models.QualityRequirementAnnotationType),
         )
 
     def test_can_use_all_supported_metrics(self):
@@ -395,6 +391,47 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         self.assertEqual(response.json()["name"], "Trucks")
 
+    def test_missing_base_requirement_renames_conflicting_custom_requirement(self) -> None:
+        settings = models.QualitySettings.objects.get(pk=self.settings["id"])
+        settings.requirements.get(annotation_type="cuboid").delete()
+        parent_id = self.task_default_base_requirements["rectangle"]["id"]
+        # Simulate names accepted before base requirement names were reserved.
+        conflicting = settings.requirements.create(
+            name="Base cuboid",
+            parent_id=parent_id,
+            enabled=True,
+            target_metric_threshold=0.9,
+        )
+        settings.requirements.create(name="Base cuboid (custom)", parent_id=parent_id)
+        before = models.QualityRequirement.objects.filter(pk=conflicting.pk).values().get()
+        updated_date = settings.updated_date
+        url = f"/api/quality/settings/{settings.pk}"
+
+        response = self._get_request(url, self.admin)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        requirements = response.json()["requirements"]
+        base = next(r for r in requirements if r["annotation_type"] == "cuboid")
+        self.assertEqual(base["name"], "Base cuboid")
+        self.assertTrue(base["is_base"])
+        after = models.QualityRequirement.objects.filter(pk=conflicting.pk).values().get()
+        self.assertEqual(after["name"], "Base cuboid (custom 2)")
+        self.assertEqual(
+            {key: value for key, value in before.items() if key not in {"name", "updated_date"}},
+            {key: value for key, value in after.items() if key not in {"name", "updated_date"}},
+        )
+        settings.refresh_from_db()
+        self.assertGreater(settings.updated_date, updated_date)
+        updated_date = settings.updated_date
+        response = self._get_request(url, self.admin)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.json()["requirements"], requirements)
+        settings.refresh_from_db()
+        self.assertEqual(settings.updated_date, updated_date)
+
+        response = self._patch_request(url, self.admin, data={"requirements": requirements})
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
     def test_bulk_settings_update_cannot_rename_a_base_and_rolls_back_changes(self):
         before = list(
             models.QualityRequirement.objects.filter(settings_id=self.settings["id"])
@@ -467,5 +504,5 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
                     models.QualityRequirement.objects.filter(
                         settings_id=self.settings["id"]
                     ).count(),
-                    9,
+                    len(models.QualityRequirementAnnotationType),
                 )

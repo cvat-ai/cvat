@@ -394,13 +394,19 @@ For example, you can require at least 90% recall for car bounding boxes while us
 threshold for pedestrians.
 
 Each enabled quality requirement has its own annotation type, target metric, threshold,
-filter, and comparison options. CVAT provides non-removable base requirements for supported
-annotation types. You can rename a base requirement, change its settings, or disable it.
+filter, and comparison options. CVAT provides non-removable base requirements for all supported
+2D and 3D annotation types when a task or project is created. You can change a base requirement's
+settings or disable it. Configure project requirements before adding tasks or Ground Truth jobs.
 ![Requirements configuration table](/images/requirement-table.webp)
 
 The table shows the requirement hierarchy, target annotation type, metric, threshold, and
 enabled state. Use the arrow beside a row to expand its child requirements. The actions in
 each row let you create a child rule, edit the rule, and, for custom rules, copy or delete it.
+Annotation type selectors group the types under **2D annotations** and **3D annotations**.
+The requirement tree lists 2D roots before 3D roots, preserving the order within each group.
+All requirements remain visible regardless of the task's media. Quality reports evaluate only
+the requirements applicable to each task: 2D requirements for image tasks and cuboid requirements
+for point cloud tasks. Other requirements remain saved for use with matching data.
 
 ##### Root requirements and custom rules
 
@@ -408,6 +414,8 @@ Root requirements are at the top of the hierarchy. CVAT creates one for every su
 annotation type, and they cannot be deleted. They are useful as broad defaults, such as
 "all rectangles must reach 70% accuracy". Disable a root requirement when that annotation
 type must not participate in the report or immediate feedback.
+When adding a missing root, CVAT renames any existing requirement with the same name
+by appending `(custom)` and, if needed, a number to keep names unique.
 
 Use **+** button on a root or custom requirement to add a child. The parent and target
 annotation type are fixed for a child rule. Give the child a descriptive name and use its

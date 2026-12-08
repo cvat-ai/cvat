@@ -24,6 +24,7 @@ from cvat.apps.engine.models import (
 )
 from cvat.apps.engine.utils import take_by
 from cvat.apps.quality_control import models
+from cvat.apps.quality_control.backends.capabilities import get_backend_capabilities
 from cvat.apps.quality_control.comparison_report import (
     AnnotationConflict,
     ComparisonReport,
@@ -98,13 +99,12 @@ class TaskQualityCalculator:
                 return None
 
             quality_settings = QualitySettingsManager().get_task_settings(task)
-            validate_quality_task(
+            quality_requirements = validate_quality_task(
                 task,
                 resolve_effective_requirements(
                     list(quality_settings.requirements.select_related("parent").all())
                 ),
             )
-            # Creating the GT job can initialize settings after the task was last saved.
             target_last_updated = max(task.updated_date, quality_settings.updated_date)
             report_parameters = self.get_report_parameters(task)
 
@@ -148,10 +148,6 @@ class TaskQualityCalculator:
             jobs: dict[int, Job] = [j for j in job_queryset if j.id in filtered_job_ids]
             for job in job_queryset:
                 job.segment.task = gt_job.segment.task  # put the prefetched object
-
-            quality_requirements = resolve_effective_requirements(
-                list(quality_settings.requirements.select_related("parent").all())
-            )
 
             job_comparison_reports: dict[int, ComparisonReport] = {}
             with closing(
@@ -438,9 +434,17 @@ class ProjectQualityCalculator:
 
             # Tasks could be added or removed in the project after initial report fetching
             # Fix working the set of tasks by requesting ids first.
-            all_task_ids: set[int] = set(
-                Task.objects.filter(project=project).values_list("id", flat=True)
+            task_dimensions = dict(
+                Task.objects.filter(project=project).values_list("id", "dimension")
             )
+            all_task_ids: set[int] = set(task_dimensions)
+            dimensions = {dimension for dimension in task_dimensions.values() if dimension}
+            if dimensions:
+                project_requirements = [
+                    requirement
+                    for requirement in project_requirements
+                    if get_backend_capabilities(requirement.annotation_type).dimension in dimensions
+                ]
 
             configured_task_ids: set[int] = set(
                 task_id

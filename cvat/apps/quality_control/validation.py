@@ -14,14 +14,18 @@ if TYPE_CHECKING:
     from cvat.apps.quality_control.quality_handlers import EffectiveQualityRequirement
 
 
-def validate_quality_task(task: Task, requirements: Iterable[EffectiveQualityRequirement]) -> None:
-    """Validate before calculation or report reuse.
+def validate_quality_task(
+    task: Task, requirements: Iterable[EffectiveQualityRequirement]
+) -> list[EffectiveQualityRequirement]:
+    """Validate and return requirements applicable to the task's backend.
 
-    Job reports share task data and settings. Project reports validate each
+    Validate before calculation or report reuse. Project reports validate each
     contributing task, including tasks with saved reports that can be reused.
     """
     backend_class = get_quality_backend_class(task.dimension)
     backend_class.validate_task(task)
-    for requirement in requirements:
+    applicable_requirements = backend_class.get_applicable_requirements(requirements)
+    for requirement in applicable_requirements:
         if requirement.enabled:
             backend_class.validate_requirement(requirement)
+    return applicable_requirements

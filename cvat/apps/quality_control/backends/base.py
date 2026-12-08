@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, ClassVar
 
 from attrs import define, field, validators
@@ -43,6 +43,16 @@ class QualityBackend(ABC):
     @classmethod
     def get_capabilities(cls) -> QualityBackendCapabilities:
         return cls.capabilities
+
+    @classmethod
+    def get_applicable_requirements(
+        cls, requirements: Iterable[EffectiveQualityRequirement]
+    ) -> list[EffectiveQualityRequirement]:
+        return [
+            requirement
+            for requirement in requirements
+            if requirement.annotation_type in cls.get_capabilities().similarity_metrics
+        ]
 
     @classmethod
     def validate_task(cls, task: Task) -> None:

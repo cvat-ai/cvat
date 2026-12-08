@@ -21,7 +21,7 @@ import {
     QualitySettings,
 } from 'cvat-core-wrapper';
 import {
-    ANNOTATION_TYPE_LABELS,
+    ANNOTATION_TYPE_GROUPS,
     METRIC_LABELS,
     QUALITY_REQUIREMENTS_ENABLED_FIELD,
     buildRequirementsById,
@@ -33,8 +33,13 @@ import {
 
 // The table rows hold formatted display labels (see buildRequirementTree), so the select
 // option values must be those labels for jsonLogic filtering to match.
-const annotationTypeFilterValues = Object.values(ANNOTATION_TYPE_LABELS)
-    .map((label) => ({ value: label, title: label }));
+const annotationTypeFilterOptions = ANNOTATION_TYPE_GROUPS.map((group) => ({
+    label: group.label,
+    options: group.types.map((type) => ({ value: formatAnnotationType(type), label: formatAnnotationType(type) })),
+}));
+const annotationTypeFilterValues = annotationTypeFilterOptions.flatMap((group) => (
+    group.options.map((option) => ({ value: option.value, title: option.label }))
+));
 const metricFilterValues = Object.values(METRIC_LABELS)
     .map((label) => ({ value: label, title: label }));
 
@@ -52,6 +57,18 @@ const requirementsFilterConfig: Partial<Config> = {
             operators: ['select_any_in', 'select_equals'],
             fieldSettings: {
                 listValues: annotationTypeFilterValues,
+            },
+            widgets: {
+                select: {
+                    widgetProps: {
+                        customProps: { options: annotationTypeFilterOptions, optionFilterProp: 'label' },
+                    },
+                },
+                multiselect: {
+                    widgetProps: {
+                        customProps: { options: annotationTypeFilterOptions, optionFilterProp: 'label' },
+                    },
+                },
             },
         },
         metric: {
@@ -86,7 +103,6 @@ interface RequirementRow {
 }
 
 interface Props {
-    dimension?: string;
     form: FormInstance;
     settings: QualitySettings;
     disabled: boolean;
@@ -120,8 +136,19 @@ function buildRequirementTree(requirements: QualityRequirement[]): RequirementRo
         childrenByParent.set(normalizedParentId, siblings);
     }
 
-    for (const siblings of childrenByParent.values()) {
-        siblings.sort(compareRequirements);
+    for (const [parentId, siblings] of childrenByParent) {
+        siblings.sort((first, second) => {
+            if (parentId === null) {
+                const firstGroup = ANNOTATION_TYPE_GROUPS.findIndex((group) => (
+                    group.types.includes(first.annotationType)
+                ));
+                const secondGroup = ANNOTATION_TYPE_GROUPS.findIndex((group) => (
+                    group.types.includes(second.annotationType)
+                ));
+                if (firstGroup !== secondGroup) return firstGroup - secondGroup;
+            }
+            return compareRequirements(first, second);
+        });
     }
 
     const buildRows = (parentId: number | null): RequirementRow[] => (
@@ -209,7 +236,6 @@ export default function QualityRequirementsConstructor(props: Readonly<Props>): 
     const {
         form,
         settings,
-        dimension,
         disabled,
         onReload,
         onCreateRequirement,
@@ -223,21 +249,7 @@ export default function QualityRequirementsConstructor(props: Readonly<Props>): 
         () => readExpandedRowKeys(expandedRowsStorageKey),
     );
     const [enabledValues, setEnabledValues] = useState<Record<string, boolean>>({});
-    const data = useMemo(() => {
-        const requirementsById = buildRequirementsById(settings.requirements);
-        const visibleRequirements = settings.requirements.filter((requirement) => {
-            const type = getRequirementDisplayValue(
-                requirement,
-                requirementsById,
-                (item: QualityRequirement) => item.annotationType,
-                (item: QualityRequirement) => item.effective?.annotationType,
-            );
-            if (dimension === '3d') return type === 'cuboid';
-            if (dimension === '2d') return type !== 'cuboid';
-            return true;
-        });
-        return buildRequirementTree(visibleRequirements);
-    }, [settings.requirements, dimension]);
+    const data = useMemo(() => buildRequirementTree(settings.requirements), [settings.requirements]);
 
     useEffect(() => {
         setExpandedRowKeys(readExpandedRowKeys(expandedRowsStorageKey));

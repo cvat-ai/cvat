@@ -495,21 +495,6 @@ class QualitySettings(TimestampedModel):
     def to_dict(self):
         return model_to_dict(self)
 
-    def get_dimension(self) -> str | None:
-        if self.task_id:
-            return self.task.dimension or None
-        return self.project.tasks.exclude(dimension="").values_list("dimension", flat=True).first()
-
-    def get_supported_annotation_types(self) -> tuple[QualityRequirementAnnotationType, ...]:
-        dimension = self.get_dimension()
-        supported_types = {
-            annotation_type
-            for capabilities in get_all_backend_capabilities()
-            if capabilities.dimension == dimension
-            for annotation_type in capabilities.similarity_metrics
-        }
-        return tuple(t for t in QualityRequirementAnnotationType if t in supported_types)
-
 
 class QualityRequirementAnnotationType(models.TextChoices):
     TAG = "tag"
@@ -685,10 +670,7 @@ def get_base_requirement_name(annotation_type: str) -> str:
 
 
 def ensure_base_quality_requirements(quality_settings: QualitySettings) -> bool:
-    annotation_types = quality_settings.get_supported_annotation_types()
-    if not annotation_types:
-        # Tasks receive a dimension after data upload; empty projects have none.
-        return False
+    annotation_types = tuple(QualityRequirementAnnotationType)
 
     existing_types = set(
         quality_settings.requirements.filter(parent__isnull=True).values_list(
@@ -701,32 +683,47 @@ def ensure_base_quality_requirements(quality_settings: QualitySettings) -> bool:
     # Serialize initialization without locking settings that already have their bases.
     with transaction.atomic():
         QualitySettings.objects.select_for_update().get(pk=quality_settings.pk)
-        # Recheck after locking: another GT may have initialized shared project settings.
+        # Recheck after locking: another request may have initialized the settings.
         existing_requirements = list(
-            quality_settings.requirements.values_list("annotation_type", "parent_id", "sort_order")
+            quality_settings.requirements.values_list(
+                "annotation_type", "parent_id", "sort_order", "name"
+            )
         )
         existing_base_annotation_types = {
             annotation_type
-            for annotation_type, parent_id, _ in existing_requirements
+            for annotation_type, parent_id, _, _ in existing_requirements
             if parent_id is None
         }
-        next_sort_order = max((order for _, _, order in existing_requirements), default=-1) + 1
+        existing_names = {name for _, _, _, name in existing_requirements}
+        next_sort_order = max((order for _, _, order, _ in existing_requirements), default=-1) + 1
 
         requirements_to_create = []
         for annotation_type in annotation_types:
             if annotation_type in existing_base_annotation_types:
                 continue
 
+            base_name = get_base_requirement_name(annotation_type)
+            if base_name in existing_names:
+                requirement = quality_settings.requirements.get(name=base_name)
+                requirement.name = f"{base_name} (custom)"
+                suffix = 2
+                while requirement.name in existing_names:
+                    requirement.name = f"{base_name} (custom {suffix})"
+                    suffix += 1
+                requirement.save(update_fields=["name", "updated_date"])
+                existing_names.add(requirement.name)
+
             requirements_to_create.append(
                 QualityRequirement(
                     settings=quality_settings,
-                    name=get_base_requirement_name(annotation_type),
+                    name=base_name,
                     sort_order=next_sort_order,
                     annotation_type=annotation_type,
                     enabled=False,
                     **QualityRequirement.get_base_defaults(annotation_type),
                 )
             )
+            existing_names.add(base_name)
             next_sort_order += 1
 
         if not requirements_to_create:

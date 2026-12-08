@@ -15,6 +15,7 @@ import pytest
 import requests
 from deepdiff import DeepDiff
 from PIL import Image
+
 from shared.utils.config import (
     delete_method,
     get_method,
@@ -135,11 +136,13 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         if task.gt_id is not None:
             self._complete_job(user, task.gt_id)
         task.settings = self._get_task_settings(user, task_id=task.id)
-        if task.gt_id is not None:
-            [task.base] = task.settings["requirements"]
-            assert task.base["annotation_type"] == "cuboid"
-            assert task.base["name"] == "Base cuboid"
-            assert task.base["enabled"] is False
+        task.base = next(
+            requirement
+            for requirement in task.settings["requirements"]
+            if requirement["annotation_type"] == "cuboid"
+        )
+        assert task.base["name"] == "Base cuboid"
+        assert task.base["enabled"] is False
         return task
 
     @staticmethod
@@ -182,24 +185,96 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         report = create_quality_report(user=user, task_id=task.id)
         return report, self._get_report_data(user, report["id"])
 
-    def test_settings_are_initialized_by_gt_and_preserved_when_recreated(self, admin_user):
+    def test_project_can_configure_both_dimensions_before_adding_tasks(
+        self, admin_user: str
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#issuecomment-7480153547
+        response = post_method(
+            admin_user,
+            "projects",
+            {"name": "Mixed quality requirements", "labels": [{"name": "car", "type": "cuboid"}]},
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        project_id = response.json()["id"]
+        settings = self._get_project_settings(admin_user, project_id=project_id)
+        assert {
+            r["annotation_type"] for r in settings["requirements"]
+        } == self._base_annotation_types
+        configured, response = self._patch_settings(
+            admin_user,
+            settings["id"],
+            {
+                "requirements": [
+                    {**r, "enabled": r["annotation_type"] in {"rectangle", "cuboid"}}
+                    for r in settings["requirements"]
+                ]
+            },
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert sum(r["enabled"] for r in configured["requirements"]) == 2
+
+        project_report = create_quality_report(user=admin_user, project_id=project_id)
+        project_data = self._get_report_data(admin_user, project_report["id"])
+        assert set(project_data["groups"]) == {"Base rectangle", "Base cuboid"}
+        assert project_data["comparison_summary"]["requirements"]["enabled_count"] == 2
+        assert project_data["comparison_summary"]["requirements"]["not_computed_count"] == 2
+
+        task = self.create_cloud_task(admin_user, project_id=project_id, gt=False)
+        project_report = create_quality_report(user=admin_user, project_id=project_id)
+        project_data = self._get_report_data(admin_user, project_report["id"])
+        assert set(project_data["groups"]) == {"Base cuboid"}
+        assert project_data["comparison_summary"]["requirements"]["enabled_count"] == 1
+        assert project_data["comparison_summary"]["requirements"]["not_computed_count"] == 1
+
+        task.gt_id = self.create_gt(admin_user, task.id)
+        self._complete_job(admin_user, task.gt_id)
+        shape = cuboid(task.labels["car"].id)
+        self.put_annotations(admin_user, task.gt_id, shapes=[shape])
+        self.put_annotations(admin_user, task.job_id, shapes=[shape])
+        report, data = self.report(admin_user, task)
+        project_report = create_quality_report(user=admin_user, project_id=project_id)
+        project_data = self._get_report_data(admin_user, project_report["id"])
+
+        assert self._get_project_settings(admin_user, project_id=project_id)["requirements"] == (
+            configured["requirements"]
+        )
+        assert set(data["groups"]) == {"Base cuboid"}
+        assert data["comparison_summary"]["requirements"]["enabled_count"] == 1
+        assert data["groups"]["Base cuboid"]["comparison_summary"]["score"] == 1
+        assert self._get_report_conflicts(admin_user, report["id"]) == []
+        assert set(project_data["groups"]) == {"Base cuboid"}
+        assert project_data["comparison_summary"]["requirements"]["enabled_count"] == 1
+
+        _, response = self._patch_settings(
+            admin_user, configured["id"], {"job_filter": '{"==":[{"var":"id"},0]}'}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        project_report = create_quality_report(user=admin_user, project_id=project_id)
+        project_data = self._get_report_data(admin_user, project_report["id"])
+        assert project_data["comparison_summary"]["tasks"]["included_count"] == 0
+        assert set(project_data["groups"]) == {"Base cuboid"}
+        assert project_data["comparison_summary"]["requirements"]["enabled_count"] == 1
+        assert project_data["comparison_summary"]["requirements"]["not_computed_count"] == 1
+
+    def test_settings_are_initialized_before_gt_and_preserved_when_recreated(self, admin_user):
         task = self.create_cloud_task(admin_user, gt=False)
-        assert task.settings["requirements"] == []
+        requirements = task.settings["requirements"]
+        assert {r["annotation_type"] for r in requirements} == self._base_annotation_types
         before = task.settings["updated_date"]
         for query in ({"task_id": task.id}, {"settings_id": task.settings["id"]}):
-            requirements, response = self._list_requirements(admin_user, **query)
+            listed_requirements, response = self._list_requirements(admin_user, **query)
             assert response.status_code == HTTPStatus.OK
-            assert requirements == []
+            assert {r["id"] for r in listed_requirements} == {r["id"] for r in requirements}
         assert self._get_task_settings(admin_user, task_id=task.id)["updated_date"] == before
         settings, response = self._patch_settings(
             admin_user, task.settings["id"], {"inherit": False}
         )
         assert response.status_code == HTTPStatus.OK
-        assert settings["requirements"] == []
+        assert settings["requirements"] == requirements
 
         gt_id = self.create_gt(admin_user, task.id)
         settings = self._get_task_settings(admin_user, task_id=task.id)
-        [base] = settings["requirements"]
+        base = next(r for r in settings["requirements"] if r["annotation_type"] == "cuboid")
         assert (base["name"], base["annotation_type"], base["enabled"]) == (
             "Base cuboid",
             "cuboid",
@@ -472,15 +547,21 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.CREATED
         project_id = response.json()["id"]
         sibling = self.create_cloud_task(admin_user, project_id=project_id, gt=False)
-        assert self._get_project_settings(admin_user, project_id=project_id)["requirements"] == []
+        project_settings = self._get_project_settings(admin_user, project_id=project_id)
+        assert {
+            r["annotation_type"] for r in project_settings["requirements"]
+        } == self._base_annotation_types
         task = self.create_cloud_task(
             admin_user, project_id=project_id, validation_mode=validation_mode
         )
         settings = self._get_project_settings(admin_user, project_id=project_id)
-        [base] = settings["requirements"]
+        base = next(r for r in settings["requirements"] if r["annotation_type"] == "cuboid")
         assert base["annotation_type"] == "cuboid"
         assert task.settings["inherit"] is True
-        assert self._get_task_settings(admin_user, task_id=sibling.id)["requirements"] == []
+        assert {
+            r["annotation_type"]
+            for r in self._get_task_settings(admin_user, task_id=sibling.id)["requirements"]
+        } == self._base_annotation_types
         _, response = self._patch_requirement(admin_user, base["id"], {"enabled": True})
         assert response.status_code == HTTPStatus.OK
         task_report, _ = self.report(admin_user, task)
@@ -494,8 +575,8 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         timestamp = self._get_project_settings(admin_user, project_id=project_id)["updated_date"]
         self.create_gt(admin_user, sibling.id)
         settings = self._get_project_settings(admin_user, project_id=project_id)
-        assert settings["requirements"][0]["id"] == base["id"]
-        assert settings["requirements"][0]["enabled"] is True
+        preserved_base = next(r for r in settings["requirements"] if r["id"] == base["id"])
+        assert preserved_base["enabled"] is True
         assert settings["updated_date"] == timestamp
 
     def test_ground_truth_media_and_backup_restore(self, admin_user, cloud_task, tmp_path):
@@ -538,7 +619,7 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             assert request.status.value == "finished", request.message
             restored_id = request.result_id
         settings = self._get_task_settings(admin_user, task_id=restored_id)
-        [base] = settings["requirements"]
+        base = next(r for r in settings["requirements"] if r["annotation_type"] == "cuboid")
         assert base["annotation_type"] == "cuboid"
         # Backups recreate the GT and its default requirements, not quality settings.
         assert base["enabled"] is False
@@ -684,7 +765,11 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         self.put_annotations(admin_user, gt_id, shapes=[shape])
         self.put_annotations(admin_user, job_id, shapes=[{**shape, "frame": frame}])
         self._complete_job(admin_user, gt_id)
-        [base] = self._get_task_settings(admin_user, task_id=task_id)["requirements"]
+        base = next(
+            r
+            for r in self._get_task_settings(admin_user, task_id=task_id)["requirements"]
+            if r["annotation_type"] == "cuboid"
+        )
         task = SimpleNamespace(id=task_id, base=base)
         self.enable(admin_user, task)
 
@@ -987,7 +1072,11 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         restored.layout = response.json()
         assert restored.layout == task.layout
         self.assert_honeypot_media(admin_user, restored)
-        [restored.base] = self._get_task_settings(admin_user, task_id=restored.id)["requirements"]
+        restored.base = next(
+            r
+            for r in self._get_task_settings(admin_user, task_id=restored.id)["requirements"]
+            if r["annotation_type"] == "cuboid"
+        )
         assert restored.base["annotation_type"] == "cuboid"
         self._complete_job(admin_user, restored.gt_id)
         self.enable(admin_user, restored)
