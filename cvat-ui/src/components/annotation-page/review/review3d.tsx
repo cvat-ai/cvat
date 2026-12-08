@@ -151,14 +151,16 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         ))
             .map((issue) => ({
                 id: issue.id,
-                position: preview?.drag.id === issue.id ? preview.position : issue.position,
+                position: issue.position,
+                previewPosition: preview?.drag.id === issue.id ? preview.position : undefined,
                 highlighted: issue.id === highlightedIssueId || preview?.drag.id === issue.id,
                 resizable: canDragCuboids,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {
             regions.push({
                 id: DRAFT_ISSUE_ID,
-                position: preview?.drag.id === DRAFT_ISSUE_ID ? preview.position : newPosition,
+                position: newPosition,
+                previewPosition: preview?.drag.id === DRAFT_ISSUE_ID ? preview.position : undefined,
                 highlighted: false,
                 resizable: canDragCuboids && newSource === NewIssueSource.ISSUE_TOOL,
             });

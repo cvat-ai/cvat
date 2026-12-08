@@ -187,11 +187,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 Object.values(ViewType).map((view) => [view, this.views[view].scene]),
             ) as Record<ViewType, THREE.Scene>);
         }
-        this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
-        if (activeRegion && activeRegion.id !== previousID) {
-            this.focusOrthographicViews(activeRegion.position);
-        }
-        if (activeRegion?.resizable) BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
+        const editedRegion = this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
+        const regionToFit = editedRegion ?? (activeRegion?.id !== previousID ? activeRegion : undefined);
+        if (regionToFit) this.focusOrthographicViews(regionToFit.position);
+        else if (activeRegion?.resizable) BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
     }
 
     private raycasterFromClientPoint(clientX: number, clientY: number, view: ViewType): {

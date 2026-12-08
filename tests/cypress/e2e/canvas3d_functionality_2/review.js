@@ -112,6 +112,23 @@ function issueCuboidBodyPoint(canvas, id) {
     });
 }
 
+function checkIssueCuboidFit(issueId) {
+    ['top', 'side', 'front'].forEach((view) => {
+        cy.get(`.cvat-canvas3d-${view}view canvas`).then(([canvas]) => afterRender(canvas, (camera) => {
+            const mesh = canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueId}`);
+            const center = mesh.getWorldPosition(mesh.position.clone()).project(camera);
+            expect(center.x, `${view} center x`).to.be.closeTo(0, 1e-6);
+            expect(center.y, `${view} center y`).to.be.closeTo(0, 1e-6);
+            const vertices = mesh.geometry.attributes.position;
+            const vertex = mesh.position.clone();
+            for (let index = 0; index < vertices.count; index++) {
+                vertex.fromBufferAttribute(vertices, index).applyMatrix4(mesh.matrixWorld).project(camera);
+                expect(Math.max(Math.abs(vertex.x), Math.abs(vertex.y), Math.abs(vertex.z))).to.be.at.most(1);
+            }
+        }));
+    });
+}
+
 function viewSnapshot(canvas, serverId, view = 'perspective', position) {
     return afterRender(canvas, (camera) => {
         const object = canvas.getDrawnObjects().find((item) => item.state.serverID === serverId);
@@ -464,6 +481,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             expect(response.body.position.slice(0, 3)).not.to.deep.equal(position.slice(0, 3));
             position = response.body.position;
         });
+        cy.get('.cvat-canvas3d-issues-dragging').should('not.exist');
+        cy.then(() => checkIssueCuboidFit(issueId));
         ['top', 'side', 'front'].forEach((view) => {
             resizeIssueRegion(view, 12, 10);
             cy.wait('@editCuboidIssue').then(({ response }) => {
@@ -472,6 +491,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 expect(response.body.position.slice(6, 9).every((value) => value > 0)).to.equal(true);
                 position = response.body.position;
             });
+            cy.get('.cvat-canvas3d-issues-dragging').should('not.exist');
+            cy.then(() => checkIssueCuboidFit(issueId));
         });
         resizeIssueRegion('side', 12, 12, true);
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
@@ -575,8 +596,10 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         replay('undo', 1);
         cy.checkFrameNum(0);
         replay('undo', 0);
+        cy.then(() => checkIssueCuboidFit(issueId));
         replay('redo', 1);
         replay('redo', 2);
+        cy.then(() => checkIssueCuboidFit(issueId));
 
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
         cy.get('.cvat-issue-dialog-remove-button').click();
@@ -1594,7 +1617,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
         });
         cy.get('#issue_description').type('Restore this view of the cuboid');
-        resizeIssueRegion(0, 'top', 12, -6);
+        resizeIssueRegion('top', 12, -6);
         cy.intercept('POST', '/api/issues**').as('saveReviewView');
         cy.get('.cvat-create-issue-dialog').contains('button', 'Submit').click();
         cy.wait('@saveReviewView').then(({ request, response }) => {
@@ -1618,11 +1641,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.contains('[role="tab"]', 'Issues').click();
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
         cy.get('.cvat-issue-restore-view').should('be.visible').click();
-        snapshot().then(({ position, rotation, zoom }) => {
+        const checkPerspective = ({ position, rotation, zoom }) => {
             position.forEach((value, index) => expect(value).to.be.closeTo(expected.position[index], 1e-5));
             rotation.forEach((value, index) => expect(value).to.be.closeTo(expected.rotation[index], 1e-5));
             expect(zoom).to.equal(expected.zoom);
-        });
+        };
+        snapshot().then(checkPerspective);
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
             expect(body.position).to.deep.equal(savedPosition);
             expect(body.metadata.views.perspective).to.deep.equal(savedView);
@@ -1634,6 +1658,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             expect(response.body.position).not.to.deep.equal(savedPosition);
             expect(response.body.metadata.views.perspective).to.deep.equal(savedView);
         });
+        snapshot().then(checkPerspective);
     });
     it('dismisses the orthographic cuboid menu by clicking outside or pressing Escape', () => {
         const points = [0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];

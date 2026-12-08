@@ -12,6 +12,7 @@ const ISSUE_CUBOID_OPACITY = 20;
 export interface IssueCuboid {
     id: number;
     position: number[];
+    previewPosition?: number[];
     highlighted: boolean;
     resizable: boolean;
 }
@@ -34,7 +35,7 @@ export function isIssuePoint(position: number[] | null | undefined): boolean {
 }
 
 export class IssueCuboids {
-    private cuboids = new Map<number, CuboidModel>();
+    private cuboids = new Map<number, { cuboid: CuboidModel; position: number[] }>();
     private scenes: Record<ViewType, THREE.Scene>;
 
     public constructor(scenes: Record<ViewType, THREE.Scene>) {
@@ -42,21 +43,23 @@ export class IssueCuboids {
     }
 
     public get(id: number | null): CuboidModel | undefined {
-        return this.cuboids.get(id);
+        return this.cuboids.get(id)?.cuboid;
     }
 
-    public setup(regions: IssueCuboid[], activeID: number | null): void {
+    public setup(regions: IssueCuboid[], activeID: number | null): IssueCuboid | undefined {
         const ids = new Set(regions.map((region) => region.id));
-        for (const [id, cuboid] of this.cuboids) {
+        for (const [id, { cuboid }] of this.cuboids) {
             if (!ids.has(id)) {
                 Object.values(ViewType).forEach((view) => cuboid[view].removeFromParent());
                 cuboid.dispose();
                 this.cuboids.delete(id);
             }
         }
+        let editedRegion: IssueCuboid | undefined;
         for (const region of regions) {
             if (!isIssueCuboid(region.position)) continue;
-            let cuboid = this.cuboids.get(region.id);
+            const previous = this.cuboids.get(region.id);
+            let cuboid = previous?.cuboid;
             if (!cuboid) {
                 cuboid = new CuboidModel('line', ISSUE_CUBOID_COLOR);
                 cuboid.setName(`cvat-issue-cuboid-${region.id}`);
@@ -68,9 +71,12 @@ export class IssueCuboids {
                 const material = cuboid.perspective.material as THREE.MeshBasicMaterial;
                 material.depthWrite = false;
                 material.depthTest = false;
-                this.cuboids.set(region.id, cuboid);
+                this.cuboids.set(region.id, { cuboid, position: [...region.position] });
+            } else if (region.position.some((value, index) => value !== previous.position[index])) {
+                previous.position = [...region.position];
+                editedRegion = region;
             }
-            const { position } = region;
+            const position = isIssueCuboid(region.previewPosition) ? region.previewPosition : region.position;
             cuboid.setPosition(position[0], position[1], position[2]);
             cuboid.setRotation(position[3], position[4], position[5]);
             cuboid.setScale(position[6], position[7], position[8]);
@@ -83,11 +89,12 @@ export class IssueCuboids {
             }
             cuboid.updateResizeHelpers();
         }
+        return editedRegion;
     }
 
     public pick(raycaster: THREE.Raycaster, view: ViewType, preferredID: number | null): number | null {
-        const meshes = [...this.cuboids.values()].map((cuboid) => cuboid[view]);
-        const preferredMesh = this.cuboids.get(preferredID)?.[view];
+        const meshes = [...this.cuboids.values()].map(({ cuboid }) => cuboid[view]);
+        const preferredMesh = this.get(preferredID)?.[view];
         const hits = raycaster.intersectObjects(meshes, false);
         const hit = hits.find(({ object }) => object === preferredMesh) ?? hits[0];
         return hit ? Number(hit.object.name.replace('cvat-issue-cuboid-', '')) : null;
