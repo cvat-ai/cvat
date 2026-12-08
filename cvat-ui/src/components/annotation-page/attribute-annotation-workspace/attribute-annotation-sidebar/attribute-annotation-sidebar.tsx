@@ -345,7 +345,7 @@ function AttributeAnnotationSidebar(props: StateToProps & DispatchToProps): JSX.
                     }}
                 />
                 <ObjectButtonsContainer
-                    clientID={activeObjectState.clientID}
+                    objectState={activeObjectState}
                     outsideDisabled
                     hiddenDisabled
                     keyframeDisabled

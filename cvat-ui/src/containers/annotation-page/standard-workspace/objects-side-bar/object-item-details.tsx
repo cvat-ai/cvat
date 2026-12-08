@@ -9,17 +9,14 @@ import ObjectItemDetails, { SizeType } from 'components/annotation-page/standard
 import { updateAnnotationsAsync, collapseObjectItems } from 'actions/annotation-actions';
 import { connect } from 'react-redux';
 import { ThunkDispatch } from 'utils/redux';
-import { getObjectStateByClientID } from 'utils/objects-sidebar';
 
 interface OwnProps {
     readonly: boolean;
-    clientID: number;
-    parentID: number | null;
+    state: ObjectState;
 }
 
 interface StateToProps {
     collapsed: boolean;
-    state: ObjectState | null;
     workspace: Workspace;
     textContent: string;
 }
@@ -30,9 +27,7 @@ interface DispatchToProps {
 }
 
 function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
-    const { clientID } = own;
-    const { states } = state.annotation.annotations;
-    const objectState = getObjectStateByClientID(states, clientID);
+    const { clientID } = own.state;
 
     const {
         annotation: {
@@ -53,7 +48,6 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
 
     return {
         collapsed,
-        state: objectState,
         workspace,
         textContent,
     };
