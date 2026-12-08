@@ -221,7 +221,7 @@ class ItemButtonsWrapper extends React.PureComponent<StateToProps & DispatchToPr
 
         const {
             first, prev, next, last,
-        } = objectState.keyframes || {
+        } = objectState?.keyframes || {
             first: null, // shapes don't have keyframes, so we use null
             prev: null,
             next: null,
