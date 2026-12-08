@@ -20,7 +20,7 @@ from shared.utils.config import (
     patch_method,
 )
 
-from .utils import CollectionSimpleFilterTestBase
+from .utils import CollectionSimpleFilterTestBase, invite_user_to_org
 
 
 class TestMetadataOrganizations:
@@ -245,6 +245,7 @@ class TestPatchOrganizations:
     @pytest.mark.parametrize(
         "requester, expected_status",
         [
+            ("user7", HTTPStatus.OK),  # owner
             ("admin1", HTTPStatus.OK),
             ("user4", HTTPStatus.FORBIDDEN),  # maintainer
             ("user2", HTTPStatus.FORBIDDEN),  # supervisor
@@ -264,35 +265,52 @@ class TestPatchOrganizations:
             assert self._get_org_roles()["user7"] == "owner"
 
     @pytest.mark.parametrize(
+        "new_owner, role, expected_status",
+        [
+            ("user1", None, HTTPStatus.FORBIDDEN),
+            ("user1", "maintainer", HTTPStatus.OK),
+            ("user1", "supervisor", HTTPStatus.BAD_REQUEST),
+            ("user1", "worker", HTTPStatus.BAD_REQUEST),
+            ("admin2", None, HTTPStatus.FORBIDDEN),
+            ("admin2", "maintainer", HTTPStatus.OK),
+            ("admin2", "supervisor", HTTPStatus.BAD_REQUEST),
+            ("admin2", "worker", HTTPStatus.BAD_REQUEST),
+        ],
+    )
+    def test_owner_can_transfer_ownership_only_to_maintainer(
+        self, new_owner, role, expected_status, users_by_name
+    ) -> None:
+        if role:
+            invite_user_to_org(users_by_name[new_owner]["email"], self._ORG, role)
+
+        response = patch_method(
+            "user7", f"organizations/{self._ORG}", {"owner_id": users_by_name[new_owner]["id"]}
+        )
+
+        assert response.status_code == expected_status, response.content
+        if expected_status != HTTPStatus.OK:
+            assert self._get_org_roles()["user7"] == "owner"
+
+    @pytest.mark.parametrize(
         "owner_id",
         [
-            pytest.param("user2", id="supervisor"),
-            pytest.param("worker2", id="worker"),
             pytest.param(None, id="null"),
             pytest.param(100000, id="nonexistent user"),
         ],
     )
-    def test_cannot_transfer_ownership_to_invalid_target(self, owner_id, users_by_name) -> None:
-        if owner_id in users_by_name:
-            owner_id = users_by_name[owner_id]["id"]
-
+    def test_cannot_transfer_ownership_to_invalid_target(self, owner_id) -> None:
         response = patch_method("user7", f"organizations/{self._ORG}", {"owner_id": owner_id})
 
         assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
         assert self._get_org_roles()["user7"] == "owner"
 
-    @pytest.mark.parametrize(
-        "requester, expected_status",
-        [("user7", HTTPStatus.FORBIDDEN), ("admin1", HTTPStatus.BAD_REQUEST)],
-    )
-    def test_cannot_transfer_ownership_to_non_member(
-        self, requester, expected_status, users_by_name
-    ) -> None:
+    def test_admin_cannot_transfer_ownership_to_non_member(self, users_by_name) -> None:
         response = patch_method(
-            requester, f"organizations/{self._ORG}", {"owner_id": users_by_name["user1"]["id"]}
+            "admin1", f"organizations/{self._ORG}", {"owner_id": users_by_name["user1"]["id"]}
         )
 
-        assert response.status_code == expected_status, response.content
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert self._get_org_roles()["user7"] == "owner"
 
     def test_transfer_to_current_owner_changes_nothing(self, users_by_name) -> None:
         roles_before = self._get_org_roles()

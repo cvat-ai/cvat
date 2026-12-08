@@ -11,6 +11,7 @@ context('Organization ownership transfer', () => {
     const orgSlug = `own${suffix.toString(36)}`;
     const password = 'Fv5Df3#f55g';
     const maintainer = `transfer-maintainer-${suffix}`;
+    const supervisor = `transfer-supervisor-${suffix}`;
     const worker = `transfer-worker-${suffix}`;
     const createdUsernames = [];
     let orgId = null;
@@ -23,7 +24,7 @@ context('Organization ownership transfer', () => {
 
     function openOrganizationPage() {
         visitOrganizationPage();
-        cy.get('.cvat-organization-member-item').should('have.length', 3);
+        cy.get('.cvat-organization-member-item').should('have.length', 4);
     }
 
     function openActionsMenu() {
@@ -48,7 +49,7 @@ context('Organization ownership transfer', () => {
     before(() => {
         cy.headlessLogout();
         cy.visit('/auth/login');
-        [maintainer, worker].forEach((username) => {
+        [maintainer, supervisor, worker].forEach((username) => {
             cy.headlessCreateUser({
                 username,
                 password,
@@ -67,6 +68,7 @@ context('Organization ownership transfer', () => {
                 filter: JSON.stringify({ '==': [{ var: 'id' }, orgId] }),
             });
             await organization.invite(`${maintainer}@local.local`, 'maintainer');
+            await organization.invite(`${supervisor}@local.local`, 'supervisor');
             await organization.invite(`${worker}@local.local`, 'worker');
             const { data: { results: invitations } } = await $win.cvat.server.request(
                 `/api/invitations?org=${orgSlug}&accepted=false`, { method: 'GET' },
@@ -123,6 +125,7 @@ context('Organization ownership transfer', () => {
         cy.get('.cvat-organization-transfer-ownership-modal').should('not.exist');
         checkMemberRole(maintainer, 'Owner');
         checkMemberRole(Cypress.env('user'), 'Maintainer');
+        checkMemberRole(supervisor, 'Supervisor');
         checkMemberRole(worker, 'Worker');
         cy.get('.cvat-leave-org-button').should('be.visible');
         openActionsMenu().within(() => {
