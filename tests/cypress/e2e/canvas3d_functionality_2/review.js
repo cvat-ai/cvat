@@ -162,15 +162,14 @@ function viewSnapshot(canvas, serverId, view = 'perspective', position) {
 }
 
 function settledPerspectiveSnapshot(canvas, serverId) {
+    const deadline = performance.now() + Cypress.config('defaultCommandTimeout');
     let previous;
-    let frames = 0;
     const capture = () => viewSnapshot(canvas, serverId).then((snapshot) => {
         const pose = [...snapshot.position, ...snapshot.rotation, snapshot.zoom];
         const delta = previous ? Math.max(...pose.map((value, index) => Math.abs(value - previous[index]))) : Infinity;
         if (delta < 1e-7) return snapshot;
+        if (performance.now() >= deadline) throw new Error(`Perspective did not settle: ${delta}`);
         previous = pose;
-        frames++;
-        if (frames > 240) throw new Error(`Perspective did not settle: ${delta}`);
         return capture();
     });
     return capture();
@@ -223,6 +222,14 @@ function clickReviewPoint(canvas, point) {
 function checkSimpleIssueForm() {
     cy.get('.cvat-create-issue-dialog').should('be.visible');
     cy.get('.cvat-create-issue-dialog input').should('have.length', 1);
+}
+
+function activatePointIssueTool() {
+    const control = '.cvat-issue-point-control';
+    cy.get(control).should('not.have.class', 'cvat-disabled-canvas-control').then(($control) => {
+        if ($control.attr('aria-pressed') !== 'true') cy.wrap($control).click();
+    });
+    cy.get(control).should('have.attr', 'aria-pressed', 'true');
 }
 
 function placeCloudIssuePoint(view = 'top') {
@@ -294,9 +301,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     let firstIssueId;
 
     function createIssue(message) {
-        cy.get('.cvat-issue-control').should('not.have.class', 'cvat-disabled-canvas-control').then(($control) => {
-            if ($control.attr('aria-pressed') !== 'true') cy.wrap($control).click();
-        });
+        activatePointIssueTool();
         placeCloudIssuePoint();
         cy.get('.cvat-create-issue-dialog').should('be.visible').within(() => {
             cy.get('#issue_description').type(message);
@@ -378,7 +383,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         // Empty background cannot establish a 3D location.
         cy.get('body').type('n');
-        cy.get('.cvat-issue-control').should('not.have.class', 'cvat-disabled-canvas-control').click();
+        activatePointIssueTool();
         cy.get('.cvat-canvas3d-perspective canvas').click(50, 50);
         cy.get('.cvat-create-issue-dialog').should('not.exist');
 
@@ -472,7 +477,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.get(`.cvat-canvas3d-${view} canvas`).should(($canvas) => {
                 expect($canvas[0].scene.getObjectByName(`cvat-issue-cuboid-${issueId}`)).to.exist;
             }).then(($canvas) => issueCuboidBodyPoint($canvas[0], issueId))
-                .then(({ canvas, x, y }) => cy.wrap(canvas).realClick({ x, y }));
+                .then(({ canvas, x, y }) => cy.wrap(canvas).click(x, y, { scrollBehavior: false }));
             if (view === 'perspective') {
                 cy.get('.cvat-issue-dialog').should('not.exist');
             } else {
@@ -700,13 +705,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let issueId;
         let position;
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
-        cy.get('.cvat-issue-point-control').click();
-        cy.get('.cvat-canvas3d-perspective canvas').then(($canvas) => (
-            viewCloudPoint($canvas[0]).then((point) => ({ canvas: $canvas[0], point }))
-        )).then(({ canvas, point }) => {
-            const rect = canvas.getBoundingClientRect();
-            cy.wrap(canvas).realClick({ x: point.clientX - rect.left, y: point.clientY - rect.top });
-        });
+        activatePointIssueTool();
+        placeCloudIssuePoint('perspective');
         checkSimpleIssueForm();
         cy.get('#issue_description').type('Review this Perspective cloud point');
         cy.intercept('POST', '/api/issues**').as('perspectiveCloudIssue');
@@ -745,7 +745,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             new Cypress.Promise((resolve) => { releaseResponse = resolve; })
         ))).as('pendingIssue');
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review&frame=0`);
-        cy.get('.cvat-issue-point-control').click();
+        activatePointIssueTool();
         placeCloudIssuePoint('perspective');
         cy.get('#issue_description').type('Issue on the previous frame');
         cy.get('.cvat-create-issue-dialog-submit-button').click();
@@ -753,7 +753,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         cy.get('.cvat-player-next-button').click();
         cy.checkFrameNum(1);
-        cy.get('.cvat-issue-point-control').click();
+        activatePointIssueTool();
         placeCloudIssuePoint('perspective');
         cy.get('#issue_description').type('Second draft');
         cy.then(() => releaseResponse());
@@ -1573,7 +1573,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             viewSnapshot($canvas[0], shapeId).then(({ point }) => ({ canvas: $canvas[0], point }))
         )).then(({ canvas, point }) => { clickReviewPoint(canvas, point); });
         submitIssue();
-        cy.get('.cvat-issue-point-control').click();
+        activatePointIssueTool();
         cy.get('.cvat-canvas3d-topview canvas').then(($canvas) => (
             viewSnapshot($canvas[0], shapeId, 'top').then(({ clickPoints }) => ({ canvas: $canvas[0], clickPoints }))
         )).then(({ canvas, clickPoints }) => {
