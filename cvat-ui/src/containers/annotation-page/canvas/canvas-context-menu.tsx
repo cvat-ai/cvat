@@ -10,7 +10,9 @@ import {
     CombinedState, ContextMenuType, NewIssueSource, Workspace,
 } from 'reducers';
 
-import CanvasContextMenuComponent from 'components/annotation-page/canvas/views/canvas2d/canvas-context-menu';
+import CanvasContextMenuComponent, {
+    REVIEW_CONTEXT_SUBMENU_CLASS,
+} from 'components/annotation-page/canvas/views/canvas2d/canvas-context-menu';
 import { copyShape, pasteShapeAsync, updateCanvasContextMenu } from 'actions/annotation-actions';
 import { reviewActions, finishIssueAsync } from 'actions/review-actions';
 import { ThunkDispatch } from 'utils/redux';
@@ -183,6 +185,8 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         if (element) this.resizeObserver.observe(element);
 
         window.addEventListener('mousemove', this.moveContextMenu);
+        window.addEventListener('pointerdown', this.onOutsidePointerDown, true);
+        window.addEventListener('keydown', this.onMenuKeyDown, true);
         if (canvasInstance) {
             canvasInstance.html().addEventListener('mousedown', this.onMouseDownCanvas);
             canvasInstance.html().addEventListener('canvas.clicked', this.onClickCanvas);
@@ -234,6 +238,8 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         const { canvasInstance } = this.props;
         this.resizeObserver.disconnect();
         window.removeEventListener('mousemove', this.moveContextMenu);
+        window.removeEventListener('pointerdown', this.onOutsidePointerDown, true);
+        window.removeEventListener('keydown', this.onMenuKeyDown, true);
         if (canvasInstance) {
             canvasInstance.html().removeEventListener('mousedown', this.onMouseDownCanvas);
             canvasInstance.html().removeEventListener('canvas.clicked', this.onClickCanvas);
@@ -256,6 +262,28 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         if (event.button === 0) {
             this.onClickCanvas();
         }
+    };
+
+    private get review3DMenuOpen(): boolean {
+        const {
+            canvasInstance, visible, workspace, type,
+        } = this.props;
+        return !canvasInstance && visible && workspace === Workspace.REVIEW && type === ContextMenuType.CANVAS_SHAPE;
+    }
+
+    private onOutsidePointerDown = (event: PointerEvent): void => {
+        if (!this.review3DMenuOpen || event.button !== 0 || !(event.target instanceof Element)) return;
+
+        if (!event.target.closest(`.cvat-canvas-context-menu, .${REVIEW_CONTEXT_SUBMENU_CLASS}`)) {
+            this.onClickCanvas();
+        }
+    };
+
+    private onMenuKeyDown = (event: KeyboardEvent): void => {
+        if (event.key !== 'Escape' || !this.review3DMenuOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.onClickCanvas();
     };
 
     private onOpenCanvasContextMenu = (e: MouseEvent): void => {

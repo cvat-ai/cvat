@@ -19,6 +19,8 @@ import {
 } from 'cvat-core-wrapper';
 import SelectionContextMenu from './selection-context-menu';
 
+export const REVIEW_CONTEXT_SUBMENU_CLASS = 'cvat-review-context-submenu';
+
 interface Props {
     workspace: Workspace;
     contextMenuParentID: number | null;
@@ -70,7 +72,12 @@ function ReviewContextMenu({
                 </Menu.Item>
             ) : null}
             {quickIssuePresets.map((preset) => ('items' in preset ? (
-                <Menu.SubMenu className='cvat-context-menu-item' key={preset.key} title={preset.label}>
+                <Menu.SubMenu
+                    className='cvat-context-menu-item'
+                    key={preset.key}
+                    title={preset.label}
+                    popupClassName={REVIEW_CONTEXT_SUBMENU_CLASS}
+                >
                     {preset.items.map((item) => (
                         <Menu.Item className='cvat-context-menu-item' key={item.key}>
                             {item.label}
@@ -87,6 +94,7 @@ function ReviewContextMenu({
                     title='Quick issue ...'
                     className='cvat-context-menu-item'
                     key={ReviewContextMenuKeys.QUICK_ISSUE_FROM_LATEST}
+                    popupClassName={REVIEW_CONTEXT_SUBMENU_CLASS}
                 >
                     {latestComments.map(
                         (comment: string, id: number): JSX.Element => (

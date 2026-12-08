@@ -1548,6 +1548,30 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             expect(response.body.metadata.views.perspective).to.deep.equal(savedView);
         });
     });
+    it('dismisses the orthographic cuboid menu by clicking outside or pressing Escape', () => {
+        const points = [0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
+        const topCanvas = '.cvat-canvas3d-topview canvas';
+        seedCuboid(points).then((id) => {
+            cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
+            cy.get('.cvat-canvas3d-perspective .cvat-spinner-container').should('not.exist');
+            cy.get('#cvat-objects-sidebar-state-item-1').trigger('mouseover');
+            cy.get(topCanvas).should(([canvas]) => {
+                const object = canvas.getDrawnObjects().find(({ state }) => state.serverID === id);
+                expect(object?.cuboid.top.visible, 'visible cuboid projection').to.equal(true);
+            });
+
+            cy.get(topCanvas).rightclick('center');
+            cy.get('.cvat-canvas-context-menu').should('be.visible');
+            cy.get('.cvat-canvas3d-frontview canvas').click('center');
+            cy.get('.cvat-canvas-context-menu').should('not.exist');
+
+            cy.get(topCanvas).rightclick('center');
+            cy.get('.cvat-canvas-context-menu').should('be.visible');
+            cy.get('body').type('{esc}');
+            cy.get('.cvat-canvas-context-menu').should('not.exist');
+        });
+    });
+
     it('creates precise quick issues for 3D properties, attributes and track identity', () => {
         const createdIssues = [];
         const shapePoints = [0.25, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
