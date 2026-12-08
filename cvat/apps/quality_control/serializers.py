@@ -505,11 +505,10 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
         help_text=(
-            "The minimal IoU for distinction between matched / unmatched objects. "
-            f"Only used with the '{models.ShapeSimilarityMetricType.IOU}' similarity metric. "
-            "A constant threshold or an IoU policy by GT shape area "
-            "(rectangle, polygon, mask, ellipse). "
-            "Cuboids use a numeric threshold and volumetric IoU with rotations. "
+            "The minimum IoU for two shapes to match. "
+            "For cuboids, provide a number between 0 and 1, such as 0.5. "
+            "IoU policy objects, including constant policies, are supported only "
+            "for rectangles, polygons, masks, and ellipses. "
             "Null inherits the whole threshold from the parent."
         ),
     )

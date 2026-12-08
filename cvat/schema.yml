@@ -11454,11 +11454,10 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
-            inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. For cuboids, provide
+            a number between 0 and 1, such as 0.5. IoU policy objects, including constant
+            policies, are supported only for rectangles, polygons, masks, and ellipses.
+            Null inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12413,11 +12412,10 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicy'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
-            inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. For cuboids, provide
+            a number between 0 and 1, such as 0.5. IoU policy objects, including constant
+            policies, are supported only for rectangles, polygons, masks, and ellipses.
+            Null inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12642,11 +12640,10 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
-            inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. For cuboids, provide
+            a number between 0 and 1, such as 0.5. IoU policy objects, including constant
+            policies, are supported only for rectangles, polygons, masks, and ellipses.
+            Null inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12898,11 +12895,10 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicy'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
-            inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. For cuboids, provide
+            a number between 0 and 1, such as 0.5. IoU policy objects, including constant
+            policies, are supported only for rectangles, polygons, masks, and ellipses.
+            Null inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -13129,11 +13125,10 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
-            inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. For cuboids, provide
+            a number between 0 and 1, such as 0.5. IoU policy objects, including constant
+            policies, are supported only for rectangles, polygons, masks, and ellipses.
+            Null inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -13352,11 +13347,10 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Cuboids use a numeric threshold and volumetric IoU with rotations. Null
-            inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. For cuboids, provide
+            a number between 0 and 1, such as 0.5. IoU policy objects, including constant
+            policies, are supported only for rectangles, polygons, masks, and ellipses.
+            Null inherits the whole threshold from the parent.
         oks_threshold:
           type: number
           format: double

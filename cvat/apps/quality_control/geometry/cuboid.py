@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Volumetric IoU for CVAT cuboids (THREE Euler XYZ, full side lengths).
+"""Volumetric IoU for oriented cuboids.
 
-Coordinates are translated and scaled per pair before clipping; tolerances are
-dimensionless and independent of the units used by the annotation.
+Each cuboid is specified by its center, three intrinsic XYZ Euler angles in
+radians, and three full side lengths, in that order.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 
@@ -31,7 +32,7 @@ class CuboidGeometry:
     extent: np.ndarray
 
     @classmethod
-    def from_points(cls, points) -> CuboidGeometry:
+    def from_points(cls, points: ArrayLike) -> CuboidGeometry:
         values = np.asarray(points, dtype=float)
         if values.shape != (9,) or not np.isfinite(values).all():
             raise ValueError("A cuboid must contain nine finite coordinates")
@@ -63,6 +64,13 @@ def _clip(polygon: list[np.ndarray], axis: int, bound: float, direction: int):
 
 
 def cuboid_iou(a: CuboidGeometry, b: CuboidGeometry) -> float:
+    """Compute the intersection volume divided by the union volume.
+
+    Check for zero volume, disjoint bounds, and identical boxes first. Translate
+    and scale the boxes to a common coordinate system. Clip the faces of each
+    box against the other one and take the volume of the resulting convex hull
+    as the intersection. Divide by the union volume to get IoU.
+    """
     if (a.size == 0).any() or (b.size == 0).any():
         return 0.0
     delta = b.center - a.center

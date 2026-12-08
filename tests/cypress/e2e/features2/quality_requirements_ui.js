@@ -306,14 +306,25 @@ context('Quality requirements UI', {
         submitForm();
         cy.contains('.ant-form-item-explain-error', 'This field is required').should('exist');
 
-        // Duplicate names are rejected.
+        cy.intercept({ method: 'POST', pathname: '/api/quality/settings/requirements' }).as('createRequirement');
+
+        // The server rejects reserved and duplicate names.
+        setFormName(defaultRectangleRequirementName);
+        submitForm();
+        cy.wait('@createRequirement').its('response.statusCode').should('equal', 400);
+        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
+            .find('.ant-form-item-explain-error').should('contain', 'This name is reserved');
+
         setFormName(childRequirementName);
         submitForm();
-        cy.contains('.ant-form-item-explain-error', 'Requirement name must be unique').should('exist');
+        cy.wait('@createRequirement').its('response.statusCode').should('equal', 400);
+        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
+            .find('.ant-form-item-explain-error').should('contain', 'Requirement with this name already exists');
 
         // A valid unique name clears the name error.
         setFormName('E2E temporary requirement');
-        cy.contains('.ant-form-item-explain-error', 'Requirement name must be unique').should('not.exist');
+        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
+            .find('.ant-form-item-explain-error').should('not.exist');
 
         // Empty threshold is rejected.
         cy.get('.cvat-quality-requirement-form #requiredScore').clear();
@@ -325,6 +336,59 @@ context('Quality requirements UI', {
         cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
         cy.get('.cvat-quality-requirements-configuration-table').should('be.visible');
         requirementRow('E2E temporary requirement').should('not.exist');
+    });
+
+    it('Shows a server name error next to the field when editing a requirement', () => {
+        openSettingsTab();
+        ensureRowExpanded(defaultRectangleRequirementName);
+        clickRowAction(childRequirementName, 'edit');
+
+        cy.intercept('PATCH', '**/api/quality/settings/requirements/*').as('renameRequirement');
+        setFormName(defaultRectangleRequirementName);
+        submitForm();
+        cy.wait('@renameRequirement').its('response.statusCode').should('equal', 400);
+        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
+            .find('.ant-form-item-explain-error').should('contain', 'This name is reserved');
+
+        cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
+        requirementRow(childRequirementName).should('exist');
+    });
+
+    it('Shows a server name error alongside errors on other fields', () => {
+        openSettingsTab();
+        ensureRowExpanded(defaultRectangleRequirementName);
+        clickRowAction(childRequirementName, 'edit');
+
+        const unhandledValidationError = cy.stub();
+        const onUnhandledRejection = (event) => {
+            if (event.reason?.fieldErrors?.required_score) unhandledValidationError();
+        };
+        cy.window().then((win) => win.addEventListener('unhandledrejection', onUnhandledRejection));
+        cy.intercept('PATCH', '**/api/quality/settings/requirements/*', (request) => {
+            Object.assign(request.body, { required_score: -1 });
+        }).as('updateRequirementWithErrors');
+        setFormName(defaultRectangleRequirementName);
+        submitForm();
+        cy.wait('@updateRequirementWithErrors').its('response.statusCode').should('equal', 400);
+        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
+            .find('.ant-form-item-explain-error').should('contain', 'This name is reserved');
+        cy.contains('.ant-notification-notice-description', 'required_score').should('be.visible');
+        cy.closeNotification('.ant-notification-notice');
+
+        cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
+        cy.window().then((win) => {
+            win.removeEventListener('unhandledrejection', onUnhandledRejection);
+            expect(unhandledValidationError).not.to.have.been.called;
+        });
+    });
+
+    it('Shows the API schema description for the cuboid IoU threshold', () => {
+        openSettingsTab();
+        clickRowAction('Base cuboid', 'edit');
+
+        cy.contains('label', 'IoU threshold (%)').find('.ant-form-item-tooltip').trigger('mouseover');
+        cy.contains('.ant-tooltip-inner', 'For cuboids, provide a number between 0 and 1').should('be.visible');
+        cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
     });
 
     it('Edits a requirement threshold and propagates it to inheritors', () => {

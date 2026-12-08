@@ -17,13 +17,12 @@ import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import config from 'config';
-import { QualityRequirement } from 'cvat-core-wrapper';
+import { QualityRequirement, ServerError } from 'cvat-core-wrapper';
 import {
     QualityRequirementAnnotationType, QualityRequirementPointSizeBase, QualityRequirementSimilarityMetric,
 } from 'cvat-core/src/quality/server-response-types';
 import { validateThresholdPolicy } from 'cvat-core/src/quality/threshold-policy';
 import {
-    ANNOTATION_TYPES,
     ANNOTATION_TYPE_GROUPS,
     formatAnnotationType,
     formatBaseMetric,
@@ -235,11 +234,14 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
             });
             onCancel();
         } catch (error: unknown) {
+            if (error instanceof ServerError && error.fieldErrors.name) {
+                form.setFields([{ name: 'name', errors: [error.fieldErrors.name] }]);
+                if (Object.keys(error.fieldErrors).length === 1) return;
+            }
             notification.error({
                 message: requirement ? 'Could not update requirement' : 'Could not create requirement',
                 description: error instanceof Error ? error.message : '',
             });
-            throw error;
         } finally {
             setSubmitting(false);
         }
@@ -497,9 +499,7 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                 return (
                     <Col span={12}>
                         {renderPercentInput(
-                            'iouThreshold', 'IoU threshold (%)', annotationType === QualityRequirementAnnotationType.CUBOID ?
-                                'Intersection over union of cuboid volumes, including rotations around all three axes.' :
-                                requirementDescriptions.iouThreshold,
+                            'iouThreshold', 'IoU threshold (%)', requirementDescriptions.iouThreshold,
                         )}
                     </Col>
                 );
@@ -706,22 +706,6 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                 }, {
                     max: 250,
                     message: 'Name must be at most 250 characters',
-                }, {
-                    validator: (_, value: string): Promise<void> => {
-                        const trimmedValue = value?.trim();
-                        if (!isBaseRequirement && ANNOTATION_TYPES.some((type) => (
-                            `Base ${type.replace(/_/g, ' ')}` === trimmedValue
-                        ))) {
-                            return Promise.reject(new Error('This name is reserved for a base quality requirement'));
-                        }
-                        const duplicate = settings.requirements.find((item) => (
-                            item.name === trimmedValue && item.id !== requirement?.id
-                        ));
-
-                        return duplicate ?
-                            Promise.reject(new Error('Requirement name must be unique')) :
-                            Promise.resolve();
-                    },
                 }]}
             >
                 <Input placeholder='Sample requirement name' disabled={isBaseRequirement || formDisabled} />

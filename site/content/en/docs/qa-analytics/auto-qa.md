@@ -509,6 +509,9 @@ Save the settings after editing them. Changes apply when the next quality report
 calculated; they do not alter existing reports. Open the **Requirements** tab to see the results.
 A requirement passes when its score meets or exceeds its threshold.
 
+For 3D cuboids, IoU compares intersection and union volumes and accounts for
+rotation around all three axes. Set a fixed numeric threshold for cuboids.
+
 ##### Interpolated annotation similarity thresholds
 
 When the dataset contains both small and large objects, annotation matching functions that rely on

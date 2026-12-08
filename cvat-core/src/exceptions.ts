@@ -104,9 +104,11 @@ export class RequestError extends Exception {}
 export class ServerError extends Exception {
     public code: number;
     public statusText: string;
+    public readonly fieldErrors: Readonly<Record<string, string>>;
 
-    constructor(message, code, statusText = '') {
+    constructor(message, code, statusText = '', fieldErrors: Record<string, string> = {}) {
         super(message);
+        this.fieldErrors = fieldErrors;
 
         Object.defineProperties(
             this,
