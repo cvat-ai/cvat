@@ -123,8 +123,9 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
     } = props;
 
     const applicableLabels = filterApplicableForType(LabelType.CUBOID, labels);
-    const { isReview, frameIsDeleted } = useSelector((state: CombinedState) => ({
+    const { isReview, canvasIsReady, frameIsDeleted } = useSelector((state: CombinedState) => ({
         isReview: state.annotation.workspace === Workspace.REVIEW,
+        canvasIsReady: state.annotation.canvas.ready,
         frameIsDeleted: state.annotation.player.frame.data?.deleted,
     }), shallowEqual);
     const preventDefault = (event: KeyboardEvent | undefined): void => {
@@ -270,7 +271,7 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
                     canvasInstance={canvasInstance}
                     activeControl={activeControl}
                     updateActiveControl={updateActiveControl}
-                    disabled={!!frameIsDeleted}
+                    disabled={!canvasIsReady || !!frameIsDeleted}
                 />
             ) : (
                 <>

@@ -294,7 +294,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
     let firstIssueId;
 
     function createIssue(message) {
-        cy.get('.cvat-issue-control').should('not.have.class', 'cvat-disabled-canvas-control').click();
+        cy.get('.cvat-issue-control').should('not.have.class', 'cvat-disabled-canvas-control').then(($control) => {
+            if ($control.attr('aria-pressed') !== 'true') cy.wrap($control).click();
+        });
         placeCloudIssuePoint();
         cy.get('.cvat-create-issue-dialog').should('be.visible').within(() => {
             cy.get('#issue_description').type(message);
@@ -376,9 +378,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         // Empty background cannot establish a 3D location.
         cy.get('body').type('n');
+        cy.get('.cvat-issue-control').should('not.have.class', 'cvat-disabled-canvas-control').click();
         cy.get('.cvat-canvas3d-perspective canvas').click(50, 50);
         cy.get('.cvat-create-issue-dialog').should('not.exist');
-        cy.get('.cvat-issue-control').should('not.have.class', 'cvat-disabled-canvas-control').click();
 
         createIssue('Check this point cloud boundary').then((id) => {
             firstIssueId = id;
@@ -446,7 +448,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         cy.request(`/api/jobs/${jobId}/annotations`).then(({ body }) => { annotations = body; });
         cy.get('.cvat-issue-point-control').should('be.visible');
-        cy.get('.cvat-issue-cuboid-control').should('be.visible').click();
+        cy.get('.cvat-issue-cuboid-control').should('not.have.class', 'cvat-disabled-canvas-control').click();
         cy.get('.cvat-issue-cuboid-control').should('have.class', 'cvat-active-canvas-control');
         cy.get('.cvat-issue-point-control').should('not.have.class', 'cvat-active-canvas-control');
         cy.get('.cvat-canvas3d-perspective canvas').trigger('mousemove', 200, 150);
@@ -1031,6 +1033,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('#cvat-objects-sidebar-state-item-1').find('.cvat-object-item-menu-button').click();
         cy.contains('.cvat-object-item-menu:visible button', 'Remove').should('be.visible');
         cy.get('#cvat-objects-sidebar-state-item-1').find('.cvat-object-item-menu-button').click();
+
+        // Discard the unsaved resize before the next test navigates away.
+        cy.get('.cvat-annotation-header-undo-button').click();
+        cy.get('.cvat-canvas3d-topview canvas').should(([canvas]) => {
+            expect(canvas.getDrawnObjects()[0].state.points).to.deep.equal(points);
+        });
     });
 
     it('keeps review points and labels below context menus, discussions and modal windows', () => {
