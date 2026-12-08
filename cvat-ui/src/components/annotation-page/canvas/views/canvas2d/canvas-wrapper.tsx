@@ -665,6 +665,14 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
 
         if (
+            prevProps.relatedOverlayEnabled !== relatedOverlayEnabled ||
+            prevProps.relatedOverlayOpacity !== relatedOverlayOpacity ||
+            prevProps.relatedOverlayIndex !== relatedOverlayIndex
+        ) {
+            canvasInstance.configure({ forceFrameUpdate: true });
+        }
+
+        if (
             prevProps.annotations !== annotations ||
             prevProps.frameData !== frameData ||
             prevProps.hiddenZLayers !== hiddenZLayers ||
