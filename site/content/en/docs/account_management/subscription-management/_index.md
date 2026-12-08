@@ -21,6 +21,7 @@ See:
 - [Available paid plans](#available-paid-plans)
   - [Monthly plans](#monthly-plans)
   - [Annual plans](#annual-plans)
+- [Manage billing information](#manage-billing-information)
 - [Billing](#billing)
   - [How to add VAT/tax and other information to the CVAT Online invoice before the first payment?](#how-to-add-vattax-and-other-information-to-the-cvat-online-invoice-before-the-first-payment)
   - [How to update VAT/tax information and other details for upcoming invoices from CVAT Online?](#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online)
@@ -67,6 +68,29 @@ The annual subscription offers all the benefits of our paid plans but at
 a more affordable monthly rate.
 
 For more information, see [How to switch from monthly subscription to annual?](#how-to-switch-from-monthly-subscription-to-annual)
+
+## Manage billing information
+
+Billing information is managed on the Stripe billing page. There you can:
+
+- update the billing email, name, address, phone number, and VAT/tax ID;
+- add, replace, or remove a payment method;
+- see and download your invoices.
+
+How to open the Stripe billing page depends on whether you have an active paid plan:
+
+- **With an active paid plan**: in the top right corner, near the nickname,
+  click on the arrow > **Manage Solo**/**Team plan**.
+  On this page you can also update or cancel your plan.
+- **Without an active paid plan** (you have never subscribed, or your plan was canceled or expired):
+  in the top right corner, near the nickname, click on the arrow > **Upgrade to Solo**/**Team**.
+  On the subscription page, in the **Billing details and invoices** section, click **Manage billing**.
+
+  ![Manage billing](/images/manage-billing.png)
+
+{{% alert title="Note" color="primary" %}}
+In an organization, only the organization owner can open the Stripe billing page.
+{{% /alert %}}
 
 ## Billing
 
@@ -126,9 +150,8 @@ invoices, making your financial transactions with CVAT Online transparent and co
 
 ### How to update VAT/tax information and other details for upcoming invoices from CVAT Online?
 
-In the top right corner, near the nickname, click on the arrow > manage plan.
-
-You will see the Stripe page. Go to the **Billing Information** > **Update Information**.
+Open the Stripe billing page, see [Manage billing information](#manage-billing-information).
+Go to the **Billing Information** > **Update Information**.
 
 ![Stripe Payment Info](/images/sm-profile-upd-inf-2.png)
 
@@ -163,9 +186,7 @@ Yes, it is available if you fit the quota criteria, for details contact [support
 
 ### Where can I find my invoices?
 
-In the top right corner, near the nickname, click on the arrow > manage plan.
-
-You will see the Stripe page.
+Open the Stripe billing page, see [Manage billing information](#manage-billing-information).
 At the bottom of the page, you will see the **Invoice History** section with all invoices.
 
 Invoices are automatically sent to the account owner's address used for the registration.
@@ -214,7 +235,8 @@ The completion of the payment process may take up to three banking days.
 
 ### How to change the payment method?
 
-In the top right corner, near the nickname, click on the arrow > manage plan > **+Add Payment Method**
+Open the Stripe billing page, see [Manage billing information](#manage-billing-information).
+Click **+Add Payment Method**.
 
 ![Payment team](/images/update_payment_team.png)
 

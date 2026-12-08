@@ -30,7 +30,7 @@ and access other features listed in the table below:
 | **Upload annotations**  | Upload annotations into a task. |
 | **Export as a dataset** | Download a dataset in one of the {{< ilink "/docs/dataset_management/formats" "supported formats" >}}. |
 | **Remove annotations**  | Delete all annotations for the current job. <br> Use **Select range** to remove annotations for a specific range of frames.<br>Enable the **Delete only keyframe for tracks** checkbox to delete only keyframes from the tracks within the selected range. <br><br><center>![Remove annotations window with options and parameters](/images/image229.png)</center> |
-| **Preload data** | Activates background preloading of job chunks. This feature loads data in advance to ensure smoother playback and navigation. <br>The progress of loaded chunks is displayed on the player slider, which fills with blue color as chunks are preloaded. <br>To stop preloading, click **Cancel preload**. |
+| **Preload data** | Available in CVAT Enterprise and CVAT Online. Activates background preloading of job chunks. This feature loads data in advance to ensure smoother playback and navigation. <br>The progress of loaded chunks is displayed on the player slider, which fills with blue color as chunks are preloaded. <br>To stop preloading, click **Cancel preload**. |
 | **Run actions** | Run annotation actions on the annotated dataset. {{< ilink "/docs/annotation/manual-annotation/utilities/shapes-converter" "Annotations action" >}} is a feature that allows you to modify a bulk of annotations on many frames. It supports only `shape` objects. |
 | **Open the task**       | Opens a page with details about the task. |
 | **Change job state**    | Changes the state of the job: <br><ul><li>**New**: The job is newly created and has not been started yet. It is waiting for annotation work to begin.<li> **In Progress**: The job is currently being worked on. Annotations are being added or edited.<li>**Rejected**: The job has been reviewed and deemed unsatisfactory or incorrect. It requires revisions and further work.<li>**Completed**: The job has been finished, reviewed, and approved. No further changes are necessary.<ul> |
@@ -50,7 +50,6 @@ Use the following buttons, to save your work, undo changes, and move tasks to do
 | **Save work**<br><br>![Save icon](/images/image141.jpg)      | Saves annotations for the current job. The button indicates the saving process.                                                                                                                                                                                                                             |
 | **Undo**/**Redo**<br><br>![Undo and redo icons](/images/image061.jpg) | Use buttons to undo actions or redo them.                                                                                                                                                                                                                                                                   |
 | **Done**<br><br>![Done icon](/images/image223.jpg)           | Used to complete the creation of the object. This button appears only when the object is being created.                                                                                                                                                                                                     |
-| **Block**<br><br>![Block icon](/images/image226.jpg)          | Used to pause automatic line creation when drawing a polygon with {{< ilink "/docs/annotation/auto-annotation/ai-tools#opencv-intelligent-scissors" "OpenCV Intelligent scissors" >}}. Also used to postpone server requests when creating an object using {{< ilink "/docs/annotation/auto-annotation/ai-tools" "AI Tools" >}}. |
 
 ### Navigation controls
 
@@ -70,7 +69,7 @@ with detailed descriptions provided in the table below.
 | **Search frame by filename**<br><br>![Search frame by filename](/images/navigation_search_icon.png) | Click to open the search pop-up. Type a frame filename to search for it within the job. Select the filename and press **Enter** to navigate to the selected frame. |
 | **Copy frame name**<br><br>![Copy frame name](/images/navigation_icons_copy_filename.png) | Click to copy frame name to the clipboard. |
 | **Copy frame link**<br><br>![Delete frame](/images/navigation_icons_copy_link.png) | Click to copy link to the frame. |
-| **Delete frame**<br><br>![Delete frame](/images/navigation_icons_delete_frame.png) | Click to delete or restore current frame. |
+| **Delete frame**<br><br>![Delete frame](/images/navigation_icons_delete_frame.png) | Click to delete or restore current frame. <br>Not available in {{< ilink "/docs/workspace/jobs-page#replica-jobs" "replica jobs" >}}. |
 
 ## Job information and Annotation Mode switcher
 

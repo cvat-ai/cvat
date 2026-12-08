@@ -86,8 +86,13 @@ python dataset_incremental_download.py --host 'https://app.cvat.ai' --token '<yo
 Run it twice: the second run reports `cache grew by 0 B`, and the SDK's log
 shows the annotations and chunks coming from the cache rather than the network.
 
-Video tasks are skipped with a message — `TaskDataset` supports tasks whose
-media can be read as images.
+Tasks that `TaskDataset` can't read are skipped with a message, for example,
+tasks with no data, or video tasks when the OpenH264 library is not set up:
+
+```text
+Skipped task 41: The task has no data
+Skipped task 42: OpenH264 library not found. Run `cvat-cli openh264 install` to download it from Cisco, or set CVAT_OPENH264_LIBRARY to the path of an OpenH264 2.x shared library.
+```
 
 ### The script
 

@@ -36,6 +36,7 @@ import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { filterApplicableLabels } from 'utils/filter-applicable-labels';
 import { toClipboard } from 'utils/to-clipboard';
 import changeObjectOrientation, { type OrientationAngle } from 'utils/change-object-orientation';
+import { focusObject } from 'utils/annotation';
 import { getObjectStateByClientID } from 'utils/objects-sidebar';
 
 interface OwnProps {
@@ -51,6 +52,7 @@ interface OwnProps {
 
 interface StateToProps {
     objectState: ObjectState;
+    editingStateID: number | null;
     labels: Label[];
     attributes: Attribute[];
     jobInstance: Job;
@@ -96,6 +98,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
                 frame: { number: frameNumber },
             },
             canvas: { instance: canvasInstance, ready, activeControl },
+            editing: { objectState: editingState },
             workspace,
         },
         settings: {
@@ -110,6 +113,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
 
     return {
         objectState,
+        editingStateID: editingState?.clientID ?? null,
         attributes: jobAttributes[objectState.label.id as number],
         labels,
         ready,
@@ -207,13 +211,15 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
 
     private edit = (): void => {
         const {
-            objectState, canvasInstance, updateActiveControl,
+            objectState, editingStateID, canvasInstance, updateActiveControl,
         } = this.props;
 
         if (canvasInstance instanceof Canvas &&
             [ShapeType.POLYGON, ShapeType.MASK].includes(objectState.shapeType)
         ) {
-            if (canvasInstance.mode() !== CanvasMode.IDLE) {
+            const mode = canvasInstance.mode();
+            const isEditingSameObject = mode === CanvasMode.EDIT && editingStateID === objectState.clientID;
+            if (mode !== CanvasMode.IDLE && !isEditingSameObject) {
                 canvasInstance.cancel();
             }
 
@@ -417,14 +423,7 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
             objectState, canvasInstance, focusedObjectPadding, expandObject,
         } = this.props;
 
-        if (objectState.objectType !== ObjectType.TAG) {
-            if (canvasInstance instanceof Canvas) {
-                canvasInstance.focus(objectState.clientID as number, focusedObjectPadding);
-            } else if (canvasInstance instanceof Canvas3d) {
-                canvasInstance.focus(objectState.clientID as number);
-            }
-        }
-
+        focusObject(objectState, canvasInstance, focusedObjectPadding);
         expandObject(objectState);
     };
 

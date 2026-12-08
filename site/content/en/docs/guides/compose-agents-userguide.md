@@ -47,16 +47,11 @@ where you want to deploy your agent, and you should have an API key for authenti
 
 ## How to configure Docker Compose to run your CVAT agent
 
-First of all you need to clone the CVAT repository to get access to Docker Compose files and templates:
+Clone the [CVAT model zoo](https://github.com/cvat-ai/cvat-models) and open the SAM2 tracker agent directory.
 
 ```bash
-git clone git@github.com:cvat-ai/cvat.git
-```
-
-Then you need to navigate to the `cvat/ai-models/agents_deployment/sam2`
-
-```bash
-cd cvat/ai-models/agents_deployment/sam2
+git clone https://github.com/cvat-ai/cvat-models.git
+cd cvat-models/tracker/sam2/agent
 ```
 
 In this folder you will find all necessary files to either build your own images based on the provided Dockerfile or
@@ -85,8 +80,44 @@ Requires Linux + NVIDIA GPU + NVIDIA driver + NVIDIA Container Toolkit + GPU doc
 
 MODEL_CONFIG_PARAMS - Parameters to pass to the adapter function. Differs for each model.
 Refer to the model documentation.
-Also, some explanatory example could be found in
- `cvat/ai-models/agents_deployment/transformers/.env`
+See `**/**/agent/.env` in the model zoo for another example.
+
+### Video tasks (detectors only)
+
+Detector agents (YOLO, RF-DETR, Hugging Face Transformers) need the
+[OpenH264](https://github.com/cisco/openh264) library to annotate tasks created from video.
+The agent images don't include it. There are two ways to provide it.
+
+**Download at start.** This is the default. In `.env`:
+
+```bash
+INSTALL_OPENH264=true
+```
+
+When the agent container starts, it downloads Cisco's OpenH264 library
+into a Docker volume, so later starts reuse it.
+The container needs access to `https://ciscobinary.openh264.org`.
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To turn the download off, set `INSTALL_OPENH264=false`.
+
+**Mount your own copy.**
+
+1. Download an OpenH264 2.x library built for **Linux** and for the CPU architecture of the image.
+2. In `.env`, set `OPENH264_LIBRARY_ABSOLUTE_PATH` to the absolute path of that file.
+3. In `.env`, uncomment the line that adds the mount to the Compose files:
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yaml:docker-compose-mount-openh264.yaml
+   ```
+
+   To combine it with another mount, list all the files, for example,
+   `COMPOSE_FILE=docker-compose.yaml:docker-compose-mount-userdata.yaml:docker-compose-mount-openh264.yaml`.
+
+With the mounted library, the agent doesn't download Cisco's library, even if `INSTALL_OPENH264=true`.
+
+Image tasks work without the library. Interactors and trackers, such as SAM2, don't need it.
 
 ## How to run CVAT agent with Docker Compose
 
@@ -162,4 +193,16 @@ Or you just can delete everything and start from scratch by running:
 docker compose down -v
 ```
 
-- Also there could be issues with MODEL_CONFIG_PARAMS. Please make sure that you have provided correct parameters for the model you are using. You can check the model documentation for more details on that.
+- Also there could be issues with MODEL_CONFIG_PARAMS. Please make sure that you have provided
+  correct parameters for the model you are using.
+  You can check the model documentation for more details on that.
+- If a detector fails on video tasks, look for the error in the agent log:
+  - "OpenH264 library not found" means `INSTALL_OPENH264` is not `true`
+    and `docker-compose-mount-openh264.yaml` is not in `COMPOSE_FILE`.
+  - "Could not download" at the agent start means the container cannot reach
+    `https://ciscobinary.openh264.org`.
+  - A loader message such as "invalid ELF header" or "wrong ELF class" means the library
+    is not a Linux build for the image's CPU architecture.
+- If `docker compose up` fails with "bind source path does not exist",
+  check `OPENH264_LIBRARY_ABSOLUTE_PATH`. With Docker Desktop, the file must also be in a folder
+  that Docker Desktop shares with containers (see **Settings → Resources → File sharing**).

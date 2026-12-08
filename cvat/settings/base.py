@@ -28,7 +28,7 @@ from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from logstash_async.constants import constants as logstash_async_constants
 
-from cvat import __version__
+from cvat import API_VERSION
 from cvat.apps.iam.password_validation import DEFAULT_MIN_PASSWORD_LENGTH
 
 # Build paths inside the project like this: BASE_DIR / ...
@@ -699,7 +699,7 @@ SPECTACULAR_SETTINGS = {
     # Statically set schema version. May also be an empty string. When used together with
     # view versioning, will become '0.0.0 (v2)' for 'v2' versioned requests.
     # Set VERSION to None if only the request version should be rendered.
-    "VERSION": __version__,
+    "VERSION": API_VERSION,
     "CONTACT": {
         "name": "CVAT.ai team",
         "url": "https://github.com/cvat-ai/cvat",
@@ -735,6 +735,7 @@ SPECTACULAR_SETTINGS = {
     # Required for correct file upload type (bytes)
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
+        "AnnouncementSource": "cvat.apps.growth.types.AnnouncementSource",
         "LabelType": "cvat.apps.engine.models.LabelType",
         "ShapeType": "cvat.apps.engine.models.ShapeType",
         "OperationStatus": "cvat.apps.engine.models.StateChoice",
@@ -769,6 +770,8 @@ SPECTACULAR_SETTINGS = {
     "SCHEMA_PATH_PREFIX": "/api",
     "SCHEMA_PATH_PREFIX_TRIM": False,
     "GENERIC_ADDITIONAL_PROPERTIES": None,
+    # https://github.com/tfranzel/drf-spectacular/issues/1543
+    "REDOC_DIST": "https://cdn.jsdelivr.net/npm/redoc@2",
 }
 
 # set similar UI restrictions

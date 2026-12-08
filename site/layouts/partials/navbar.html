@@ -4,6 +4,8 @@
 -}}
 {{ $baseURL := urls.Parse $.Site.Params.Baseurl -}}
 
+{{ partial "announcement.html" . }}
+
 <nav class="td-navbar navbar-dark js-navbar-scroll
           {{- if $cover }} td-navbar-cover {{- end }}">
 <div class="container-fluid flex-column flex-md-row">
@@ -30,6 +32,18 @@
         {{ $href = .RelPermalink -}}
       {{ else -}}
         {{ $href = .URL | relLangURL -}}
+      {{ end -}}
+      {{ if eq .Identifier "release-notes" -}}
+        {{ $href = "/release-notes/" -}}
+        {{ $active = eq $p.Section "release-notes" -}}
+      {{ end -}}
+      {{ if eq .Identifier "announcements" -}}
+        {{ $href = "/announcements/" -}}
+        {{ $active = eq $p.Section "announcements" -}}
+      {{ end -}}
+      {{ if eq .Identifier "updates" -}}
+        {{ $href = "/updates/" -}}
+        {{ $active = in (slice "updates" "release-notes" "announcements") $p.Section -}}
       {{ end -}}
       {{ $isExternal := ne $baseURL.Host (urls.Parse .URL).Host -}}
       {{ $hasChildren := .HasChildren -}}

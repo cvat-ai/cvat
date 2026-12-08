@@ -10,13 +10,13 @@ import {
     InteractionResult as _InteractionResult,
     CanvasModel, CanvasModelImpl, RectDrawingMethod,
     CuboidDrawingMethod, Configuration, Geometry, Mode,
-    HighlightSeverity as _HighlightSeverity, CanvasHint as _CanvasHint,
+    HighlightSeverity as _HighlightSeverity,
     CanvasHistorySource,
     PolyEditData, RenderData as _RenderData,
 } from './canvasModel';
 import { Master } from './master';
 import { CanvasController, CanvasControllerImpl } from './canvasController';
-import { CanvasView, CanvasViewImpl } from './canvasView';
+import { CanvasEditOperation, CanvasView, CanvasViewImpl } from './canvasView';
 import { finalizePastedShapePoints } from './paste';
 
 import '../scss/canvas.scss';
@@ -216,12 +216,12 @@ class CanvasImpl implements Canvas {
 }
 
 export type InteractionData = _InteractionData;
-export type CanvasHint = _CanvasHint;
 export type InteractionResult = _InteractionResult;
 export type HighlightSeverity = _HighlightSeverity;
 export type RenderData = _RenderData;
 
 export {
     CanvasImpl as Canvas, RectDrawingMethod, CuboidDrawingMethod, Mode as CanvasMode, CanvasHistorySource,
+    CanvasEditOperation,
     finalizePastedShapePoints,
 };

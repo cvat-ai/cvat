@@ -16,6 +16,344 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-2.84.0'></a>
+## \[2.84.0\] - 2026-11-24
+
+### Added
+
+- An option to upload camera calibration data for related images of 3D point clouds at
+  task creation. A custom CVAT format and Supervisely JSON sidecars are supported.
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+- Camera ray visualization in the 3D annotation workspace, enabling users to create
+  a ray by selecting a point in a calibrated related image
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+
+- Built-in model previews, consistent resource-card layouts and ID overlays, local model search, sorting and
+  filtering, and a model details dialog
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Open project and job cards in a new browser tab with the middle mouse button
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Project cuboid annotations from a 3D point cloud onto calibrated related 2D images.
+  (<https://github.com/cvat-ai/cvat/pull/11498>)
+
+### Changed
+
+- \[SDK\] The minimum required urllib3 version is now 2.3.0
+  (<https://github.com/cvat-ai/cvat/pull/11495>)
+
+- Updated the illustration in the GitHub star prompt.
+  (<https://github.com/cvat-ai/cvat/pull/11494>)
+
+- \[Compose, Helm\] The default Redis version is updated to 7.2.17
+  (<https://github.com/cvat-ai/cvat/pull/11514>)
+
+### Fixed
+
+- Leaving a job without saving now warns about unsaved deleted/restored frames,
+  not only unsaved annotations
+  (<https://github.com/cvat-ai/cvat/pull/11334>)
+
+- Task creation uses only the currently selected data source when files are selected in multiple tabs
+  (<https://github.com/cvat-ai/cvat/pull/11351>)
+
+- The YOLOv7 ONNX serverless function no longer returns inverted rectangles for
+  detections that fall outside the image
+  (<https://github.com/cvat-ai/cvat/pull/11374>)
+
+- Import of a 3d project with related images ending with an exception
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+- Missing related images if 3d task is created from a cloud storage by manifest
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+- Backup-restore 3d task originally created from an archive created on MacOS
+  ending with an exception
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+
+- Model preview dragging and stale model selections
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Model action-menu visibility and bulk selection excluding non-actionable system models
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Inconsistent project card preview heights when the project owner is missing
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Slow quality report list requests with many quality reports in the database
+  (<https://github.com/cvat-ai/cvat/pull/11490>)
+
+- Restored dragging the selection bounding box while the Select objects tool is active.
+  (<https://github.com/cvat-ai/cvat/pull/11491>)
+
+- \[CLI\] Fixed a possible hang during agent shutdown
+  (<https://github.com/cvat-ai/cvat/pull/11495>)
+
+- Reduced delays when drawing and editing polygons with many vertices.
+  (<https://github.com/cvat-ai/cvat/pull/11497>)
+
+<a id='changelog-2.83.0'></a>
+## \[2.83.0\] - 2026-11-12
+
+### Added
+
+- Page-scoped state retention for tables and filter builders, preserving filters,
+  search, sorting, column visibility, and pagination across remounts.
+  Enabled for the validation frame table on the quality control page.
+  (<https://github.com/cvat-ai/cvat/pull/11392>)
+
+- Requirement names in annotation quality conflict cards.
+  Names can also be shown in conflict tooltips by enabling
+  `Settings` → `Workspace` → `Show requirements in conflict tooltips` (turned off by default)
+  (<https://github.com/cvat-ai/cvat/pull/11423>)
+
+### Fixed
+
+- Unhandled Django exceptions are now included in server exception events
+  (<https://github.com/cvat-ai/cvat/pull/11384>)
+
+<a id='changelog-2.82.0'></a>
+## \[2.82.0\] - 2026-11-05
+
+### Added
+
+- An option to configure a variable IoU threshold that depends on the GT annotation area
+  in annotation quality checks.
+  (<https://github.com/cvat-ai/cvat/pull/11308>)
+
+- Added an option to check object boundaries using the Boundary F1 metric in quality checks.
+  Available for bounding boxes, ellipses, polygons, masks, and polylines.
+  (<https://github.com/cvat-ai/cvat/pull/11366>)
+
+### Changed
+
+- \[Server API\] Quality requirements now allow to select the object similarity metric used.
+  OKS and IoU use different configuration options for the similarity metric threshold:
+  IoU - `iou_threshold`; OKS - `oks_threshold`. The existing IoU thresholds for points are moved.
+  (<https://github.com/cvat-ai/cvat/pull/11366>)
+
+### Fixed
+
+- The image is no longer darkened when a conflict is highlighted with the grid enabled
+  (<https://github.com/cvat-ai/cvat/pull/11368>)
+
+- Skeletons are now compared in the image space when the _Point size base_ quality setting
+  is set to _Image size_, which allows matching skeletons whose bounding boxes don't overlap,
+  e.g. skeletons with a single visible point
+  (<https://github.com/cvat-ai/cvat/pull/11415>)
+
+### Security
+
+- Fixed a permission problem that could allow users who were removed from
+  an organization to still perform auto-annotation on tasks and jobs in
+  that organization
+  (<https://github.com/cvat-ai/cvat/pull/11389>)
+
+- Prevented users with global worker role that were removed from
+  an organization from accessing jobs in that organization to which
+  they were previously assigned
+  (<https://github.com/cvat-ai/cvat/pull/11414>)
+
+<a id='changelog-2.81.0'></a>
+## \[2.81.0\] - 2026-10-28
+
+### Added
+
+- \[Server API\] Replica jobs can be deleted (`DELETE /api/jobs/{id}`)
+  (<https://github.com/cvat-ai/cvat/pull/11321>)
+
+- \[Server API\] Replica jobs can be created (`POST /api/jobs`)
+  (<https://github.com/cvat-ai/cvat/pull/11328>)
+- The "Add replicas" job action, which adds the specified number of replica jobs
+  to each selected annotation job
+  (<https://github.com/cvat-ai/cvat/pull/11328>)
+
+- Hold Ctrl while using intelligent scissors to draw straight segments
+  (<https://github.com/cvat-ai/cvat/pull/11362>)
+
+### Changed
+
+- Made moving and pasting many selected objects smoother in the 2D annotation workspace
+  (<https://github.com/cvat-ai/cvat/pull/11295>)
+
+- \[SDK\] The `python-dateutil` package is no longer a dependency
+  (<https://github.com/cvat-ai/cvat/pull/11337>)
+
+- \[Server API\] Frames can no longer be deleted or restored in replica jobs
+  (`PATCH /api/jobs/{id}/data/meta`)
+  (<https://github.com/cvat-ai/cvat/pull/11344>)
+
+- Reformatted canvas hints with headings, tips, action lists, and highlighted controls
+  (<https://github.com/cvat-ai/cvat/pull/11362>)
+
+### Removed
+
+- Removed the Block button, its shortcut, and the option to postpone AI and OpenCV interaction algorithms
+  (<https://github.com/cvat-ai/cvat/pull/11362>)
+
+### Fixed
+
+- Fixed the brush cursor disappearing when restarting editing of the same mask
+  (<https://github.com/cvat-ai/cvat/pull/11298>)
+
+- Prevented context menus from opening when right-clicking resize or rotation handles
+  in the 2D annotation workspace, including when using Ctrl-click on macOS
+  (<https://github.com/cvat-ai/cvat/pull/11350>)
+
+- Internal links in Markdown notifications can now be opened in a new tab or copied using browser link actions
+  (<https://github.com/cvat-ai/cvat/pull/11363>)
+
+- Quality settings and requirement copies with attribute rules for deleted attributes
+  could not be saved, such rules are now highlighted in the requirement form
+  (<https://github.com/cvat-ai/cvat/pull/11369>)
+
+- Improved display in the UI for server validation errors (displayed as `[object Object]`)
+  (<https://github.com/cvat-ai/cvat/pull/11369>)
+
+- Kept single-object and selection context menus fully opaque and highlighted while dropdowns are open.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Made the selection box visible in bitmap mode.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Preserved selected objects in the sidebar when hiding them and restored the selection box when showing them again.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Entered Select objects mode when selecting objects with Ctrl/Cmd-click.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Made plain canvas clicks clear selection and dragging draw a new selection box in Select objects mode.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Kept context menu details accessible when expanded near the bottom of the viewport.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+
+- \[Helm\] Pull PostgreSQL, ClickHouse, and Redis images from Docker Hub to prevent
+  Helm CI failures caused by ECR Public anonymous download limits.
+  (<https://github.com/cvat-ai/cvat/pull/11378>)
+
+<a id='changelog-2.80.0'></a>
+## \[2.80.0\] - 2026-10-21
+
+### Added
+
+- \[Server API\] The `initial_replicas` parameter of the task creation request
+  (`POST /api/tasks`) sets the number of replica jobs created for each
+  annotation job. The value is returned in the task responses (`GET /api/tasks`)
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+- Add a link to AI agent setup documentation in model selectors, including when no models are available
+  (<https://github.com/cvat-ai/cvat/pull/11304>)
+
+### Changed
+
+- \[Server API\] The `consensus_replica` job type is renamed to `replica`
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- The "Consensus Replicas" field of the task creation form is renamed to
+  "Initial replicas"
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- \[Server API\] An annotation job in the annotation stage of a 2D task can be
+  merged (`POST /api/consensus/merges`) when it has one or several started
+  replica jobs
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- \[Server API\] The number of replica jobs per annotation job is no longer
+  limited at task creation, and 1 is accepted. Instead, merging rejects an
+  annotation job with more started replica jobs than the
+  `CVAT_MAX_CONSENSUS_REPLICAS` server setting allows (11 by default)
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- The "Consensus management" and "Merge consensus jobs" actions are available
+  for every task, the "Merge consensus job" action is available for every
+  annotation job that has replica jobs
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+- \[SDK\] The `typing_extensions` package is no longer a dependency
+  (<https://github.com/cvat-ai/cvat/pull/11327>)
+
+### Deprecated
+
+- \[Server API\] The `consensus_replicas` parameter of the task creation request
+  (`POST /api/tasks`) is deprecated, use `initial_replicas` instead
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- \[Server API\] The `consensus_replica` job type is still accepted as an alias of
+  `replica` in the `type` and `filter` parameters of `GET /api/jobs`
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+### Removed
+
+- \[SDK, CLI\] Removed Python 3.10 support
+  (<https://github.com/cvat-ai/cvat/pull/11290>)
+
+- \[Server API\] The `consensus_enabled` field of tasks and the deprecated
+  `consensus_replicas` field of jobs are removed from the REST API responses
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+### Fixed
+
+- Missing shell line continuations in the CLI README's task creation example (<https://github.com/cvat-ai/cvat/pull/11320>)
+
+- Added a workaround for the API documentation page failing to render
+  (<https://github.com/cvat-ai/cvat/pull/11324>)
+
+- Restored resizing and rotating annotation objects while holding Ctrl, without triggering multi-object selection.
+  (<https://github.com/cvat-ai/cvat/pull/11331>)
+
+- HTTP 500 when confirming an email address in the same browser session used to register
+  with mandatory email verification.
+  (<https://github.com/cvat-ai/cvat/pull/11342>)
+
+### Security
+
+- Updated root CA certificates to mitigate the eMudhra CA security incident
+  (<https://github.com/cvat-ai/cvat/pull/11345>)
+
+- Fixed a user information disclosure vulnerability
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-7w7g-2854-hxx5>)
+
+- Fixed a bug allowing organization maintainers to grant other members
+  owner/maintainer roles
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-92cv-2cwp-4gxh>)
+
+<a id='changelog-2.79.0'></a>
+## \[2.79.0\] - 2026-10-15
+
+### Added
+
+- Added registration survey fields to user profiles and made the primary role
+  editable on the profile page
+  (<https://github.com/cvat-ai/cvat/pull/11216>)
+
+### Changed
+
+- Multi-selection now uses fixed Shift-drag and Ctrl/Cmd-click modifiers instead of configurable shortcuts,
+  eliminating false conflict warnings involving these modifiers
+  (<https://github.com/cvat-ai/cvat/pull/11281>)
+
+- Improved annotation workspace performance for jobs with many objects
+  (<https://github.com/cvat-ai/cvat/pull/11220>)
+
+### Fixed
+
+- Improve performance while using the brush tool for larger segments
+  (<https://github.com/cvat-ai/cvat/pull/11119>)
+
+- Model loading now waits for organization initialization, preventing functions from switching organization context
+  between pages.
+  (<https://github.com/cvat-ai/cvat/pull/11266>)
+
+- Copying and pasting skeleton tracks with attributes could fail or lose keypoint attribute values
+  (<https://github.com/cvat-ai/cvat/pull/11279>)
+
+- Keyboard shortcuts preventing selected text from being copied and interfering with text editing.
+  (<https://github.com/cvat-ai/cvat/pull/11280>)
+
+- Fixed intermittent generic errors when retrieving chunks so the API reliably reports the underlying failure
+  (<https://github.com/cvat-ai/cvat/pull/11282>)
+
+- Links in quality control card tooltips could be difficult to click because the tooltip closed too quickly
+  (<https://github.com/cvat-ai/cvat/pull/11284>)
+
+### Security
+
+- Fixed disclosure of user/task names and IDs via the browsable API
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-pv9q-68mq-qwpm>)
+
+- Fixed multiple path traversal vulnerabilities
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-qpmj-jxq7-67fg>)
+
 <a id='changelog-2.78.0'></a>
 ## \[2.78.0\] - 2026-10-06
 

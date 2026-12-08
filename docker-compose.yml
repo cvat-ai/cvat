@@ -37,6 +37,12 @@ x-clickhouse-env: &clickhouse-env
   CLICKHOUSE_USER: user
   CLICKHOUSE_PASSWORD: user
 
+x-updates-env: &updates-env
+  CVAT_NEWS_SOURCE_URL:
+  CVAT_NEWS_ENABLED:
+  CVAT_NEWS_CACHE_TTL:
+  CVAT_NEWS_EDITION:
+
 services:
   cvat_db:
     container_name: cvat_db
@@ -53,7 +59,7 @@ services:
 
   cvat_redis_inmem:
     container_name: cvat_redis_inmem
-    image: redis:7.2.11-alpine
+    image: redis:7.2.17-alpine
     restart: always
     command: [
       "redis-server",
@@ -93,7 +99,7 @@ services:
         condition:
           service_started
     environment:
-      <<: [*backend-env, *clickhouse-env]
+      <<: [*backend-env, *clickhouse-env, *updates-env]
       DJANGO_MODWSGI_EXTRA_ARGS: ''
       ALLOWED_HOSTS: '*'
       ADAPTIVE_AUTO_ANNOTATION: 'false'
