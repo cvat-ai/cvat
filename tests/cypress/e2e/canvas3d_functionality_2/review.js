@@ -491,6 +491,26 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
             expect(body.position).to.deep.equal(position);
         }));
+
+        cy.changeWorkspace('Standard 3D');
+        cy.then(() => cy.get(`#cvat-hidden-issue-label-${issueId}-top`).should('be.visible')
+            .and('not.have.class', 'cvat-issue-label-draggable').click());
+        cy.get('.cvat-issue-dialog').should('contain.text', 'Review this missing object region');
+        ['top', 'side', 'front'].forEach((view) => {
+            cy.get(`.cvat-canvas3d-${view}view canvas`).should(([canvas]) => {
+                expect(canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueId}`)).to.exist;
+                expect(canvas.scene.getObjectByName('2DResizeHelper_0')).not.to.exist;
+            });
+        });
+        cy.then(() => dragMarker(issueId, 'top', 18, 12, false, true));
+        cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
+            expect(body.position).to.deep.equal(position);
+        }));
+
+        cy.changeWorkspace('Review');
+        cy.then(() => cy.get(`#cvat-hidden-issue-label-${issueId}-top`).should('have.class', 'cvat-issue-label-draggable')
+            .click());
+        getResizeHandles('top');
         cy.request(`/api/jobs/${jobId}/annotations`).then(({ body }) => expect(body).to.deep.equal(annotations));
         cy.get('.cvat-issue-dialog-remove-button').click();
         cy.get('.cvat-modal-confirm-remove-issue').contains('button', 'Delete').click();

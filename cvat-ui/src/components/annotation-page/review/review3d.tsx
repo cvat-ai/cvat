@@ -135,6 +135,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
     const activeIssue = visibleIssuesById.get(activeIssueId);
     const geometryHighlightId = highlightedIssueId ?? hoveredResolvedIssueId;
     const canDragIssues = !creating && !fetching && activeControl === ActiveControl.CURSOR;
+    const canDragCuboids = canDragIssues && workspace === Workspace.REVIEW;
 
     useEffect(() => {
         if (!newPosition) setDraftView(ViewType.PERSPECTIVE);
@@ -152,20 +153,20 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 id: issue.id,
                 position: preview?.drag.id === issue.id ? preview.position : issue.position,
                 highlighted: issue.id === highlightedIssueId || preview?.drag.id === issue.id,
-                resizable: canDragIssues,
+                resizable: canDragCuboids,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {
             regions.push({
                 id: DRAFT_ISSUE_ID,
                 position: preview?.drag.id === DRAFT_ISSUE_ID ? preview.position : newPosition,
                 highlighted: false,
-                resizable: canDragIssues && newSource === NewIssueSource.ISSUE_TOOL,
+                resizable: canDragCuboids && newSource === NewIssueSource.ISSUE_TOOL,
             });
         }
         canvas.setupIssueCuboids(regions, isIssueCuboid(newPosition) ? DRAFT_ISSUE_ID : activeIssueId);
     }, [
         canvas, ready, visibleIssues, highlightedIssueId, geometryHighlightId,
-        newPosition, preview, activeIssueId, canDragIssues, newSource,
+        newPosition, preview, activeIssueId, canDragCuboids, newSource,
     ]);
 
     useEffect(() => () => canvas.setupIssueCuboids([]), [canvas]);
@@ -174,11 +175,11 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         event: React.PointerEvent<HTMLElement> | PointerEvent, id: number, view: ViewType,
         resize: IssueCuboidResize['update'] | null = null,
     ): void => {
-        if (event.button !== 0 || view === ViewType.PERSPECTIVE || !ready || creating || fetching ||
-            activeControl !== ActiveControl.CURSOR || navigationBlocked || dragRef.current) return;
+        if (event.button !== 0 || view === ViewType.PERSPECTIVE || !ready || !canDragIssues ||
+            navigationBlocked || dragRef.current) return;
         const issue = visibleIssuesById.get(id);
         const origin = id === DRAFT_ISSUE_ID ? newPosition : issue?.position;
-        if (!isIssuePoint(origin) && !isIssueCuboid(origin)) return;
+        if (!isIssuePoint(origin) && (!canDragCuboids || !isIssueCuboid(origin))) return;
         event.preventDefault();
         event.stopPropagation();
         const drag: MarkerDrag = {
@@ -278,7 +279,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             setPreview(null);
             if (navigationOwner.current) releaseNavigation(navigationOwner.current);
         };
-    }, [canvas, ready, frame, job]);
+    }, [canvas, ready, frame, job, workspace]);
 
     const startDraft = useCallback((view: ViewType, position: number[]): void => {
         setDraftView(view);
@@ -370,8 +371,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             const contextMenu = (event: MouseEvent): void => onContextMenu(view, event);
             const regionDown = (event: PointerEvent): void => {
                 completedCanvasPress.current = null;
-                if (workspace !== Workspace.REVIEW || view === ViewType.PERSPECTIVE || event.button !== 0 ||
-                    activeControl !== ActiveControl.CURSOR || creating || fetching || navigationBlocked) return;
+                if (!canDragCuboids || view === ViewType.PERSPECTIVE || event.button !== 0 || navigationBlocked) return;
                 const resize = canvas.beginIssueCuboidResize(event.clientX, event.clientY, view);
                 const id = resize?.id ?? canvas.pickIssueCuboid(event.clientX, event.clientY, view);
                 if (id === null) return;
@@ -420,7 +420,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         };
     }, [
         canvas, ready, activeControl, objects, workspace, navigationBlocked,
-        visibleIssuesById, newPosition, creating, fetching, activeIssue, startDraft, openIssue,
+        visibleIssuesById, newPosition, canDragCuboids, activeIssue, startDraft, openIssue,
     ]);
 
     useEffect(() => {
@@ -550,7 +550,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                                 const issue = visibleIssuesById.get(id);
                                 const isDraft = id === DRAFT_ISSUE_ID;
                                 if (!issue && !(isDraft && newPosition)) return null;
-                                const draggable = view !== ViewType.PERSPECTIVE && canDragIssues &&
+                                const draggable = view !== ViewType.PERSPECTIVE &&
+                                    (cuboid ? canDragCuboids : canDragIssues) &&
                                     (!isDraft || newSource === NewIssueSource.ISSUE_TOOL);
                                 const clickable = draggable || (view === ViewType.PERSPECTIVE && !!issue &&
                                     activeControl === ActiveControl.CURSOR);
