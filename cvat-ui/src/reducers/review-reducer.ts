@@ -177,6 +177,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
         }
         case ReviewActionTypes.RESOLVE_ISSUE_SUCCESS:
         case ReviewActionTypes.MOVE_ISSUE_SUCCESS:
+        case ReviewActionTypes.ISSUE_MOVE_REPLAYED:
         case ReviewActionTypes.REOPEN_ISSUE_SUCCESS:
         case ReviewActionTypes.COMMENT_ISSUE_SUCCESS: {
             const { issues, frameIssues } = state;
@@ -185,7 +186,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
                 ...state,
                 issues: [...issues],
                 frameIssues: [...frameIssues],
-                fetching: {
+                fetching: action.type === ReviewActionTypes.ISSUE_MOVE_REPLAYED ? state.fetching : {
                     ...state.fetching,
                     issueId: null,
                 },

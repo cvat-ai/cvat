@@ -8,7 +8,7 @@ import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { getCVATStore } from 'cvat-store';
 import { AnnotationState, CombinedState, Workspace } from 'reducers';
 import {
-    DimensionType, Job, ObjectState, ObjectType,
+    DimensionType, HistoryActions, Job, ObjectState, ObjectType,
 } from 'cvat-core-wrapper';
 
 export function jobHasUnsavedChanges(jobInstance: Job): boolean {
@@ -17,6 +17,10 @@ export function jobHasUnsavedChanges(jobInstance: Job): boolean {
 
 export function canRemoveAnnotations({ job, workspace }: Pick<AnnotationState, 'job' | 'workspace'>): boolean {
     return workspace !== Workspace.REVIEW || job.instance?.dimension !== DimensionType.DIMENSION_3D;
+}
+
+export function canReplayHistoryAction(action: string, workspace: Workspace): boolean {
+    return action !== HistoryActions.EDITED_ISSUE_CUBOID || workspace === Workspace.REVIEW;
 }
 
 export function isAbleToChangeFrame(frame?: number): boolean {

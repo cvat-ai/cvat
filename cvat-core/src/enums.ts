@@ -147,6 +147,8 @@ export enum HistoryActions {
     CHANGED_LABEL = 'Changed label',
     CHANGED_ATTRIBUTES = 'Changed attributes',
     CHANGED_POINTS = 'Changed points',
+    MOVED_ISSUE = 'Moved issue',
+    EDITED_ISSUE_CUBOID = 'Edited issue cuboid',
     CHANGED_ROTATION = 'Object rotated',
     CHANGED_OUTSIDE = 'Changed outside',
     CHANGED_OCCLUDED = 'Changed occluded',

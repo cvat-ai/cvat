@@ -517,6 +517,73 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-modal-confirm-remove-issue').should('not.exist');
     });
 
+    it('undoes and redoes saved issue moves and resizes, including after a rejected undo', () => {
+        const positions = [[0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0]];
+        let issueId;
+        cy.getCookie('csrftoken').then((cookie) => cy.request({
+            method: 'POST',
+            url: '/api/issues',
+            headers: { 'X-CSRFToken': cookie.value },
+            body: {
+                job: jobId, frame: 0, position: positions[0], message: 'Track issue geometry edits',
+            },
+        })).then(({ body }) => { issueId = body.id; });
+
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review&frame=0`);
+        cy.contains('[role="tab"]', 'Issues').click();
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
+        cy.then(() => cy.intercept('PATCH', `/api/issues/${issueId}`).as('issuePosition'));
+        cy.then(() => dragMarker(issueId, 'top', 18, 12, false, true));
+        cy.wait('@issuePosition').then(({ response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(response.body.position.slice(0, 3)).not.to.deep.equal(positions[0].slice(0, 3));
+            positions.push(response.body.position);
+        });
+        resizeIssueRegion('top', 12, 10);
+        cy.wait('@issuePosition').then(({ response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(response.body.position.slice(6, 9)).not.to.deep.equal(positions[1].slice(6, 9));
+            positions.push(response.body.position);
+        });
+
+        cy.changeWorkspace('Standard 3D');
+        cy.get('.cvat-annotation-header-undo-button').should('have.css', 'pointer-events', 'none');
+        cy.changeWorkspace('Review');
+
+        cy.then(() => cy.intercept({ method: 'PATCH', url: `/api/issues/${issueId}`, times: 1 }, {
+            statusCode: 403, body: { detail: 'Rejected undo' },
+        }).as('rejectedUndo'));
+        cy.get('.cvat-annotation-header-undo-button').click();
+        cy.wait('@rejectedUndo');
+        cy.contains('Could not undo').should('be.visible');
+
+        function replay(direction, index) {
+            cy.get(`.cvat-annotation-header-${direction}-button`).click();
+            cy.wait('@issuePosition').then(({ response }) => {
+                expect(response.statusCode).to.equal(200);
+                expect(response.body.position).to.deep.equal(positions[index]);
+            });
+            cy.get('.cvat-canvas3d-perspective canvas').should(([canvas]) => {
+                const cuboid = canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueId}`);
+                expect(cuboid.position.toArray()).to.deep.equal(positions[index].slice(0, 3));
+                expect(cuboid.scale.toArray()).to.deep.equal(positions[index].slice(6, 9));
+            });
+        }
+
+        cy.get('.cvat-player-next-button').click();
+        cy.checkFrameNum(1);
+        replay('undo', 1);
+        cy.checkFrameNum(0);
+        replay('undo', 0);
+        replay('redo', 1);
+        replay('redo', 2);
+
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
+        cy.get('.cvat-issue-dialog-remove-button').click();
+        cy.get('.cvat-modal-confirm-remove-issue').contains('button', 'Delete').click();
+        cy.get('.cvat-annotation-header-undo-button').should('have.css', 'pointer-events', 'none');
+    });
+
     it('moves the selected cuboid when issue regions overlap', () => {
         const position = [0, 0, 1, 0, 0, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 0];
         const ids = [];

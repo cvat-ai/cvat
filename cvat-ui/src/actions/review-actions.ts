@@ -5,7 +5,7 @@
 
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
 import {
-    getCore, Issue, IssueViewFormat, DimensionType, User,
+    getCore, Issue, IssueViewFormat, DimensionType, Job, User,
 } from 'cvat-core-wrapper';
 import { NewIssueSource, ReviewState } from 'reducers';
 import { ensureError } from 'utils/error-handling';
@@ -38,6 +38,7 @@ export enum ReviewActionTypes {
     MOVE_ISSUE = 'MOVE_ISSUE',
     MOVE_ISSUE_SUCCESS = 'MOVE_ISSUE_SUCCESS',
     MOVE_ISSUE_FAILED = 'MOVE_ISSUE_FAILED',
+    ISSUE_MOVE_REPLAYED = 'ISSUE_MOVE_REPLAYED',
     MOVE_DRAFT_ISSUE = 'MOVE_DRAFT_ISSUE',
 }
 
@@ -47,6 +48,8 @@ interface ReviewPerspectiveView {
     up: [number, number, number];
     zoom: number;
 }
+
+type JobHistory = Awaited<ReturnType<Job['actions']['get']>>;
 
 export const reviewActions = {
     startIssue: (
@@ -94,7 +97,8 @@ export const reviewActions = {
         createAction(ReviewActionTypes.REOPEN_ISSUE_FAILED, { error: ensureError(error) })
     ),
     moveIssue: (issueId: number) => createAction(ReviewActionTypes.MOVE_ISSUE, { issueId }),
-    moveIssueSuccess: () => createAction(ReviewActionTypes.MOVE_ISSUE_SUCCESS),
+    moveIssueSuccess: (history: JobHistory) => createAction(ReviewActionTypes.MOVE_ISSUE_SUCCESS, { history }),
+    issueMoveReplayed: (history: JobHistory) => createAction(ReviewActionTypes.ISSUE_MOVE_REPLAYED, { history }),
     moveIssueFailed: (error: unknown) => (
         createAction(ReviewActionTypes.MOVE_ISSUE_FAILED, { error: ensureError(error) })
     ),
@@ -103,8 +107,8 @@ export const reviewActions = {
     submitReviewFailed: (error: unknown, jobId: number) => (
         createAction(ReviewActionTypes.SUBMIT_REVIEW_FAILED, { error: ensureError(error), jobId })
     ),
-    removeIssueSuccess: (issueId: number, frame: number) => (
-        createAction(ReviewActionTypes.REMOVE_ISSUE_SUCCESS, { issueId, frame })
+    removeIssueSuccess: (issueId: number, frame: number, history: JobHistory) => (
+        createAction(ReviewActionTypes.REMOVE_ISSUE_SUCCESS, { issueId, frame, history })
     ),
     removeIssueFailed: (error: unknown) => (
         createAction(ReviewActionTypes.REMOVE_ISSUE_FAILED, { error: ensureError(error) })
@@ -117,11 +121,11 @@ export const reviewActions = {
 
 export type ReviewActions = ActionUnion<typeof reviewActions>;
 
-function updateIssueAsync(
+function updateIssueAsync<Result>(
     issueId: number,
-    update: (issue: Issue, user: User) => Promise<void>,
+    update: (issue: Issue, user: User, job: Job) => Promise<Result>,
     start: (id: number) => ReviewActions,
-    success: () => ReviewActions,
+    success: (result: Result) => ReviewActions,
     failure: (error: unknown) => ReviewActions,
 ): ThunkAction {
     return async (dispatch, getState) => {
@@ -132,8 +136,8 @@ function updateIssueAsync(
 
         dispatch(start(issueId));
         try {
-            await update(issue, user);
-            if (getState().annotation.job.instance === job) dispatch(success());
+            const result = await update(issue, user, job);
+            if (getState().annotation.job.instance === job) dispatch(success(result));
         } catch (error) {
             if (getState().annotation.job.instance === job) dispatch(failure(error));
         }
@@ -142,7 +146,10 @@ function updateIssueAsync(
 
 export const moveIssueAsync = (issueId: number, position: number[]): ThunkAction => updateIssueAsync(
     issueId,
-    (issue) => issue.move(position),
+    async (issue, _user, job) => {
+        await job.moveIssue(issue, position);
+        return job.actions.get();
+    },
     reviewActions.moveIssue,
     reviewActions.moveIssueSuccess,
     reviewActions.moveIssueFailed,
@@ -204,10 +211,11 @@ export const deleteIssueAsync = (issueId: number): ThunkAction => async (dispatc
     if (!issue) return;
 
     try {
-        await issue.delete();
+        await job.deleteIssue(issue);
+        const history = await job.actions.get();
         const { annotation } = getState();
         if (annotation.job.instance === job) {
-            dispatch(reviewActions.removeIssueSuccess(issueId, annotation.player.frame.number));
+            dispatch(reviewActions.removeIssueSuccess(issueId, annotation.player.frame.number, history));
         }
     } catch (error) {
         if (getState().annotation.job.instance === job) dispatch(reviewActions.removeIssueFailed(error));

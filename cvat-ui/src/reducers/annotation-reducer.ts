@@ -6,6 +6,7 @@
 import _ from 'lodash';
 import { AnyAction } from 'redux';
 import { AnnotationActionTypes } from 'actions/annotation-actions';
+import { ReviewActionTypes } from 'actions/review-actions';
 import { JobsActionTypes } from 'actions/jobs-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
@@ -1118,6 +1119,13 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 },
             };
         }
+        case ReviewActionTypes.MOVE_ISSUE_SUCCESS:
+        case ReviewActionTypes.ISSUE_MOVE_REPLAYED:
+        case ReviewActionTypes.REMOVE_ISSUE_SUCCESS:
+            return {
+                ...state,
+                annotations: { ...state.annotations, history: action.payload.history },
+            };
         case AnnotationActionTypes.UPDATE_CANVAS_HISTORY: {
             const { source, undoAction, redoAction } = action.payload;
             return {
