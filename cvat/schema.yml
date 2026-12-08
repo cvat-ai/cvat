@@ -9695,7 +9695,7 @@ components:
       - scale
     Issue3DView:
       type: object
-      description: Perspective camera state saved when a 3D issue is created.
+      description: Saved Perspective camera state for a 3D issue.
       properties:
         format:
           $ref: '#/components/schemas/Issue3DViewFormatEnum'
@@ -9736,7 +9736,7 @@ components:
       description: '* `3d-perspective-v1` - 3D Perspective v1'
     Issue3DViewRequest:
       type: object
-      description: Perspective camera state saved when a 3D issue is created.
+      description: Saved Perspective camera state for a 3D issue.
       properties:
         format:
           $ref: '#/components/schemas/Issue3DViewFormatEnum'

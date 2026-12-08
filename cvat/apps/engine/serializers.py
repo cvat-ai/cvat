@@ -4741,7 +4741,9 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         return attrs
 
     @staticmethod
-    def _move_perspective_view(instance: models.Issue, position: list[float]) -> dict[str, Any] | None:
+    def _move_perspective_view(
+        instance: models.Issue, position: list[float]
+    ) -> dict[str, Any] | None:
         if len(position) != CUBOID_POINTS_LENGTH or len(instance.position) != CUBOID_POINTS_LENGTH:
             return None
 
