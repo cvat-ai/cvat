@@ -9,7 +9,7 @@ import { ReviewActionTypes } from 'actions/review-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { Action } from 'redux';
 import {
-    QualityConflict, DimensionType, Issue, Job,
+    QualityConflict, DimensionType, Issue, IssueViewFormat, Job,
 } from 'cvat-core-wrapper';
 import { ActionWithPayload } from 'utils/redux';
 import type { ReviewActions } from 'actions/review-actions';
@@ -63,8 +63,28 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
             return { ...state, activeIssueId: action.payload.issueId };
         case ReviewActionTypes.HIGHLIGHT_ISSUE:
             return { ...state, highlightedIssueId: action.payload.issueId };
-        case ReviewActionTypes.MOVE_DRAFT_ISSUE:
-            return { ...state, newIssue: { ...state.newIssue, position: action.payload.position } };
+        case ReviewActionTypes.MOVE_DRAFT_ISSUE: {
+            const { position, viewOffset } = action.payload;
+            let { metadata } = state.newIssue;
+            const perspective = metadata?.views?.perspective;
+            if (viewOffset && perspective?.format === IssueViewFormat.PERSPECTIVE_3D_V1) {
+                const translate = ([x, y, z]: typeof perspective.position): typeof perspective.position => [
+                    x + viewOffset[0], y + viewOffset[1], z + viewOffset[2],
+                ];
+                metadata = {
+                    ...metadata,
+                    views: {
+                        ...metadata.views,
+                        perspective: {
+                            ...perspective,
+                            position: translate(perspective.position),
+                            target: translate(perspective.target),
+                        },
+                    },
+                };
+            }
+            return { ...state, newIssue: { ...state.newIssue, position, metadata } };
+        }
         case AnnotationActionTypes.GET_JOB_SUCCESS: {
             const { job } = action.payload;
             if (job.dimension === DimensionType.DIMENSION_1D) {

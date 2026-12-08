@@ -163,7 +163,9 @@ export default class Issue {
 
     // Save a new anchor only after the server accepts the move.
     public async move(position: number[]): Promise<void> {
-        await PluginRegistry.apiWrapper.call(this, Issue.prototype.move, position);
+        const response: RawIssueData = await PluginRegistry.apiWrapper.call(this, Issue.prototype.move, position);
+        this.position = response.position;
+        this.__internal.metadata = response.metadata ?? null;
     }
 
     // The method deletes the issue
@@ -281,8 +283,7 @@ Object.defineProperties(Issue.prototype.move, {
                 throw new ArgumentError('Cannot move an unsaved issue');
             }
             validatePosition(position);
-            const response = await serverProxy.issues.update(this.id, { position: [...position] });
-            this.position = response.position;
+            return serverProxy.issues.update(this.id, { position: [...position] });
         },
     },
 });

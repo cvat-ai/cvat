@@ -219,8 +219,15 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             }
             try {
                 if (!cancel && drag.moved && drag.position.some((value, index) => value !== drag.origin[index])) {
-                    if (drag.id !== DRAFT_ISSUE_ID) await dispatch(moveIssueAsync(drag.id, drag.position));
-                    else dispatch(reviewActions.moveDraftIssue(drag.position));
+                    if (drag.id !== DRAFT_ISSUE_ID) {
+                        await dispatch(moveIssueAsync(drag.id, drag.position));
+                    } else {
+                        const { position, origin } = drag;
+                        const viewOffset: [number, number, number] | undefined = isIssueCuboid(position) ? [
+                            position[0] - origin[0], position[1] - origin[1], position[2] - origin[2],
+                        ] : undefined;
+                        dispatch(reviewActions.moveDraftIssue(position, viewOffset));
+                    }
                 }
             } finally {
                 if (isMounted()) setPreview((current) => (current?.drag === drag ? null : current));

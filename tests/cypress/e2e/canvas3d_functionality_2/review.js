@@ -129,6 +129,17 @@ function checkIssueCuboidFit(issueId) {
     });
 }
 
+function checkPerspectiveViewOffset(view, original, oldPosition, newPosition) {
+    ['position', 'target'].forEach((key) => {
+        view[key].forEach((value, index) => {
+            expect(value).to.be.closeTo(original[key][index] + (newPosition[index] - oldPosition[index]), 1e-5);
+        });
+    });
+    expect(view.format).to.equal(original.format);
+    expect(view.up).to.deep.equal(original.up);
+    expect(view.zoom).to.equal(original.zoom);
+}
+
 function viewSnapshot(canvas, serverId, view = 'perspective', position) {
     return afterRender(canvas, (camera) => {
         const object = canvas.getDrawnObjects().find((item) => item.state.serverID === serverId);
@@ -540,13 +551,20 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
     it('undoes and redoes saved issue moves and resizes, including after a rejected undo', () => {
         const positions = [[0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0]];
+        const perspective = {
+            format: '3d-perspective-v1', position: [4, 3, 2], target: [0.5, 0.5, 0.5], up: [0, 0, 1], zoom: 1,
+        };
         let issueId;
         cy.getCookie('csrftoken').then((cookie) => cy.request({
             method: 'POST',
             url: '/api/issues',
             headers: { 'X-CSRFToken': cookie.value },
             body: {
-                job: jobId, frame: 0, position: positions[0], message: 'Track issue geometry edits',
+                job: jobId,
+                frame: 0,
+                position: positions[0],
+                metadata: { views: { perspective } },
+                message: 'Track issue geometry edits',
             },
         })).then(({ body }) => { issueId = body.id; });
 
@@ -583,6 +601,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.wait('@issuePosition').then(({ response }) => {
                 expect(response.statusCode).to.equal(200);
                 expect(response.body.position).to.deep.equal(positions[index]);
+                checkPerspectiveViewOffset(
+                    response.body.metadata.views.perspective, perspective, positions[0], positions[index],
+                );
             });
             cy.get('.cvat-canvas3d-perspective canvas').should(([canvas]) => {
                 const cuboid = canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueId}`);
@@ -1589,12 +1610,14 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-issue-dialog').should('be.visible');
     });
     it('restores the saved perspective after rotating, moving the marker and reloading', () => {
+        const cuboidPoints = [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
         let shapeId;
         let issueId;
         let originalRotation;
         let expected;
         let savedPosition;
         let savedView;
+        let movedView;
         cy.getCookie('csrftoken').then((cookie) => {
             const headers = { 'X-CSRFToken': cookie.value };
             cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.request({
@@ -1606,7 +1629,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         type: 'cuboid',
                         frame: 0,
                         label_id: body.results[0].id,
-                        points: [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+                        points: cuboidPoints,
                         attributes: [],
                         occluded: false,
                         z_order: 0,
@@ -1645,13 +1668,17 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.wait('@saveReviewView').then(({ request, response }) => {
             expect(response.statusCode).to.equal(201);
             savedView = response.body.metadata.views.perspective;
+            savedPosition = response.body.position;
             expect(savedView.format).to.equal('3d-perspective-v1');
             expect(savedView).to.deep.equal(request.body.metadata.views.perspective);
-            savedView.position.forEach((value, index) => expect(value).to.be.closeTo(expected.position[index], 1e-5));
+            expect(savedPosition.slice(0, 3)).not.to.deep.equal(cuboidPoints.slice(0, 3));
+            savedView.position.forEach((value, index) => {
+                const offset = savedPosition[index] - cuboidPoints[index];
+                expect(value).to.be.closeTo(expected.position[index] + offset, 1e-5);
+            });
             expect(savedView.up).to.deep.equal(expected.up);
             expect(savedView.zoom).to.equal(expected.zoom);
             issueId = response.body.id;
-            savedPosition = response.body.position;
         });
         snapshot().then(({ canvas, clickPoints }) => {
             const point = uncoveredCanvasPoint(canvas, clickPoints);
@@ -1663,12 +1690,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.contains('[role="tab"]', 'Issues').click();
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
         cy.get('.cvat-issue-restore-view').should('be.visible').click();
-        const checkPerspective = ({ position, rotation, zoom }) => {
-            position.forEach((value, index) => expect(value).to.be.closeTo(expected.position[index], 1e-5));
+        const checkPerspective = ({ position, rotation, zoom }, cameraPosition) => {
+            position.forEach((value, index) => expect(value).to.be.closeTo(cameraPosition[index], 1e-5));
             rotation.forEach((value, index) => expect(value).to.be.closeTo(expected.rotation[index], 1e-5));
             expect(zoom).to.equal(expected.zoom);
         };
-        snapshot().then(checkPerspective);
+        snapshot().then((view) => checkPerspective(view, savedView.position));
         cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
             expect(body.position).to.deep.equal(savedPosition);
             expect(body.metadata.views.perspective).to.deep.equal(savedView);
@@ -1678,9 +1705,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.wait('@moveSavedReviewView').then(({ response }) => {
             expect(response.statusCode).to.equal(200);
             expect(response.body.position).not.to.deep.equal(savedPosition);
-            expect(response.body.metadata.views.perspective).to.deep.equal(savedView);
+            movedView = response.body.metadata.views.perspective;
+            checkPerspectiveViewOffset(movedView, savedView, savedPosition, response.body.position);
         });
-        snapshot().then(checkPerspective);
+        snapshot().then((view) => checkPerspective(view, savedView.position));
+        cy.get('.cvat-issue-restore-view').click();
+        snapshot().then((view) => checkPerspective(view, movedView.position));
     });
     it('dismisses the orthographic cuboid menu by clicking outside or pressing Escape', () => {
         const points = [0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];

@@ -71,7 +71,9 @@ export const reviewActions = {
     ),
     selectIssue: (issueId: number | null) => createAction(ReviewActionTypes.SELECT_ISSUE, { issueId }),
     highlightIssue: (issueId: number | null) => createAction(ReviewActionTypes.HIGHLIGHT_ISSUE, { issueId }),
-    moveDraftIssue: (position: number[]) => createAction(ReviewActionTypes.MOVE_DRAFT_ISSUE, { position }),
+    moveDraftIssue: (position: number[], viewOffset?: [number, number, number]) => (
+        createAction(ReviewActionTypes.MOVE_DRAFT_ISSUE, { position, viewOffset })
+    ),
     finishIssueSuccess: (frame: number, issue: Issue, draft: ReviewState['newIssue'], dimension: DimensionType) => (
         createAction(ReviewActionTypes.FINISH_ISSUE_SUCCESS, {
             frame, issue, draft, dimension,

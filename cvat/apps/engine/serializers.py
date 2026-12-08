@@ -4591,7 +4591,7 @@ ISSUE_VIEW_FORMAT_2D = "2d-image-v1"
 
 
 class Issue3DViewSerializer(serializers.Serializer):
-    """Perspective camera state saved when a 3D issue is created."""
+    """Saved Perspective camera state for a 3D issue."""
 
     format = serializers.ChoiceField(choices=[(ISSUE_VIEW_FORMAT_3D, "3D Perspective v1")])
     position = serializers.ListField(child=serializers.FloatField(), min_length=3, max_length=3)
@@ -4731,12 +4731,46 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
 
         if dimension == models.DimensionType.DIM_3D and "position" in attrs:
             self._validate_3d_position(attrs["position"])
+            if instance and (metadata := self._move_perspective_view(instance, attrs["position"])):
+                attrs["metadata"] = metadata
 
         if instance is None and (dimension == models.DimensionType.DIM_3D or views):
             frame_provider = TaskFrameProvider(segment.task)
             if not segment.contains_frame(frame_provider.get_abs_frame_number(attrs["frame"])):
                 raise serializers.ValidationError({"frame": "The frame must belong to the job."})
         return attrs
+
+    @staticmethod
+    def _move_perspective_view(instance: models.Issue, position: list[float]) -> dict[str, Any] | None:
+        if len(position) != CUBOID_POINTS_LENGTH or len(instance.position) != CUBOID_POINTS_LENGTH:
+            return None
+
+        metadata = instance.metadata or {}
+        views = metadata.get("views", {})
+        perspective = views.get("perspective")
+        if not perspective or perspective["format"] != ISSUE_VIEW_FORMAT_3D:
+            return None
+
+        offset = [new - old for new, old in zip(position[:3], instance.position[:3], strict=True)]
+        if not any(offset):
+            return None
+
+        moved_view = {
+            **perspective,
+            **{
+                key: [
+                    coordinate + delta
+                    for coordinate, delta in zip(perspective[key], offset, strict=True)
+                ]
+                for key in ("position", "target")
+            },
+        }
+        serializer = Issue3DViewSerializer(data=moved_view)
+        if not serializer.is_valid():
+            raise serializers.ValidationError(
+                {"position": "The saved Perspective view cannot follow these coordinates."}
+            )
+        return {**metadata, "views": {**views, "perspective": moved_view}}
 
     @staticmethod
     def _validate_3d_position(position: list[float]) -> None:
