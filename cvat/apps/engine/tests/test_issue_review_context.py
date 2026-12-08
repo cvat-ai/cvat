@@ -100,8 +100,15 @@ class IssueReviewContextTest(APITestCase):
         response = self.client.patch(issue_url, {"position": updated}, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-        self.assertEqual(self.client.get(issue_url).data["position"], updated)
-        self.assertEqual(response.data["metadata"], metadata)
+        moved_metadata = {
+            "views": {
+                "perspective": {**CAMERA_VIEW, "position": [16, 1, 14], "target": [6, 6, 7]},
+            }
+        }
+        saved = self.client.get(issue_url).data
+        self.assertEqual(saved["position"], updated)
+        self.assertEqual(response.data["metadata"], moved_metadata)
+        self.assertEqual(saved["metadata"], moved_metadata)
         self.assertEqual(response.data["comments"]["count"], 1)
         annotation = self.client.get(f"/api/jobs/{self.job.id}/annotations").data["shapes"][0]
         self.assertEqual(annotation["points"], CUBOID)
