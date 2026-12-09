@@ -2312,6 +2312,8 @@ paths:
           description: ''
     patch:
       operationId: issues_partial_update
+      description: Saved views can be updated only for 3D issues. Send metadata.views
+        to add or replace views by ID.
       summary: Update an issue
       parameters:
       - in: path
@@ -9627,6 +9629,170 @@ components:
       required:
       - email
       - role
+    Issue2DView:
+      type: object
+      description: Image viewport state saved when a 2D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
+        center:
+          type: array
+          items:
+            type: number
+            format: double
+          description: Viewport center in unrotated image pixel coordinates.
+          maxItems: 2
+          minItems: 2
+        scale:
+          type: number
+          format: double
+          description: Canvas pixels per image pixel.
+        rotation:
+          allOf:
+          - $ref: '#/components/schemas/RotationEnum'
+          description: |-
+            Clockwise image rotation in degrees.
+
+            * `0` - 0
+            * `90` - 90
+            * `180` - 180
+            * `270` - 270
+      required:
+      - center
+      - format
+      - rotation
+      - scale
+    Issue2DViewFormatEnum:
+      enum:
+      - 2d-image-v1
+      type: string
+      description: '* `2d-image-v1` - 2D image v1'
+    Issue2DViewRequest:
+      type: object
+      description: Image viewport state saved when a 2D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
+        center:
+          type: array
+          items:
+            type: number
+            format: double
+          description: Viewport center in unrotated image pixel coordinates.
+          maxItems: 2
+          minItems: 2
+        scale:
+          type: number
+          format: double
+          description: Canvas pixels per image pixel.
+        rotation:
+          allOf:
+          - $ref: '#/components/schemas/RotationEnum'
+          description: |-
+            Clockwise image rotation in degrees.
+
+            * `0` - 0
+            * `90` - 90
+            * `180` - 180
+            * `270` - 270
+      required:
+      - center
+      - format
+      - rotation
+      - scale
+    Issue3DView:
+      type: object
+      description: Saved Perspective camera state for a 3D issue.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    Issue3DViewFormatEnum:
+      enum:
+      - 3d-perspective-v1
+      type: string
+      description: '* `3d-perspective-v1` - 3D Perspective v1'
+    Issue3DViewRequest:
+      type: object
+      description: Saved Perspective camera state for a 3D issue.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    IssueMetadata:
+      type: object
+      properties:
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueView'
+          description: Saved camera or viewport states keyed by view ID.
+    IssueMetadataRequest:
+      type: object
+      properties:
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueViewRequest'
+          description: Saved camera or viewport states keyed by view ID.
     IssueRead:
       type: object
       properties:
@@ -9641,6 +9807,11 @@ components:
           items:
             type: number
             format: double
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadata'
+          readOnly: true
+          nullable: true
         job:
           type: integer
           readOnly: true
@@ -9670,6 +9841,24 @@ components:
       required:
       - comments
       - position
+    IssueView:
+      oneOf:
+      - $ref: '#/components/schemas/Issue3DView'
+      - $ref: '#/components/schemas/Issue2DView'
+      discriminator:
+        propertyName: format
+        mapping:
+          3d-perspective-v1: '#/components/schemas/Issue3DView'
+          2d-image-v1: '#/components/schemas/Issue2DView'
+    IssueViewRequest:
+      oneOf:
+      - $ref: '#/components/schemas/Issue3DViewRequest'
+      - $ref: '#/components/schemas/Issue2DViewRequest'
+      discriminator:
+        propertyName: format
+        mapping:
+          3d-perspective-v1: '#/components/schemas/Issue3DViewRequest'
+          2d-image-v1: '#/components/schemas/Issue2DViewRequest'
     IssueWriteRequest:
       type: object
       properties:
@@ -9682,6 +9871,14 @@ components:
           items:
             type: number
             format: double
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         job:
           type: integer
         assignee:
@@ -11192,6 +11389,14 @@ components:
           items:
             type: number
             format: double
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         assignee:
           type: integer
           nullable: true
@@ -13869,6 +14074,18 @@ components:
         * `supervisor` - Supervisor
         * `maintainer` - Maintainer
         * `owner` - Owner
+    RotationEnum:
+      enum:
+      - 0
+      - 90
+      - 180
+      - 270
+      type: integer
+      description: |-
+        * `0` - 0
+        * `90` - 90
+        * `180` - 180
+        * `270` - 270
     RqId:
       type: object
       properties:

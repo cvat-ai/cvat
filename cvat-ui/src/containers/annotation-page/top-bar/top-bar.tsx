@@ -37,7 +37,7 @@ import { FramesMetaData, Job } from 'cvat-core-wrapper';
 import {
     ActiveControl, CombinedState, FrameSpeed, NavigationType, Workspace,
 } from 'reducers';
-import { isAbleToChangeFrame, jobHasUnsavedChanges } from 'utils/annotation';
+import { canReplayHistoryAction, isAbleToChangeFrame, jobHasUnsavedChanges } from 'utils/annotation';
 import { KeyMap } from 'utils/mousetrap-react';
 import { writeLatestFrame } from 'utils/remember-latest-frame';
 import { finishDraw } from 'utils/drawing';
@@ -165,6 +165,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
     }
 
     const chapters = meta?.chapters ?? [];
+    const [undo] = history.undo[history.undo.length - 1] ?? [];
+    const [redo] = history.redo[history.redo.length - 1] ?? [];
 
     return {
         chapters,
@@ -180,8 +182,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
         frameNumber,
         frameFilename,
         jobInstance: jobInstance as Job,
-        undoAction: history.undo.length ? history.undo[history.undo.length - 1][0] : undefined,
-        redoAction: history.redo.length ? history.redo[history.redo.length - 1][0] : undefined,
+        undoAction: canReplayHistoryAction(undo, workspace) ? undo : undefined,
+        redoAction: canReplayHistoryAction(redo, workspace) ? redo : undefined,
         canvasUndoAction,
         canvasRedoAction,
         canvasHistorySource,
