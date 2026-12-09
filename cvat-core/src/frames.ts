@@ -83,10 +83,10 @@ type FrameDataCache = {
     decodedBlocksCacheSize: number;
     activeChunkRequest: Promise<void> | null;
     segmentFrameNumbers: number[];
-    contextSourcesCache: ContextCache<number, Record<string, Blob>>;
-    contextBitmapCache: ContextCache<string, ImageBitmap>;
-    contextSourcesPending: Map<number, Promise<Record<string, Blob>>>;
-    contextBitmapPending: Map<string, Promise<ImageBitmap>>;
+    encodedContextImagesCache: ContextCache<number, Record<string, Blob>>;
+    decodedContextImagesCache: ContextCache<string, ImageBitmap>;
+    encodedContextImagesPending: Map<number, Promise<Record<string, Blob>>>;
+    decodedContextImagesPending: Map<string, Promise<ImageBitmap>>;
     getChunk: (chunkIndex: number, quality: ChunkQuality) => Promise<ArrayBuffer>;
     getMeta: () => Promise<FramesMetaData>;
 };
@@ -845,14 +845,14 @@ function saveMeta(meta: FramesMetaData, session: 'job' | 'task', id: number): Pr
 }
 
 function clearContextCache(cache: FrameDataCache): void {
-    for (const entry of cache.contextBitmapCache.values()) {
+    for (const entry of cache.decodedContextImagesCache.values()) {
         // close images to release memory immediately
         entry.data.close();
     }
-    cache.contextSourcesCache.clear();
-    cache.contextBitmapCache.clear();
-    cache.contextSourcesPending.clear();
-    cache.contextBitmapPending.clear();
+    cache.encodedContextImagesCache.clear();
+    cache.decodedContextImagesCache.clear();
+    cache.encodedContextImagesPending.clear();
+    cache.decodedContextImagesPending.clear();
 }
 
 async function refreshJobCacheIfOutdated(jobID: number): Promise<void> {
@@ -889,12 +889,12 @@ async function getContextImageSources(
         throw new Error('Frame data was not initialized for this job. Try first requesting any frame.');
     }
 
-    const entry = cache.contextSourcesCache.get(frame);
+    const entry = cache.encodedContextImagesCache.get(frame);
     if (entry) {
         return entry.data;
     }
 
-    const existing = cache.contextSourcesPending.get(frame);
+    const existing = cache.encodedContextImagesPending.get(frame);
     if (existing) {
         return existing;
     }
@@ -910,21 +910,21 @@ async function getContextImageSources(
 
         const archive = await getFrameContextArchive(frame);
         const sources = await extractContextImages(archive, 0, relatedFiles);
-        if (frameDataCache[jobID] !== cache || cache.contextSourcesPending.get(frame) !== pending) {
+        if (frameDataCache[jobID] !== cache || cache.encodedContextImagesPending.get(frame) !== pending) {
             throw new RequestOutdatedError();
         }
-        cache.contextSourcesCache.set(frame, {
+        cache.encodedContextImagesCache.set(frame, {
             data: sources,
             sizeBytes: Object.values(sources).reduce((total, blob) => total + blob.size, 0),
         });
         return sources;
     })();
-    cache.contextSourcesPending.set(frame, pending);
+    cache.encodedContextImagesPending.set(frame, pending);
     try {
         return await pending;
     } finally {
-        if (cache.contextSourcesPending.get(frame) === pending) {
-            cache.contextSourcesPending.delete(frame);
+        if (cache.encodedContextImagesPending.get(frame) === pending) {
+            cache.encodedContextImagesPending.delete(frame);
         }
     }
 }
@@ -950,12 +950,12 @@ export async function getContextImageByName(
     }
 
     const key = `${frame}:${name}`;
-    const entry = cache.contextBitmapCache.get(key);
+    const entry = cache.decodedContextImagesCache.get(key);
     if (entry) {
         return entry.data;
     }
 
-    const existing = cache.contextBitmapPending.get(key);
+    const existing = cache.decodedContextImagesPending.get(key);
     if (existing) {
         return existing;
     }
@@ -967,23 +967,23 @@ export async function getContextImageByName(
             throw new Error(`Context image "${name}" was not found in frame ${frame}`);
         }
         const bitmap = await createImageBitmap(source);
-        if (frameDataCache[jobID] !== cache || cache.contextBitmapPending.get(key) !== pending) {
+        if (frameDataCache[jobID] !== cache || cache.decodedContextImagesPending.get(key) !== pending) {
             bitmap.close();
             throw new RequestOutdatedError();
         }
-        cache.contextBitmapCache.set(key, {
+        cache.decodedContextImagesCache.set(key, {
             data: bitmap,
             // Estimate 4 bytes per pixel; ImageBitmap does not expose its actual memory usage.
             sizeBytes: bitmap.width * bitmap.height * 4,
         });
         return bitmap;
     })();
-    cache.contextBitmapPending.set(key, pending);
+    cache.decodedContextImagesPending.set(key, pending);
     try {
         return await pending;
     } finally {
-        if (cache.contextBitmapPending.get(key) === pending) {
-            cache.contextBitmapPending.delete(key);
+        if (cache.decodedContextImagesPending.get(key) === pending) {
+            cache.decodedContextImagesPending.delete(key);
         }
     }
 }
@@ -1069,10 +1069,10 @@ export async function getFrame(
             decodedBlocksCacheSize,
             activeChunkRequest: null,
             latestFrameDecodeRequest: null,
-            contextSourcesCache: new ContextCache(CONTEXT_SOURCES_CACHE_LIMIT),
-            contextBitmapCache: new ContextCache(CONTEXT_BITMAP_CACHE_LIMIT),
-            contextSourcesPending: new Map(),
-            contextBitmapPending: new Map(),
+            encodedContextImagesCache: new ContextCache(CONTEXT_SOURCES_CACHE_LIMIT),
+            decodedContextImagesCache: new ContextCache(CONTEXT_BITMAP_CACHE_LIMIT),
+            encodedContextImagesPending: new Map(),
+            decodedContextImagesPending: new Map(),
             getChunk,
             getMeta: () => {
                 const cached = frameMetaCache[jobID];
