@@ -32,12 +32,15 @@ def intersection_oracle(a, b):
     normals, bounds = [], []
     for points in (a, b):
         rotation = Rotation.from_euler("XYZ", points[3:6]).as_matrix()
+        # Each face defines n @ x <= n @ center + side_length / 2.
         for axis, sign in itertools.product(range(3), (-1, 1)):
             normal = sign * rotation[:, axis]
             normals.append(normal)
             bounds.append(normal @ points[:3] + points[6 + axis] / 2)
     normals, bounds = np.array(normals), np.array(bounds)
     vertices = []
+    # A vertex lies on at least three boundary planes. Intersect independent
+    # triples, then keep only the points inside all twelve halfspaces.
     for indices in itertools.combinations(range(12), 3):
         planes = normals[list(indices)]
         if abs(np.linalg.det(planes)) < 1e-12:
@@ -52,13 +55,18 @@ def intersection_oracle(a, b):
 
 
 class TestCuboidIoU(unittest.TestCase):
-    def assert_iou(self, a, b, expected, *, places=10):
+    def assert_iou(
+        self, a: np.ndarray, b: np.ndarray, expected: float, *, places: int = 10
+    ) -> None:
+        results = []
         for first, second in ((a, b), (b, a)):
             actual = iou(first, second)
             self.assertTrue(np.isfinite(actual))
             self.assertGreaterEqual(actual, 0)
             self.assertLessEqual(actual, 1)
             self.assertAlmostEqual(actual, expected, places=places)
+            results.append(actual)
+        self.assertAlmostEqual(results[0], results[1], places=12)
 
     def test_axis_aligned_intersections(self):
         for center, size, expected in (
@@ -152,6 +160,46 @@ class TestCuboidIoU(unittest.TestCase):
                 self.assert_iou(
                     box(angles=angles), box(center=rotation.apply(center), angles=angles), 0
                 )
+
+    def test_near_identical_cuboids_with_faces_within_plane_tolerance(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4805000983, example 1.
+        a = box(center=(25, 62, 37), angles=(0, pi, pi), size=(37, 92, 75))
+        b = box(
+            center=(25, 62, 37),
+            angles=(1.4276483771720738e-15, 3.1415926535897944, 3.141592653589794),
+            size=(37.00000000000245, 92.0000000000011, 75.00000000000391),
+        )
+
+        self.assert_iou(a, b, 1)
+
+    def test_near_identical_thin_cuboids(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4805000983, example 2.
+        a = box(
+            center=(36.990331813962484, 69.73444992690082, 63.72045024761215),
+            angles=(-0.31912286982044114, -1.0322176112491115, -0.1744377003381885),
+            size=(0.011002473286381154, 17.775735202177913, 12.539884920786083),
+        )
+        b = box(
+            center=(36.99033181328021, 69.73444992656384, 63.72045024660012),
+            angles=(-0.3191228697444053, -1.0322176106283432, -0.17443770112761506),
+            size=(0.011002472775818253, 17.775735200913793, 12.539884921185807),
+        )
+
+        for scale in (1e-6, 1, 1e6):
+            with self.subTest(scale=scale):
+                units = np.r_[[scale] * 3, [1] * 3, [scale] * 3]
+                self.assert_iou(a * units, b * units, 1, places=5)
+
+    def test_small_offset_along_thin_cuboid_axis(self) -> None:
+        angles = (0.31, -0.47, 0.83)
+        thickness, offset = 1e-5, 1e-7
+        center = Rotation.from_euler("XYZ", angles).apply([offset, 0, 0])
+        a = box(size=(thickness, 1, 0.3), angles=angles)
+        b = box(center=center, size=(thickness, 1, 0.3), angles=angles)
+
+        # The common cross-section cancels, leaving the ratio of lengths along
+        # the thin axis: overlap/union = (thickness-offset)/(thickness+offset).
+        self.assert_iou(a, b, (thickness - offset) / (thickness + offset), places=9)
 
     def test_nearly_parallel_faces_and_small_overlap_or_gap(self):
         for angle in (1e-8, pi / 2 - 1e-8):
