@@ -2569,11 +2569,11 @@ def _create_static_chunks(
 
     original_chunk_writers: dict[models.DataChoice, IChunkWriter]
     if db_data.original_chunk_type == models.DataChoice.VIDEO:
-        # Let's use QP=17 (that is 67 for 0-100 range) for the original chunks,
+        # Let's use QP=17 (that is 68 for 1-100 range) for the original chunks,
         # which should be visually lossless or nearly so.
         # A lower value will significantly increase the chunk size with a slight increase of quality.
         original_chunk_writers = {
-            models.DataChoice.VIDEO: Mpeg4ChunkWriter(quality=67, dimension=db_task.dimension),
+            models.DataChoice.VIDEO: Mpeg4ChunkWriter(quality=68, dimension=db_task.dimension),
             # Video frames have to be encoded as images for a SPECIFIC_FRAMES chunk.
             models.DataChoice.IMAGESET: ZipCompressedChunkWriter(
                 quality=100, dimension=db_task.dimension
