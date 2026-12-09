@@ -515,12 +515,12 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
             partsExpanded,
             onPartsExpandedChange,
         } = this.props;
-        const visibleElements = visibleSkeletonElements[objectState.clientID as number];
+        const visibleElementsIds = visibleSkeletonElements[objectState.clientID as number];
         const { elements: allElements } = objectState;
         let elements = allElements;
-        if (visibleElements && elements.length) {
+        if (visibleElementsIds && elements.length) {
             const elementsByID = new Map(elements.map((element) => [element.clientID, element]));
-            elements = visibleElements
+            elements = visibleElementsIds
                 .map((clientID) => elementsByID.get(clientID))
                 .filter((element): element is ObjectState => !!element);
         }
