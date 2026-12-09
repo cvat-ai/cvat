@@ -840,6 +840,7 @@ function saveMeta(meta: FramesMetaData, session: 'job' | 'task', id: number): Pr
 
 function clearContextCache(cache: FrameDataCache): void {
     for (const entry of cache.contextBitmapCache.values()) {
+        // close images to release memory immediately
         entry.data.close();
     }
     cache.contextSourcesCache.clear();
