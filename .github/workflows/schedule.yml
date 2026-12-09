@@ -146,6 +146,9 @@ jobs:
         run: |
           pip3 install -e ./cvat-sdk -e ./cvat-cli -r ./tests/python/requirements.txt
 
+      - name: Download OpenH264
+        run: python3 -m cvat_cli openh264 install
+
       - name: REST API and SDK tests
         run: |
           pytest tests/python --alluredir=tests/python/allure-results

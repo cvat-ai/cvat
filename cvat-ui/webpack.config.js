@@ -15,7 +15,7 @@ module.exports = (env, argv = {}) => {
     const sourceMapsEnabled = isDevMode ||
         (process.env.SOURCE_MAPS_ENABLED || 'false').toLocaleLowerCase() === 'true';
 
-    const defaultPlugins = ['plugins/sam'];
+    const defaultPlugins = ['plugins/sam', 'plugins/cache'];
     const plugins = process.env.CLIENT_PLUGINS ? [...defaultPlugins, ...process.env.CLIENT_PLUGINS.split(':')]
         .map((plugin) => plugin.trim()).filter((plugin) => !!plugin) : defaultPlugins;
 
@@ -234,10 +234,11 @@ module.exports = (env, argv = {}) => {
                         from: 'src/assets/*.{png,webp}',
                         to  : 'assets/[name][ext]',
                     },
-                    {
-                        from: 'plugins/**/assets/*.(onnx|js|png)',
+                    ...pluginPaths.map(({ cwd }) => ({
+                        from: path.join(cwd, 'assets/*.(onnx|js|png)'),
                         to  : 'assets/[name][ext]',
-                    },
+                        noErrorOnMissing: true,
+                    })),
                 ],
             }),
         ],

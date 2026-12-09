@@ -14,6 +14,7 @@ import Divider from 'antd/lib/divider';
 import Button from 'antd/lib/button';
 import { MenuProps } from 'antd/lib/menu';
 
+import CVATMarkdown from 'components/common/cvat-markdown';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
@@ -42,7 +43,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
 
     const systemModel = model.provider === ModelProviders.CVAT;
     const onOpenModel = (event: React.MouseEvent): void => {
-        const cancel = !systemModel && onClick(event);
+        const cancel = model.isSelectable && onClick(event);
         if (!cancel) {
             setIsModalShown(true);
         }
@@ -85,7 +86,7 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     onClick={handleContextMenuClick}
                 />
             ) : undefined}
-            selected={!systemModel && selected}
+            selected={model.isSelectable && selected}
             className='cvat-models-item-card'
             style={{ height }}
             onClick={onOpenModel}
@@ -122,9 +123,15 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                     </div>
                 </div>
                 <div className='cvat-model-info-content'>
-                    <Text className='cvat-model-info-description'>
-                        {model.description || 'No description is available for this model.'}
-                    </Text>
+                    {model.description && !systemModel ? (
+                        <div className='cvat-model-info-description'>
+                            <CVATMarkdown restrictedMarkdown>{model.description}</CVATMarkdown>
+                        </div>
+                    ) : (
+                        <Text className='cvat-model-info-description'>
+                            {model.description || 'No description is available for this model.'}
+                        </Text>
+                    )}
                     {
                         !systemModel && (
                             <div className='cvat-model-info-external-meta'>

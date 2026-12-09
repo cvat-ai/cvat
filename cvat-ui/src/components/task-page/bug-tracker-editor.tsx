@@ -46,7 +46,7 @@ export default function BugTrackerEditorComponent(props: Props): JSX.Element {
         }
     };
 
-    if (bugTracker) {
+    if (bugTracker && patterns.validateURL.pattern.test(bugTracker)) {
         return (
             <Row className='cvat-issue-tracker'>
                 <Col>

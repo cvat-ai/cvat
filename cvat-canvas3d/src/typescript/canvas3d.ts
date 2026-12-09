@@ -24,7 +24,7 @@ import {
     cameraRayFromImagePoint, projectCuboid,
 } from './geometry/camera-projection';
 import { CUBOID_EDGES, CUBOID_FACES } from './cuboid';
-import type { CameraCalibration } from './geometry/camera-projection';
+import type { CameraCalibration, ProjectedPoint } from './geometry/camera-projection';
 import type { Master } from './master';
 
 interface Canvas3d {
@@ -33,7 +33,7 @@ interface Canvas3d {
     isAbleToChangeFrame(): boolean;
     mode(): Mode;
     render(): void;
-    keyControls(keys: KeyboardEvent): void;
+    cameraControl(action: CameraAction): void;
     draw(drawData: DrawData): void;
     cancel(): void;
     dragCanvas(enable: boolean): void;
@@ -64,8 +64,8 @@ class Canvas3dImpl implements Canvas3d {
         return this.view.html();
     }
 
-    public keyControls(keys: KeyboardEvent): void {
-        this.view.keyControls(keys);
+    public cameraControl(action: CameraAction): void {
+        this.view.cameraControl(action);
     }
 
     public render(): void {
@@ -144,5 +144,5 @@ export {
 };
 
 export type {
-    ViewsDOM, CameraCalibration, CameraRayData,
+    ViewsDOM, CameraCalibration, CameraRayData, ProjectedPoint,
 };

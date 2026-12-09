@@ -21,6 +21,7 @@ See:
 - [Available paid plans](#available-paid-plans)
   - [Monthly plans](#monthly-plans)
   - [Annual plans](#annual-plans)
+- [Manage billing information](#manage-billing-information)
 - [Billing](#billing)
   - [How to add VAT/tax and other information to the CVAT Online invoice before the first payment?](#how-to-add-vattax-and-other-information-to-the-cvat-online-invoice-before-the-first-payment)
   - [How to update VAT/tax information and other details for upcoming invoices from CVAT Online?](#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online)
@@ -34,6 +35,7 @@ See:
   - [Paying with bank transfer](#paying-with-bank-transfer)
   - [How to change the payment method?](#how-to-change-the-payment-method)
 - [Adding and removing team members](#adding-and-removing-team-members)
+- [Transfer organization ownership](#transfer-organization-ownership)
 - [Change plan](#change-plan)
   - [How to change the plan from Solo to Team?](#how-to-change-the-plan-from-solo-to-team)
   - [How to switch from a monthly subscription to an annual one?](#how-to-switch-from-a-monthly-subscription-to-an-annual-one)
@@ -67,6 +69,29 @@ The annual subscription offers all the benefits of our paid plans but at
 a more affordable monthly rate.
 
 For more information, see [How to switch from monthly subscription to annual?](#how-to-switch-from-monthly-subscription-to-annual)
+
+## Manage billing information
+
+Billing information is managed on the Stripe billing page. There you can:
+
+- update the billing email, name, address, phone number, and VAT/tax ID;
+- add, replace, or remove a payment method;
+- see and download your invoices.
+
+How to open the Stripe billing page depends on whether you have an active paid plan:
+
+- **With an active paid plan**: in the top right corner, near the nickname,
+  click on the arrow > **Manage Solo**/**Team plan**.
+  On this page you can also update or cancel your plan.
+- **Without an active paid plan** (you have never subscribed, or your plan was canceled or expired):
+  in the top right corner, near the nickname, click on the arrow > **Upgrade to Solo**/**Team**.
+  On the subscription page, in the **Billing details and invoices** section, click **Manage billing**.
+
+  ![Manage billing](/images/manage-billing.png)
+
+{{% alert title="Note" color="primary" %}}
+In an organization, only the organization owner can open the Stripe billing page.
+{{% /alert %}}
 
 ## Billing
 
@@ -126,9 +151,8 @@ invoices, making your financial transactions with CVAT Online transparent and co
 
 ### How to update VAT/tax information and other details for upcoming invoices from CVAT Online?
 
-In the top right corner, near the nickname, click on the arrow > manage plan.
-
-You will see the Stripe page. Go to the **Billing Information** > **Update Information**.
+Open the Stripe billing page, see [Manage billing information](#manage-billing-information).
+Go to the **Billing Information** > **Update Information**.
 
 ![Stripe Payment Info](/images/sm-profile-upd-inf-2.png)
 
@@ -163,9 +187,7 @@ Yes, it is available if you fit the quota criteria, for details contact [support
 
 ### Where can I find my invoices?
 
-In the top right corner, near the nickname, click on the arrow > manage plan.
-
-You will see the Stripe page.
+Open the Stripe billing page, see [Manage billing information](#manage-billing-information).
 At the bottom of the page, you will see the **Invoice History** section with all invoices.
 
 Invoices are automatically sent to the account owner's address used for the registration.
@@ -214,7 +236,8 @@ The completion of the payment process may take up to three banking days.
 
 ### How to change the payment method?
 
-In the top right corner, near the nickname, click on the arrow > manage plan > **+Add Payment Method**
+Open the Stripe billing page, see [Manage billing information](#manage-billing-information).
+Click **+Add Payment Method**.
 
 ![Payment team](/images/update_payment_team.png)
 
@@ -238,6 +261,33 @@ the full payment will be charged.
 In case you **removed the user before the current billing period ends**,
 funds will not be returned to your account,
 but next month you will pay less by the amount of unused funds.
+
+## Transfer organization ownership
+
+The owner of an organization can hand it over to a maintainer, see
+{{< ilink "/docs/account_management/organization#transfer-organization-ownership" "Transfer organization ownership" >}}.
+
+The subscription belongs to the organization, so it moves with it:
+the plan, the seats, and paid access stay as they are.
+The new owner manages the subscription and the billing information from then on.
+The previous owner loses access to the Stripe billing page.
+
+The billing details do not change: the saved payment method, the billing email,
+the company and tax details, and the invoice history stay as they were.
+With a paid plan, the saved payment method keeps being charged, including for unpaid invoices,
+until someone replaces it.
+This also applies to an organization that has never paid but already has billing details,
+for example, a billing email or a saved card.
+
+Before transferring, in the **Transfer ownership** dialog click **Manage billing**
+(or open the Stripe billing page as described in [Manage billing information](#manage-billing-information)) and:
+
+- replace or remove the card if it should no longer be charged;
+- update the billing email and company details if they are yours;
+  otherwise invoices keep going to the previous address;
+- download the invoices you need.
+
+After the transfer, the new owner can open the Stripe billing page and change these details at any time.
 
 ## Change plan
 

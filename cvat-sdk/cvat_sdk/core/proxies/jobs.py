@@ -24,6 +24,7 @@ from cvat_sdk.core.proxies.model_proxy import (
     ModelUpdateMixin,
     build_model_bases,
 )
+from cvat_sdk.core.proxies.types import Location
 from cvat_sdk.core.uploading import AnnotationUploader
 
 if TYPE_CHECKING:
@@ -52,12 +53,29 @@ class Job(
         import_mode: str | None = None,
         status_check_period: int | None = None,
         pbar: ProgressReporter | None = None,
+        location: Location | None = None,
+        cloud_storage_id: int | None = None,
     ):
         """
-        Upload annotations for a job in the specified format (e.g. 'YOLO 1.1').
-        """
+        Import annotations for a job in the specified format (e.g. 'YOLO 1.1').
+        By default, the file is uploaded from the local machine,
+        regardless of the job's source storage.
+        To import a file from a specific cloud storage, use the `location` and `cloud_storage_id`
+        arguments.
 
-        filename = Path(filename)
+        Args:
+            filename: For local imports, the path to the annotation file.
+                For cloud storage imports, the file key in the cloud storage.
+            pbar: Can be used to show a progress when uploading file locally.
+            location: Location from which the file will be imported.
+                Can be `Location.LOCAL` or `Location.CLOUD_STORAGE`.
+            cloud_storage_id: ID of cloud storage from which the file should be imported.
+
+        Raises:
+            ValueError: If location is `Location.CLOUD_STORAGE` but no `cloud_storage_id`
+                is passed, if `cloud_storage_id` is passed with another location,
+                or if location is unknown
+        """
 
         AnnotationUploader(self._client).upload_file_and_wait(
             self.api.create_annotations_endpoint,
@@ -68,9 +86,16 @@ class Job(
             url_params={"id": self.id},
             pbar=pbar,
             status_check_period=status_check_period,
+            location=location,
+            cloud_storage_id=cloud_storage_id,
         )
 
-        self._client.logger.info(f"Annotation file '{filename}' for job #{self.id} uploaded")
+        how = (
+            f"imported from cloud storage #{cloud_storage_id}"
+            if location == Location.CLOUD_STORAGE
+            else "uploaded"
+        )
+        self._client.logger.info(f"Annotation file '{filename}' for job #{self.id} {how}")
 
     def get_frame(
         self,

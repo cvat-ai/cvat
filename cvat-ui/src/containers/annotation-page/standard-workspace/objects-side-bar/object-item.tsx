@@ -37,12 +37,10 @@ import { filterApplicableLabels } from 'utils/filter-applicable-labels';
 import { toClipboard } from 'utils/to-clipboard';
 import changeObjectOrientation, { type OrientationAngle } from 'utils/change-object-orientation';
 import { focusObject } from 'utils/annotation';
-import { getObjectStateByClientID } from 'utils/objects-sidebar';
 
 interface OwnProps {
-    clientID: number;
-    objectStates: ObjectState[];
-    visibleObjectIDs?: number[];
+    objectState: ObjectState;
+    visibleObjectIDs: number[];
     visibleSkeletonElements?: Record<number, number[]>;
     zLayerDragProps?: React.HTMLAttributes<HTMLElement>;
     zLayerDragging?: boolean;
@@ -51,7 +49,6 @@ interface OwnProps {
 }
 
 interface StateToProps {
-    objectState: ObjectState;
     editingStateID: number | null;
     labels: Label[];
     attributes: Attribute[];
@@ -108,11 +105,11 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         shortcuts: { normalizedKeyMap },
     } = state;
 
-    const { objectStates: states, clientID } = own;
-    const objectState = getObjectStateByClientID(states, clientID)!;
+    const { objectState, visibleObjectIDs } = own;
+    const clientID = objectState.clientID as number;
+    const multiSelectionSupported = !!visibleObjectIDs.length && isMultiSelectionSupported(workspace);
 
     return {
-        objectState,
         editingStateID: editingState?.clientID ?? null,
         attributes: jobAttributes[objectState.label.id as number],
         labels,
@@ -122,8 +119,8 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         jobInstance,
         frameNumber,
         activated: activatedStateID === clientID,
-        multiSelected: isMultiSelectionSupported(workspace) && selectedStatesID.includes(clientID),
-        multiSelectionSupported: isMultiSelectionSupported(workspace),
+        multiSelected: multiSelectionSupported && selectedStatesID.includes(clientID),
+        multiSelectionSupported,
         selectedStatesID,
         minZLayer,
         maxZLayer,
@@ -387,12 +384,9 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
 
     private selectRange = (): void => {
         const {
-            objectState, objectStates, selectedStatesID, visibleObjectIDs: orderedObjectIDs, selectObjects,
+            objectState, selectedStatesID, visibleObjectIDs, selectObjects,
         } = this.props;
         if (objectState.objectType === ObjectType.TAG) return;
-        const visibleObjectIDs = orderedObjectIDs || objectStates.map(
-            (state: ObjectState): number => state.clientID as number,
-        );
         const clientID = objectState.clientID as number;
         const anchorID = [...selectedStatesID].reverse().find(
             (id: number): boolean => visibleObjectIDs.includes(id),
@@ -521,11 +515,19 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
             partsExpanded,
             onPartsExpandedChange,
         } = this.props;
-        const elements = visibleSkeletonElements[objectState.clientID as number] ??
-            objectState.elements.map((el: ObjectState) => el.clientID as number);
+        const visibleElementsIds = visibleSkeletonElements[objectState.clientID as number];
+        const { elements: allElements } = objectState;
+        let elements = allElements;
+        if (visibleElementsIds && elements.length) {
+            const elementsByID = new Map(elements.map((element) => [element.clientID, element]));
+            elements = visibleElementsIds
+                .map((clientID) => elementsByID.get(clientID))
+                .filter((element): element is ObjectState => !!element);
+        }
 
         return (
             <ObjectStateItemComponent
+                objectState={objectState}
                 jobInstance={jobInstance}
                 zLayerDragProps={zLayerDragProps}
                 zLayerDragging={zLayerDragging}

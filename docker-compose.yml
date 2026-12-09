@@ -37,6 +37,12 @@ x-clickhouse-env: &clickhouse-env
   CLICKHOUSE_USER: user
   CLICKHOUSE_PASSWORD: user
 
+x-updates-env: &updates-env
+  CVAT_NEWS_SOURCE_URL:
+  CVAT_NEWS_ENABLED:
+  CVAT_NEWS_CACHE_TTL:
+  CVAT_NEWS_EDITION:
+
 services:
   cvat_db:
     container_name: cvat_db
@@ -85,7 +91,7 @@ services:
 
   cvat_server:
     container_name: cvat_server
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on:
       <<: *backend-deps
@@ -93,7 +99,7 @@ services:
         condition:
           service_started
     environment:
-      <<: [*backend-env, *clickhouse-env]
+      <<: [*backend-env, *clickhouse-env, *updates-env]
       DJANGO_MODWSGI_EXTRA_ARGS: ''
       ALLOWED_HOSTS: '*'
       ADAPTIVE_AUTO_ANNOTATION: 'false'
@@ -121,7 +127,7 @@ services:
 
   cvat_worker_utils:
     container_name: cvat_worker_utils
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -138,7 +144,7 @@ services:
 
   cvat_worker_import:
     container_name: cvat_worker_import
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -154,7 +160,7 @@ services:
 
   cvat_worker_export:
     container_name: cvat_worker_export
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -170,7 +176,7 @@ services:
 
   cvat_worker_annotation:
     container_name: cvat_worker_annotation
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -186,7 +192,7 @@ services:
 
   cvat_worker_webhooks:
     container_name: cvat_worker_webhooks
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -202,7 +208,7 @@ services:
 
   cvat_worker_quality_reports:
     container_name: cvat_worker_quality_reports
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -218,7 +224,7 @@ services:
 
   cvat_worker_chunks:
     container_name: cvat_worker_chunks
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -234,7 +240,7 @@ services:
 
   cvat_worker_consensus:
     container_name: cvat_worker_consensus
-    image: cvat/server:${CVAT_VERSION:-v2.84.0}
+    image: cvat/server:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on: *backend-deps
     environment:
@@ -250,7 +256,7 @@ services:
 
   cvat_ui:
     container_name: cvat_ui
-    image: cvat/ui:${CVAT_VERSION:-v2.84.0}
+    image: cvat/ui:${CVAT_VERSION:-v2.85.0}
     restart: always
     depends_on:
       - cvat_server

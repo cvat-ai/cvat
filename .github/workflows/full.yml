@@ -161,6 +161,9 @@ jobs:
             -e './cvat-sdk[masks,pytorch]' -e ./cvat-cli \
             --extra-index-url https://download.pytorch.org/whl/cpu
 
+      - name: Download OpenH264
+        run: python3 -m cvat_cli openh264 install
+
       - name: Running REST API and SDK tests
         id: run_tests
         run: |

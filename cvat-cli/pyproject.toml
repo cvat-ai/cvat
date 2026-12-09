@@ -16,7 +16,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "cvat-sdk==2.84.0",
+    "cvat-sdk==2.85.0",
 
     "attrs>=24.2.0",
     "json-with-comments==1.2.10",
@@ -35,6 +35,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.dynamic]
 version = {attr = "cvat_cli.version.VERSION"}
+
+[tool.setuptools.package-data]
+"cvat_cli._internal" = ["OPENH264_BINARY_LICENSE.txt"]
 
 [tool.isort]
 profile = "black"
