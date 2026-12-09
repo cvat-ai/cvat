@@ -4,6 +4,7 @@
 
 import './styles.scss';
 import React, {
+    useCallback,
     useEffect,
     useRef,
     useState,
@@ -55,25 +56,37 @@ function ContextImage(props: Props): JSX.Element {
     // context image base
     const frameIndex = frame + defaultFrameOffset;
 
-    const [contextImageData, setContextImageData] = useState<Record<string, ImageBitmap>>({});
-    const [fetching, setFetching] = useState<boolean>(false);
+    const [imageNames, setImageNames] = useState<{ frame: number; jobID: number; names: string[] } | null>(null);
+    const [decodedImage, setDecodedImage] = useState<{
+        frame: number; name: string; jobID: number; image: ImageBitmap;
+    } | null>(null);
+    const [fetchingNames, setFetchingNames] = useState<boolean>(false);
+    const [fetchingImage, setFetchingImage] = useState<boolean>(false);
     const [contextImageOffset, setContextImageOffset] = useState<number>(
         Math.min(defaultContextImageOffset, relatedFiles),
     );
 
     const [hasError, setHasError] = useState<boolean>(false);
     const [showSelector, setShowSelector] = useState<boolean>(false);
+    const namesLoaded = imageNames?.frame === frameIndex && imageNames.jobID === job.id;
+    const names = namesLoaded ? imageNames.names : [];
+    const contextImageName = names[contextImageOffset];
+    const contextImage = decodedImage?.frame === frameIndex && decodedImage.name === contextImageName &&
+        decodedImage.jobID === job.id ? decodedImage.image : undefined;
+    const getImage = useCallback((name: string): Promise<ImageBitmap> => (
+        job.frames.contextImageByName(frameIndex, name)
+    ), [job, frameIndex]);
 
     useEffect(() => {
-        let unmounted = false;
-        const promise = job.frames.contextImage(frameIndex);
-        setFetching(true);
-        promise.then((imageBitmaps: Record<string, ImageBitmap>) => {
-            if (!unmounted) {
-                setContextImageData(imageBitmaps);
+        let outdated = false;
+        setFetchingNames(true);
+        setHasError(false);
+        job.frames.contextImageNames(frameIndex).then((result: string[]) => {
+            if (!outdated) {
+                setImageNames({ frame: frameIndex, jobID: job.id, names: result });
             }
         }).catch((error: any) => {
-            if (!unmounted) {
+            if (!outdated) {
                 setHasError(true);
                 notification.error({
                     message: `Could not fetch context images. Frame: ${frameIndex}`,
@@ -81,33 +94,62 @@ function ContextImage(props: Props): JSX.Element {
                 });
             }
         }).finally(() => {
-            if (!unmounted) {
-                setFetching(false);
+            if (!outdated) {
+                setFetchingNames(false);
             }
         });
 
         return () => {
-            setContextImageData({});
-            unmounted = true;
+            outdated = true;
         };
-    }, [frameIndex]);
+    }, [frameIndex, job.frames.contextImageNames, job.id]);
+
+    useEffect(() => {
+        if (!contextImageName) {
+            setFetchingImage(false);
+            return undefined;
+        }
+
+        let outdated = false;
+        setFetchingImage(true);
+        setHasError(false);
+        getImage(contextImageName).then((image) => {
+            if (!outdated) {
+                setDecodedImage({
+                    frame: frameIndex,
+                    name: contextImageName,
+                    jobID: job.id,
+                    image,
+                });
+            }
+        }).catch((error: unknown) => {
+            if (!outdated) {
+                setHasError(true);
+                notification.error({
+                    message: `Could not decode context image. Frame: ${frameIndex}`,
+                    description: String(error),
+                });
+            }
+        }).finally(() => {
+            if (!outdated) {
+                setFetchingImage(false);
+            }
+        });
+        return () => {
+            outdated = true;
+        };
+    }, [contextImageName, frameIndex, getImage, job.id]);
 
     useEffect(() => {
         if (canvasRef.current) {
-            const sortedKeys = Object.keys(contextImageData).sort();
-            const key = sortedKeys[contextImageOffset];
-            const image = contextImageData[key];
             const context = canvasRef.current.getContext('2d');
-            if (context && image) {
-                canvasRef.current.width = image.width;
-                canvasRef.current.height = image.height;
-                context.drawImage(image, 0, 0);
+            if (context && contextImage) {
+                canvasRef.current.width = contextImage.width;
+                canvasRef.current.height = contextImage.height;
+                context.drawImage(contextImage, 0, 0);
             }
         }
-    }, [contextImageData, contextImageOffset, canvasRef]);
-
-    const contextImageName = Object.keys(contextImageData).sort()[contextImageOffset];
-    const contextImage = contextImageData[contextImageName];
+    }, [contextImage]);
 
     // feature hooks
     const {
@@ -145,10 +187,10 @@ function ContextImage(props: Props): JSX.Element {
                 </div>
             </div>
             { (hasError ||
-                (!fetching && contextImageOffset >= Object.keys(contextImageData).length)) && <Text> No data </Text>}
-            { fetching && <Spin size='small' /> }
+                (namesLoaded && !fetchingNames && contextImageOffset >= names.length)) && <Text> No data </Text>}
+            { (fetchingNames || fetchingImage || (!namesLoaded && !hasError)) && <Spin size='small' /> }
             {
-                contextImageOffset < Object.keys(contextImageData).length &&
+                contextImage &&
                 /* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */
                 <div
                     ref={setViewportElement}
@@ -182,7 +224,8 @@ function ContextImage(props: Props): JSX.Element {
             }
             { showSelector && (
                 <ContextImageSelector
-                    images={contextImageData}
+                    names={names}
+                    getImage={getImage}
                     offset={contextImageOffset}
                     onChangeOffset={(newContextImageOffset: number) => {
                         setContextImageOffset(newContextImageOffset);

@@ -5,7 +5,9 @@
 import React from 'react';
 import { PluginEntryPoint, ComponentBuilder } from 'components/plugins-entrypoint';
 import { Job } from 'cvat-core-wrapper';
+import type { KeyValueStorage } from 'cvat-core/src/key-value-storage';
 import { logError, EventScope } from 'cvat-logger';
+import { setProcessedPCDStorageFactory } from 'utils/processed-pcd-store';
 import indexedStorage, { DatabaseStore, LoggingCallbacks } from './indexed-storage';
 import {
     CachePlugin, PreviewEnterFactory, PreviewFor, PreviewLeaveFactory, Quality,
@@ -292,6 +294,22 @@ const builder: ComponentBuilder = ({ core, actionCreators, store }) => {
 
     plugin.data.core = core;
     core.plugins.register(plugin);
+    let pluginRegistered = true;
+
+    function createJobScopedStorage<T>(storeName: DatabaseStore, jobID: number): KeyValueStorage<T> {
+        return {
+            async get(id: string): Promise<T | null> {
+                return pluginRegistered && plugin.data.enabled ?
+                    indexedStorage.getItem<T>(storeName, `${jobID}_${id}`) : null;
+            },
+            set: async (id: string, value: T) => {
+                if (pluginRegistered && plugin.data.enabled) {
+                    await indexedStorage.setItem(storeName, `${jobID}_${id}`, value);
+                }
+            },
+        };
+    }
+    setProcessedPCDStorageFactory((jobID) => createJobScopedStorage(DatabaseStore.PROCESSED_PCDS, jobID));
 
     const loggingCallbacks: LoggingCallbacks = {
         onQuotaExceeded: (error: Error) => {
@@ -318,7 +336,14 @@ const builder: ComponentBuilder = ({ core, actionCreators, store }) => {
         }),
     );
 
-    return { name: plugin.name, destructor: removeSettings };
+    return {
+        name: plugin.name,
+        destructor: () => {
+            pluginRegistered = false;
+            setProcessedPCDStorageFactory(null);
+            removeSettings();
+        },
+    };
 };
 
 function register(): void {
