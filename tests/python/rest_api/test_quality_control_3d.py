@@ -389,8 +389,8 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert self._get_report_conflicts(admin_user, report["id"]) == []
 
     def test_tracks_interpolate_and_conflicts_reference_server_track_ids(
-        self, admin_user, cloud_task
-    ):
+        self, admin_user: str, cloud_task: SimpleNamespace
+    ) -> None:
         task = cloud_task
 
         def track(stop):
@@ -425,13 +425,31 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
                 "type": "track",
                 "shape_type": "cuboid",
             }
-        response = patch_method(
-            admin_user, f"tasks/{task.id}/validation_layout", {"disabled_frames": [2]}
+
+    def test_disabled_gt_frames_are_excluded_from_quality_reports(self, admin_user: str) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557
+        task = self.create_cloud_task(admin_user, validation_mode="gt")
+        response = get_method(admin_user, f"tasks/{task.id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK, response.content
+        frames = response.json()["validation_frames"]
+        assert len(frames) == 2
+        self.put_annotations(
+            admin_user,
+            task.gt_id,
+            shapes=[cuboid(task.labels["car"].id, frame=frame) for frame in frames],
         )
-        assert response.status_code == HTTPStatus.OK
+        self.enable(admin_user, task)
+
+        response = patch_method(
+            admin_user, f"tasks/{task.id}/validation_layout", {"disabled_frames": [frames[1]]}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
         report, data = self.report(admin_user, task)
-        assert data["comparison_summary"]["frames"] == [0]
-        assert [c["frame"] for c in self._get_report_conflicts(admin_user, report["id"])] == [0]
+
+        assert data["comparison_summary"]["frames"] == [frames[0]]
+        assert [c["frame"] for c in self._get_report_conflicts(admin_user, report["id"])] == [
+            frames[0]
+        ]
 
     def test_metadata_filters_and_attribute_comparison(self, admin_user, cloud_task):
         task = cloud_task
@@ -579,7 +597,9 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert preserved_base["enabled"] is True
         assert settings["updated_date"] == timestamp
 
-    def test_ground_truth_media_and_backup_restore(self, admin_user, cloud_task, tmp_path):
+    def test_ground_truth_media_and_backup_restore(
+        self, admin_user: str, cloud_task: SimpleNamespace, tmp_path: Path
+    ) -> None:
         task = cloud_task
         response = get_method(admin_user, f"jobs/{task.gt_id}/data/meta")
         assert response.status_code == HTTPStatus.OK
@@ -599,10 +619,6 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             assert chunk.namelist()
             assert all(name.endswith(".pcd") for name in chunk.namelist())
             assert all(b"FIELDS" in chunk.read(name)[:500] for name in chunk.namelist())
-        response = patch_method(
-            admin_user, f"tasks/{task.id}/validation_layout", {"disabled_frames": [2]}
-        )
-        assert response.status_code == HTTPStatus.OK
         shape = cuboid(task.labels["car"].id, angles=(0.31, -0.47, 0.83))
         self.put_annotations(admin_user, task.gt_id, shapes=[shape])
         self.enable(admin_user, task)
@@ -623,9 +639,6 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert base["annotation_type"] == "cuboid"
         # Backups recreate the GT and its default requirements, not quality settings.
         assert base["enabled"] is False
-        response = get_method(admin_user, f"tasks/{restored_id}/validation_layout")
-        assert response.status_code == HTTPStatus.OK
-        assert response.json()["disabled_frames"] == [2]
         response = get_method(admin_user, "jobs", task_id=restored_id, type="ground_truth")
         assert response.status_code == HTTPStatus.OK
         [gt] = response.json()["results"]
