@@ -920,13 +920,11 @@ async function getContextImageSources(
         return sources;
     })();
     cache.encodedContextImagesPending.set(frame, pending);
-    try {
-        return await pending;
-    } finally {
+    return pending.finally(() => {
         if (cache.encodedContextImagesPending.get(frame) === pending) {
             cache.encodedContextImagesPending.delete(frame);
         }
-    }
+    });
 }
 
 export async function getContextImageNames(
@@ -979,13 +977,11 @@ export async function getContextImageByName(
         return bitmap;
     })();
     cache.decodedContextImagesPending.set(key, pending);
-    try {
-        return await pending;
-    } finally {
+    return pending.finally(() => {
         if (cache.decodedContextImagesPending.get(key) === pending) {
             cache.decodedContextImagesPending.delete(key);
         }
-    }
+    });
 }
 
 export function decodePreview(preview: Blob): Promise<string> {
