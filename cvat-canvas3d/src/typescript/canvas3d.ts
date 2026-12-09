@@ -50,6 +50,7 @@ interface Canvas3d {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
+    focusOrthographicViews(position: number[]): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
@@ -161,6 +162,10 @@ class Canvas3dImpl implements Canvas3d {
 
     public focusPosition(position: number[]): void {
         this.view.focusPosition(position);
+    }
+
+    public focusOrthographicViews(position: number[]): void {
+        this.view.focusOrthographicViews(position);
     }
 
     public getView(): PerspectiveView | null {

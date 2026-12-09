@@ -35,6 +35,7 @@ export interface Canvas3dView {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
+    focusOrthographicViews(position: number[]): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
@@ -187,10 +188,12 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 Object.values(ViewType).map((view) => [view, this.views[view].scene]),
             ) as Record<ViewType, THREE.Scene>);
         }
-        const editedRegion = this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
-        const regionToFit = editedRegion ?? (activeRegion?.id !== previousID ? activeRegion : undefined);
-        if (regionToFit) this.focusOrthographicViews(regionToFit.position);
-        else if (activeRegion?.resizable) BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
+        this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
+        if (activeRegion && activeRegion.id !== previousID) {
+            this.focusOrthographicViews(activeRegion.position);
+        } else if (activeRegion?.resizable) {
+            BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
+        }
     }
 
     private raycasterFromClientPoint(clientX: number, clientY: number, view: ViewType): {
@@ -329,7 +332,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.focusOrthographicViews(position);
     }
 
-    private focusOrthographicViews(position: number[]): void {
+    public focusOrthographicViews(position: number[]): void {
         BOTTOM_VIEWS.forEach((view) => {
             const { camera } = this.views[view];
             if (!camera) return;

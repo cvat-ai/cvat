@@ -219,6 +219,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             }
             try {
                 if (!cancel && drag.moved && drag.position.some((value, index) => value !== drag.origin[index])) {
+                    // Refitting after the request could override camera changes made while it was pending.
+                    if (isIssueCuboid(drag.position)) canvas.focusOrthographicViews(drag.position);
                     if (drag.id !== DRAFT_ISSUE_ID) {
                         await dispatch(moveIssueAsync(drag.id, drag.position));
                     } else {

@@ -129,6 +129,13 @@ function checkIssueCuboidFit(issueId) {
     });
 }
 
+function orthographicCameraPose(view) {
+    return cy.get(`.cvat-canvas3d-${view}view canvas`).then(([canvas]) => afterRender(canvas, (camera) => ({
+        position: camera.position.toArray(),
+        zoom: camera.zoom,
+    })));
+}
+
 function viewSnapshot(canvas, serverId, view = 'perspective', position) {
     return afterRender(canvas, (camera) => {
         const object = canvas.getDrawnObjects().find((item) => item.state.serverID === serverId);
@@ -439,6 +446,9 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         let issueId;
         let annotations;
         let position;
+        let releaseResponse;
+        let fittedZoom;
+        let manualCamera;
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
         cy.request(`/api/jobs/${jobId}/annotations`).then(({ body }) => { annotations = body; });
         cy.get('.cvat-issue-point-control').should('be.visible');
@@ -480,16 +490,28 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         });
         cy.then(() => cy.get(`#cvat-hidden-issue-label-${issueId}-perspective`).click());
         cy.get('.cvat-issue-dialog').should('contain.text', 'Review this missing object region');
-        cy.then(() => cy.intercept('PATCH', `/api/issues/${issueId}`).as('editCuboidIssue'));
+        cy.then(() => cy.intercept({ method: 'PATCH', url: `/api/issues/${issueId}`, times: 1 }, (
+            (request) => request.continue(() => new Cypress.Promise((resolve) => { releaseResponse = resolve; }))
+        )).as('moveCuboidIssue'));
         cy.then(() => dragMarker(issueId, 'top', 18, 12, false, true));
-        cy.wait('@editCuboidIssue').then(({ response }) => {
+        cy.wrap(null).should(() => expect(releaseResponse).to.be.a('function'));
+        cy.then(() => checkIssueCuboidFit(issueId));
+        orthographicCameraPose('top').then(({ zoom }) => { fittedZoom = zoom; });
+        cy.get('.cvat-canvas3d-topview canvas').trigger('wheel', 12, 40, { deltaY: 100 });
+        orthographicCameraPose('top').then((pose) => {
+            expect(pose.zoom).to.be.lessThan(fittedZoom);
+            manualCamera = pose;
+        });
+        cy.then(() => releaseResponse());
+        cy.wait('@moveCuboidIssue').then(({ response }) => {
             expect(response.statusCode).to.equal(200);
             expect(response.body.position.slice(3)).to.deep.equal(position.slice(3));
             expect(response.body.position.slice(0, 3)).not.to.deep.equal(position.slice(0, 3));
             position = response.body.position;
         });
         cy.get('.cvat-canvas3d-issues-dragging').should('not.exist');
-        cy.then(() => checkIssueCuboidFit(issueId));
+        orthographicCameraPose('top').then((pose) => expect(pose).to.deep.equal(manualCamera));
+        cy.then(() => cy.intercept('PATCH', `/api/issues/${issueId}`).as('editCuboidIssue'));
         ['top', 'side', 'front'].forEach((view) => {
             resizeIssueRegion(view, 12, 10);
             cy.wait('@editCuboidIssue').then(({ response }) => {
@@ -511,6 +533,11 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         resizeIssueRegion('top', 12, 12);
         cy.wait('@rejectedResize');
         cy.contains('Could not move the issue').should('be.visible');
+        cy.get('.cvat-canvas3d-topview canvas').should(([canvas]) => {
+            const cuboid = canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueId}`);
+            expect(cuboid.position.toArray()).to.deep.equal(position.slice(0, 3));
+            expect(cuboid.scale.toArray()).to.deep.equal(position.slice(6, 9));
+        });
         cy.reload();
         cy.contains('[role="tab"]', 'Issues').click();
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
@@ -551,6 +578,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             format: '3d-perspective-v1', position: [4, 3, 2], target: [0.5, 0.5, 0.5], up: [0, 0, 1], zoom: 1,
         };
         let issueId;
+        let cameraBeforeReplay;
         cy.getCookie('csrftoken').then((cookie) => cy.request({
             method: 'POST',
             url: '/api/issues',
@@ -610,11 +638,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.checkFrameNum(1);
         replay('undo', 1);
         cy.checkFrameNum(0);
+        orthographicCameraPose('top').then((pose) => { cameraBeforeReplay = pose; });
         replay('undo', 0);
-        cy.then(() => checkIssueCuboidFit(issueId));
+        orthographicCameraPose('top').then((pose) => expect(pose).to.deep.equal(cameraBeforeReplay));
         replay('redo', 1);
         replay('redo', 2);
-        cy.then(() => checkIssueCuboidFit(issueId));
+        orthographicCameraPose('top').then((pose) => expect(pose).to.deep.equal(cameraBeforeReplay));
 
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
         cy.get('.cvat-issue-dialog-remove-button').click();
