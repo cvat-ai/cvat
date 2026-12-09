@@ -64,7 +64,7 @@ function ObjectItemElementComponent(props: OwnProps): JSX.Element {
             {!!element.label.attributes.length && (
                 <ItemDetailsContainer
                     readonly={element.lock}
-                    state={element}
+                    objectState={element}
                 />
             )}
         </div>

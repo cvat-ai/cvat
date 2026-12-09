@@ -238,7 +238,7 @@ function ObjectItemComponent(props: Props): JSX.Element {
                 <ObjectButtonsContainer objectState={objectState} />
                 <ItemDetailsContainer
                     readonly={locked}
-                    state={objectState}
+                    objectState={objectState}
                 />
                 {!!elements.length && (
                     <Collapse
