@@ -19,7 +19,7 @@ import {
 } from 'reducers';
 import { EventScope } from 'cvat-logger';
 import {
-    Canvas, HighlightSeverity, RenderData, CanvasHistorySource,
+    Canvas, HighlightSeverity, RenderData, CanvasHistorySource, CanvasEditOperation,
 } from 'cvat-canvas-wrapper';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
@@ -38,6 +38,7 @@ import {
     updateActiveControl as updateActiveControlAction,
     updateAnnotationsAsync,
     updateAnnotationsBatchAsync,
+    moveAnnotationsAsync,
     createAnnotationsAsync,
     mergeAnnotationsAsync,
     groupAnnotationsAsync,
@@ -149,6 +150,7 @@ interface DispatchToProps {
     updateActiveControl: (activeControl: ActiveControl) => void;
     onUpdateAnnotations(states: ObjectState[]): void;
     onUpdateAnnotationsBatch(states: ObjectState[]): Promise<void>;
+    onMoveAnnotations(states: ObjectState[]): Promise<void>;
     onCreateAnnotations(states: ObjectState[], source?: AnnotationSource): void;
     onMergeAnnotations(states: ObjectState[]): void;
     onSplitAnnotations(state: ObjectState): void;
@@ -342,6 +344,9 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         },
         onUpdateAnnotationsBatch(states: ObjectState[]): Promise<void> {
             return dispatch(updateAnnotationsBatchAsync(states));
+        },
+        onMoveAnnotations(states: ObjectState[]): Promise<void> {
+            return dispatch(moveAnnotationsAsync(states));
         },
         onCreateAnnotations(
             states: ObjectState[],
@@ -918,7 +923,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         e: CustomEvent<{ duration: number; states: { state: ObjectState; points: number[] }[] }>,
     ): Promise<void> => {
         const {
-            selectedStatesID, onUpdateAnnotationsBatch, onSelectObjects,
+            selectedStatesID, onMoveAnnotations, onSelectObjects,
         } = this.props;
         const { detail: { states } } = e;
 
@@ -928,7 +933,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             objectState.points = moved.points;
             return objectState;
         });
-        await onUpdateAnnotationsBatch(updatedStates);
+        await onMoveAnnotations(updatedStates);
         onSelectObjects(selectedStatesID);
     };
 
@@ -1036,11 +1041,18 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         onUpdateEditedObject(event.detail.state);
     };
 
-    private onCanvasEditDone = (event: any): void => {
+    private onCanvasEditDone = (
+        event: CustomEvent<{
+            state: ObjectState; points: number[]; rotation: ObjectState['rotation']; operation: CanvasEditOperation;
+        }>,
+    ): void => {
         const {
-            activeControl, onUpdateAnnotations, onUpdateAnnotationsBatch, updateActiveControl, onUpdateEditedObject,
+            activeControl, onUpdateAnnotations, onUpdateAnnotationsBatch, onMoveAnnotations,
+            updateActiveControl, onUpdateEditedObject,
         } = this.props;
-        const { state, points, rotation } = event.detail;
+        const {
+            state, points, rotation, operation,
+        } = event.detail;
         state.points = points;
         const rotationChanged = state.rotation !== rotation;
         if (rotationChanged) {
@@ -1051,7 +1063,9 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             // do not need to reset and deactivate if it was just resizing/dragging and other simple actions
             updateActiveControl(ActiveControl.CURSOR);
         }
-        if (rotationChanged) {
+        if (operation === CanvasEditOperation.MOVE && state.shapeType === ShapeType.MASK) {
+            onMoveAnnotations([state]);
+        } else if (rotationChanged) {
             onUpdateAnnotationsBatch([state]);
         } else {
             onUpdateAnnotations([state]);

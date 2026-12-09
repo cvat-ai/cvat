@@ -356,6 +356,7 @@ export interface BulkActionsState {
 
 export enum SupportedPlugins {
     ANALYTICS = 'ANALYTICS',
+    WHATS_NEW = 'WHATS_NEW',
 }
 
 export type PluginsList = {
@@ -493,6 +494,11 @@ export interface PluginsState {
                 topBar: {
                     extras: PluginComponent[];
                 };
+            };
+        };
+        organizationPage: {
+            transferOwnershipModal: {
+                extras: PluginComponent[];
             };
         };
         modelsPage: {
@@ -775,6 +781,7 @@ export interface NotificationsState {
             updatingMembership: null | ErrorState;
             removingMembership: null | ErrorState;
             deletingInvitation: null | ErrorState;
+            transferringOwnership: null | ErrorState;
         };
         webhooks: {
             fetching: null | ErrorState;

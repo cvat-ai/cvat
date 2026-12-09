@@ -19,12 +19,14 @@ import {
 } from 'cvat-core-wrapper';
 import SelectionContextMenu from './selection-context-menu';
 
+const NO_SELECTABLE_OBJECTS: number[] = [];
+
 interface Props {
     workspace: Workspace;
     contextMenuParentID: number | null;
     contextMenuClientID: number | null;
     selection: boolean;
-    objectStates: any[];
+    objectState: ObjectState | undefined;
     frameConflicts: QualityConflict[];
     visible: boolean;
     left: number;
@@ -110,7 +112,7 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
         contextMenuClientID,
         selection,
         contextMenuParentID,
-        objectStates,
+        objectState: state,
         frameConflicts,
         visible,
         left,
@@ -140,12 +142,6 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
 
     if (contextMenuClientID === null) {
         return null;
-    }
-
-    let state = objectStates
-        .find((_state: ObjectState) => _state.clientID === (contextMenuParentID || contextMenuClientID));
-    if (contextMenuParentID !== null) {
-        state = state.elements.find((_state: ObjectState) => _state.clientID === contextMenuClientID);
     }
 
     const copyObject = state?.isGroundTruth ? state : null;
@@ -221,12 +217,14 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
         );
     }
 
+    if (!state) return null;
+
     if (Number.isInteger(contextMenuParentID)) {
         return ReactDOM.createPortal(
             <div className='cvat-canvas-context-menu' style={{ top, left }}>
                 <ObjectItemElementComponent
                     key={contextMenuClientID}
-                    clientID={contextMenuClientID}
+                    element={state}
                     parentID={contextMenuParentID as number}
                 />
             </div>,
@@ -238,8 +236,8 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
         <div className='cvat-canvas-context-menu' style={{ top, left }}>
             <ObjectItemContainer
                 key={contextMenuClientID}
-                clientID={contextMenuClientID}
-                objectStates={objectStates}
+                objectState={state}
+                visibleObjectIDs={NO_SELECTABLE_OBJECTS}
             />
         </div>,
         window.document.body,
