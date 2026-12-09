@@ -184,11 +184,12 @@ class TestCuboidIoU(unittest.TestCase):
             angles=(-0.3191228697444053, -1.0322176106283432, -0.17443770112761506),
             size=(0.011002472775818253, 17.775735200913793, 12.539884921185807),
         )
+        expected = intersection_oracle(a, b)
 
         for scale in (1e-6, 1, 1e6):
             with self.subTest(scale=scale):
                 units = np.r_[[scale] * 3, [1] * 3, [scale] * 3]
-                self.assert_iou(a * units, b * units, 1, places=5)
+                self.assert_iou(a * units, b * units, expected, places=10)
 
     def test_small_offset_along_thin_cuboid_axis(self) -> None:
         angles = (0.31, -0.47, 0.83)
