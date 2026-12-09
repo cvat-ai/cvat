@@ -18,7 +18,7 @@ env:
 
 jobs:
   search_cache:
-    uses: ./.github/workflows/search-cache.yml
+    uses: $/.github/workflows/search-cache.yml
 
   build:
     needs: search_cache
