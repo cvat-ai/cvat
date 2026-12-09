@@ -68,7 +68,7 @@ class TestMembershipsListFilters(CollectionSimpleFilterTestBase):
 
     @pytest.mark.parametrize(
         "field",
-        ("role", "user"),
+        ("role", "user", "is_active"),
     )
     def test_can_use_simple_filter_for_object_list(self, field):
         return super()._test_can_use_simple_filter_for_object_list(field)

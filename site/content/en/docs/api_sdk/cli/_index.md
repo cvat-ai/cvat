@@ -574,6 +574,18 @@ and specify them in the command line.
 For detailed SAM2 setup instructions, see the
 {{< ilink "/docs/annotation/auto-annotation/segment-anything-2-tracker" "SAM2 Tracker documentation" >}}.
 
+#### Custom model card preview
+
+Pass `--preview-file path/to/image` to `cvat-cli function create-native` to upload
+a custom thumbnail for the model card. Use a JPEG up to 512 KiB, 600 pixels
+wide, and 400 pixels high.
+
+#### Model description
+
+Pass `--description-file path/to/description.md` to `cvat-cli function create-native`
+to show a description in the model details. Save the Markdown file in UTF-8.
+Its contents can be up to 2,048 characters long and can include links.
+
 ### Delete
 
 - Delete functions with IDs 100 and 101:
