@@ -26,7 +26,7 @@ interface Props {
     contextMenuParentID: number | null;
     contextMenuClientID: number | null;
     selection: boolean;
-    objectStates: any[];
+    objectState: ObjectState | undefined;
     frameConflicts: QualityConflict[];
     visible: boolean;
     left: number;
@@ -112,7 +112,7 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
         contextMenuClientID,
         selection,
         contextMenuParentID,
-        objectStates,
+        objectState: state,
         frameConflicts,
         visible,
         left,
@@ -142,12 +142,6 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
 
     if (contextMenuClientID === null) {
         return null;
-    }
-
-    let state = objectStates
-        .find((_state: ObjectState) => _state.clientID === (contextMenuParentID || contextMenuClientID));
-    if (contextMenuParentID !== null) {
-        state = state?.elements.find((_state: ObjectState) => _state.clientID === contextMenuClientID);
     }
 
     const copyObject = state?.isGroundTruth ? state : null;
