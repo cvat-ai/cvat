@@ -4715,15 +4715,6 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
     message = serializers.CharField(style={"base_template": "textarea.html"})
     metadata = IssueMetadataSerializer(required=False, allow_null=True)
 
-    def get_fields(self) -> dict[str, serializers.Field]:
-        fields = super().get_fields()
-        if (
-            self.instance
-            and self.instance.job.segment.task.dimension != models.DimensionType.DIM_3D
-        ):
-            fields["metadata"].read_only = True
-        return fields
-
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         instance: models.Issue | None = self.instance
         if instance and "position" not in attrs and "metadata" not in attrs:
@@ -4732,6 +4723,9 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
         job = instance.job if instance else attrs["job"]
         segment = job.segment
         dimension = segment.task.dimension
+        if instance and "metadata" in attrs and dimension != models.DimensionType.DIM_3D:
+            raise serializers.ValidationError({"metadata": "Only 3D issue views can be updated."})
+
         views = (attrs.get("metadata") or {}).get("views", {})
         for view_id, view in views.items():
             if _ISSUE_VIEW_FORMATS[view["format"]][0] != dimension:
@@ -4747,17 +4741,25 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError({"frame": "The frame must belong to the job."})
         return attrs
 
-    @transaction.atomic
     def update(self, instance: models.Issue, validated_data: dict[str, Any]) -> models.Issue:
-        instance.refresh_from_db(from_queryset=models.Issue.objects.select_for_update())
-        if (metadata := validated_data.get("metadata")) is not None:
-            saved = instance.metadata or {}
-            validated_data["metadata"] = {
-                **saved,
-                **metadata,
-                "views": {**saved.get("views", {}), **metadata.get("views", {})},
-            }
-        return super().update(instance, validated_data)
+        if instance.job.segment.task.dimension != models.DimensionType.DIM_3D:
+            return super().update(instance, validated_data)
+
+        with transaction.atomic():
+            try:
+                # Geometry and view updates can run concurrently on the same issue.
+                instance.refresh_from_db(from_queryset=models.Issue.objects.select_for_update())
+            except models.Issue.DoesNotExist as ex:
+                raise exceptions.NotFound("The issue no longer exists.") from ex
+
+            if (metadata := validated_data.get("metadata")) is not None:
+                saved = instance.metadata or {}
+                validated_data["metadata"] = {
+                    **saved,
+                    **metadata,
+                    "views": {**saved.get("views", {}), **metadata.get("views", {})},
+                }
+            return super().update(instance, validated_data)
 
     @staticmethod
     def _validate_3d_position(position: list[float]) -> None:

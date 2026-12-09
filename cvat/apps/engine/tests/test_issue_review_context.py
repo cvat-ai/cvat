@@ -3,12 +3,14 @@
 # SPDX-License-Identifier: MIT
 
 from typing import Any
+from unittest import mock
 
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.test import APITestCase
 
 from cvat.apps.engine import models
+from cvat.apps.engine.serializers import IssueWriteSerializer
 from cvat.apps.iam.models import User
 
 CUBOID = [1, 2, 3, 0, 0, 0.2, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0]
@@ -145,6 +147,26 @@ class IssueReviewContextTest(APITestCase):
             saved["metadata"], {"views": {**metadata["views"], "perspective": updated_view}}
         )
 
+    def test_saving_a_view_returns_not_found_after_concurrent_issue_deletion(self) -> None:
+        issue = self.create_issue()
+        self.assertEqual(issue.status_code, status.HTTP_201_CREATED, issue.data)
+        issue_url = f"/api/issues/{issue.data['id']}"
+        update = IssueWriteSerializer.update
+
+        def delete_before_update(
+            serializer: IssueWriteSerializer, instance: models.Issue, validated_data: dict[str, Any]
+        ) -> models.Issue:
+            self.assertEqual(self.client.delete(issue_url).status_code, status.HTTP_204_NO_CONTENT)
+            return update(serializer, instance, validated_data)
+
+        with mock.patch.object(IssueWriteSerializer, "update", delete_before_update):
+            response = self.client.patch(
+                issue_url, {"metadata": {"views": {"perspective": CAMERA_VIEW}}}, format="json"
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND, response.data)
+        self.assertEqual(self.client.get(issue_url).status_code, status.HTTP_404_NOT_FOUND)
+
     def test_cannot_save_an_image_view_on_a_3d_issue(self) -> None:
         issue = self.create_issue()
         self.assertEqual(issue.status_code, status.HTTP_201_CREATED, issue.data)
@@ -175,7 +197,7 @@ class IssueReviewContextTest(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("alternate", response.data["metadata"]["views"])
 
-    def test_2d_view_is_saved_at_creation(self) -> None:
+    def test_can_set_a_2d_view_only_at_creation(self) -> None:
         metadata = {"views": {"image": IMAGE_VIEW}}
         response = self.create_issue(
             job=self.image_job.id, position=[0, 0, 1, 1], metadata=metadata
@@ -186,9 +208,13 @@ class IssueReviewContextTest(APITestCase):
 
         response = self.client.patch(
             issue_url,
-            {"resolved": True, "metadata": {"views": {"image": {**IMAGE_VIEW, "scale": 3}}}},
+            {"metadata": {"views": {"image": {**IMAGE_VIEW, "scale": 3}}}},
             format="json",
         )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
+        self.assertIn("metadata", response.data)
+
+        response = self.client.patch(issue_url, {"resolved": True}, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertTrue(response.data["resolved"])
         self.assertEqual(self.client.get(issue_url).data["metadata"], metadata)

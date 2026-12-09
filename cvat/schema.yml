@@ -2312,8 +2312,8 @@ paths:
           description: ''
     patch:
       operationId: issues_partial_update
-      description: For a 3D issue, send its saved views in metadata.views to add or
-        replace them by view ID.
+      description: Saved views can be updated only for 3D issues. Send metadata.views
+        to add or replace views by ID.
       summary: Update an issue
       parameters:
       - in: path
