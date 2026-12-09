@@ -5,7 +5,7 @@
 
 import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
 import {
-    getCore, Issue, IssueViewFormat, DimensionType, Job, User,
+    getCore, Issue, IssueView, DimensionType, Job, User,
 } from 'cvat-core-wrapper';
 import { NewIssueSource, ReviewState } from 'reducers';
 import { ensureError } from 'utils/error-handling';
@@ -40,13 +40,9 @@ export enum ReviewActionTypes {
     MOVE_ISSUE_FAILED = 'MOVE_ISSUE_FAILED',
     ISSUE_MOVE_REPLAYED = 'ISSUE_MOVE_REPLAYED',
     MOVE_DRAFT_ISSUE = 'MOVE_DRAFT_ISSUE',
-}
-
-interface ReviewPerspectiveView {
-    position: [number, number, number];
-    target: [number, number, number];
-    up: [number, number, number];
-    zoom: number;
+    SAVE_ISSUE_VIEW = 'SAVE_ISSUE_VIEW',
+    SAVE_ISSUE_VIEW_SUCCESS = 'SAVE_ISSUE_VIEW_SUCCESS',
+    SAVE_ISSUE_VIEW_FAILED = 'SAVE_ISSUE_VIEW_FAILED',
 }
 
 type JobHistory = Awaited<ReturnType<Job['actions']['get']>>;
@@ -55,24 +51,17 @@ export const reviewActions = {
     startIssue: (
         position: number[],
         source = NewIssueSource.ISSUE_TOOL,
-        // Capturing and restoring saved views in the 2D workspace is a follow-up.
-        view: ReviewPerspectiveView | null = null,
         dimension = DimensionType.DIMENSION_2D,
     ) => (
         createAction(ReviewActionTypes.START_ISSUE, {
             position: dimension === DimensionType.DIMENSION_3D ? [...position] : cvat.classes.Issue.hull(position),
             source,
-            metadata: view ? {
-                views: {
-                    perspective: { format: IssueViewFormat.PERSPECTIVE_3D_V1 as const, ...view },
-                },
-            } : null,
         })
     ),
     selectIssue: (issueId: number | null) => createAction(ReviewActionTypes.SELECT_ISSUE, { issueId }),
     highlightIssue: (issueId: number | null) => createAction(ReviewActionTypes.HIGHLIGHT_ISSUE, { issueId }),
-    moveDraftIssue: (position: number[], viewOffset?: [number, number, number]) => (
-        createAction(ReviewActionTypes.MOVE_DRAFT_ISSUE, { position, viewOffset })
+    moveDraftIssue: (position: number[]) => (
+        createAction(ReviewActionTypes.MOVE_DRAFT_ISSUE, { position })
     ),
     finishIssueSuccess: (frame: number, issue: Issue, draft: ReviewState['newIssue'], dimension: DimensionType) => (
         createAction(ReviewActionTypes.FINISH_ISSUE_SUCCESS, {
@@ -103,6 +92,11 @@ export const reviewActions = {
     issueMoveReplayed: (history: JobHistory) => createAction(ReviewActionTypes.ISSUE_MOVE_REPLAYED, { history }),
     moveIssueFailed: (error: unknown) => (
         createAction(ReviewActionTypes.MOVE_ISSUE_FAILED, { error: ensureError(error) })
+    ),
+    saveIssueView: (issueId: number) => createAction(ReviewActionTypes.SAVE_ISSUE_VIEW, { issueId }),
+    saveIssueViewSuccess: () => createAction(ReviewActionTypes.SAVE_ISSUE_VIEW_SUCCESS),
+    saveIssueViewFailed: (error: unknown) => (
+        createAction(ReviewActionTypes.SAVE_ISSUE_VIEW_FAILED, { error: ensureError(error) })
     ),
     submitReview: (jobId: number) => createAction(ReviewActionTypes.SUBMIT_REVIEW, { jobId }),
     submitReviewSuccess: () => createAction(ReviewActionTypes.SUBMIT_REVIEW_SUCCESS),
@@ -165,6 +159,14 @@ export const commentIssueAsync = (issueId: number, message: string): ThunkAction
     reviewActions.commentIssueFailed,
 );
 
+export const saveIssueViewAsync = (issueId: number, view: IssueView): ThunkAction => updateIssueAsync(
+    issueId,
+    (issue) => issue.saveView('perspective', view),
+    reviewActions.saveIssueView,
+    reviewActions.saveIssueViewSuccess,
+    reviewActions.saveIssueViewFailed,
+);
+
 export const resolveIssueAsync = (issueId: number): ThunkAction => updateIssueAsync(
     issueId,
     (issue, user) => issue.resolve(user),
@@ -185,7 +187,7 @@ export const finishIssueAsync = (message: string): ThunkAction => async (dispatc
     const { annotation, review: { newIssue: draft } } = getState();
     const { number: frameNumber } = annotation.player.frame;
     const { instance: jobInstance } = annotation.job;
-    const { position, metadata } = draft;
+    const { position } = draft;
     if (!position) return;
 
     try {
@@ -193,7 +195,6 @@ export const finishIssueAsync = (message: string): ThunkAction => async (dispatc
             job: jobInstance.id,
             frame: frameNumber,
             position,
-            metadata,
         });
 
         const savedIssue = await jobInstance.openIssue(issue, message);

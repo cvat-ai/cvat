@@ -165,6 +165,12 @@ export default class Issue {
     public async move(position: number[]): Promise<void> {
         const response: RawIssueData = await PluginRegistry.apiWrapper.call(this, Issue.prototype.move, position);
         this.position = response.position;
+    }
+
+    public async saveView(viewId: string, view: IssueView): Promise<void> {
+        const response: RawIssueData = await PluginRegistry.apiWrapper.call(
+            this, Issue.prototype.saveView, viewId, view,
+        );
         this.__internal.metadata = response.metadata ?? null;
     }
 
@@ -284,6 +290,19 @@ Object.defineProperties(Issue.prototype.move, {
             }
             validatePosition(position);
             return serverProxy.issues.update(this.id, { position: [...position] });
+        },
+    },
+});
+
+Object.defineProperties(Issue.prototype.saveView, {
+    implementation: {
+        writable: false,
+        enumerable: false,
+        value: async function implementation(this: Issue, viewId: string, view: IssueView) {
+            if (typeof this.id !== 'number') {
+                throw new ArgumentError('Cannot save a view for an unsaved issue');
+            }
+            return serverProxy.issues.update(this.id, { metadata: { views: { [viewId]: view } } });
         },
     },
 });

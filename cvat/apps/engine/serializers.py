@@ -4715,9 +4715,18 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
     message = serializers.CharField(style={"base_template": "textarea.html"})
     metadata = IssueMetadataSerializer(required=False, allow_null=True)
 
+    def get_fields(self) -> dict[str, serializers.Field]:
+        fields = super().get_fields()
+        if (
+            self.instance
+            and self.instance.job.segment.task.dimension != models.DimensionType.DIM_3D
+        ):
+            fields["metadata"].read_only = True
+        return fields
+
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         instance: models.Issue | None = self.instance
-        if instance and "position" not in attrs:
+        if instance and "position" not in attrs and "metadata" not in attrs:
             return attrs
 
         job = instance.job if instance else attrs["job"]
@@ -4731,8 +4740,6 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
 
         if dimension == models.DimensionType.DIM_3D and "position" in attrs:
             self._validate_3d_position(attrs["position"])
-            if instance and (metadata := self._move_perspective_view(instance, attrs["position"])):
-                attrs["metadata"] = metadata
 
         if instance is None and (dimension == models.DimensionType.DIM_3D or views):
             frame_provider = TaskFrameProvider(segment.task)
@@ -4740,39 +4747,17 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError({"frame": "The frame must belong to the job."})
         return attrs
 
-    @staticmethod
-    def _move_perspective_view(
-        instance: models.Issue, position: list[float]
-    ) -> dict[str, Any] | None:
-        if len(position) != CUBOID_POINTS_LENGTH or len(instance.position) != CUBOID_POINTS_LENGTH:
-            return None
-
-        metadata = instance.metadata or {}
-        views = metadata.get("views", {})
-        perspective = views.get("perspective")
-        if not perspective or perspective["format"] != ISSUE_VIEW_FORMAT_3D:
-            return None
-
-        offset = [new - old for new, old in zip(position[:3], instance.position[:3], strict=True)]
-        if not any(offset):
-            return None
-
-        moved_view = {
-            **perspective,
-            **{
-                key: [
-                    coordinate + delta
-                    for coordinate, delta in zip(perspective[key], offset, strict=True)
-                ]
-                for key in ("position", "target")
-            },
-        }
-        serializer = Issue3DViewSerializer(data=moved_view)
-        if not serializer.is_valid():
-            raise serializers.ValidationError(
-                {"position": "The saved Perspective view cannot follow these coordinates."}
-            )
-        return {**metadata, "views": {**views, "perspective": moved_view}}
+    @transaction.atomic
+    def update(self, instance: models.Issue, validated_data: dict[str, Any]) -> models.Issue:
+        instance.refresh_from_db(from_queryset=models.Issue.objects.select_for_update())
+        if (metadata := validated_data.get("metadata")) is not None:
+            saved = instance.metadata or {}
+            validated_data["metadata"] = {
+                **saved,
+                **metadata,
+                "views": {**saved.get("views", {}), **metadata.get("views", {})},
+            }
+        return super().update(instance, validated_data)
 
     @staticmethod
     def _validate_3d_position(position: list[float]) -> None:
@@ -4796,7 +4781,7 @@ class IssueWriteSerializer(WriteOnceMixin, serializers.ModelSerializer):
     class Meta:
         model = models.Issue
         fields = ("frame", "position", "metadata", "job", "assignee", "message", "resolved")
-        write_once_fields = ("frame", "job", "message", "metadata")
+        write_once_fields = ("frame", "job", "message")
 
 
 class ManifestSerializer(serializers.ModelSerializer):

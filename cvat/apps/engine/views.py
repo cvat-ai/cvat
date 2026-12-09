@@ -2976,6 +2976,9 @@ class JobViewSet(
     ),
     partial_update=extend_schema(
         summary="Update an issue",
+        description=(
+            "For a 3D issue, send its saved views in metadata.views to add or replace them by view ID."
+        ),
         request=IssueWriteSerializer(partial=True),
         responses={
             "200": IssueReadSerializer,  # check IssueWriteSerializer.to_representation

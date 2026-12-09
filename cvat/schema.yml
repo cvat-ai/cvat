@@ -2312,6 +2312,8 @@ paths:
           description: ''
     patch:
       operationId: issues_partial_update
+      description: For a 3D issue, send its saved views in metadata.views to add or
+        replace them by view ID.
       summary: Update an issue
       parameters:
       - in: path
@@ -11386,6 +11388,10 @@ components:
             use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
             3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
             The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         assignee:
           type: integer
           nullable: true

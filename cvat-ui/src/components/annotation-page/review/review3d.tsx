@@ -222,11 +222,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                     if (drag.id !== DRAFT_ISSUE_ID) {
                         await dispatch(moveIssueAsync(drag.id, drag.position));
                     } else {
-                        const { position, origin } = drag;
-                        const viewOffset: [number, number, number] | undefined = isIssueCuboid(position) ? [
-                            position[0] - origin[0], position[1] - origin[1], position[2] - origin[2],
-                        ] : undefined;
-                        dispatch(reviewActions.moveDraftIssue(position, viewOffset));
+                        dispatch(reviewActions.moveDraftIssue(drag.position));
                     }
                 }
             } finally {
@@ -297,10 +293,9 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         dispatch(reviewActions.startIssue(
             position,
             NewIssueSource.ISSUE_TOOL,
-            canvas.getView(),
             DimensionType.DIMENSION_3D,
         ));
-    }, [canvas, dispatch]);
+    }, [dispatch]);
 
     useEffect(() => {
         const { perspective } = canvas.html();

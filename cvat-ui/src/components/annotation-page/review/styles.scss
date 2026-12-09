@@ -95,13 +95,19 @@
         min-width: 0;
     }
 
-    .cvat-issue-restore-view,
-    .cvat-issue-dialog-remove-button {
+    .cvat-issue-view-controls {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: $grid-unit-size;
+    }
+
+    .cvat-issue-dialog-remove-button,
+    .cvat-issue-view-controls > button {
         padding-inline: 0;
         border: 0;
     }
 
-    .cvat-issue-restore-view {
+    .cvat-issue-view-controls > button {
         height: auto;
         text-align: left;
         white-space: normal;

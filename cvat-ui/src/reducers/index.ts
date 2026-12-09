@@ -13,7 +13,7 @@ import {
     QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
     ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken, AudioIntervalState,
-    Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue, IssueMetadata,
+    Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue,
 } from 'cvat-core-wrapper';
 
 import type { IntelligentScissors, OpenCVTracker } from 'utils/opencv-wrapper/opencv-wrapper';
@@ -744,6 +744,7 @@ export interface NotificationsState {
         review: {
             finishingIssue: null | ErrorState;
             movingIssue: null | ErrorState;
+            savingIssueView: null | ErrorState;
             resolvingIssue: null | ErrorState;
             reopeningIssue: null | ErrorState;
             commentingIssue: null | ErrorState;
@@ -1174,7 +1175,6 @@ export interface ReviewState {
     newIssue: {
         position: number[] | null;
         source: NewIssueSource | null;
-        metadata: IssueMetadata | null;
     }
     issuesHidden: boolean;
     issuesResolvedHidden: boolean;

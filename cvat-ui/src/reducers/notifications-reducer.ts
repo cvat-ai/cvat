@@ -156,6 +156,7 @@ const defaultState: NotificationsState = {
             commentingIssue: null,
             finishingIssue: null,
             movingIssue: null,
+            savingIssueView: null,
             reopeningIssue: null,
             resolvingIssue: null,
             submittingReview: null,
@@ -1473,6 +1474,22 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.review,
                         movingIssue: {
                             message: 'Could not move the issue',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                        },
+                    },
+                },
+            };
+        }
+        case ReviewActionTypes.SAVE_ISSUE_VIEW_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    review: {
+                        ...state.errors.review,
+                        savingIssueView: {
+                            message: 'Could not save the review view',
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },

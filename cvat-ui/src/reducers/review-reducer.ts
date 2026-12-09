@@ -9,7 +9,7 @@ import { ReviewActionTypes } from 'actions/review-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { Action } from 'redux';
 import {
-    QualityConflict, DimensionType, Issue, IssueViewFormat, Job,
+    QualityConflict, DimensionType, Issue, Job,
 } from 'cvat-core-wrapper';
 import { ActionWithPayload } from 'utils/redux';
 import type { ReviewActions } from 'actions/review-actions';
@@ -27,7 +27,6 @@ const defaultState: ReviewState = {
     newIssue: {
         position: null,
         source: null,
-        metadata: null,
     },
     issuesHidden: false,
     issuesResolvedHidden: false,
@@ -63,28 +62,8 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
             return { ...state, activeIssueId: action.payload.issueId };
         case ReviewActionTypes.HIGHLIGHT_ISSUE:
             return { ...state, highlightedIssueId: action.payload.issueId };
-        case ReviewActionTypes.MOVE_DRAFT_ISSUE: {
-            const { position, viewOffset } = action.payload;
-            let { metadata } = state.newIssue;
-            const perspective = metadata?.views?.perspective;
-            if (viewOffset && perspective?.format === IssueViewFormat.PERSPECTIVE_3D_V1) {
-                const translate = ([x, y, z]: typeof perspective.position): typeof perspective.position => [
-                    x + viewOffset[0], y + viewOffset[1], z + viewOffset[2],
-                ];
-                metadata = {
-                    ...metadata,
-                    views: {
-                        ...metadata.views,
-                        perspective: {
-                            ...perspective,
-                            position: translate(perspective.position),
-                            target: translate(perspective.target),
-                        },
-                    },
-                };
-            }
-            return { ...state, newIssue: { ...state.newIssue, position, metadata } };
-        }
+        case ReviewActionTypes.MOVE_DRAFT_ISSUE:
+            return { ...state, newIssue: { ...state.newIssue, position: action.payload.position } };
         case AnnotationActionTypes.GET_JOB_SUCCESS: {
             const { job } = action.payload;
             if (job.dimension === DimensionType.DIMENSION_1D) {
@@ -172,6 +151,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
         }
         case ReviewActionTypes.COMMENT_ISSUE:
         case ReviewActionTypes.MOVE_ISSUE:
+        case ReviewActionTypes.SAVE_ISSUE_VIEW:
         case ReviewActionTypes.RESOLVE_ISSUE:
         case ReviewActionTypes.REOPEN_ISSUE: {
             const { issueId } = action.payload;
@@ -185,6 +165,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
         }
         case ReviewActionTypes.COMMENT_ISSUE_FAILED:
         case ReviewActionTypes.MOVE_ISSUE_FAILED:
+        case ReviewActionTypes.SAVE_ISSUE_VIEW_FAILED:
         case ReviewActionTypes.RESOLVE_ISSUE_FAILED:
         case ReviewActionTypes.REOPEN_ISSUE_FAILED: {
             return {
@@ -197,6 +178,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
         }
         case ReviewActionTypes.RESOLVE_ISSUE_SUCCESS:
         case ReviewActionTypes.MOVE_ISSUE_SUCCESS:
+        case ReviewActionTypes.SAVE_ISSUE_VIEW_SUCCESS:
         case ReviewActionTypes.ISSUE_MOVE_REPLAYED:
         case ReviewActionTypes.REOPEN_ISSUE_SUCCESS:
         case ReviewActionTypes.COMMENT_ISSUE_SUCCESS: {

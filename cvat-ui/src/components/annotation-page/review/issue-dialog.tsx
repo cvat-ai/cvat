@@ -20,7 +20,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { Issue, Comment as CommentModel } from 'cvat-core-wrapper';
 import { deleteIssueAsync } from 'actions/review-actions';
 import { useDialogPositioning } from './use-dialog-positioning';
-import RestoreReviewViewButton from './restore-review-view-button';
+import IssueViewControls from './issue-view-controls';
 
 interface Props {
     container?: HTMLElement;
@@ -161,7 +161,7 @@ export default function IssueDialog(props: Props): JSX.Element {
             <Row className='cvat-issue-dialog-header' justify='space-between' wrap={false}>
                 <Col className='cvat-issue-dialog-title'>
                     <Text strong>{typeof id === 'number' ? `Issue #${id}` : 'Issue'}</Text>
-                    <RestoreReviewViewButton view={issue.metadata?.views?.perspective} />
+                    <IssueViewControls issue={issue} isFetching={isFetching} />
                 </Col>
                 <Col>
                     <CVATTooltip title='Collapse the chat'>

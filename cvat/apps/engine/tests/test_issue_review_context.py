@@ -100,15 +100,10 @@ class IssueReviewContextTest(APITestCase):
         response = self.client.patch(issue_url, {"position": updated}, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-        moved_metadata = {
-            "views": {
-                "perspective": {**CAMERA_VIEW, "position": [16, 1, 14], "target": [6, 6, 7]},
-            }
-        }
         saved = self.client.get(issue_url).data
         self.assertEqual(saved["position"], updated)
-        self.assertEqual(response.data["metadata"], moved_metadata)
-        self.assertEqual(saved["metadata"], moved_metadata)
+        self.assertEqual(response.data["metadata"], metadata)
+        self.assertEqual(saved["metadata"], metadata)
         self.assertEqual(response.data["comments"]["count"], 1)
         annotation = self.client.get(f"/api/jobs/{self.job.id}/annotations").data["shapes"][0]
         self.assertEqual(annotation["points"], CUBOID)
@@ -121,27 +116,47 @@ class IssueReviewContextTest(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("position", response.data)
 
-    def test_camera_views_are_saved_at_creation(self) -> None:
+    def test_can_save_and_update_camera_views_without_changing_geometry(self) -> None:
         metadata = {
             "views": {
                 "perspective": CAMERA_VIEW,
                 "alternate": {**CAMERA_VIEW, "position": [5, -10, 8]},
             }
         }
-        response = self.create_issue(metadata=metadata)
+        response = self.create_issue(position=CUBOID)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
-        self.assertEqual(response.data["metadata"], metadata)
+        self.assertIsNone(response.data["metadata"])
         issue_url = f"/api/issues/{response.data['id']}"
+        updated_view = {**CAMERA_VIEW, "zoom": 2}
 
-        response = self.client.patch(
+        initial = self.client.patch(issue_url, {"metadata": metadata}, format="json")
+        updated = self.client.patch(
             issue_url,
-            {"resolved": True, "metadata": {"views": {"perspective": {**CAMERA_VIEW, "zoom": 2}}}},
+            {"metadata": {"views": {"perspective": updated_view}}},
             format="json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-        self.assertTrue(response.data["resolved"])
-        self.assertEqual(self.client.get(issue_url).data["metadata"], metadata)
+        self.assertEqual(initial.status_code, status.HTTP_200_OK, initial.data)
+        self.assertEqual(initial.data["metadata"], metadata)
+        self.assertEqual(updated.status_code, status.HTTP_200_OK, updated.data)
+        saved = self.client.get(issue_url).data
+        self.assertEqual(saved["position"], CUBOID)
+        self.assertEqual(
+            saved["metadata"], {"views": {**metadata["views"], "perspective": updated_view}}
+        )
+
+    def test_cannot_save_an_image_view_on_a_3d_issue(self) -> None:
+        issue = self.create_issue()
+        self.assertEqual(issue.status_code, status.HTTP_201_CREATED, issue.data)
+
+        response = self.client.patch(
+            f"/api/issues/{issue.data['id']}",
+            {"metadata": {"views": {"image": IMAGE_VIEW}}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("format", response.data["metadata"]["views"]["image"])
 
     def test_cannot_save_invalid_camera_views(self) -> None:
         for changes in (

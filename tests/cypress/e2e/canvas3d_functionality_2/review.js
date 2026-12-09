@@ -129,17 +129,6 @@ function checkIssueCuboidFit(issueId) {
     });
 }
 
-function checkPerspectiveViewOffset(view, original, oldPosition, newPosition) {
-    ['position', 'target'].forEach((key) => {
-        view[key].forEach((value, index) => {
-            expect(value).to.be.closeTo(original[key][index] + (newPosition[index] - oldPosition[index]), 1e-5);
-        });
-    });
-    expect(view.format).to.equal(original.format);
-    expect(view.up).to.deep.equal(original.up);
-    expect(view.zoom).to.equal(original.zoom);
-}
-
 function viewSnapshot(canvas, serverId, view = 'perspective', position) {
     return afterRender(canvas, (camera) => {
         const object = canvas.getDrawnObjects().find((item) => item.state.serverID === serverId);
@@ -608,9 +597,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             cy.wait('@issuePosition').then(({ response }) => {
                 expect(response.statusCode).to.equal(200);
                 expect(response.body.position).to.deep.equal(positions[index]);
-                checkPerspectiveViewOffset(
-                    response.body.metadata.views.perspective, perspective, positions[0], positions[index],
-                );
+                expect(response.body.metadata.views.perspective).to.deep.equal(perspective);
             });
             cy.get('.cvat-canvas3d-perspective canvas').should(([canvas]) => {
                 const cuboid = canvas.scene.getObjectByName(`cvat-issue-cuboid-${issueId}`);
@@ -717,7 +704,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             position = response.body.position;
             expect(position).to.have.length(3);
             expect(response.body.frame).to.equal(0);
-            expect(response.body.metadata.views.perspective.format).to.equal('3d-perspective-v1');
+            expect(response.body.metadata).to.equal(null);
         });
         cy.get('.cvat-canvas3d-perspective canvas').should(($canvas) => {
             const cloud = $canvas[0].scene.children.find((child) => child.isPoints);
@@ -944,9 +931,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.wait('@cuboidIssue').then(({ response }) => {
             expect(response.statusCode).to.equal(201);
             expect(response.body.position).to.deep.equal(points);
-            expect(response.body.metadata.views.perspective.position).to.have.length(3);
-            expect(response.body.metadata.views.perspective.target).to.have.length(3);
-            expect(response.body.metadata.views.perspective.zoom).to.be.greaterThan(0);
+            expect(response.body.metadata).to.equal(null);
             cy.get(`#cvat-hidden-issue-label-${response.body.id}-perspective`).click();
         });
         cy.get('.cvat-issue-dialog').should('be.visible');
@@ -1617,37 +1602,15 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${createdIssues[0].id}`).click());
         cy.get('.cvat-issue-dialog').should('be.visible');
     });
-    it('restores the saved perspective after rotating, moving the marker and reloading', () => {
+    it('saves a perspective view in Review and restores it in Standard 3D after geometry edits', () => {
         const cuboidPoints = [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
         let shapeId;
         let issueId;
-        let originalRotation;
+        let originalPosition;
         let expected;
         let savedPosition;
         let savedView;
-        let movedView;
-        cy.getCookie('csrftoken').then((cookie) => {
-            const headers = { 'X-CSRFToken': cookie.value };
-            cy.request(`/api/labels?job_id=${jobId}`).then(({ body }) => cy.request({
-                method: 'PATCH',
-                url: `/api/jobs/${jobId}/annotations?action=create`,
-                headers,
-                body: {
-                    shapes: [{
-                        type: 'cuboid',
-                        frame: 0,
-                        label_id: body.results[0].id,
-                        points: cuboidPoints,
-                        attributes: [],
-                        occluded: false,
-                        z_order: 0,
-                        rotation: 0,
-                    }],
-                    tags: [],
-                    tracks: [],
-                },
-            }).then(({ body: annotations }) => { shapeId = annotations.shapes[0].id; }));
-        });
+        seedCuboid(cuboidPoints).then((id) => { shapeId = id; });
         cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review&frame=0`);
         cy.get('.cvat-canvas3d-perspective canvas').should('have.attr', 'data-frame-number', '0');
         const snapshot = () => cy.get('.cvat-canvas3d-perspective canvas').should(($canvas) => {
@@ -1656,69 +1619,69 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         }).then(($canvas) => (
             settledPerspectiveSnapshot($canvas[0], shapeId).then((state) => ({ canvas: $canvas[0], ...state }))
         ));
-        snapshot().then(({ canvas, point, rotation }) => {
-            originalRotation = rotation;
+        snapshot().then(() => rightClickCuboid(shapeId));
+        cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
+        cy.get('#issue_description').type('Restore this view of the cuboid');
+        cy.intercept('POST', '/api/issues**').as('createIssueWithoutView');
+        cy.get('.cvat-create-issue-dialog').contains('button', 'Submit').click();
+        cy.wait('@createIssueWithoutView').then(({ response }) => {
+            expect(response.statusCode).to.equal(201);
+            expect(response.body.metadata).to.equal(null);
+            issueId = response.body.id;
+        });
+        cy.contains('[role="tab"]', 'Issues').click();
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
+        cy.get('.cvat-issue-restore-view').should('not.exist');
+        snapshot().then(({ canvas, clickPoints, position }) => {
+            originalPosition = position;
+            const point = uncoveredCanvasPoint(canvas, clickPoints);
+            expect(point, 'cuboid has an uncovered location to start rotating').to.exist;
             rotateScene(canvas, point);
             cy.wrap(canvas).trigger('wheel', {
                 ...point, eventConstructor: 'WheelEvent', deltaY: -100, deltaMode: 0,
             });
         });
-        snapshot().then(({ canvas, ...state }) => {
-            expected = state;
-            expect(state.rotation).not.to.deep.equal(originalRotation);
-            rightClickCuboid(shapeId);
-            cy.contains('.cvat-context-menu-item', 'Open an issue ...').click();
-        });
-        cy.get('#issue_description').type('Restore this view of the cuboid');
+        cy.intercept('PATCH', '/api/issues/*').as('updateReviewIssue');
         resizeIssueRegion('top', 12, -6);
-        cy.intercept('POST', '/api/issues**').as('saveReviewView');
-        cy.get('.cvat-create-issue-dialog').contains('button', 'Submit').click();
-        cy.wait('@saveReviewView').then(({ request, response }) => {
-            expect(response.statusCode).to.equal(201);
-            savedView = response.body.metadata.views.perspective;
+        cy.wait('@updateReviewIssue').then(({ response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(response.body.metadata).to.equal(null);
             savedPosition = response.body.position;
+            expect(savedPosition.slice(6, 9)).not.to.deep.equal(cuboidPoints.slice(6, 9));
+        });
+        snapshot().then((state) => {
+            expected = state;
+            expect(state.position).not.to.deep.equal(originalPosition);
+        });
+        cy.get('.cvat-issue-save-view').click();
+        cy.wait('@updateReviewIssue').then(({ request, response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(request.body).not.to.have.property('position');
+            expect(response.body.position).to.deep.equal(savedPosition);
+            savedView = response.body.metadata.views.perspective;
             expect(savedView.format).to.equal('3d-perspective-v1');
-            expect(savedView).to.deep.equal(request.body.metadata.views.perspective);
-            expect(savedPosition.slice(0, 3)).not.to.deep.equal(cuboidPoints.slice(0, 3));
-            savedView.position.forEach((value, index) => {
-                const offset = savedPosition[index] - cuboidPoints[index];
-                expect(value).to.be.closeTo(expected.position[index] + offset, 1e-5);
-            });
+            savedView.position.forEach((value, index) => expect(value).to.be.closeTo(expected.position[index], 1e-5));
             expect(savedView.up).to.deep.equal(expected.up);
             expect(savedView.zoom).to.equal(expected.zoom);
-            issueId = response.body.id;
         });
-        snapshot().then(({ canvas, clickPoints }) => {
-            const point = uncoveredCanvasPoint(canvas, clickPoints);
-            expect(point, 'cuboid has an uncovered location to start rotating').to.exist;
-            rotateScene(canvas, point);
-        });
-        snapshot().then(({ rotation }) => { expect(rotation).not.to.deep.equal(expected.rotation); });
-        cy.reload();
-        cy.contains('[role="tab"]', 'Issues').click();
-        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
-        cy.get('.cvat-issue-restore-view').should('be.visible').click();
-        const checkPerspective = ({ position, rotation, zoom }, cameraPosition) => {
-            position.forEach((value, index) => expect(value).to.be.closeTo(cameraPosition[index], 1e-5));
-            rotation.forEach((value, index) => expect(value).to.be.closeTo(expected.rotation[index], 1e-5));
-            expect(zoom).to.equal(expected.zoom);
-        };
-        snapshot().then((view) => checkPerspective(view, savedView.position));
-        cy.then(() => cy.request(`/api/issues/${issueId}`).then(({ body }) => {
-            expect(body.position).to.deep.equal(savedPosition);
-            expect(body.metadata.views.perspective).to.deep.equal(savedView);
-        }));
-        cy.intercept('PATCH', '/api/issues/*').as('moveSavedReviewView');
+        cy.get('.cvat-issue-restore-view').should('be.visible');
         cy.then(() => dragMarker(issueId, 'top', 8, -6, false, true));
-        cy.wait('@moveSavedReviewView').then(({ response }) => {
+        cy.wait('@updateReviewIssue').then(({ response }) => {
             expect(response.statusCode).to.equal(200);
             expect(response.body.position).not.to.deep.equal(savedPosition);
-            movedView = response.body.metadata.views.perspective;
-            checkPerspectiveViewOffset(movedView, savedView, savedPosition, response.body.position);
+            expect(response.body.metadata.views.perspective).to.deep.equal(savedView);
         });
-        snapshot().then((view) => checkPerspective(view, savedView.position));
-        cy.get('.cvat-issue-restore-view').click();
-        snapshot().then((view) => checkPerspective(view, movedView.position));
+        cy.reload();
+        cy.changeWorkspace('Standard 3D');
+        cy.contains('[role="tab"]', 'Issues').click();
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueId}`).click());
+        cy.get('.cvat-issue-save-view').should('not.exist');
+        cy.get('.cvat-issue-restore-view').should('be.visible').click();
+        snapshot().then(({ position, rotation, zoom }) => {
+            position.forEach((value, index) => expect(value).to.be.closeTo(savedView.position[index], 1e-5));
+            rotation.forEach((value, index) => expect(value).to.be.closeTo(expected.rotation[index], 1e-5));
+            expect(zoom).to.equal(expected.zoom);
+        });
     });
     it('dismisses the orthographic cuboid menu by clicking outside or pressing Escape', () => {
         const points = [0.5, 0.5, 0.5, 0, 0, 0, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0];
@@ -1803,7 +1766,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 expect(request.body.message).to.equal(message);
                 expect(response.statusCode).to.equal(201);
                 expect(response.body.position).to.deep.equal(objectType === 'track' ? trackPoints : shapePoints);
-                expect(response.body.metadata.views.perspective.position).to.have.length(3);
+                expect(response.body.metadata).to.equal(null);
                 createdIssues.push(response.body.id);
                 cy.request(`/api/comments?issue_id=${response.body.id}`).then(({ body }) => {
                     expect(body.results[0].message).to.equal(message);
@@ -1959,7 +1922,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 cy.wait('@orthographicIssue').then(({ response }) => {
                     expect(response.statusCode).to.equal(201);
                     expect(response.body.frame).to.equal(0);
-                    expect(response.body.metadata.views.perspective.position).to.have.length(3);
+                    expect(response.body.metadata).to.equal(null);
                     issueIds.push(response.body.id);
                     cy.get(`${pane} canvas`).then(($canvas) => (
                         viewSnapshot($canvas[0], trackId, view, response.body.position)

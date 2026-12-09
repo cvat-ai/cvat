@@ -18,7 +18,6 @@ import { reviewActions, finishIssueAsync } from 'actions/review-actions';
 import { ThunkDispatch } from 'utils/redux';
 import { getQuickIssuePresets, QuickIssueMenuItem } from 'utils/review/quick-issues';
 import { Canvas } from 'cvat-canvas-wrapper';
-import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
     ObjectState, ShapeType, QualityConflict,
 } from 'cvat-core-wrapper';
@@ -102,15 +101,8 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
         dispatch((innerDispatch, getState) => {
             const { annotation } = getState();
             const { dimension } = annotation.job.instance;
-            const { instance } = annotation.canvas;
-            const is3D = instance instanceof Canvas3d;
             const source = message === undefined ? NewIssueSource.ISSUE_TOOL : NewIssueSource.QUICK_ISSUE;
-            innerDispatch(reviewActions.startIssue(
-                position,
-                source,
-                is3D ? instance.getView() : null,
-                dimension,
-            ));
+            innerDispatch(reviewActions.startIssue(position, source, dimension));
             if (message !== undefined) innerDispatch(finishIssueAsync(message));
             innerDispatch(updateCanvasContextMenu(false, 0, 0));
         });
