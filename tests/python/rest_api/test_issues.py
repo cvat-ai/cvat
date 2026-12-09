@@ -12,10 +12,306 @@ import pytest
 from cvat_sdk import models
 from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from deepdiff import DeepDiff
+from requests import Response
 
-from shared.utils.config import get_paginated_collection, make_api_client
+from shared.utils.config import (
+    get_method,
+    get_paginated_collection,
+    make_api_client,
+    patch_method,
+    post_method,
+)
 
-from .utils import CollectionSimpleFilterTestBase
+from .utils import CollectionSimpleFilterTestBase, create_task
+
+CUBOID = [1, 2, 3, 0, 0, 0.2, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0]
+CAMERA_VIEW = {
+    "format": "3d-perspective-v1",
+    "position": [10, -5, 8],
+    "target": [0, 0, 1],
+    "up": [0, 0, 1],
+    "zoom": 1.5,
+}
+IMAGE_VIEW = {
+    "format": "2d-image-v1",
+    "center": [100.5, 200.25],
+    "scale": 2.5,
+    "rotation": 90,
+}
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+class TestIssueReviewContext:
+    @pytest.fixture
+    def point_cloud_job(self, tasks, jobs):
+        return next(job for job in jobs if tasks[job["task_id"]]["dimension"] == "3d")
+
+    @pytest.fixture
+    def image_job(self, tasks, jobs):
+        return next(
+            job
+            for job in jobs
+            if job["type"] == "annotation" and tasks[job["task_id"]]["dimension"] == "2d"
+        )
+
+    @pytest.fixture
+    def cuboid_annotation(self, admin_user, point_cloud_job, labels):
+        label = next(
+            label for label in labels if label.get("task_id") == point_cloud_job["task_id"]
+        )
+        shape = {
+            "type": "cuboid",
+            "label_id": label["id"],
+            "frame": point_cloud_job["start_frame"],
+            "points": CUBOID,
+        }
+        response = patch_method(
+            admin_user,
+            f"jobs/{point_cloud_job['id']}/annotations",
+            {"shapes": [shape]},
+            action="create",
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        (annotation,) = response.json()["shapes"]
+        return annotation
+
+    @staticmethod
+    def _create_issue(user: str, job: dict[str, Any], **overrides: Any) -> Response:
+        return post_method(
+            user,
+            "issues",
+            {
+                "job": job["id"],
+                "frame": job["start_frame"],
+                "position": [0, 0, 1],
+                "message": "Check this object",
+                **overrides,
+            },
+        )
+
+    @pytest.mark.parametrize("start_frame, frame", [(0, 1), (1, 0)], ids=["step", "offset"])
+    def test_can_create_point_issue_on_a_task_relative_frame(self, admin_user, start_frame, frame):
+        task_id, _ = create_task(
+            admin_user,
+            {"name": "Stepped 3D review", "labels": [{"name": "car"}]},
+            {
+                "server_files": ["test_canvas3d.zip"],
+                "image_quality": 70,
+                "use_cache": True,
+                "start_frame": start_frame,
+                "stop_frame": 2,
+                "frame_filter": "step=2",
+            },
+        )
+        (job,) = get_paginated_collection(admin_user, "jobs", task_id=task_id)
+        assert job["stop_frame"] == frame
+
+        response = self._create_issue(admin_user, job, frame=frame)
+
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        issue = response.json()
+        assert issue["position"] == [0, 0, 1]
+        assert issue["frame"] == frame
+        assert issue["metadata"] is None
+        (comment,) = get_paginated_collection(admin_user, "comments", issue_id=issue["id"])
+        assert comment["message"] == "Check this object"
+
+    def test_cannot_create_a_3d_issue_outside_the_job(self, admin_user, point_cloud_job):
+        response = self._create_issue(
+            admin_user, point_cloud_job, frame=point_cloud_job["stop_frame"] + 1
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert "frame" in response.json()
+
+    def test_can_move_a_cuboid_issue_without_editing_the_annotation(
+        self, admin_user, point_cloud_job, cuboid_annotation
+    ):
+        metadata = {"views": {"perspective": CAMERA_VIEW}}
+        created = self._create_issue(
+            admin_user, point_cloud_job, position=CUBOID, metadata=metadata
+        )
+        assert created.status_code == HTTPStatus.CREATED, created.content
+        assert created.json()["position"] == CUBOID
+        endpoint = f"issues/{created.json()['id']}"
+        updated = [7, 8, 9, *CUBOID[3:]]
+
+        response = patch_method(admin_user, endpoint, {"position": updated})
+
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["metadata"] == metadata
+        assert response.json()["comments"]["count"] == 1
+        saved = get_method(admin_user, endpoint).json()
+        assert saved["position"] == updated
+        assert saved["metadata"] == metadata
+        annotations = get_method(admin_user, f"jobs/{point_cloud_job['id']}/annotations").json()
+        assert cuboid_annotation in annotations["shapes"]
+
+    @pytest.mark.parametrize("position", [[1, 2], [0, 0, "inf"], [*CUBOID[:6], 0, *CUBOID[7:]]])
+    def test_cannot_save_invalid_3d_positions(self, admin_user, point_cloud_job, position):
+        response = self._create_issue(admin_user, point_cloud_job, position=position)
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert "position" in response.json()
+
+    def test_can_save_and_update_camera_views_without_changing_geometry(
+        self, admin_user, point_cloud_job
+    ):
+        metadata = {
+            "views": {
+                "perspective": CAMERA_VIEW,
+                "alternate": {**CAMERA_VIEW, "position": [5, -10, 8]},
+            }
+        }
+        created = self._create_issue(admin_user, point_cloud_job, position=CUBOID)
+        assert created.status_code == HTTPStatus.CREATED, created.content
+        assert created.json()["metadata"] is None
+        endpoint = f"issues/{created.json()['id']}"
+        updated_view = {**CAMERA_VIEW, "zoom": 2}
+
+        initial = patch_method(admin_user, endpoint, {"metadata": metadata})
+        updated = patch_method(
+            admin_user, endpoint, {"metadata": {"views": {"perspective": updated_view}}}
+        )
+
+        assert initial.status_code == HTTPStatus.OK, initial.content
+        assert initial.json()["metadata"] == metadata
+        assert updated.status_code == HTTPStatus.OK, updated.content
+        saved = get_method(admin_user, endpoint).json()
+        assert saved["position"] == CUBOID
+        assert saved["metadata"] == {"views": {**metadata["views"], "perspective": updated_view}}
+
+    def test_cannot_save_an_image_view_on_a_3d_issue(self, admin_user, point_cloud_job):
+        issue = self._create_issue(admin_user, point_cloud_job)
+        assert issue.status_code == HTTPStatus.CREATED, issue.content
+
+        response = patch_method(
+            admin_user,
+            f"issues/{issue.json()['id']}",
+            {"metadata": {"views": {"image": IMAGE_VIEW}}},
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert "format" in response.json()["metadata"]["views"]["image"]
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"format": "unknown-format"},
+            {"format": []},
+            {"position": [1, 2]},
+            {"position": CAMERA_VIEW["target"]},
+            {"up": [0, 0, 0]},
+            {"zoom": 0},
+            {"zoom": "inf"},
+        ],
+    )
+    def test_cannot_save_invalid_camera_views(self, admin_user, point_cloud_job, changes):
+        views = {"perspective": CAMERA_VIEW, "alternate": {**CAMERA_VIEW, **changes}}
+
+        response = self._create_issue(admin_user, point_cloud_job, metadata={"views": views})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert "alternate" in response.json()["metadata"]["views"]
+
+    def test_can_set_a_2d_view_only_at_creation(self, admin_user, image_job):
+        metadata = {"views": {"image": IMAGE_VIEW}}
+        created = self._create_issue(
+            admin_user, image_job, position=[0, 0, 1, 1], metadata=metadata
+        )
+        assert created.status_code == HTTPStatus.CREATED, created.content
+        assert created.json()["metadata"] == metadata
+        endpoint = f"issues/{created.json()['id']}"
+
+        updated = patch_method(
+            admin_user, endpoint, {"metadata": {"views": {"image": {**IMAGE_VIEW, "scale": 3}}}}
+        )
+        resolved = patch_method(admin_user, endpoint, {"resolved": True})
+
+        assert updated.status_code == HTTPStatus.BAD_REQUEST, updated.content
+        assert "metadata" in updated.json()
+        assert resolved.status_code == HTTPStatus.OK, resolved.content
+        assert resolved.json()["resolved"]
+        assert get_method(admin_user, endpoint).json()["metadata"] == metadata
+
+    @pytest.mark.parametrize(
+        "changes",
+        [{"center": [1]}, {"center": [1, "inf"]}, {"scale": 0}, {"scale": "inf"}, {"rotation": 45}],
+    )
+    def test_cannot_save_invalid_2d_views(self, admin_user, image_job, changes):
+        response = self._create_issue(
+            admin_user,
+            image_job,
+            position=[0, 0, 1, 1],
+            metadata={"views": {"image": {**IMAGE_VIEW, **changes}}},
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert next(iter(changes)) in response.json()["metadata"]["views"]["image"]
+
+    def test_cannot_save_a_2d_view_outside_the_job(self, admin_user, image_job):
+        response = self._create_issue(
+            admin_user,
+            image_job,
+            frame=image_job["stop_frame"] + 1,
+            position=[0, 0, 1, 1],
+            metadata={"views": {"image": IMAGE_VIEW}},
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert "frame" in response.json()
+
+    @pytest.mark.parametrize(
+        "job_fixture, position, view, incompatible",
+        [
+            ("image_job", [0, 0, 1, 1], IMAGE_VIEW, CAMERA_VIEW),
+            ("point_cloud_job", [0, 0, 1], CAMERA_VIEW, IMAGE_VIEW),
+        ],
+    )
+    def test_view_format_must_match_job_dimension(
+        self, admin_user, request, job_fixture, position, view, incompatible
+    ):
+        response = self._create_issue(
+            admin_user,
+            request.getfixturevalue(job_fixture),
+            position=position,
+            metadata={"views": {"primary": view, "other": incompatible}},
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert "format" in response.json()["metadata"]["views"]["other"]
+
+    def test_annotation_edits_and_deletion_preserve_the_issue(
+        self, admin_user, point_cloud_job, cuboid_annotation
+    ):
+        created = self._create_issue(admin_user, point_cloud_job, position=CUBOID)
+        assert created.status_code == HTTPStatus.CREATED, created.content
+        issue_endpoint = f"issues/{created.json()['id']}"
+        annotations_endpoint = f"jobs/{point_cloud_job['id']}/annotations"
+        moved = {**cuboid_annotation, "points": [2, 3, 4, *CUBOID[3:]]}
+
+        updated = patch_method(
+            admin_user, annotations_endpoint, {"shapes": [moved]}, action="update"
+        )
+
+        assert updated.status_code == HTTPStatus.OK, updated.content
+        assert updated.json()["shapes"][0]["id"] == moved["id"]
+        assert updated.json()["shapes"][0]["points"] == moved["points"]
+        assert get_method(admin_user, issue_endpoint).json()["position"] == CUBOID
+
+        deleted = patch_method(
+            admin_user, annotations_endpoint, {"shapes": [moved]}, action="delete"
+        )
+        resolved = patch_method(admin_user, issue_endpoint, {"resolved": True})
+
+        assert deleted.status_code == HTTPStatus.OK, deleted.content
+        assert all(
+            shape["id"] != moved["id"]
+            for shape in get_method(admin_user, annotations_endpoint).json()["shapes"]
+        )
+        assert resolved.status_code == HTTPStatus.OK, resolved.content
+        assert resolved.json()["position"] == CUBOID
+        assert resolved.json()["resolved"]
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
