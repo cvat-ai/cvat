@@ -20,7 +20,6 @@ import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { Job, ObjectState, ShapeType } from 'cvat-core-wrapper';
 import { CombinedState } from 'reducers';
 import openCVWrapper from 'utils/opencv-wrapper/opencv-wrapper';
-import { getObjectStateByClientID } from 'utils/objects-sidebar';
 import { ThunkDispatch } from 'utils/redux';
 
 interface StateToProps {
@@ -230,7 +229,7 @@ function usePolySimplifySession(props: SessionProps): SessionControls {
                     const states = await jobInstance.annotations.get(session.frameNumber, false, []);
                     if (!session.mounted || session.phase !== SimplifyState.INITIALIZING ||
                         !isCurrentFrame(session)) return;
-                    const restoredState = getObjectStateByClientID(states, objectState.clientID as number);
+                    const restoredState = states.find((state) => state.clientID === objectState.clientID);
                     if (!restoredState) {
                         close(objectState.clientID as number);
                         return;
@@ -328,28 +327,44 @@ function PolySimplifyController(props: Props): JSX.Element | null {
     ) : null;
 }
 
-function mapStateToProps(state: CombinedState): StateToProps {
-    const {
-        annotation: {
-            simplify: { objectState: requestedState, originalPoints },
-            annotations: { states },
-            job: { instance: jobInstance },
-            canvas: { instance: canvasInstance },
-            player: { frame: { number: frameNumber } },
-        },
-        settings: { workspace: { defaultApproxPolyAccuracy } },
-        shortcuts: { keyMap },
-    } = state;
+function makeMapStateToProps(): (state: CombinedState) => StateToProps {
+    let previousStates: ObjectState[] | null = null;
+    let previousClientID: number | null = null;
+    let previousMatch: ObjectState | null = null;
 
-    return {
-        objectState: requestedState ?
-            getObjectStateByClientID(states, requestedState.clientID as number) || requestedState : null,
-        originalPoints,
-        jobInstance: jobInstance as Job | null,
-        canvasInstance: canvasInstance as Canvas | Canvas3d | null,
-        frameNumber,
-        defaultApproxPolyAccuracy,
-        repeatDrawShapeShortcut: keyMap.SWITCH_DRAW_MODE_STANDARD_CONTROLS,
+    return (state: CombinedState): StateToProps => {
+        const {
+            annotation: {
+                simplify: { objectState: requestedState, originalPoints },
+                annotations: { states },
+                job: { instance: jobInstance },
+                canvas: { instance: canvasInstance },
+                player: { frame: { number: frameNumber } },
+            },
+            settings: { workspace: { defaultApproxPolyAccuracy } },
+            shortcuts: { keyMap },
+        } = state;
+
+        if (!requestedState) {
+            previousStates = null;
+            previousClientID = null;
+            previousMatch = null;
+        } else if (states !== previousStates || requestedState.clientID !== previousClientID) {
+            previousStates = states;
+            previousClientID = requestedState.clientID;
+            previousMatch = typeof requestedState.clientID === 'number' ?
+                states.find((objectState) => objectState.clientID === requestedState.clientID) || null : null;
+        }
+
+        return {
+            objectState: requestedState ? previousMatch || requestedState : null,
+            originalPoints,
+            jobInstance: jobInstance as Job | null,
+            canvasInstance: canvasInstance as Canvas | Canvas3d | null,
+            frameNumber,
+            defaultApproxPolyAccuracy,
+            repeatDrawShapeShortcut: keyMap.SWITCH_DRAW_MODE_STANDARD_CONTROLS,
+        };
     };
 }
 
@@ -372,6 +387,6 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
 }
 
 export default connect<StateToProps, DispatchToProps, Record<string, unknown>, CombinedState>(
-    mapStateToProps,
+    makeMapStateToProps,
     mapDispatchToProps,
 )(PolySimplifyController);
