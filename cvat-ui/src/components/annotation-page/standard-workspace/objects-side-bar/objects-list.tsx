@@ -62,7 +62,13 @@ enum SidebarRowKind {
 }
 
 type SidebarRow =
-    | { kind: SidebarRowKind.OBJECT; key: string; clientID: number; zOrder: number | null; lastInLayer: boolean }
+    | {
+        kind: SidebarRowKind.OBJECT;
+        key: string;
+        objectState: ObjectState;
+        zOrder: number | null;
+        lastInLayer: boolean;
+    }
     | { kind: SidebarRowKind.LAYER; key: string; zOrder: number; placement: LayerPlacement }
     | { kind: SidebarRowKind.INSERT; key: string; placement: LayerPlacement };
 
@@ -165,8 +171,11 @@ function ObjectListComponent(props: Props): JSX.Element {
     const [pendingScrollTarget, setPendingScrollTarget] = useState<PendingScrollTarget | null>(null);
     const layerObjectStates = useMemo(() => objectStates.filter(isLayerState), [objectStates]);
     const layerStatesById = useMemo(() => new Map(
-        layerObjectStates.map((state: ObjectState): [number, ObjectState] => [state.clientID, state]),
+        layerObjectStates.map((state: ObjectState): [number, ObjectState] => [state.clientID as number, state]),
     ), [layerObjectStates]);
+    const objectStatesById = useMemo(() => (statesOrdering === StatesOrdering.LAYER ? layerStatesById : new Map(
+        objectStates.map((state: ObjectState): [number, ObjectState] => [state.clientID as number, state]),
+    )), [layerStatesById, objectStates, statesOrdering]);
     const zLayers = useMemo(() => Array.from(
         new Set(layerObjectStates.map((state) => state.zOrder)),
     ).sort((left: number, right: number): number => left - right), [layerObjectStates]);
@@ -186,9 +195,19 @@ function ObjectListComponent(props: Props): JSX.Element {
     }, [layerStatesById, sortedStatesID, statesOrdering]);
     const sidebarRows = useMemo((): SidebarRow[] => {
         if (statesOrdering !== StatesOrdering.LAYER) {
-            return sortedStatesID.map((clientID: number): SidebarRow => ({
-                kind: SidebarRowKind.OBJECT, key: `flat-object:${clientID}`, clientID, zOrder: null, lastInLayer: false,
-            }));
+            const rows: SidebarRow[] = [];
+            sortedStatesID.forEach((clientID: number): void => {
+                const objectState = objectStatesById.get(clientID);
+                if (!objectState) return;
+                rows.push({
+                    kind: SidebarRowKind.OBJECT,
+                    key: `flat-object:${clientID}`,
+                    objectState,
+                    zOrder: null,
+                    lastInLayer: false,
+                });
+            });
+            return rows;
         }
 
         const rows: SidebarRow[] = [];
@@ -201,10 +220,12 @@ function ObjectListComponent(props: Props): JSX.Element {
             if (!collapsedLayers.has(zOrder)) {
                 const objectIds = objectIdsByLayer[zOrder] || [];
                 objectIds.forEach((clientID: number, objectIndex: number): void => {
+                    const objectState = layerStatesById.get(clientID);
+                    if (!objectState) return;
                     rows.push({
                         kind: SidebarRowKind.OBJECT,
                         key: `layer-object:${clientID}`,
-                        clientID,
+                        objectState,
                         zOrder,
                         lastInLayer: objectIndex === objectIds.length - 1,
                     });
@@ -216,7 +237,7 @@ function ObjectListComponent(props: Props): JSX.Element {
             rows.push({ kind: SidebarRowKind.INSERT, key: layerInsertDropID(placement), placement });
         }
         return rows;
-    }, [collapsedLayers, objectIdsByLayer, sortedStatesID, statesOrdering, zLayers]);
+    }, [collapsedLayers, layerStatesById, objectIdsByLayer, objectStatesById, sortedStatesID, statesOrdering, zLayers]);
 
     const allLayersCollapsed = !!zLayers.length && zLayers.every((zOrder: number): boolean => (
         collapsedLayers.has(zOrder)
@@ -453,11 +474,12 @@ function ObjectListComponent(props: Props): JSX.Element {
         const clientID = parseObjectDragID(activeDragID);
 
         if (clientID !== null) {
+            const objectState = objectStatesById.get(clientID);
+            if (!objectState) return null;
             return (
                 <div className='cvat-objects-sidebar-z-layer-drag-overlay'>
                     <ObjectItemContainer
-                        objectStates={objectStates}
-                        clientID={clientID}
+                        objectState={objectState}
                         visibleObjectIDs={visibleObjectIDs}
                         visibleSkeletonElements={visibleSkeletonElements}
                         zLayerDragging
@@ -548,22 +570,21 @@ function ObjectListComponent(props: Props): JSX.Element {
                 }
 
                 if (row.zOrder !== null) {
-                    const object = layerStatesById.get(row.clientID);
+                    const clientID = row.objectState.clientID as number;
                     return (
                         <div className='cvat-objects-sidebar-layer-virtual-row'>
                             <DraggableObjectItem
-                                objectStates={layerObjectStates}
-                                clientID={row.clientID}
+                                objectState={row.objectState}
                                 zOrder={row.zOrder}
                                 lastInLayer={row.lastInLayer}
                                 visibleObjectIDs={objectIdsByLayer[row.zOrder] || []}
                                 visibleSkeletonElements={visibleSkeletonElements}
-                                partsExpanded={expandedSkeletons.has(row.clientID)}
+                                partsExpanded={expandedSkeletons.has(clientID)}
                                 onPartsExpandedChange={toggleSkeletonParts}
-                                draggable={!!object && !object.lock}
-                                toggleSelection={(): void => toggleObjectSelection(row.clientID)}
+                                draggable={!row.objectState.lock}
+                                toggleSelection={(): void => toggleObjectSelection(clientID)}
                                 selectRange={(): void => (
-                                    selectObjectRangeWithinLayer(row.clientID, row.zOrder as number)
+                                    selectObjectRangeWithinLayer(clientID, row.zOrder as number)
                                 )}
                                 multiSelectionSupported={multiSelectionSupported}
                             />
@@ -574,11 +595,10 @@ function ObjectListComponent(props: Props): JSX.Element {
                 return (
                     <div className='cvat-objects-sidebar-virtual-row'>
                         <ObjectItemContainer
-                            objectStates={objectStates}
-                            clientID={row.clientID}
+                            objectState={row.objectState}
                             visibleObjectIDs={visibleObjectIDs}
                             visibleSkeletonElements={visibleSkeletonElements}
-                            partsExpanded={expandedSkeletons.has(row.clientID)}
+                            partsExpanded={expandedSkeletons.has(row.objectState.clientID as number)}
                             onPartsExpandedChange={toggleSkeletonParts}
                         />
                     </div>

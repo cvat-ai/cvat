@@ -19,17 +19,15 @@ import {
 import { CombinedState } from 'reducers';
 import ItemButtonsComponent from 'components/annotation-page/standard-workspace/objects-side-bar/object-item-buttons';
 import { TrackerButton } from 'components/annotation-page/standard-workspace/tracker-controls';
-import { getObjectStateByClientID } from 'utils/objects-sidebar';
 
 interface OwnProps {
-    clientID: number;
+    objectState: ObjectState;
     outsideDisabled?: boolean;
     hiddenDisabled?: boolean;
     keyframeDisabled?: boolean;
 }
 
 interface StateToProps {
-    objectState: ObjectState;
     jobInstance: Job;
     frameNumber: number;
     normalizedKeyMap: Record<string, string>;
@@ -48,7 +46,6 @@ interface DispatchToProps {
 function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     const {
         annotation: {
-            annotations: { states },
             job: { instance: jobInstance },
             player: {
                 frame: { number: frameNumber },
@@ -59,12 +56,10 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     } = state;
 
     const {
-        clientID, outsideDisabled, hiddenDisabled, keyframeDisabled,
+        outsideDisabled, hiddenDisabled, keyframeDisabled,
     } = own;
-    const objectState = getObjectStateByClientID(states, clientID)!;
 
     return {
-        objectState,
         normalizedKeyMap,
         frameNumber,
         editedState,

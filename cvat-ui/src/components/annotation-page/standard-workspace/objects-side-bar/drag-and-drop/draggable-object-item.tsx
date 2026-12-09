@@ -12,8 +12,7 @@ import { isMultiSelectObjectModifierPressed } from 'utils/multi-selection';
 import { layerObjectDropID, objectDragID } from './index';
 
 interface Props {
-    objectStates: ObjectState[];
-    clientID: number;
+    objectState: ObjectState;
     zOrder: number;
     lastInLayer: boolean;
     visibleObjectIDs: number[];
@@ -33,9 +32,10 @@ function isRangeModifierPressed(event: React.MouseEvent | React.PointerEvent): b
 // Wraps an object item with dnd-kit drag behavior while preserving the original object item rendering.
 function DraggableObjectItem(props: Props): JSX.Element {
     const {
-        objectStates, clientID, zOrder, lastInLayer, visibleObjectIDs, draggable, visibleSkeletonElements,
+        objectState, zOrder, lastInLayer, visibleObjectIDs, draggable, visibleSkeletonElements,
         toggleSelection, selectRange, multiSelectionSupported, partsExpanded, onPartsExpandedChange,
     } = props;
+    const clientID = objectState.clientID as number;
 
     const {
         attributes, listeners, setNodeRef: setDraggableNodeRef, isDragging,
@@ -88,8 +88,7 @@ function DraggableObjectItem(props: Props): JSX.Element {
             style={style}
         >
             <ObjectItemContainer
-                objectStates={objectStates}
-                clientID={clientID}
+                objectState={objectState}
                 visibleObjectIDs={visibleObjectIDs}
                 visibleSkeletonElements={visibleSkeletonElements}
                 partsExpanded={partsExpanded}

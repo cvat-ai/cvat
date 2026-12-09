@@ -22,6 +22,7 @@ interface StateToProps {
     contextMenuClientID: number | null;
     canvasInstance: Canvas | null;
     objectStates: ObjectState[];
+    objectState: ObjectState | undefined;
     frameConflicts: QualityConflict[];
     visible: boolean;
     top: number;
@@ -75,6 +76,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         collapsed: clientID !== null ? collapsed[clientID] : undefined,
         activatedStateID,
         objectStates,
+        objectState,
         canvasInstance: instance instanceof Canvas ? instance : null,
         visible: visible && ready && (
             type === ContextMenuType.CANVAS_SELECTION || (clientID !== null && !!objectState)
@@ -317,7 +319,7 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
             visible,
             contextMenuClientID,
             contextMenuParentID,
-            objectStates,
+            objectState,
             frameConflicts,
             type,
             workspace,
@@ -336,7 +338,7 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
                     left={left}
                     top={top}
                     visible={visible}
-                    objectStates={objectStates}
+                    objectState={objectState}
                     frameConflicts={frameConflicts}
                     workspace={workspace}
                     latestComments={latestComments}
