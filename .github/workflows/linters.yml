@@ -18,7 +18,7 @@ jobs:
           annotations: true
           config: .zizmor.yml
           online-audits: false
-          version: 1.28.0
+          version: 1.33.1
 
   bandit:
     if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
