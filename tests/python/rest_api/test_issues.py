@@ -14,6 +14,7 @@ from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from deepdiff import DeepDiff
 from requests import Response
 
+from shared.fixtures.init import container_exec_cvat
 from shared.utils.config import (
     get_method,
     get_paginated_collection,
@@ -193,6 +194,53 @@ class TestIssueReviewContext:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
         assert "format" in response.json()["metadata"]["views"]["image"]
+
+    @pytest.mark.timeout(45)
+    @pytest.mark.parametrize(
+        "first_update",
+        [
+            pytest.param({"position": [7, 8, 9, *CUBOID[3:]]}, id="geometry-and-view"),
+            pytest.param(
+                {"metadata": {"views": {"perspective": {**CAMERA_VIEW, "zoom": 2}}}},
+                id="different-views",
+            ),
+        ],
+    )
+    def test_preserves_concurrent_3d_issue_updates(
+        self, request, admin_user, point_cloud_job, first_update
+    ):
+        original_views = {"overview": CAMERA_VIEW}
+        created = self._create_issue(
+            admin_user, point_cloud_job, position=CUBOID, metadata={"views": original_views}
+        )
+        assert created.status_code == HTTPStatus.CREATED, created.content
+        issue_id = created.json()["id"]
+        alternate_view = {**CAMERA_VIEW, "zoom": 3}
+        updates = [first_update, {"metadata": {"views": {"alternate": alternate_view}}}]
+
+        # Synchronize the requests in the server process, using its PostgreSQL database.
+        output = container_exec_cvat(
+            request,
+            [
+                "./manage.py",
+                "shell",
+                "--verbosity",
+                "0",
+                "-c",
+                "from cvat.apps.engine.tests.test_issue_review_context import patch_issue_concurrently\n"
+                f"print(patch_issue_concurrently({issue_id}, {admin_user!r}, {updates!r}))",
+            ],
+        )
+
+        assert json.loads(output.strip().splitlines()[-1]) == [HTTPStatus.OK, HTTPStatus.OK]
+        saved = get_method(admin_user, f"issues/{issue_id}")
+        assert saved.status_code == HTTPStatus.OK, saved.content
+        assert saved.json()["position"] == first_update.get("position", CUBOID)
+        assert saved.json()["metadata"]["views"] == {
+            **original_views,
+            **first_update.get("metadata", {}).get("views", {}),
+            "alternate": alternate_view,
+        }
 
     @pytest.mark.parametrize(
         "changes",

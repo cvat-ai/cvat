@@ -2,15 +2,46 @@
 #
 # SPDX-License-Identifier: MIT
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 from unittest import mock
 
+from django.db import connection
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from cvat.apps.engine import models
 from cvat.apps.engine.serializers import IssueWriteSerializer
 from cvat.apps.iam.models import User
+
+
+def patch_issue_concurrently(
+    issue_id: int, username: str, updates: list[dict[str, Any]]
+) -> list[int]:
+    assert connection.vendor == "postgresql"
+    reviewer = User.objects.get(username=username)
+    ready_to_save = Barrier(len(updates), timeout=10)
+    update = IssueWriteSerializer.update
+
+    def synchronized_update(
+        serializer: IssueWriteSerializer, instance: models.Issue, validated_data: dict[str, Any]
+    ) -> models.Issue:
+        # Both requests must read the issue before either takes the row lock.
+        ready_to_save.wait()
+        return update(serializer, instance, validated_data)
+
+    def patch_issue(payload: dict[str, Any]) -> int:
+        client = APIClient(HTTP_HOST="localhost")
+        client.force_authenticate(user=reviewer)
+        try:
+            return client.patch(f"/api/issues/{issue_id}", payload, format="json").status_code
+        finally:
+            connection.close()
+
+    with mock.patch.object(IssueWriteSerializer, "update", synchronized_update):
+        with ThreadPoolExecutor(max_workers=len(updates)) as workers:
+            return list(workers.map(patch_issue, updates, timeout=20))
 
 
 class IssueReviewContextTest(APITestCase):
