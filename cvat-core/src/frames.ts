@@ -31,23 +31,29 @@ class ContextCache<K, T> {
 
     constructor(private readonly limitBytes: number) {}
 
+    private up(key: K, entry: ContextCacheEntry<T>): void {
+        // Sets/voves the entry to the end so eviction
+        // removes the least recently used entry first.
+        this.entries.delete(key);
+        this.entries.set(key, entry);
+    }
+
     get(key: K): ContextCacheEntry<T> | undefined {
         const entry = this.entries.get(key);
         if (entry) {
-            this.entries.delete(key);
-            this.entries.set(key, entry);
+            this.up(key, entry);
         }
         return entry;
     }
 
     set(key: K, entry: ContextCacheEntry<T>): void {
-        this.entries.delete(key);
-        this.entries.set(key, entry);
+        this.up(key, entry);
 
         let totalSizeBytes = Array.from(this.entries.values()).reduce((total, item) => total + item.sizeBytes, 0);
         while (totalSizeBytes > this.limitBytes && this.entries.size) {
             const oldestKey = this.entries.keys().next().value as K;
             const oldest = this.entries.get(oldestKey)!;
+
             // A bitmap may still be in use by a panel, so eviction only drops the cache's reference.
             this.entries.delete(oldestKey);
             totalSizeBytes -= oldest.sizeBytes;
