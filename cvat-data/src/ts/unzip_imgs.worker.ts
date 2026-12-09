@@ -6,12 +6,11 @@
 import JSZip from 'jszip';
 
 onmessage = (e) => {
-    const { requestId } = e.data || {};
     let errored = false;
     function handleError(error): void {
         try {
             if (!errored) {
-                postMessage({ error, requestId });
+                postMessage({ error });
             }
         } finally {
             errored = true;
@@ -37,7 +36,6 @@ onmessage = (e) => {
                                         fileName: relativePath,
                                         index: fileIndex,
                                         data: fileData,
-                                        requestId,
                                     });
                                 }
                             }).catch(handleError);

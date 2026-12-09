@@ -24,49 +24,36 @@ export enum DimensionType {
     DIMENSION_3D = '3d',
 }
 
-type ZipWorker = Worker & { requestId: number };
-
-function createZipWorker(): ZipWorker {
-    return Object.assign(new Worker(new URL('./unzip_imgs.worker', import.meta.url)), { requestId: 0 });
-}
-
 export function extractContextImages(
     block: any, start: number, end: number,
 ): Promise<Record<string, Blob>> {
     return new Promise((resolve, reject) => {
         extractContextImages.mutex.acquire().then((release) => {
-            let decodeZipWorker: ZipWorker;
+            let decodeZipWorker: Worker;
             try {
-                decodeZipWorker = (extractContextImages as any).zipWorker || createZipWorker();
+                decodeZipWorker = (extractContextImages as any).zipWorker ||
+                    new Worker(new URL('./unzip_imgs.worker', import.meta.url));
             } catch (error) {
                 release();
                 reject(error);
                 return;
             }
             (extractContextImages as any).zipWorker = decodeZipWorker;
-            const requestId = ++decodeZipWorker.requestId;
             const result: Record<string, Blob> = {};
             let extracted = 0;
-            let failed = false;
 
-            const fail = (error: unknown, resetWorker = false): void => {
-                if (failed) return;
-                failed = true;
-                if (resetWorker) {
-                    decodeZipWorker.terminate();
-                    (extractContextImages as any).zipWorker = null;
-                }
+            const fail = (error: unknown): void => {
+                decodeZipWorker.terminate();
+                (extractContextImages as any).zipWorker = null;
                 release();
                 reject(error);
             };
 
             decodeZipWorker.onerror = (event: ErrorEvent) => {
-                // evict the worker from the cache, because it is likely in a broken state
-                fail(event.error, true);
+                fail(event.error);
             };
 
             decodeZipWorker.onmessage = (event) => {
-                if (failed || event.data.requestId !== requestId) return;
                 if (event.data.error) {
                     fail(event.data.error);
                     return;
@@ -86,7 +73,7 @@ export function extractContextImages(
 
             try {
                 decodeZipWorker.postMessage({
-                    block, start, end, requestId,
+                    block, start, end: end - 1,
                 });
             } catch (error) {
                 fail(error);
@@ -123,7 +110,7 @@ export class FrameDecoder {
     // used for video chunks to get correct side after decoding
     private renderWidth: number;
     private renderHeight: number;
-    private zipWorker: ZipWorker | null;
+    private zipWorker: Worker | null;
     private videoWorker: Worker | null;
     private getChunkIndex: (frame: number) => number;
 
@@ -396,25 +383,22 @@ export class FrameDecoder {
                     });
                 }
             } else {
-                this.zipWorker = this.zipWorker || createZipWorker();
+                this.zipWorker = this.zipWorker || new Worker(new URL('./unzip_imgs.worker', import.meta.url));
                 let decodedCount = 0;
                 let failed = false;
-                const requestId = ++this.zipWorker.requestId;
 
-                const fail = (error: Error, resetWorker = false): void => {
+                const fail = (error: Error): void => {
                     if (failed) return;
                     failed = true;
-                    if (resetWorker) {
-                        this.zipWorker?.terminate();
-                        this.zipWorker = null;
-                    }
+                    this.zipWorker?.terminate();
+                    this.zipWorker = null;
                     this.chunkIsBeingDecoded = null;
                     release();
                     decodingRequest.onReject(error);
                 };
 
                 this.zipWorker.onmessage = async (event) => {
-                    if (failed || event.data.requestId !== requestId) return;
+                    if (failed) return;
                     if (event.data.error) {
                         fail(event.data.error);
                         return;
@@ -424,6 +408,7 @@ export class FrameDecoder {
                         const frameNumber = getFrameNumber(event.data.index);
                         const data: ImageBitmap | Blob = this.dimension === DimensionType.DIMENSION_2D ?
                             await createImageBitmap(event.data.data) : event.data.data;
+                        // Bitmap decoding can finish after the worker has been terminated on error.
                         if (failed) {
                             if (data instanceof ImageBitmap) data.close();
                             return;
@@ -444,7 +429,7 @@ export class FrameDecoder {
                 };
 
                 this.zipWorker.onerror = (event: ErrorEvent) => {
-                    fail(event.error, true);
+                    fail(event.error);
                 };
 
                 try {
@@ -452,7 +437,6 @@ export class FrameDecoder {
                         block,
                         start: 0,
                         end: chunkFrameNumbers.length - 1,
-                        requestId,
                     });
                 } catch (error) {
                     fail(error instanceof Error ? error : new Error(String(error)));
