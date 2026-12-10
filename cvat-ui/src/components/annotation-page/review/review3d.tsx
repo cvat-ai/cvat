@@ -31,6 +31,7 @@ import IssueDialog from './issue-dialog';
 
 const DRAFT_ISSUE_ID = 0;
 const ISSUE_DRAG_THRESHOLD = 3;
+const POINT_ISSUE_DRAG_SCALE = 0.5;
 const OVERLAY_GAP = 15;
 const FALLBACK_INSET_TOP = 24;
 
@@ -235,13 +236,16 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         const move = (event: PointerEvent): void => {
             const drag = dragRef.current;
             if (!drag || event.pointerId !== drag.pointerId) return;
-            if (!drag.moved &&
-                Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < ISSUE_DRAG_THRESHOLD) return;
+            const [startX, startY] = drag.start;
+            const dx = event.clientX - startX;
+            const dy = event.clientY - startY;
+            if (!drag.moved && Math.hypot(dx, dy) < ISSUE_DRAG_THRESHOLD) return;
             event.preventDefault();
             const rect = canvas.html()[drag.view].getBoundingClientRect();
+            const dragScale = isIssuePoint(drag.origin) ? POINT_ISSUE_DRAG_SCALE : 1;
             const destination: [number, number] = [
-                clamp(event.clientX, rect.left, rect.right),
-                clamp(event.clientY, rect.top, rect.bottom),
+                clamp(startX + dx * dragScale, rect.left, rect.right),
+                clamp(startY + dy * dragScale, rect.top, rect.bottom),
             ];
             const next = drag.resize ? drag.resize(...destination, drag.origin) :
                 canvas.movePosition(drag.origin, drag.view, drag.start, destination);
