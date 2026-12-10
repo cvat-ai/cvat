@@ -29,6 +29,7 @@ import MLModel from './ml-model';
 import Issue from './issue';
 import Comment from './comment';
 import { FrameData, FramesMetaData } from './frames';
+import { PCD } from './pcd';
 import CloudStorage from './cloud-storage';
 import Organization, { Invitation } from './organization';
 import Webhook from './webhook';
@@ -260,6 +261,7 @@ export default interface CVATCore {
         Comment: typeof Comment;
         Issue: typeof Issue;
         FrameData: typeof FrameData;
+        PCD: typeof PCD;
         CloudStorage: typeof CloudStorage;
         Organization: typeof Organization;
         Webhook: typeof Webhook;

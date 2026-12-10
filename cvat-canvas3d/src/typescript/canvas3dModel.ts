@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Ray } from 'three';
+import type { PCD } from 'cvat-core/src/pcd';
 
 import { ObjectState } from '.';
 import { MasterImpl } from './master';
@@ -39,7 +40,7 @@ export interface SplitData {
 export interface Image {
     renderWidth: number;
     renderHeight: number;
-    imageData: Blob;
+    imageData: PCD;
 }
 
 export interface DrawData {
@@ -120,7 +121,7 @@ export enum Mode {
 export interface Canvas3dDataModel {
     activeElement: ActiveElement;
     canvasSize: Size;
-    image: { imageData: Blob } | null;
+    image: { imageData: PCD } | null;
     imageID: number | null;
     imageSourceVersion: string | null;
     imageOffset: number;
@@ -272,7 +273,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
                 this.data.imageSourceVersion = null;
                 this.notify(UpdateReasons.IMAGE_CHANGED);
             })
-            .then((data: { imageData: Blob }): void => {
+            .then((data: { imageData: PCD }): void => {
                 this.data.imageSize = {
                     height: frameData.height as number,
                     width: frameData.width as number,

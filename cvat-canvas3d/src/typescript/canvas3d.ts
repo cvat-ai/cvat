@@ -3,7 +3,6 @@
 //
 // SPDX-License-Identifier: MIT
 
-import type { KeyValueStorage } from 'cvat-core/src/key-value-storage';
 import { Canvas3dController, Canvas3dControllerImpl } from './canvas3dController';
 import {
     Canvas3dModel,
@@ -27,7 +26,6 @@ import {
 import { CUBOID_EDGES, CUBOID_FACES } from './cuboid';
 import type { CameraCalibration, ProjectedPoint } from './geometry/camera-projection';
 import type { Master } from './master';
-import type { StoredGeometry } from './processed-pcd-store';
 
 interface Canvas3d {
     html(): ViewsDOM;
@@ -56,10 +54,10 @@ class Canvas3dImpl implements Canvas3d {
     private readonly controller: Canvas3dController;
     private view: Canvas3dView;
 
-    public constructor(processedPCDStorage: KeyValueStorage<StoredGeometry> | null = null) {
+    public constructor() {
         this.model = new Canvas3dModelImpl();
         this.controller = new Canvas3dControllerImpl(this.model);
-        this.view = new Canvas3dViewImpl(this.model, this.controller, processedPCDStorage);
+        this.view = new Canvas3dViewImpl(this.model, this.controller);
     }
 
     public html(): ViewsDOM {

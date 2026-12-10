@@ -5,6 +5,7 @@
 import {
     CloudStorage, CVATCore, Job, MLModel, Project, Task,
 } from 'cvat-core-wrapper';
+import type { PCD, PCDProcessor } from 'cvat-core/src/pcd';
 import { DatabaseStore } from './indexed-storage';
 
 export type PreviewFor = Project | Task | Job | CloudStorage | MLModel;
@@ -35,6 +36,18 @@ export interface CachePlugin {
     };
     cvat: {
         classes: {
+            PCD: {
+                prototype: {
+                    process: {
+                        enter: <T, S>(
+                            this: PCD, plugin: CachePlugin, processor: PCDProcessor<T, S>,
+                        ) => Promise<{ preventMethodCallWithReturn: T } | undefined>;
+                        leave: <T, S>(
+                            this: PCD, plugin: CachePlugin, result: T, processor: PCDProcessor<T, S>,
+                        ) => Promise<T>;
+                    };
+                };
+            };
             Project: {
                 prototype: {
                     preview: {

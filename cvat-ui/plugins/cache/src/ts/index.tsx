@@ -5,9 +5,8 @@
 import React from 'react';
 import { PluginEntryPoint, ComponentBuilder } from 'components/plugins-entrypoint';
 import { Job } from 'cvat-core-wrapper';
-import type { KeyValueStorage } from 'cvat-core/src/key-value-storage';
+import type { PCD, PCDProcessor } from 'cvat-core/src/pcd';
 import { logError, EventScope } from 'cvat-logger';
-import { setProcessedPCDStorageFactory } from 'utils/processed-pcd-store';
 import indexedStorage, { DatabaseStore, LoggingCallbacks } from './indexed-storage';
 import {
     CachePlugin, PreviewEnterFactory, PreviewFor, PreviewLeaveFactory, Quality,
@@ -193,6 +192,60 @@ async function cachedChunksLeave(this: Job, plugin: CachePlugin, result: number[
     }
 }
 
+function processedPCDKey(pcd: PCD): string {
+    return `${pcd.jobID}_${pcd.frameNumber}_${pcd.sourceVersion}`;
+}
+
+async function processedPCDEnter<T, S>(
+    this: PCD, plugin: CachePlugin, processor: PCDProcessor<T, S>,
+): Promise<{ preventMethodCallWithReturn: T } | undefined> {
+    if (!plugin.data.enabled || !this.sourceVersion) return undefined;
+
+    const key = processedPCDKey(this);
+    let stored: S | null;
+    try {
+        stored = await indexedStorage.getItem<S>(DatabaseStore.PROCESSED_PCDS, key);
+    } catch (error) {
+        console.warn('Could not read processed PCD from storage', error);
+        return undefined;
+    }
+
+    if (stored === null) return undefined;
+
+    try {
+        const result = processor.deserialize(stored);
+        if (result !== null) {
+            return { preventMethodCallWithReturn: result };
+        }
+    } catch (error) {
+        console.warn('Could not deserialize processed PCD from storage', error);
+    }
+
+    await indexedStorage.deleteItem(DatabaseStore.PROCESSED_PCDS, key).catch((deleteError) => {
+        console.warn('Could not delete invalid processed PCD from storage', deleteError);
+    });
+    return undefined;
+}
+
+async function processedPCDLeave<T, S>(
+    this: PCD, plugin: CachePlugin, result: T, processor: PCDProcessor<T, S>,
+): Promise<T> {
+    if (!plugin.data.enabled || !this.sourceVersion) return result;
+
+    try {
+        const key = processedPCDKey(this);
+        if (!await indexedStorage.hasItem(DatabaseStore.PROCESSED_PCDS, key)) {
+            const stored = processor.serialize(result);
+            if (stored !== null) {
+                await indexedStorage.setItem(DatabaseStore.PROCESSED_PCDS, key, stored);
+            }
+        }
+    } catch (error) {
+        console.warn('Could not write processed PCD to storage', error);
+    }
+    return result;
+}
+
 const protectedJobIdsByWrite = new Set<number[]>();
 
 const plugin: CachePlugin = {
@@ -221,6 +274,14 @@ const plugin: CachePlugin = {
     },
     cvat: {
         classes: {
+            PCD: {
+                prototype: {
+                    process: {
+                        enter: processedPCDEnter,
+                        leave: processedPCDLeave,
+                    },
+                },
+            },
             Project: {
                 prototype: {
                     preview: {
@@ -294,23 +355,6 @@ const builder: ComponentBuilder = ({ core, actionCreators, store }) => {
 
     plugin.data.core = core;
     core.plugins.register(plugin);
-    let pluginRegistered = true;
-
-    function createJobScopedStorage<T>(storeName: DatabaseStore, jobID: number): KeyValueStorage<T> {
-        return {
-            async get(id: string): Promise<T | null> {
-                return pluginRegistered && plugin.data.enabled ?
-                    indexedStorage.getItem<T>(storeName, `${jobID}_${id}`) : null;
-            },
-            set: async (id: string, value: T) => {
-                if (pluginRegistered && plugin.data.enabled) {
-                    await indexedStorage.setItem(storeName, `${jobID}_${id}`, value);
-                }
-            },
-        };
-    }
-    setProcessedPCDStorageFactory((jobID) => createJobScopedStorage(DatabaseStore.PROCESSED_PCDS, jobID));
-
     const loggingCallbacks: LoggingCallbacks = {
         onQuotaExceeded: (error: Error) => {
             logError(error, false, { type: 'storage_quota_exceeded' });
@@ -338,11 +382,7 @@ const builder: ComponentBuilder = ({ core, actionCreators, store }) => {
 
     return {
         name: plugin.name,
-        destructor: () => {
-            pluginRegistered = false;
-            setProcessedPCDStorageFactory(null);
-            removeSettings();
-        },
+        destructor: removeSettings,
     };
 };
 

@@ -8,6 +8,7 @@ import {
     FrameDecoder, BlockType, DimensionType, ChunkQuality, extractContextImages, RequestOutdatedError,
 } from 'cvat-data';
 import PluginRegistry from './plugins';
+import { PCD } from './pcd';
 import { MediaType } from './enums';
 import serverProxy, { PREVIEW_DEFAULT, PreviewResponse } from './server-proxy';
 import {
@@ -73,6 +74,7 @@ class ContextCache<K, T> {
 type FrameDataCache = {
     metaFetchedTimestamp: number;
     chunkSize: number;
+    dimension: DimensionType;
     mode: 'annotation' | 'interpolation';
     jobStartFrame: number;
     decodeForward: boolean;
@@ -480,7 +482,7 @@ export class FrameData {
     async data(onServerRequest = () => {}): Promise<{
         renderWidth: number;
         renderHeight: number;
-        imageData: ImageBitmap | Blob;
+        imageData: ImageBitmap | PCD;
     }> {
         const result = await PluginRegistry.apiWrapper.call(this, FrameData.prototype.data, onServerRequest);
         return result;
@@ -544,12 +546,12 @@ class PrefetchAnalyzer {
 Object.defineProperty(FrameData.prototype.data, 'implementation', {
     async value(this: FrameData, onServerRequest) {
         const {
-            provider, prefetchAnalyzer, chunkSize, jobStartFrame,
+            provider, prefetchAnalyzer, chunkSize, jobStartFrame, dimension,
             decodeForward, forwardStep, decodedBlocksCacheSize, segmentFrameNumbers,
         } = frameDataCache[this.jobID];
         const meta = await frameDataCache[this.jobID].getMeta();
 
-        return new Promise<{
+        const rawResult = await new Promise<{
             renderWidth: number;
             renderHeight: number;
             imageData: ImageBitmap | Blob;
@@ -736,6 +738,23 @@ Object.defineProperty(FrameData.prototype.data, 'implementation', {
                 });
             });
         });
+
+        if (dimension === DimensionType.DIMENSION_3D) {
+            if (!(rawResult.imageData instanceof Blob)) {
+                throw new Error('Expected a Blob for a 3D frame');
+            }
+
+            return {
+                ...rawResult,
+                imageData: new PCD(rawResult.imageData, this.jobID, this.number, this.chunksUpdatedDate),
+            };
+        }
+
+        if (rawResult.imageData instanceof Blob) {
+            throw new Error(`Expected an ImageBitmap for a ${dimension} frame`);
+        }
+
+        return rawResult;
     },
     writable: false,
 });
@@ -1048,6 +1067,7 @@ export async function getFrame(
         frameDataCache[jobID] = {
             metaFetchedTimestamp: Date.now(),
             chunkSize,
+            dimension,
             mode,
             jobStartFrame,
             segmentFrameNumbers: meta.getSegmentFrameNumbers(jobStartFrame),
