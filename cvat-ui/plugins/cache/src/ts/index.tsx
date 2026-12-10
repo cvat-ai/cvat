@@ -232,17 +232,19 @@ async function processedPCDLeave<T, S>(
 ): Promise<T> {
     if (!plugin.data.enabled || !this.sourceVersion) return result;
 
-    try {
-        const key = processedPCDKey(this);
-        if (!await indexedStorage.hasItem(DatabaseStore.PROCESSED_PCDS, key)) {
-            const stored = processor.serialize(result);
-            if (stored !== null) {
-                await indexedStorage.setItem(DatabaseStore.PROCESSED_PCDS, key, stored);
+    const key = processedPCDKey(this);
+    window.setTimeout(async () => {
+        try {
+            if (!await indexedStorage.hasItem(DatabaseStore.PROCESSED_PCDS, key)) {
+                const stored = processor.serialize(result);
+                if (stored !== null) {
+                    await indexedStorage.setItem(DatabaseStore.PROCESSED_PCDS, key, stored);
+                }
             }
+        } catch (error) {
+            console.warn('Could not write processed PCD to storage', error);
         }
-    } catch (error) {
-        console.warn('Could not write processed PCD to storage', error);
-    }
+    }, 0);
     return result;
 }
 
