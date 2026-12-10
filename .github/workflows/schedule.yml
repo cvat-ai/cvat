@@ -39,7 +39,7 @@ jobs:
 
   search_cache:
     needs: check_updates
-    uses: ./.github/workflows/search-cache.yml
+    uses: $/.github/workflows/search-cache.yml
 
   build:
     needs: search_cache
@@ -338,6 +338,6 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       actions: read
-    uses: ./.github/workflows/upload-testops-results.yml
+    uses: $/.github/workflows/upload-testops-results.yml
     secrets:
       ALLURE_TOKEN: ${{ secrets.ALLURE_TOKEN }}

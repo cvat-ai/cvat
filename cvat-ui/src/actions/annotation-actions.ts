@@ -4,8 +4,10 @@
 // SPDX-License-Identifier: MIT
 
 import { AnyAction, Store } from 'redux';
-import { ThunkAction, ThunkDispatch } from 'utils/redux';
-import { isAbleToChangeFrame } from 'utils/annotation';
+import {
+    ActionWithPayload, createAction, ThunkAction, ThunkDispatch,
+} from 'utils/redux';
+import { canRemoveAnnotations, canReplayHistoryAction, isAbleToChangeFrame } from 'utils/annotation';
 import getHiddenZLayers from 'utils/get-hidden-z-layers';
 import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 import { cameraRayFromImagePoint, CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
@@ -36,6 +38,7 @@ import {
 } from 'reducers';
 import { updateJobAsync } from './jobs-actions';
 import { loadAudioDataAsync } from './audio-actions';
+import { reviewActions } from './review-actions';
 
 interface AnnotationsParameters {
     filters: object[];
@@ -598,10 +601,13 @@ export function propagateObjectAsync(from: number, to: number): ThunkAction {
 }
 
 export function removeObjectAsync(objectState: ObjectState, force: boolean): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation } = getState();
+        if (!canRemoveAnnotations(annotation)) return;
+
         try {
             const { frame, jobInstance } = receiveAnnotationsParameters();
-            const { selectedStatesID } = getStore().getState().annotation.annotations;
+            const { selectedStatesID } = annotation.annotations;
             await jobInstance.logger.log(EventScope.deleteObject, { count: 1 });
 
             const objectIsSelected = selectedStatesID.includes(objectState.clientID as number);
@@ -747,11 +753,14 @@ export function copySelection(objectStates: ObjectState[]): AnyAction {
 
 // removes the whole multi-selection as a single undoable change
 export function removeSelectionAsync(force: boolean): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation } = getState();
+        if (!canRemoveAnnotations(annotation)) return;
+
         const {
             job: { instance: jobInstance },
             annotations: { states, selectedStatesID },
-        } = getStore().getState().annotation;
+        } = annotation;
 
         const selectedStates = states
             .filter((state: any) => selectedStatesID.includes(state.clientID));
@@ -1029,6 +1038,15 @@ export function switchPlay(playing: boolean): AnyAction {
     };
 }
 
+export function switchNavigationBlocked(navigationBlocked: boolean): AnyAction {
+    return {
+        type: AnnotationActionTypes.SWITCH_NAVIGATION_BLOCKED,
+        payload: {
+            navigationBlocked,
+        },
+    };
+}
+
 export function switchShowSearchFramesModal(visible: boolean): AnyAction {
     return {
         type: AnnotationActionTypes.CHANGE_SHOW_SEARCH_FRAMES_MODAL,
@@ -1224,95 +1242,67 @@ export function changeFrameAsync(
     };
 }
 
-export function undoActionAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+function replayHistoryAsync(direction: 'undo' | 'redo'): ThunkAction {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation, review } = getState();
+        const [action] = annotation.annotations.history[direction].slice(-1);
+        const { jobInstance, frame, workspace } = receiveAnnotationsParameters();
+        if (!action || !jobInstance || !canReplayHistoryAction(action[0], workspace)) return;
+
+        const [name, actionFrame] = action;
+        const isIssueEdit = name === HistoryActions.MOVED_ISSUE || name === HistoryActions.EDITED_ISSUE_CUBOID;
+        if (isIssueEdit && (annotation.player.navigationBlocked || review.fetching.issueId !== null)) return;
+
         try {
-            const state = getStore().getState();
-            const { jobInstance, frame } = receiveAnnotationsParameters();
+            let affectedIDs: number[];
+            if (isIssueEdit) dispatch(switchNavigationBlocked(true));
+            try {
+                const actionLog = await jobInstance.logger.log(
+                    direction === 'undo' ? EventScope.undoAction : EventScope.redoAction,
+                    { name, frame: actionFrame, count: 1 },
+                    true,
+                );
+                affectedIDs = await jobInstance.actions[direction]();
+                if (isIssueEdit) {
+                    const history = await jobInstance.actions.get();
+                    if (getState().annotation.job.instance !== jobInstance) return;
+                    dispatch(reviewActions.issueMoveReplayed(history));
+                }
+                await actionLog.close();
+            } finally {
+                if (isIssueEdit && getState().annotation.job.instance === jobInstance) {
+                    dispatch(switchNavigationBlocked(false));
+                }
+            }
 
-            // TODO: use affected IDs as an optimization
-            const [undo] = state.annotation.annotations.history.undo.slice(-1);
-            const undoOnFrame = undo[1];
-            const undoLog = await jobInstance.logger.log(
-                EventScope.undoAction,
-                {
-                    name: undo[0],
-                    frame: undo[1],
-                    count: 1,
-                },
-                true,
-            );
-
-            const affectedIDs = await jobInstance.actions.undo();
-            await undoLog.close();
-
-            if (undoOnFrame !== null && (frame !== undoOnFrame || ['Removed frame', 'Restored frame'].includes(undo[0]))) {
-                // the action below fetches annotations
-                await dispatch(changeFrameAsync(undoOnFrame, undefined, undefined, true, true));
-            } else {
+            if (actionFrame !== null && (frame !== actionFrame || ['Removed frame', 'Restored frame'].includes(name))) {
+                await dispatch(changeFrameAsync(actionFrame, undefined, undefined, true, true));
+            } else if (!isIssueEdit) {
                 await dispatch(fetchAnnotationsAsync());
             }
 
             if ([HistoryActions.CHANGED_SELECTION, HistoryActions.CHANGED_HIDDEN_AND_SELECTION]
-                .includes(undo[0] as HistoryActions)) {
+                .includes(name as HistoryActions)) {
                 dispatch(selectObjects(affectedIDs));
-            } else if (undo[0] === HistoryActions.REMOVED_SELECTION) {
-                const { selectedStatesID } = getStore().getState().annotation.annotations;
+            } else if (direction === 'undo' && name === HistoryActions.REMOVED_SELECTION) {
+                const { selectedStatesID } = getState().annotation.annotations;
                 dispatch(selectObjects([...new Set([...selectedStatesID, ...affectedIDs])]));
             }
         } catch (error) {
             dispatch({
-                type: AnnotationActionTypes.UNDO_ACTION_FAILED,
-                payload: {
-                    error,
-                },
+                type: direction === 'undo' ? AnnotationActionTypes.UNDO_ACTION_FAILED : AnnotationActionTypes.REDO_ACTION_FAILED,
+                payload: { error },
             });
         }
     };
 }
 
+export function undoActionAsync(): ThunkAction {
+    return replayHistoryAsync('undo');
+}
+
 export function redoActionAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
-        try {
-            const state = getStore().getState();
-            const { jobInstance, frame } = receiveAnnotationsParameters();
-
-            // TODO: use affected IDs as an optimization
-            const [redo] = state.annotation.annotations.history.redo.slice(-1);
-            const redoOnFrame = redo[1];
-            const redoLog = await jobInstance.logger.log(
-                EventScope.redoAction,
-                {
-                    name: redo[0],
-                    frame: redo[1],
-                    count: 1,
-                },
-                true,
-            );
-
-            const affectedIDs = await jobInstance.actions.redo();
-            await redoLog.close();
-
-            if (redoOnFrame !== null && (frame !== redoOnFrame || ['Removed frame', 'Restored frame'].includes(redo[0]))) {
-                // the action below fetches annotations
-                await dispatch(changeFrameAsync(redoOnFrame, undefined, undefined, true, true));
-            } else {
-                await dispatch(fetchAnnotationsAsync());
-            }
-
-            if ([HistoryActions.CHANGED_SELECTION, HistoryActions.CHANGED_HIDDEN_AND_SELECTION]
-                .includes(redo[0] as HistoryActions)) {
-                dispatch(selectObjects(affectedIDs));
-            }
-        } catch (error) {
-            dispatch({
-                type: AnnotationActionTypes.REDO_ACTION_FAILED,
-                payload: {
-                    error,
-                },
-            });
-        }
-    };
+    return replayHistoryAsync('redo');
 }
 
 export function rotateCurrentFrame(rotation: Rotation): AnyAction {
@@ -1591,13 +1581,10 @@ export function rememberObject(createParams: {
     };
 }
 
-export function updateActiveControl(activeControl: ActiveControl): AnyAction {
-    return {
-        type: AnnotationActionTypes.UPDATE_ACTIVE_CONTROL,
-        payload: {
-            activeControl,
-        },
-    };
+export function updateActiveControl(activeControl: ActiveControl, preserveSelection = false): ActionWithPayload<
+    AnnotationActionTypes.UPDATE_ACTIVE_CONTROL, { activeControl: ActiveControl; preserveSelection: boolean }
+> {
+    return createAction(AnnotationActionTypes.UPDATE_ACTIVE_CONTROL, { activeControl, preserveSelection });
 }
 
 export function addCameraRayFromContextImagePoint(
@@ -2269,15 +2256,6 @@ export function setForceExitAnnotationFlag(forceExit: boolean): AnyAction {
         type: AnnotationActionTypes.SET_FORCE_EXIT_ANNOTATION_PAGE_FLAG,
         payload: {
             forceExit,
-        },
-    };
-}
-
-export function switchNavigationBlocked(navigationBlocked: boolean): AnyAction {
-    return {
-        type: AnnotationActionTypes.SWITCH_NAVIGATION_BLOCKED,
-        payload: {
-            navigationBlocked,
         },
     };
 }

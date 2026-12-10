@@ -10,12 +10,17 @@ import {
     CombinedState, ContextMenuType, NewIssueSource, Workspace,
 } from 'reducers';
 
-import CanvasContextMenuComponent from 'components/annotation-page/canvas/views/canvas2d/canvas-context-menu';
+import CanvasContextMenuComponent, {
+    REVIEW_CONTEXT_SUBMENU_CLASS,
+} from 'components/annotation-page/canvas/views/canvas2d/canvas-context-menu';
 import { copyShape, pasteShapeAsync, updateCanvasContextMenu } from 'actions/annotation-actions';
 import { reviewActions, finishIssueAsync } from 'actions/review-actions';
 import { ThunkDispatch } from 'utils/redux';
+import { getQuickIssuePresets, QuickIssueMenuItem } from 'utils/review/quick-issues';
 import { Canvas } from 'cvat-canvas-wrapper';
-import { ObjectState, ShapeType, QualityConflict } from 'cvat-core-wrapper';
+import {
+    ObjectState, ShapeType, QualityConflict,
+} from 'cvat-core-wrapper';
 
 interface StateToProps {
     contextMenuParentID: number | null;
@@ -31,6 +36,7 @@ interface StateToProps {
     collapsed: boolean | undefined;
     workspace: Workspace;
     latestComments: string[];
+    quickIssuePresets: QuickIssueMenuItem[];
     activatedStateID: number | null;
 }
 
@@ -58,6 +64,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 ready,
             },
             workspace,
+            job: { instance: job },
         },
         review: { latestComments, frameConflicts },
     } = state;
@@ -86,11 +93,23 @@ function mapStateToProps(state: CombinedState): StateToProps {
         type,
         workspace,
         latestComments,
+        quickIssuePresets: getQuickIssuePresets(job?.dimension, objectState),
         frameConflicts,
     };
 }
 
 function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
+    function startContextIssue(position: number[], message?: string): void {
+        dispatch((innerDispatch, getState) => {
+            const { annotation } = getState();
+            const { dimension } = annotation.job.instance;
+            const source = message === undefined ? NewIssueSource.ISSUE_TOOL : NewIssueSource.QUICK_ISSUE;
+            innerDispatch(reviewActions.startIssue(position, source, dimension));
+            if (message !== undefined) innerDispatch(finishIssueAsync(message));
+            innerDispatch(updateCanvasContextMenu(false, 0, 0));
+        });
+    }
+
     return {
         onUpdateContextMenu(
             visible: boolean, left: number, top: number,
@@ -98,15 +117,8 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
         ): void {
             dispatch(updateCanvasContextMenu(visible, left, top, pointID, type));
         },
-        onStartIssue(position: number[]): void {
-            dispatch(reviewActions.startIssue(position));
-            dispatch(updateCanvasContextMenu(false, 0, 0));
-        },
-        openIssue(position: number[], message: string): void {
-            dispatch(reviewActions.startIssue(position, NewIssueSource.QUICK_ISSUE));
-            dispatch(finishIssueAsync(message));
-            dispatch(updateCanvasContextMenu(false, 0, 0));
-        },
+        onStartIssue: startContextIssue,
+        openIssue: startContextIssue,
         onCopyObject(objectState: ObjectState): void {
             dispatch(copyShape(objectState));
             dispatch(pasteShapeAsync());
@@ -167,6 +179,8 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         if (element) this.resizeObserver.observe(element);
 
         window.addEventListener('mousemove', this.moveContextMenu);
+        window.addEventListener('pointerdown', this.onOutsidePointerDown, true);
+        window.addEventListener('keydown', this.onMenuKeyDown, true);
         if (canvasInstance) {
             canvasInstance.html().addEventListener('mousedown', this.onMouseDownCanvas);
             canvasInstance.html().addEventListener('canvas.clicked', this.onClickCanvas);
@@ -218,6 +232,8 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         const { canvasInstance } = this.props;
         this.resizeObserver.disconnect();
         window.removeEventListener('mousemove', this.moveContextMenu);
+        window.removeEventListener('pointerdown', this.onOutsidePointerDown, true);
+        window.removeEventListener('keydown', this.onMenuKeyDown, true);
         if (canvasInstance) {
             canvasInstance.html().removeEventListener('mousedown', this.onMouseDownCanvas);
             canvasInstance.html().removeEventListener('canvas.clicked', this.onClickCanvas);
@@ -240,6 +256,28 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         if (event.button === 0) {
             this.onClickCanvas();
         }
+    };
+
+    private get review3DMenuOpen(): boolean {
+        const {
+            canvasInstance, visible, workspace, type,
+        } = this.props;
+        return !canvasInstance && visible && workspace === Workspace.REVIEW && type === ContextMenuType.CANVAS_SHAPE;
+    }
+
+    private onOutsidePointerDown = (event: PointerEvent): void => {
+        if (!this.review3DMenuOpen || event.button !== 0 || !(event.target instanceof Element)) return;
+
+        if (!event.target.closest(`.cvat-canvas-context-menu, .${REVIEW_CONTEXT_SUBMENU_CLASS}`)) {
+            this.onClickCanvas();
+        }
+    };
+
+    private onMenuKeyDown = (event: KeyboardEvent): void => {
+        if (event.key !== 'Escape' || !this.review3DMenuOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.onClickCanvas();
     };
 
     private onOpenCanvasContextMenu = (e: MouseEvent): void => {
@@ -324,6 +362,7 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
             type,
             workspace,
             latestComments,
+            quickIssuePresets,
             onStartIssue,
             openIssue,
             onCopyObject,
@@ -342,6 +381,7 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
                     frameConflicts={frameConflicts}
                     workspace={workspace}
                     latestComments={latestComments}
+                    quickIssuePresets={quickIssuePresets}
                     onStartIssue={onStartIssue}
                     openIssue={openIssue}
                     onCopyObject={onCopyObject}

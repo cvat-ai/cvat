@@ -28,7 +28,7 @@ jobs:
       github.event.pull_request.draft == false &&
       !startsWith(github.event.pull_request.title, '[WIP]') &&
       !startsWith(github.event.pull_request.title, '[Dependent]')
-    uses: ./.github/workflows/search-cache.yml
+    uses: $/.github/workflows/search-cache.yml
 
   build:
     needs: search_cache
@@ -656,6 +656,6 @@ jobs:
       github.repository == 'cvat-ai/cvat'
     permissions:
       actions: read
-    uses: ./.github/workflows/upload-testops-results.yml
+    uses: $/.github/workflows/upload-testops-results.yml
     secrets:
       ALLURE_TOKEN: ${{ secrets.ALLURE_TOKEN }}
