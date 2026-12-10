@@ -819,6 +819,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             [-0.2, 0, 8.3],
             [1.8, 0, 8.3, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0],
         ];
+        seedCuboid(positions[1]);
         cy.getCookie('csrftoken').then((cookie) => {
             positions.forEach((position) => cy.request({
                 method: 'POST',
@@ -851,8 +852,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             const expanded = '.cvat-canvas-grid-fullscreen-item';
             cy.get(projection).first().closest('.cvat-canvas-grid-item')
                 .find('.cvat-grid-item-fullscreen-handler').click();
-            const face = `${expanded} ${projection} polygon`;
+            const annotation = '.cvat-objects-sidebar-state-item';
+            const face = `${expanded} .cvat-context-image-cuboid-projection polygon`;
+            cy.get(face).last().trigger('mouseover');
+            cy.get(annotation).should('have.class', 'cvat-objects-sidebar-state-active-item');
             cy.get(face).last().click();
+            cy.get(annotation).should('have.class', 'cvat-objects-sidebar-state-active-item');
             cy.get(expanded).should('exist');
             cy.get(face).last().dblclick();
             cy.get(expanded).should('not.exist');

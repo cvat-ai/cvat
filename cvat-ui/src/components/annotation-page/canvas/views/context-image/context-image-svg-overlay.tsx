@@ -55,6 +55,25 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
         ], event);
     }, [onBackgroundClick, scale]);
 
+    const onOverlayDoubleClick = useCallback((event: React.MouseEvent<SVGSVGElement>): void => {
+        const { currentTarget, clientX, clientY } = event;
+        const screenPoint = new DOMPoint(clientX, clientY);
+        // Check the topmost issue projection first while leaving pointer input to the image and annotations.
+        const projection = Array.from(currentTarget.querySelectorAll<SVGGElement>('[data-issue-focus-id]'))
+            .reverse().find((group) => Array.from(group.querySelectorAll<SVGGeometryElement>('polygon, line'))
+                .some((shape) => {
+                    const matrix = shape.getScreenCTM();
+                    if (!matrix) return false;
+                    const point = screenPoint.matrixTransform(matrix.inverse());
+                    return shape.tagName === 'polygon' ? shape.isPointInFill(point) : shape.isPointInStroke(point);
+                }));
+        const focusIssue = objects.find(({ id }) => id === projection?.dataset.issueFocusId)?.onDoubleClick;
+        if (focusIssue) {
+            event.stopPropagation();
+            focusIssue();
+        }
+    }, [objects]);
+
     const { width: imageWidth, height: imageHeight } = imageSize;
 
     return (
@@ -62,6 +81,7 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
             className={classNames('cvat-context-image-svg-overlay', className)}
             viewBox={`0 0 ${imageWidth} ${imageHeight}`}
             onClick={onOverlayClick}
+            onDoubleClickCapture={onOverlayDoubleClick}
         >
             <rect
                 className='cvat-context-image-svg-overlay-hit-area'
@@ -69,25 +89,17 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
                 height={imageHeight}
             />
             {objects.map((object) => {
-                const isIssue = object.type === SVGObjectType.ISSUE_PROJECTION;
-                const passive = isIssue && !object.onDoubleClick;
-                const handleDoubleClick = (event: React.MouseEvent<SVGGElement>): void => {
-                    if (object.onDoubleClick) {
-                        event.stopPropagation();
-                        object.onDoubleClick();
-                    } else {
-                        onObjectDoubleClick(object, event);
-                    }
-                };
+                const passive = object.type === SVGObjectType.ISSUE_PROJECTION;
                 return (
                     <g
                         key={object.id}
                         className={object.className}
+                        data-issue-focus-id={object.onDoubleClick ? object.id : undefined}
                         pointerEvents={passive ? 'none' : undefined}
-                        aria-hidden={isIssue || undefined}
-                        onClick={isIssue ? undefined : (event) => onObjectClick(object, event)}
-                        onMouseEnter={isIssue ? undefined : () => onObjectMouseEnter(object)}
-                        onDoubleClick={passive ? undefined : handleDoubleClick}
+                        aria-hidden={passive || undefined}
+                        onClick={passive ? undefined : (event) => onObjectClick(object, event)}
+                        onMouseEnter={passive ? undefined : () => onObjectMouseEnter(object)}
+                        onDoubleClick={passive ? undefined : (event) => onObjectDoubleClick(object, event)}
                     >
                         {object.render(scale)}
                     </g>
