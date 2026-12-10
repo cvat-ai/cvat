@@ -846,6 +846,20 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 });
             }).find('text').should('not.exist');
 
+        cy.then(() => {
+            const projection = `.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"]`;
+            const expanded = '.cvat-canvas-grid-fullscreen-item';
+            cy.get(projection).first().closest('.cvat-canvas-grid-item')
+                .find('.cvat-grid-item-fullscreen-handler').click();
+            const face = `${expanded} ${projection} polygon`;
+            cy.get(face).last().click();
+            cy.get(expanded).should('exist');
+            cy.get(face).last().dblclick();
+            cy.get(expanded).should('not.exist');
+            cy.get(projection).should('exist');
+            checkIssueCuboidFit(issueIds[1]);
+        });
+
         function checkCuboidColor(color, hex) {
             cy.then(() => {
                 cy.get(`.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"] g[fill]`).first()

@@ -20,6 +20,7 @@ export type SVGObject = {
     state?: ObjectState;
     className?: string;
     render(scale: number): React.ReactNode;
+    onDoubleClick?(): void;
 };
 
 interface Props {
@@ -68,16 +69,25 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
                 height={imageHeight}
             />
             {objects.map((object) => {
-                const passive = object.type === SVGObjectType.ISSUE_PROJECTION;
+                const isIssue = object.type === SVGObjectType.ISSUE_PROJECTION;
+                const passive = isIssue && !object.onDoubleClick;
+                const handleDoubleClick = (event: React.MouseEvent<SVGGElement>): void => {
+                    if (object.onDoubleClick) {
+                        event.stopPropagation();
+                        object.onDoubleClick();
+                    } else {
+                        onObjectDoubleClick(object, event);
+                    }
+                };
                 return (
                     <g
                         key={object.id}
                         className={object.className}
                         pointerEvents={passive ? 'none' : undefined}
-                        aria-hidden={passive || undefined}
-                        onClick={passive ? undefined : (event) => onObjectClick(object, event)}
-                        onMouseEnter={passive ? undefined : () => onObjectMouseEnter(object)}
-                        onDoubleClick={passive ? undefined : (event) => onObjectDoubleClick(object, event)}
+                        aria-hidden={isIssue || undefined}
+                        onClick={isIssue ? undefined : (event) => onObjectClick(object, event)}
+                        onMouseEnter={isIssue ? undefined : () => onObjectMouseEnter(object)}
+                        onDoubleClick={passive ? undefined : handleDoubleClick}
                     >
                         {object.render(scale)}
                     </g>
