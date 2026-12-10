@@ -54,10 +54,10 @@ This section outlines the paid plans available on CVAT Online.
 
 ### Monthly plans
 
-| Name     | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Solo** | The **Solo** plan has a fixed price and is designed **for personal use only**. <br><br>It does not assume collaboration with team members and is not suitable for use within organizations, but it removes all other limitations of the **Free** plan. <Br><br> **Note**: Although it allows the creation of an organization and access for up to 2 members -- it is _for trial purposes_ only! <br>Organization and members _will have all the limitations of the **Free** plan_.                           |
-| **Team** | The **Team** plan covers your organization. The monthly price depends on the number of seats in your subscription. The owner needs a seat too. For example, an owner and two annotators need three seats. |
+| Name | Description |
+| ---- | ----------- |
+| **Solo** | Solo is for personal use. For a fixed monthly price, it lifts the Free plan limits in your personal workspace.<br><br>**Note:** You can create an organization with up to two members to try out collaboration. Free plan limits still apply in that organization. |
+| **Team** | Team is for collaboration. It lifts the Free plan limits in your organization workspace. The monthly price depends on how many seats you purchase.<br><br>**Note:** The organization owner also needs a seat. For example, an owner and two annotators need three seats. |
 
 ### Annual plans
 
