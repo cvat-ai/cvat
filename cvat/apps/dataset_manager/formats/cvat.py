@@ -85,7 +85,7 @@ class CvatExtractor(DatasetBase):
         return len(self._items)
 
     def get(self, _id, subset=DEFAULT_SUBSET_NAME):
-        assert subset in self._subsets, "{} not in {}".format(subset, ", ".join(self._subsets))
+        assert subset in self._subsets, f"{subset} not in {', '.join(self._subsets)}"
         return super().get(_id, subset)
 
     @staticmethod
@@ -856,46 +856,46 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
                 if shape.type == "rectangle":
                     dump_data.update(
                         {
-                            "xtl": "{:.2f}".format(shape.points[0]),
-                            "ytl": "{:.2f}".format(shape.points[1]),
-                            "xbr": "{:.2f}".format(shape.points[2]),
-                            "ybr": "{:.2f}".format(shape.points[3]),
+                            "xtl": f"{shape.points[0]:.2f}",
+                            "ytl": f"{shape.points[1]:.2f}",
+                            "xbr": f"{shape.points[2]:.2f}",
+                            "ybr": f"{shape.points[3]:.2f}",
                         }
                     )
 
                     if shape.rotation:
-                        dump_data["rotation"] = "{:.2f}".format(shape.rotation)
+                        dump_data["rotation"] = f"{shape.rotation:.2f}"
                 elif shape.type == "ellipse":
                     dump_data.update(
                         {
-                            "cx": "{:.2f}".format(shape.points[0]),
-                            "cy": "{:.2f}".format(shape.points[1]),
-                            "rx": "{:.2f}".format(shape.points[2] - shape.points[0]),
-                            "ry": "{:.2f}".format(shape.points[1] - shape.points[3]),
+                            "cx": f"{shape.points[0]:.2f}",
+                            "cy": f"{shape.points[1]:.2f}",
+                            "rx": f"{shape.points[2] - shape.points[0]:.2f}",
+                            "ry": f"{shape.points[1] - shape.points[3]:.2f}",
                         }
                     )
 
                     if shape.rotation:
-                        dump_data["rotation"] = "{:.2f}".format(shape.rotation)
+                        dump_data["rotation"] = f"{shape.rotation:.2f}"
                 elif shape.type == "cuboid":
                     dump_data.update(
                         {
-                            "xtl1": "{:.2f}".format(shape.points[0]),
-                            "ytl1": "{:.2f}".format(shape.points[1]),
-                            "xbl1": "{:.2f}".format(shape.points[2]),
-                            "ybl1": "{:.2f}".format(shape.points[3]),
-                            "xtr1": "{:.2f}".format(shape.points[4]),
-                            "ytr1": "{:.2f}".format(shape.points[5]),
-                            "xbr1": "{:.2f}".format(shape.points[6]),
-                            "ybr1": "{:.2f}".format(shape.points[7]),
-                            "xtl2": "{:.2f}".format(shape.points[8]),
-                            "ytl2": "{:.2f}".format(shape.points[9]),
-                            "xbl2": "{:.2f}".format(shape.points[10]),
-                            "ybl2": "{:.2f}".format(shape.points[11]),
-                            "xtr2": "{:.2f}".format(shape.points[12]),
-                            "ytr2": "{:.2f}".format(shape.points[13]),
-                            "xbr2": "{:.2f}".format(shape.points[14]),
-                            "ybr2": "{:.2f}".format(shape.points[15]),
+                            "xtl1": f"{shape.points[0]:.2f}",
+                            "ytl1": f"{shape.points[1]:.2f}",
+                            "xbl1": f"{shape.points[2]:.2f}",
+                            "ybl1": f"{shape.points[3]:.2f}",
+                            "xtr1": f"{shape.points[4]:.2f}",
+                            "ytr1": f"{shape.points[5]:.2f}",
+                            "xbr1": f"{shape.points[6]:.2f}",
+                            "ybr1": f"{shape.points[7]:.2f}",
+                            "xtl2": f"{shape.points[8]:.2f}",
+                            "ytl2": f"{shape.points[9]:.2f}",
+                            "xbl2": f"{shape.points[10]:.2f}",
+                            "ybl2": f"{shape.points[11]:.2f}",
+                            "xtr2": f"{shape.points[12]:.2f}",
+                            "ytr2": f"{shape.points[13]:.2f}",
+                            "xbr2": f"{shape.points[14]:.2f}",
+                            "ybr2": f"{shape.points[15]:.2f}",
                         }
                     )
                 elif shape.type == "mask":
@@ -910,10 +910,7 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
                     )
                 elif shape.type != "skeleton":
                     dump_data["points"] = ";".join(
-                        (
-                            ",".join(("{:.2f}".format(x), "{:.2f}".format(y)))
-                            for x, y in pairwise(shape.points)
-                        )
+                        f"{x:.2f},{y:.2f}" for x, y in pairwise(shape.points)
                     )
 
                 if not is_skeleton:
@@ -999,27 +996,27 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
         if shape.type == "rectangle":
             dump_data.update(
                 {
-                    "xtl": "{:.2f}".format(shape.points[0]),
-                    "ytl": "{:.2f}".format(shape.points[1]),
-                    "xbr": "{:.2f}".format(shape.points[2]),
-                    "ybr": "{:.2f}".format(shape.points[3]),
+                    "xtl": f"{shape.points[0]:.2f}",
+                    "ytl": f"{shape.points[1]:.2f}",
+                    "xbr": f"{shape.points[2]:.2f}",
+                    "ybr": f"{shape.points[3]:.2f}",
                 }
             )
 
             if shape.rotation:
-                dump_data["rotation"] = "{:.2f}".format(shape.rotation)
+                dump_data["rotation"] = f"{shape.rotation:.2f}"
         elif shape.type == "ellipse":
             dump_data.update(
                 {
-                    "cx": "{:.2f}".format(shape.points[0]),
-                    "cy": "{:.2f}".format(shape.points[1]),
-                    "rx": "{:.2f}".format(shape.points[2] - shape.points[0]),
-                    "ry": "{:.2f}".format(shape.points[1] - shape.points[3]),
+                    "cx": f"{shape.points[0]:.2f}",
+                    "cy": f"{shape.points[1]:.2f}",
+                    "rx": f"{shape.points[2] - shape.points[0]:.2f}",
+                    "ry": f"{shape.points[1] - shape.points[3]:.2f}",
                 }
             )
 
             if shape.rotation:
-                dump_data["rotation"] = "{:.2f}".format(shape.rotation)
+                dump_data["rotation"] = f"{shape.rotation:.2f}"
         elif shape.type == "mask":
             dump_data.update(
                 {
@@ -1033,28 +1030,26 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
         elif shape.type == "cuboid":
             dump_data.update(
                 {
-                    "xtl1": "{:.2f}".format(shape.points[0]),
-                    "ytl1": "{:.2f}".format(shape.points[1]),
-                    "xbl1": "{:.2f}".format(shape.points[2]),
-                    "ybl1": "{:.2f}".format(shape.points[3]),
-                    "xtr1": "{:.2f}".format(shape.points[4]),
-                    "ytr1": "{:.2f}".format(shape.points[5]),
-                    "xbr1": "{:.2f}".format(shape.points[6]),
-                    "ybr1": "{:.2f}".format(shape.points[7]),
-                    "xtl2": "{:.2f}".format(shape.points[8]),
-                    "ytl2": "{:.2f}".format(shape.points[9]),
-                    "xbl2": "{:.2f}".format(shape.points[10]),
-                    "ybl2": "{:.2f}".format(shape.points[11]),
-                    "xtr2": "{:.2f}".format(shape.points[12]),
-                    "ytr2": "{:.2f}".format(shape.points[13]),
-                    "xbr2": "{:.2f}".format(shape.points[14]),
-                    "ybr2": "{:.2f}".format(shape.points[15]),
+                    "xtl1": f"{shape.points[0]:.2f}",
+                    "ytl1": f"{shape.points[1]:.2f}",
+                    "xbl1": f"{shape.points[2]:.2f}",
+                    "ybl1": f"{shape.points[3]:.2f}",
+                    "xtr1": f"{shape.points[4]:.2f}",
+                    "ytr1": f"{shape.points[5]:.2f}",
+                    "xbr1": f"{shape.points[6]:.2f}",
+                    "ybr1": f"{shape.points[7]:.2f}",
+                    "xtl2": f"{shape.points[8]:.2f}",
+                    "ytl2": f"{shape.points[9]:.2f}",
+                    "xbl2": f"{shape.points[10]:.2f}",
+                    "ybl2": f"{shape.points[11]:.2f}",
+                    "xtr2": f"{shape.points[12]:.2f}",
+                    "ytr2": f"{shape.points[13]:.2f}",
+                    "xbr2": f"{shape.points[14]:.2f}",
+                    "ybr2": f"{shape.points[15]:.2f}",
                 }
             )
         elif shape.type != "skeleton":
-            dump_data["points"] = ";".join(
-                ["{:.2f},{:.2f}".format(x, y) for x, y in pairwise(shape.points)]
-            )
+            dump_data["points"] = ";".join(f"{x:.2f},{y:.2f}" for x, y in pairwise(shape.points))
 
         if label is None:
             dump_data["z_order"] = str(shape.z_order)
@@ -1348,10 +1343,10 @@ def load_anno(file_object, annotations):
                     shape_element["points"].append(float(el.attrib["cx"]))
                     shape_element["points"].append(float(el.attrib["cy"]))
                     shape_element["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cx"]) + float(el.attrib["rx"])))
+                        float(f"{float(el.attrib['cx']) + float(el.attrib['rx']):.2f}")
                     )
                     shape_element["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cy"]) - float(el.attrib["ry"])))
+                        float(f"{float(el.attrib['cy']) - float(el.attrib['ry']):.2f}")
                     )
                 elif el.tag == "cuboid":
                     shape_element["points"].append(float(el.attrib["xtl1"]))
@@ -1413,10 +1408,10 @@ def load_anno(file_object, annotations):
                     shape["points"].append(float(el.attrib["cx"]))
                     shape["points"].append(float(el.attrib["cy"]))
                     shape["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cx"]) + float(el.attrib["rx"])))
+                        float(f"{float(el.attrib['cx']) + float(el.attrib['rx']):.2f}")
                     )
                     shape["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cy"]) - float(el.attrib["ry"])))
+                        float(f"{float(el.attrib['cy']) - float(el.attrib['ry']):.2f}")
                     )
                 elif el.tag == "mask":
                     shape["points"] = list(map(int, el.attrib["rle"].split(",")))
