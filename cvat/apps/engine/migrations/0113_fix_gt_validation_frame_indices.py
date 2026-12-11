@@ -63,7 +63,7 @@ def fix_gt_validation_frame_indices(
 
 
 class Migration(migrations.Migration):
-    dependencies = [("engine", "0111_relatedfile_calibration_matrices")]
+    dependencies = [("engine", "0112_issue_metadata")]
     operations = [
         # Older readers also expect relative indices, so keep repaired data on rollback.
         migrations.RunPython(fix_gt_validation_frame_indices, migrations.RunPython.noop),
