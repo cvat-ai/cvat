@@ -59,7 +59,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 const ViewFabric = (
-    itemLayout: ItemLayout, dimension: DimensionType, onIssueFocused?: () => void,
+    itemLayout: ItemLayout, dimension: DimensionType, onObjectFocused?: () => void,
 ): JSX.Element => {
     const { viewType: type, offset } = itemLayout;
 
@@ -73,7 +73,7 @@ const ViewFabric = (
             break;
         case ViewType.RELATED_IMAGE:
             component = dimension === DimensionType.DIMENSION_3D ?
-                <ContextImage3D offset={offset} onIssueFocused={onIssueFocused} /> : <ContextImage offset={offset} />;
+                <ContextImage3D offset={offset} onObjectFocused={onObjectFocused} /> : <ContextImage offset={offset} />;
             break;
         case ViewType.CANVAS_3D_FRONT:
             component = <FrontViewComponent />;

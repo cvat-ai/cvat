@@ -16,9 +16,10 @@ import type { SVGObject } from '../context-image-svg-overlay';
 import CuboidProjection from '../cuboid-projection';
 
 export default function useIssueProjections({
-    contextImageName, imageSize, onIssueFocused,
+    contextImageName, imageSize, focusEnabled, onObjectFocused,
 }: Pick<ContextImageOverlayProps, 'contextImageName' | 'imageSize'> & {
-    onIssueFocused?(): void;
+    focusEnabled: boolean;
+    onObjectFocused?(): void;
 }): SVGObject[] {
     const {
         canvas, ready, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId,
@@ -58,9 +59,9 @@ export default function useIssueProjections({
                 const color = highlighted ? 'yellow' : 'red';
                 return [{
                     ...object,
-                    onDoubleClick: onIssueFocused && id !== 0 && canvas instanceof Canvas3d ? () => {
+                    onDoubleClick: focusEnabled && id !== 0 && canvas instanceof Canvas3d ? () => {
                         canvas.focusPosition(position);
-                        onIssueFocused();
+                        onObjectFocused?.();
                     } : undefined,
                     render: (scale) => (
                         <g className='cvat-context-image-issue-cuboid' data-issue-id={id}>
@@ -100,6 +101,6 @@ export default function useIssueProjections({
         });
     }, [
         canvas, ready, calibration, frameIssues, issuesHidden, issuesResolvedHidden,
-        activeIssueId, highlightedIssueId, draft, width, height, onIssueFocused,
+        activeIssueId, highlightedIssueId, draft, width, height, focusEnabled, onObjectFocused,
     ]);
 }
