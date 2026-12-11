@@ -7,7 +7,7 @@ av==16.0.1
 azure-storage-blob==12.31.1
 boto3~=1.43
 clickhouse-connect~=1.3
-datumaro @ https://github.com/cvat-ai/datumaro/archive/22512eb1fc127698a40455c6dfeb4565052c81d8.zip
+datumaro @ https://github.com/cvat-ai/datumaro/archive/6bb5dd5d4c9ae8f9ef80d55460a8d0918b679634.zip
 dj-pagination==2.5.0
 # Despite direct indication allauth in requirements we should keep 'with_social' for dj-rest-auth
 # to avoid possible further versions conflicts (we use registration functionality)
