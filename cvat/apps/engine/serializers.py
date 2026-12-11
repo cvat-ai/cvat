@@ -21,6 +21,7 @@ from copy import copy
 from datetime import datetime
 from inspect import isclass
 from pathlib import Path
+from sys import float_info
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -4353,6 +4354,16 @@ class ShapeSerializer(serializers.Serializer):
             bad_num_points_unless(num_points >= 2 and num_points % 2 == 0)
         elif shape_type == models.ShapeType.CUBOID:
             bad_num_points_unless(num_points == CUBOID_POINTS_LENGTH)
+            if self.context.get("annotation_dimension") == models.DimensionType.DIM_3D:
+                points = attrs["points"]
+                if not all(-float_info.max <= point <= float_info.max for point in points):
+                    raise serializers.ValidationError(
+                        {"points": "Cuboid coordinates must be finite."}
+                    )
+                if min(points[CUBOID_3D_DIMENSIONS]) < 0:
+                    raise serializers.ValidationError(
+                        {"points": "Cuboid side lengths must be nonnegative."}
+                    )
         elif shape_type == models.ShapeType.MASK:
             bad_num_points_unless(num_points >= 5)
         elif shape_type == models.ShapeType.SKELETON:

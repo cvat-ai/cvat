@@ -52,9 +52,17 @@ class _MemoizingAnnotationConverterFactory:
         self._user_attributes = {}
         self._attribute_spec_ids_by_label = attribute_spec_ids_by_label or {}
 
-    def remember_conversion(self, cvat_ann: Any, dm_anns: Sequence[dm.Annotation]) -> None:
+    def remember_conversion(
+        self,
+        cvat_ann: Any,
+        dm_anns: Sequence[dm.Annotation],
+        *,
+        user_attributes: dict[str, Any] | None = None,
+    ) -> None:
         for dm_ann in dm_anns:
             self._remember_annotation(cvat_ann, dm_ann)
+            if user_attributes is not None:
+                self._user_attributes[self._make_key(dm_ann)] = user_attributes
 
     def _remember_annotation(self, cvat_ann: Any, dm_ann: dm.Annotation) -> None:
         self._annotation_mapping[self._make_key(dm_ann)] = cvat_ann
@@ -127,12 +135,13 @@ class _MemoizingAnnotationConverter(CvatToDmAnnotationConverter):
         converted = list(super()._convert_shape(shape, index=index))
         for dm_ann in converted:
             dm_ann.id = shape.id
-            if self.dimension == DimensionType.DIM_3D:
-                self._factory._user_attributes[self._factory._make_key(dm_ann)] = (
-                    self._convert_attrs(shape.label, shape.attributes)
-                )
 
-        self._factory.remember_conversion(shape, converted)
+        user_attributes = (
+            self._convert_attrs(shape.label, shape.attributes)
+            if converted and self.dimension == DimensionType.DIM_3D
+            else None
+        )
+        self._factory.remember_conversion(shape, converted, user_attributes=user_attributes)
         return converted
 
 
@@ -210,7 +219,7 @@ class DatumaroJobDataProvider(JobDataProvider):
 
     def dm_ann_to_annotation_reference(self, ann: dm.Annotation) -> cdm.AnnotationReference:
         source_ann = self.get_source_annotation(ann)
-        if hasattr(source_ann, "track_id"):
+        if isinstance(source_ann, CommonData.TrackedShape):
             source_ann_id = source_ann.track_id
             ann_type = cdm.AnnotationReferenceType.TRACK
             shape_type = source_ann.type

@@ -19,6 +19,7 @@ import Menu from 'antd/lib/menu';
 import Modal from 'antd/lib/modal';
 import Popover from 'antd/lib/popover';
 import Text from 'antd/lib/typography/Text';
+import { QualityRequirementAnnotationType } from 'cvat-core/src/quality/server-response-types';
 import { Label } from 'cvat-core-wrapper';
 
 const { FieldDropdown } = AntdWidgets;
@@ -27,7 +28,7 @@ const FILTERS_HISTORY = 'qualityRequirementFiltersHistory';
 const createDefaultTree = (): ImmutableTree => QbUtils.loadTree({ type: 'group', id: QbUtils.uuid() });
 
 interface Props {
-    annotationType?: string;
+    annotationType?: QualityRequirementAnnotationType;
     labels: Label[];
     value?: string;
     parentFilters?: string[];
@@ -41,16 +42,16 @@ interface StoredFilter {
 }
 
 const ANNOTATION_TYPE_VALUES = [
-    { value: 'tag', title: 'Tag' },
-    { value: 'rectangle', title: 'Rectangle' },
-    { value: 'points', title: 'Points' },
-    { value: 'polyline', title: 'Polyline' },
-    { value: 'polygon', title: 'Polygon' },
-    { value: 'cuboid', title: 'Cuboid' },
-    { value: 'ellipse', title: 'Ellipse' },
-    { value: 'skeleton', title: 'Skeleton' },
-    { value: 'skeleton_keypoint', title: 'Skeleton keypoint' },
-    { value: 'mask', title: 'Mask' },
+    { value: QualityRequirementAnnotationType.TAG, title: 'Tag' },
+    { value: QualityRequirementAnnotationType.RECTANGLE, title: 'Rectangle' },
+    { value: QualityRequirementAnnotationType.POINTS, title: 'Points' },
+    { value: QualityRequirementAnnotationType.POLYLINE, title: 'Polyline' },
+    { value: QualityRequirementAnnotationType.POLYGON, title: 'Polygon' },
+    { value: QualityRequirementAnnotationType.CUBOID, title: 'Cuboid' },
+    { value: QualityRequirementAnnotationType.ELLIPSE, title: 'Ellipse' },
+    { value: QualityRequirementAnnotationType.SKELETON, title: 'Skeleton' },
+    { value: QualityRequirementAnnotationType.SKELETON_KEYPOINT, title: 'Skeleton keypoint' },
+    { value: QualityRequirementAnnotationType.MASK, title: 'Mask' },
 ];
 
 const SOURCE_VALUES = [
@@ -454,7 +455,7 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
     const config = useMemo<Config>(() => {
         const attributeSubfields = getAttributesSubfields(labels);
         const shapeSubfields = getShapeSubfields(labels);
-        if (annotationType === 'cuboid') delete shapeSubfields.area;
+        if (annotationType === QualityRequirementAnnotationType.CUBOID) delete shapeSubfields.area;
         const result = {
             ...AntdConfig,
             fields: {
@@ -569,7 +570,7 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
             },
         };
         const fields = result.fields as Config['fields'];
-        if (annotationType === 'cuboid') {
+        if (annotationType === QualityRequirementAnnotationType.CUBOID) {
             delete fields['shape.area'];
             for (const key of Object.keys(fields)) {
                 if (key.startsWith('shape.skeleton')) delete fields[key];

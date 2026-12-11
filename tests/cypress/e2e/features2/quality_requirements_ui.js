@@ -123,8 +123,11 @@ context('Quality requirements UI', {
         cy.get('.cvat-quality-settings-save-btn').contains('button', 'Save').click();
     }
 
-    function expectNotification(message) {
+    function expectNotification(message, description) {
         cy.contains('.ant-notification-notice-message', message).should('be.visible');
+        if (description) {
+            cy.contains('.ant-notification-notice-description', description).should('be.visible');
+        }
         cy.closeNotification('.ant-notification-notice');
     }
 
@@ -312,19 +315,14 @@ context('Quality requirements UI', {
         setFormName(defaultRectangleRequirementName);
         submitForm();
         cy.wait('@createRequirement').its('response.statusCode').should('equal', 400);
-        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
-            .find('.ant-form-item-explain-error').should('contain', 'This name is reserved');
+        expectNotification('Could not create requirement', 'This name is reserved');
 
         setFormName(childRequirementName);
         submitForm();
         cy.wait('@createRequirement').its('response.statusCode').should('equal', 400);
-        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
-            .find('.ant-form-item-explain-error').should('contain', 'Requirement with this name already exists');
+        expectNotification('Could not create requirement', 'Requirement with this name already exists');
 
-        // A valid unique name clears the name error.
         setFormName('E2E temporary requirement');
-        cy.get('.cvat-quality-requirement-form #name').closest('.ant-form-item')
-            .find('.ant-form-item-explain-error').should('not.exist');
 
         // Empty threshold is rejected.
         cy.get('.cvat-quality-requirement-form #requiredScore').clear();
@@ -347,8 +345,7 @@ context('Quality requirements UI', {
         setFormName(defaultRectangleRequirementName);
         submitForm();
         cy.wait('@renameRequirement').its('response.statusCode').should('equal', 400);
-        cy.contains('.ant-notification-notice-description', 'This name is reserved').should('be.visible');
-        cy.closeNotification('.ant-notification-notice');
+        expectNotification('Could not update requirement', 'This name is reserved');
 
         cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
         requirementRow(childRequirementName).should('exist');

@@ -68,6 +68,7 @@ class QualityBackend(ABC):
 
     @classmethod
     def validate_requirement(cls, requirement: EffectiveQualityRequirement) -> None:
+        # Models load the backend package to access capability definitions.
         from cvat.apps.quality_control import models
         from cvat.apps.quality_control.filters import RequirementJsonLogicFilter
 

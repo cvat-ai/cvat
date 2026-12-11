@@ -710,27 +710,23 @@ def ensure_base_quality_requirements(quality_settings: QualitySettings) -> bool:
                 continue
 
             base_name = get_base_requirement_name(annotation_type)
-            if base_name in existing_names:
-                requirement = quality_settings.requirements.get(name=base_name)
-                requirement.name = f"{base_name} (custom)"
-                suffix = 2
-                while requirement.name in existing_names:
-                    requirement.name = f"{base_name} (custom {suffix})"
-                    suffix += 1
-                requirement.save(update_fields=["name", "updated_date"])
-                existing_names.add(requirement.name)
+            name = base_name
+            suffix = 2
+            while name in existing_names:
+                name = f"{base_name} ({suffix})"
+                suffix += 1
 
             requirements_to_create.append(
                 QualityRequirement(
                     settings=quality_settings,
-                    name=base_name,
+                    name=name,
                     sort_order=next_sort_order,
                     annotation_type=annotation_type,
                     enabled=False,
                     **QualityRequirement.get_base_defaults(annotation_type),
                 )
             )
-            existing_names.add(base_name)
+            existing_names.add(name)
             next_sort_order += 1
 
         if not requirements_to_create:

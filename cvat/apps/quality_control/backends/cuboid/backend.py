@@ -4,14 +4,15 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Collection, Iterator, Mapping
 from functools import cached_property
-from math import prod
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from cvat.apps.dataset_manager import data_model as cdm
+from cvat.apps.dataset_manager.bindings import CommonData
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import DatumaroCuboidAdapter
 from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
 from cvat.apps.quality_control.backends.base import (
@@ -30,6 +31,8 @@ from cvat.apps.quality_control.matching import (
 )
 from cvat.apps.quality_control.models import QualityRequirementAnnotationType
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from cvat.apps.quality_control.backends.datumaro.data_provider import DatumaroJobDataProvider
     from cvat.apps.quality_control.quality_handlers import EffectiveQualityRequirement
@@ -41,6 +44,7 @@ class _CuboidView(DatumaroCuboidAdapter):
             view.native_annotation, reference_getter=provider.dm_ann_to_annotation_reference
         )
         source = provider.get_source_annotation(view.native_annotation)
+        assert isinstance(source, (CommonData.LabeledShape, CommonData.TrackedShape))
         # CVAT's shared 2D/3D cuboid wire format pads the nine 3D pose/size
         # components to 16 entries. The trailing seven values carry no 3D geometry.
         self.points = tuple(source.points[:9] if len(source.points) == 16 else source.points)
@@ -57,23 +61,22 @@ class _CuboidView(DatumaroCuboidAdapter):
 
     @property
     def metadata(self) -> Mapping[str, Any]:
+        tracked = isinstance(self._source, CommonData.TrackedShape)
         return {
             "source": self.source,
             "occluded": self._source.occluded,
             "outside": self._source.outside,
-            "track_id": getattr(self._source, "track_id", None),
-            "keyframe": getattr(self._source, "keyframe", None),
+            "track_id": self._source.track_id if tracked else None,
+            "keyframe": self._source.keyframe if tracked else None,
         }
 
     @cached_property
-    def geometry(self) -> CuboidGeometry:
+    def geometry(self) -> CuboidGeometry | None:
         try:
             return CuboidGeometry.from_points(self.points)
         except (ValueError, TypeError) as error:
-            raise ValueError(f"Invalid cuboid {self.reference}: {error}") from error
-
-    def get_volume(self) -> float:
-        return prod(float(length) for length in self.geometry.size)
+            logger.warning("Invalid cuboid %s: %s", self.reference, error)
+            return None
 
 
 class Cuboid3DBackend(QualityBackend):
@@ -146,15 +149,18 @@ class Cuboid3DBackend(QualityBackend):
         attribute_matcher: AttributeMatchingFunction,
     ) -> MatchingResults:
         comparisons = {}
-        for annotation in (*sample.gt_annotations, *sample.ds_annotations):
-            # Validate selected geometry even if the other side is empty.
-            _ = annotation.geometry
 
         def distance(gt, ds):
             key = (id(gt), id(ds))
             if key not in comparisons:
                 if key not in self._similarities:
-                    self._similarities[key] = cuboid_iou(gt.geometry, ds.geometry)
+                    gt_geometry, ds_geometry = gt.geometry, ds.geometry
+                    # Keep invalid stored cuboids in the report as unmatched annotations.
+                    self._similarities[key] = (
+                        cuboid_iou(gt_geometry, ds_geometry)
+                        if gt_geometry is not None and ds_geometry is not None
+                        else 0.0
+                    )
                 comparisons[key] = PairwiseComparison(
                     geometry_similarity=self._similarities[key],
                     conflicting_attribute_names=attribute_matcher(gt, ds).conflicting_names,

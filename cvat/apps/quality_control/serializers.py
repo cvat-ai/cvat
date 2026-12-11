@@ -13,6 +13,7 @@ from django.db import models as django_models
 from django.db import transaction
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import fields, serializers
+from rest_framework.settings import api_settings
 
 from cvat.apps.engine import field_validation
 from cvat.apps.engine import serializers as engine_serializers
@@ -663,12 +664,14 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         return serialize_requirement_parameters(effective_requirement)
 
     def validate_name(self, value: str) -> str:
-        if self.instance is not None and self.instance.is_base:
-            if value != self.instance.name:
+        if self.instance is not None:
+            if value == self.instance.name:
+                return value
+            if self.instance.is_base:
                 raise serializers.ValidationError(
                     "Base quality requirement names cannot be changed."
                 )
-        elif value in {
+        if value in {
             models.get_base_requirement_name(annotation_type)
             for annotation_type in models.QualityRequirementAnnotationType
         }:
@@ -1425,13 +1428,6 @@ class QualitySettingsRequirementsSerializer(QualityRequirementListSerializer):
         if not attrs:
             raise serializers.ValidationError("At least one quality requirement must be specified.")
 
-        instance = getattr(self.parent, "instance", None)
-        existing_count = instance.requirements.count() if instance is not None else 0
-        if len(attrs) > max(QualityRequirementSerializer._get_requirement_limit(), existing_count):
-            raise serializers.ValidationError(
-                QualityRequirementSerializer.get_requirement_limit_error_message()
-            )
-
         return attrs
 
 
@@ -1626,16 +1622,35 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
             seen_requirement_ids.add(requirement_id)
             retained_requirement_ids.add(requirement_id)
 
-        obsolete_requirement_ids = set(existing_requirements) - retained_requirement_ids
-        obsolete_base_requirements = [
-            existing_requirements[requirement_id].name
-            for requirement_id in obsolete_requirement_ids
-            if existing_requirements[requirement_id].is_base
-        ]
-        if obsolete_base_requirements:
+        # Existing clients can resend the full set they fetched before the cuboid base was added.
+        omitted_base_ids = {
+            requirement_id
+            for requirement_id, requirement in existing_requirements.items()
+            if requirement.is_base and requirement_id not in retained_requirement_ids
+        }
+        if any(
+            existing_requirements[requirement_id].annotation_type
+            != models.QualityRequirementAnnotationType.CUBOID
+            for requirement_id in omitted_base_ids
+        ):
             raise serializers.ValidationError(
                 {"requirements": "Base quality requirements cannot be deleted."}
             )
+        retained_requirement_ids.update(omitted_base_ids)
+        if len(requirements_data) + len(omitted_base_ids) > max(
+            QualityRequirementSerializer._get_requirement_limit(), len(existing_requirements)
+        ):
+            raise serializers.ValidationError(
+                {
+                    "requirements": {
+                        api_settings.NON_FIELD_ERRORS_KEY: [
+                            QualityRequirementSerializer.get_requirement_limit_error_message()
+                        ]
+                    }
+                }
+            )
+
+        obsolete_requirement_ids = set(existing_requirements) - retained_requirement_ids
 
         # Collected before any changes are applied, as the requirements
         # with these rules can be updated or deleted in the same request

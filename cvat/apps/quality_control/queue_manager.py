@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import ClassVar
 
 from django.conf import settings
@@ -27,6 +28,7 @@ from cvat.apps.quality_control.validation import get_validated_task_requirements
 from cvat.apps.redis_handler.background import AbstractRequestManager
 
 _VALIDATION_BATCH_SIZE = 1000
+logger = logging.getLogger(__name__)
 
 
 class QualityReportQueueManager(AbstractRequestManager):
@@ -82,8 +84,12 @@ class QualityReportQueueManager(AbstractRequestManager):
                     task,
                     resolve_effective_requirements(list(quality_settings.requirements.all())),
                 )
-            except ValueError as error:
-                raise serializers.ValidationError(str(error)) from error
+            except ValueError:
+                logger.warning("Invalid quality settings for task %s", task.pk, exc_info=True)
+                raise serializers.ValidationError(
+                    f"Cannot create a quality report for task {task.pk}. "
+                    "Check its media type and enabled quality requirements."
+                ) from None
 
     def init_callback_with_params(self):
         assert isinstance(self.db_instance, (Task, Project))

@@ -5,6 +5,7 @@
 from typing import Any
 
 from django.contrib.auth.models import Group
+from django.test import override_settings
 from rest_framework import status
 
 from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task
@@ -449,7 +450,7 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         self.assertEqual(response.json()["name"], "Trucks")
 
-    def test_missing_base_requirement_renames_conflicting_custom_requirement(self) -> None:
+    def test_backfill_preserves_a_custom_requirement_with_the_default_base_name(self) -> None:
         settings = models.QualitySettings.objects.get(pk=self.settings["id"])
         settings.requirements.get(annotation_type="cuboid").delete()
         parent_id = self.task_default_base_requirements["rectangle"]["id"]
@@ -460,7 +461,7 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
             enabled=True,
             target_metric_threshold=0.9,
         )
-        settings.requirements.create(name="Base cuboid (custom)", parent_id=parent_id)
+        settings.requirements.create(name="Base cuboid (2)", parent_id=parent_id)
         before = models.QualityRequirement.objects.filter(pk=conflicting.pk).values().get()
         updated_date = settings.updated_date
         url = f"/api/quality/settings/{settings.pk}"
@@ -470,14 +471,10 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         requirements = response.json()["requirements"]
         base = next(r for r in requirements if r["annotation_type"] == "cuboid")
-        self.assertEqual(base["name"], "Base cuboid")
+        self.assertEqual(base["name"], "Base cuboid (3)")
         self.assertTrue(base["is_base"])
         after = models.QualityRequirement.objects.filter(pk=conflicting.pk).values().get()
-        self.assertEqual(after["name"], "Base cuboid (custom 2)")
-        self.assertEqual(
-            {key: value for key, value in before.items() if key not in {"name", "updated_date"}},
-            {key: value for key, value in after.items() if key not in {"name", "updated_date"}},
-        )
+        self.assertEqual(after, before)
         settings.refresh_from_db()
         self.assertGreater(settings.updated_date, updated_date)
         updated_date = settings.updated_date
@@ -489,6 +486,58 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
 
         response = self._patch_request(url, self.admin, data={"requirements": requirements})
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
+    def test_can_save_pre_upgrade_settings_without_the_cuboid_base_id(self) -> None:
+        settings = models.QualitySettings.objects.get(pk=self.settings["id"])
+        settings.requirements.get(annotation_type="cuboid").delete()
+        parent_id = self.task_default_base_requirements["rectangle"]["id"]
+        legacy = settings.requirements.create(name="Base cuboid", parent_id=parent_id)
+        payload = {
+            "requirements": [
+                {"id": row.pk, "name": row.name} for row in settings.requirements.all()
+            ]
+        }
+        url = f"/api/quality/settings/{settings.pk}"
+
+        response = self._put_request(url, self.admin, data=payload)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        requirements = {row["id"]: row for row in response.json()["requirements"]}
+        self.assertEqual(requirements[legacy.pk]["name"], "Base cuboid")
+        base = next(row for row in requirements.values() if row["annotation_type"] == "cuboid")
+        self.assertTrue(base["is_base"])
+        self.assertFalse(base["enabled"])
+
+        response = self._put_request(url, self.admin, data=payload)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertIn(base["id"], [row["id"] for row in response.json()["requirements"]])
+
+    def test_bulk_settings_limit_counts_an_omitted_cuboid_base(self) -> None:
+        settings = models.QualitySettings.objects.get(pk=self.settings["id"])
+        retained = [
+            {"id": row["id"]}
+            for row in self.settings["requirements"]
+            if row["annotation_type"] != "cuboid"
+        ]
+        payload = {
+            "requirements": [
+                *retained,
+                {
+                    "name": "One too many",
+                    "parent_requirement": self.task_default_base_requirements["rectangle"]["id"],
+                },
+            ]
+        }
+        limit = len(self.settings["requirements"])
+
+        with override_settings(MAX_QUALITY_REQUIREMENTS_PER_SETTINGS=limit):
+            response = self._patch_request(
+                f"/api/quality/settings/{settings.pk}", self.admin, data=payload
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
+        self.assertIn("No more than", response.json()["requirements"]["non_field_errors"][0])
+        self.assertEqual(settings.requirements.count(), limit)
 
     def test_bulk_settings_update_cannot_rename_a_base_and_rolls_back_changes(self):
         before = list(

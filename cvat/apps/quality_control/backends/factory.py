@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cvat.apps.engine.models import DimensionType
 from cvat.apps.quality_control.backends.base import QualityBackend
 
 if TYPE_CHECKING:
@@ -13,8 +14,7 @@ if TYPE_CHECKING:
 
 
 def get_quality_backend_class(dimension: str) -> type[QualityBackend]:
-    from cvat.apps.engine.models import DimensionType
-
+    # Implementations depend on quality models, which load the backend package.
     if dimension == DimensionType.DIM_3D:
         from cvat.apps.quality_control.backends.cuboid import Cuboid3DBackend
 
@@ -29,6 +29,7 @@ def get_quality_backend_class(dimension: str) -> type[QualityBackend]:
 def make_quality_backend(
     ds_data_provider: JobDataProvider, gt_data_provider: JobDataProvider
 ) -> QualityBackend:
+    # The provider also imports quality models during module initialization.
     from cvat.apps.quality_control.backends.datumaro.data_provider import DatumaroJobDataProvider
 
     if ds_data_provider.dimension != gt_data_provider.dimension:

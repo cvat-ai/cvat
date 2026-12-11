@@ -140,11 +140,7 @@ class Annotation2D(Annotation):
 
 
 class Annotation3D(Annotation):
-    """An annotation with a volume in cubic coordinate units."""
-
-    @abstractmethod
-    def get_volume(self) -> float:
-        raise NotImplementedError
+    """An annotation in three-dimensional space."""
 
 
 class Tag(Annotation):

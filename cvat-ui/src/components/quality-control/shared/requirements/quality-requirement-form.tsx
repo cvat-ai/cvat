@@ -609,7 +609,7 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                         </Col>
                     )}
                 </Row>
-                {annotationType === 'polyline' && (
+                {annotationType === QualityRequirementAnnotationType.POLYLINE && (
                     <>
                         <Divider />
                         <Row gutter={16}>
