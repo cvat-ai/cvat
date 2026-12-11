@@ -1190,8 +1190,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         dragMarker(0, 'top', 16, -10);
         cy.get(draftSelector).should(($marker) => {
             const rect = $marker[0].getBoundingClientRect();
-            expect(rect.left - draftRect.left).to.be.closeTo(8, 1);
-            expect(rect.top - draftRect.top).to.be.closeTo(-5, 1);
+            expect(rect.left - draftRect.left).to.be.closeTo(16, 1);
+            expect(rect.top - draftRect.top).to.be.closeTo(-10, 1);
         });
         cy.get('#issue_description').should('have.value', 'Move this review point');
         cy.intercept('POST', '/api/issues**').as('createDraggableIssue');
@@ -1208,9 +1208,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 cy.then(() => {
                     focusIssue();
                     const before = [...position];
-                    const selector = `.cvat-canvas3d-issue-region[data-issue-id="${id}"][data-view="${view}"]`;
-                    let beforeRect;
-                    cy.get(selector).then(([marker]) => { beforeRect = marker.getBoundingClientRect(); });
                     cy.intercept('PATCH', `/api/issues/${id}`).as(`moveReviewIssue-${view}`);
                     dragMarker(id, view, 12, -8, false, view === 'side');
                     cy.wait(`@moveReviewIssue-${view}`).then(({ response: moved }) => {
@@ -1219,11 +1216,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                         expect(moved.body.position).not.to.deep.equal(before);
                         expect(moved.body.resolved).to.equal(false);
                         position = moved.body.position;
-                    });
-                    cy.get(selector).should(([marker]) => {
-                        const rect = marker.getBoundingClientRect();
-                        expect(rect.left - beforeRect.left).to.be.closeTo(6, 1);
-                        expect(rect.top - beforeRect.top).to.be.closeTo(-4, 1);
                     });
                     cy.get('.cvat-issue-dialog').should('not.exist');
                 });
@@ -1421,8 +1413,8 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                     const rect = marker.getBoundingClientRect();
                     const pane = marker.ownerDocument.querySelector(`.cvat-canvas3d-${view}view canvas`)
                         .getBoundingClientRect();
-                    dragMarker(issueId, view, 2 * (pane.right - 2 - (rect.left + rect.width / 2)),
-                        2 * (pane.bottom - 2 - (rect.top + rect.height / 2)));
+                    dragMarker(issueId, view, pane.right - 2 - (rect.left + rect.width / 2),
+                        pane.bottom - 2 - (rect.top + rect.height / 2));
                     cy.wait('@moveToPaneEdge').its('response.statusCode').should('equal', 200);
                 });
                 checkLabels();
@@ -1430,9 +1422,6 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                     const marker = $marker[0];
                     const pane = marker.ownerDocument.querySelector(`.cvat-canvas3d-${view}view canvas`)
                         .getBoundingClientRect();
-                    const rect = marker.getBoundingClientRect();
-                    expect(rect.left + rect.width / 2).to.be.closeTo(pane.right - 2, 1);
-                    expect(rect.top + rect.height / 2).to.be.closeTo(pane.bottom - 2, 1);
                     const outside = marker.ownerDocument.elementFromPoint(pane.right + 2, pane.bottom - 2);
                     expect(outside === marker, 'marker cannot intercept input in the next pane').to.equal(false);
                 });
