@@ -58,7 +58,7 @@ Reply from that address to confirm deletion.
 
 ## Subscriptions and billing
 
-The subscription management guide answers these questions.
+These questions are answered on the Subscription management page:
 
 - {{< ilink "/docs/account_management/subscription-management#adding-and-removing-team-members"
   "Why am I still paying for the same number of seats after removing a team member?" >}}
