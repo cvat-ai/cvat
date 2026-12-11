@@ -51,9 +51,13 @@ To export a dataset from Job follow these steps:
 
 ## Where can I download the exported dataset?
 
-Open the {{< ilink "/docs/workspace/requests-page#statuses-for-requests-list" "Requests page" >}}
-and find your export. If it is **Queued**, it is waiting to run. When it is **Finished**, open
-the request menu to download the archive. If it is **Failed**, check the error shown on the request.
+Exports run in the background. In the top menu, select
+{{< ilink "/docs/workspace/requests-page#statuses-for-requests-list" "Requests" >}} and find your export.
+
+- **Queued** means the export is waiting to start. **In Progress** means it is running.
+- **Finished** means the export is complete. For a local export, download the archive from the
+  request menu before the date shown next to **Expires on**.
+- **Failed** means the export could not finish. Check the error message on the card.
 
 ## Data export video tutorial
 

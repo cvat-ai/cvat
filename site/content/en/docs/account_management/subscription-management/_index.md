@@ -61,31 +61,23 @@ This section outlines the paid plans available on CVAT Online.
 
 ### Annual plans
 
-Whether you're a new user, or have a subscription to **Team** or **Solo** plan, [you can
-subscribe to our annual plan](https://www.cvat.ai/post/cvat-annual-plans)
-and save up to 30% on CVAT Online usage costs.
+Both Solo and Team offer [annual billing](https://www.cvat.ai/post/cvat-annual-plans).
+You get the same features and can save up to 30% compared with paying monthly for a year.
 
-The annual subscription offers all the benefits of our paid plans but at
-a more affordable monthly rate.
-
-See [how to switch from a monthly subscription to an annual one](#how-to-switch-from-a-monthly-subscription-to-an-annual-one).
+Already on a monthly plan? [Switch to annual billing](#how-to-switch-from-a-monthly-subscription-to-an-annual-one).
 
 ## Manage billing information
 
-Billing information is managed on the Stripe billing page. There you can:
+On the Stripe billing page, you can update your billing details (email, name, address, phone number
+and tax ID), manage payment methods and download invoices.
 
-- update the billing email, name, address, phone number, and VAT/tax ID;
-- add, replace, or remove a payment method;
-- see and download your invoices.
+Open the account menu next to your username in the upper-right corner of CVAT Online.
 
-How to open the Stripe billing page depends on whether you have an active paid plan:
-
-- **With an active paid plan**: in the top right corner, near the nickname,
-  click on the arrow > **Manage Solo**/**Team plan**.
-  On this page you can also update or cancel your plan.
-- **Without an active paid plan** (you have never subscribed, or your plan was canceled or expired):
-  in the top right corner, near the nickname, click on the arrow > **Upgrade to Solo**/**Team**.
-  On the subscription page, in the **Billing details and invoices** section, click **Manage billing**.
+- **If you have an active paid plan**, select **Manage Solo plan** or **Manage Team plan**.
+  You can also update or cancel your plan there.
+- **If you have no active paid plan**, select **Upgrade to Solo** or **Upgrade to Team**.
+  Under **Billing details and invoices**, click **Manage billing**. This option is also available
+  if your subscription has expired or you have canceled it.
 
   ![Manage billing](/images/manage-billing.png)
 
@@ -95,14 +87,8 @@ In an organization, only the organization owner can open the Stripe billing page
 
 ## Billing
 
-This section describes the billing model and gives short a
-description of limitations for each plan.
-
-There are two types of subscriptions available for both the Solo
-and Team plans: monthly and annual.
-
-For more information,
-see [CVAT Online pricing](https://www.cvat.ai/pricing/cvat-online).
+This section answers common questions about invoices, taxes, quotes and payment terms.
+For plan details, see [CVAT Online pricing](https://www.cvat.ai/pricing/cvat-online).
 
 ### How to add VAT/tax and other information to the CVAT Online invoice before the first payment?
 
@@ -116,15 +102,14 @@ Here’s how you can do it:
 2. (Optional) If you add the VAT/tax number to the organization,
    first create an {{< ilink "/docs/account_management/organization" "organization" >}} and
    switch to an **Organization** account.
-3. Navigate to the top right corner, next to your username,
-   click on the arrow > upgrade to the plan.
+3. Open the account menu next to your username and select **Upgrade to Solo** or **Upgrade to Team**.
 4. Switch on the **I would like the invoice to include additional
    data (address, phone number, VAT information)** toggle, select the
    best payment period for you, and click **Get Started**.
 
 ![Stripe Link](/images/add-invoice.png)
 
-5. You will see the billing page:
+5. Enter your billing details at checkout as shown below.
 
 ![Stripe Link](/images/add-vat.png)
 
@@ -142,7 +127,7 @@ Here’s how you can do it:
 
 7. Click **Pay & Subscribe**.
 
-All information you've added will appear on the billing page and in the invoice.
+The billing details you enter appear on the Stripe billing page and on your invoice.
 
 ![Stripe Payment Info](/images/sm-profile-upd-inf.png)
 
@@ -151,10 +136,10 @@ invoices, making your financial transactions with CVAT Online transparent and co
 
 ### How to update VAT/tax information and other details for upcoming invoices from CVAT Online?
 
-Open the Account menu and select **Manage Solo plan** or **Manage Team plan**, depending on the subscription plan.
-In Stripe, open **Billing Information** > **Update Information** to change the company name,
-billing address, tax ID or billing email for future invoices. You can use a billing email
-different from your CVAT login. If a field is unavailable or you need to add a recipient,
+Open the [Stripe billing page](#manage-billing-information) and select **Billing Information** > **Update Information**.
+You can change the company name, billing address, tax ID or billing email for future invoices.
+Your billing email can be different from the email you use to sign in to CVAT.
+If a field is unavailable or you need to add a recipient,
 [contact CVAT Support][support-form].
 
 ![Stripe Payment Info](/images/sm-profile-upd-inf-2.png)
@@ -172,52 +157,50 @@ at their website.
 
 ### How can I get a quote before I subscribe? How to add a PO number to my invoices?
 
-If you require a quote from CVAT Online for payment via bank transfer, certain criteria must be met:
-
-- The **total subscription cost must be $396 and up per year**.
-- Quotes are available exclusively **for annual subscriptions**.
+You can request a quote for payment by bank transfer for any CVAT Online subscription of **six months or longer**.
 
 To request a quote, use the [support form][support-form]. Include the plan, number of seats,
 subscription term and any PO number you need on the invoice.
 
 ### Can you sign an agreement before I subscribe?
 
-If your total subscription cost is **$10,000 or more per year**, you can
-[contact CVAT Support][support-form] to request a specific agreement or approval.
+For a CVAT Online procurement agreement or vendor approval, [contact CVAT Support][support-form].
+For CVAT Enterprise pricing or contract terms, [contact sales](https://www.cvat.ai/sales#enterprise).
 
 ### Can you handle a bank transfer with 30-day payment terms?
 
-Yes, for qualifying orders. [Contact CVAT Support][support-form] to check whether your order qualifies.
+Yes. The same [minimum subscription term](#how-can-i-get-a-quote-before-i-subscribe-how-to-add-a-po-number-to-my-invoices)
+applies.
+[Contact CVAT Support][support-form] to arrange a bank transfer with 30-day payment terms.
 
 ### Where can I find my invoices?
 
-In your personal workspace for Solo, or the organization with the Team subscription, open the account
-menu and select **Manage Solo plan** or **Manage Team plan**. In the Stripe portal, scroll to **Invoice History** and
-select the invoice for the billing period you need. On a monthly plan, each month has its own
-invoice. The monthly invoices cannot be combined into one annual invoice.
+In your personal workspace for Solo or your organization for Team, open the
+[Stripe billing page](#manage-billing-information). You can still open it after your subscription ends.
+Under **Invoice History**, select the invoice for the billing period you need.
+Monthly subscriptions have a separate invoice for each month. These invoices cannot be combined into an annual invoice.
+
+![Invoice History on the Stripe billing page](/images/show-invoice.png)
 
 Invoices go to the billing email, which defaults to the account owner's email. You can
 [change the recipient for future invoices](#how-to-update-vattax-information-and-other-details-for-upcoming-invoices-from-cvat-online).
-If an invoice or payment receipt is missing, or you can no longer open the portal after
-canceling, use the [support form][support-form]. Include the billing period and the account or
-organization the invoice is for.
 
-![Show Invoice](/images/show-invoice.png)
+If an invoice or receipt is missing, use the [support form][support-form].
+Include the billing period and the account or organization associated with the invoice.
 
 ### I am a student, can I have a discount or free access?
 
-To consider your request for a discount, we'd need a few details from you:
+To apply for a student discount, provide the following information:
 
 - A copy of your valid student ID or any document confirming your university affiliation.
 - Your university advisor's contact details.
 - The name and contact information of the dean of your faculty.
-- A brief outline of your project plan. This helps us understand how we might collaborate
-   on a joint marketing statement highlighting your use of CVAT Online, and how it can benefit your project.
-- We'd also appreciate a positive LinkedIn post about your experience using CVAT Online,
-   making sure to tag @CVAT.ai.
+- A brief outline of your project. This helps the CVAT team explore a joint marketing statement
+  about how you use CVAT Online for your project.
+- Optionally, a positive LinkedIn post about your experience with CVAT Online that tags @CVAT.ai.
 
-Submit these details through the [support form][support-form] for review. The student discount
-is 50% for one year.
+Submit your application through the [support form][support-form]. If the CVAT team approves it,
+you'll receive a 50% discount for one year.
 
 ## Payment methods
 
@@ -226,8 +209,8 @@ This section describes how to change or add payment methods.
 ### Paying with bank transfer
 
 {{% alert title="Note" color="primary" %}}
-At the moment this method of payment
-works only with US banks.
+The **US Bank Transfer** option at checkout is available only for US banks.
+For international transfers, see [Can I pay by SWIFT transfer?](#can-i-pay-by-swift-transfer).
 {{% /alert %}}
 
 1. In the account menu, select **Upgrade to Solo** or **Upgrade to Team**, then click **Get started**.
@@ -242,14 +225,14 @@ The completion of the payment process may take up to three banking days.
 
 #### Can I pay by SWIFT transfer?
 
-Yes, for subscriptions of six months or longer. To request a SWIFT transfer, use the
+Yes. The CVAT team can arrange a SWIFT transfer for a subscription of six months or longer.
+To request one, use the
 [support form][support-form]. Include your billing details, plan, number of seats and subscription term.
-The team will review your order and provide payment details.
+The CVAT team will review your order and send you the payment details.
 
 ### How to change the payment method?
 
-Open the account menu next to your username and select **Manage Solo plan** or **Manage Team plan**.
-In the billing portal, click **Add payment method**.
+Open the [Stripe billing page](#manage-billing-information) and click **Add payment method**.
 
 ![Payment team](/images/update_payment_team.png)
 
@@ -262,10 +245,12 @@ In the billing portal, click **Add payment method**.
 The Team plan bills you for the seats in your subscription. Adding or removing someone in your
 {{< ilink "/docs/account_management/organization" "organization" >}} does not change that quantity.
 To buy more seats or reduce the number you pay for, open **Manage Team plan** and select **Update quantity**.
+If your organization is at or above its seat limit, free up a seat or buy more seats before inviting another member.
 
 ![Add members](/images/change_members_number_team.gif)
 
-If you change the seat quantity mid-period, Stripe adjusts the charge for the remaining time.
+If you add seats during a billing period, you pay for the added seats for the remainder of that period.
+If you remove seats, Stripe credits the unused time toward your next payment. This does not trigger a cash refund.
 Your next full billing period uses the new seat count.
 
 ## Transfer organization ownership
@@ -309,12 +294,9 @@ If for some reason you want to change your plan, you need to:
 
 ### How to switch from a monthly subscription to an annual one?
 
-If you have **monthly subscription**, and wish to switch to the
-**Annual plan**, please follow these steps:
-
-1. In the top-right corner, open the menu next to your username.
-2. Select **Manage Solo**/**Team Plan**.
-3. On the Stripe page that appears, click **Update Plan**.
+1. Open the account menu next to your username.
+2. Select **Manage Solo plan** or **Manage Team plan**.
+3. On the Stripe billing page, click **Update Plan**.
 
 ![Stripe Update Plan](/images/switch-to-annual.png)
 
@@ -349,33 +331,31 @@ For details about restrictions, recovery, and data retention, see
 
 ### How to cancel any plan?
 
-To cancel the plan, in the top right corner, next to your username,
-click on the arrow> manage plan > **Cancel plan**
+Open the account menu next to your username and select **Manage Solo plan** or **Manage Team plan**.
+On the Stripe billing page, click **Cancel plan**.
 
-Please, fill out the feedback form, to help us improve our platform.
+Please fill out the feedback form to help the CVAT team improve the platform.
 
 ![Cancel pro](/images/cancel-plan.png)
 
 ### How can I get a refund?
 
-To understand if you are eligible for a refund,
-see [Refund policy](https://www.cvat.ai/refund-policy).
+Check the [refund policy](https://www.cvat.ai/refund-policy) to see whether you are eligible.
 
 1. Cancel the subscription before asking for a refund.
-2. Use the [support form][support-form]
-   or use the "Support" option in the app.cvat.ai interface.
-3. Provide your account details and a brief explanation of the reason for the refund:
-   - Send us your last invoice.
-   - Send us the username and e-mail address you’ve used to register in CVAT Online.
+2. Open the [support form][support-form] or select **Support** in CVAT Online.
+3. Briefly explain why you are requesting a refund and include the following:
+   - Your most recent invoice.
+   - The username and email address you used to register for CVAT Online.
 
-Our team will review your request. We may request additional information if needed.
-Once approved, the refund will be processed to your original
-payment method [within 5-10 business days](https://docs.stripe.com/refunds#tracing-refunds).
+The CVAT team will review your request and contact you if it needs more information.
+If the team approves your request, the refund will be issued to your original payment method
+[within 5–10 business days](https://docs.stripe.com/refunds#tracing-refunds).
 
 ## Plan renewal
 
-To renew your CVAT Online subscription, in the top right corner, next to your username,
-click on the arrow> manage plan > **Renew plan**.
+Open the account menu next to your username and select **Manage Solo plan** or **Manage Team plan**.
+On the Stripe billing page, click **Renew plan**.
 
 ## Subscription management video tutorial
 
