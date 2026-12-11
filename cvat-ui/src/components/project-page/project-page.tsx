@@ -42,7 +42,6 @@ import { useResourceQuery } from 'utils/hooks';
 import { selectionActions } from 'actions/selection-actions';
 import TasksCSVExportButton from 'components/tasks-page/tasks-csv-export-button';
 import DetailsComponent from './details';
-import ProjectTopBar from './top-bar';
 
 import {
     localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
@@ -128,10 +127,13 @@ export default function ProjectPageComponent(): JSX.Element {
     }, []);
 
     useEffect(() => {
-        history.replace({
-            search: updateHistoryFromQuery(tasksQuery),
-        });
-    }, [tasksQuery]);
+        if (projectInstance?.id === id && tasksQuery.projectId === id) {
+            const search = updateHistoryFromQuery(tasksQuery);
+            if (search !== history.location.search) {
+                history.replace({ search });
+            }
+        }
+    }, [projectInstance, tasksQuery]);
 
     useEffect(() => {
         if (deletes[id]) {
@@ -146,12 +148,13 @@ export default function ProjectPageComponent(): JSX.Element {
         ));
     }, [tasks, deletedTasks]);
 
-    const onUpdateProject = useCallback((project: Project, fields?: Parameters<Project['save']>[0]) => {
-        const promise = dispatch(updateProjectAsync(project, fields));
-        promise.then((updatedProject: Project) => {
-            setProjectInstance(updatedProject);
-        });
-        return promise;
+    const onUpdateProject = useCallback(async (
+        project: Project,
+        fields?: Parameters<Project['save']>[0],
+    ): Promise<Project> => {
+        const updatedProject: Project = await dispatch(updateProjectAsync(project, fields));
+        setProjectInstance(updatedProject);
+        return updatedProject;
     }, []);
 
     if (fechingProject || id in deletes) {
@@ -258,7 +261,6 @@ export default function ProjectPageComponent(): JSX.Element {
                     opacity: 0.7,
                 } : {}}
             >
-                <ProjectTopBar projectInstance={projectInstance} onUpdateProject={onUpdateProject} />
                 <DetailsComponent
                     onUpdateProject={onUpdateProject}
                     project={projectInstance}

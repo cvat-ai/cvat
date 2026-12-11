@@ -8,7 +8,9 @@
 /* eslint-disable security/detect-non-literal-regexp */
 
 import { keyCodeN } from './const';
-import { decomposeMatrix, convertClasses, toSnakeCase } from './utils';
+import {
+    decomposeMatrix, convertClasses, fullMatch, toSnakeCase,
+} from './utils';
 import {
     checkAutoborderPointsCount,
     drawPolyshape,
@@ -562,7 +564,7 @@ Cypress.Commands.add('getJobIdFromIdx', (jobIdx) => {
 });
 
 Cypress.Commands.add('openJobFromJobsPage', (jobId) => {
-    cy.get('.cvat-header-jobs-button').click();
+    cy.browseWorkspace('Jobs');
     cy.get('.cvat-jobs-page').should('exist').and('be.visible');
     cy.get('.cvat-job-page-list-item-id').contains(`ID: ${jobId}`)
         .prev()
@@ -1228,8 +1230,13 @@ Cypress.Commands.add(
     },
 );
 
+Cypress.Commands.add('browseWorkspace', (destination) => {
+    cy.get('.cvat-header button[aria-label="Browse"]').click();
+    cy.contains('.cvat-workspace-browse-menu a', fullMatch(destination)).click();
+});
+
 Cypress.Commands.add('goToTaskList', () => {
-    cy.get('a[value="tasks"]').click();
+    cy.browseWorkspace('Tasks');
     cy.url().should('include', '/tasks');
 });
 
@@ -1599,7 +1606,7 @@ Cypress.Commands.add('downloadExport', ({ expectNotification = true } = {}) => {
     if (expectNotification) {
         cy.verifyNotification();
     }
-    cy.get('.cvat-header-requests-button').click();
+    cy.browseWorkspace('Requests');
     cy.get('.cvat-spinner').should('not.exist');
     cy.get('.cvat-requests-list').should('be.visible');
     cy.get('.cvat-requests-card').first().within(() => {
@@ -1625,12 +1632,13 @@ Cypress.Commands.add('goBack', () => {
 });
 
 Cypress.Commands.add('renameTask', (oldName, newName) => {
-    cy.get('.cvat-task-details-task-name').within(() => {
-        cy.get('[aria-label="edit"]').click();
-    });
-    cy.contains('.cvat-text-color', oldName).type(`{selectall}{backspace}${newName}{Enter}`);
+    cy.get('.cvat-task-details-task-name [aria-label="edit"]').click();
+    cy.get('.cvat-task-details-task-name textarea')
+        .should('have.value', oldName)
+        .type(`{selectall}{backspace}${newName}{Enter}`);
     cy.get('.cvat-spinner').should('not.exist');
-    cy.contains('.cvat-task-details-task-name', newName).should('exist');
+    cy.get('.cvat-resource-breadcrumb [aria-current="page"]').focus();
+    cy.contains('.ant-tooltip', newName).should('be.visible');
 });
 
 Cypress.Commands.add('shapeRotate', (shape, expectedRotateDeg, pressShift = false) => {
@@ -1682,7 +1690,7 @@ Cypress.Commands.add('verifyNotification', () => {
 Cypress.Commands.add('goToCloudStoragesPage', () => {
     cy.intercept('GET', '/api/cloudstorages?**').as('getCloudStorages');
     cy.hideTooltips();
-    cy.get('a[value="cloudstorages"]').click();
+    cy.browseWorkspace('Cloud Storages');
     cy.url().should('include', '/cloudstorages');
     cy.wait('@getCloudStorages');
 });

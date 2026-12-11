@@ -128,7 +128,7 @@ context('CSV Export from different pages', () => {
 
     describe('Test CSV export from Jobs page', () => {
         it('Export jobs list as CSV from Jobs page', () => {
-            cy.get('.cvat-header-jobs-button').click();
+            cy.browseWorkspace('Jobs');
             cy.get('.cvat-jobs-page').should('exist').and('be.visible');
             cy.get('.cvat-spinner').should('not.exist');
 

@@ -282,8 +282,7 @@ context('Basic manipulations with consensus job replicas', () => {
             attemptInvalidSaving(1);
             cy.get('.ant-notification-notice').should('not.exist');
 
-            // Go back to task page
-            cy.get('.cvat-back-btn').should('be.visible').click();
+            cy.contains('.cvat-header .cvat-resource-breadcrumb a', taskSpec.name).click();
             cy.get('.cvat-clear-filters-button').click();
         });
 

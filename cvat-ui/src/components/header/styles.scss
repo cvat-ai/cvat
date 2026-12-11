@@ -6,13 +6,155 @@
 @import 'base';
 
 .cvat-header.ant-layout-header {
-    display: flex;
-    padding-left: 0;
-    padding-right: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        'brand navigation account'
+        'location location location'
+        'preview preview preview';
+    align-items: center;
+    padding: 0;
     line-height: 0;
-    height: $header-height;
+    min-height: $header-height;
+    height: auto;
     background: $header-color;
-    justify-content: space-between;
+}
+
+.cvat-header-brand {
+    grid-area: brand;
+    display: flex;
+    align-items: center;
+    min-height: $header-height;
+    margin-inline: $grid-unit-size * 2;
+}
+
+.cvat-header-location {
+    grid-area: location;
+    min-width: 0;
+    background: $background-color-2;
+
+    &:empty,
+    &:empty ~ .cvat-navigation-preview-controls {
+        display: none;
+    }
+}
+
+.cvat-header-split.ant-layout-header:has(.cvat-header-location:not(:empty)) {
+    grid-template-areas:
+        'brand location account'
+        'navigation navigation navigation'
+        'preview preview preview';
+
+    .cvat-header-location {
+        background: transparent;
+    }
+
+    .cvat-left-header {
+        min-height: $grid-unit-size * 5;
+        background: $background-color-2;
+    }
+}
+
+@media (width >= 1400px) {
+    :is(.cvat-header-inline, .cvat-header-inline-left).ant-layout-header:has(.cvat-header-location:not(:empty)) {
+        grid-template-columns: auto max-content minmax(0, 1fr) auto;
+        grid-template-areas:
+            'brand navigation location account'
+            'preview preview preview preview';
+
+        .cvat-header-location {
+            border-inline-start: 1px solid $layout-lg-grid-color;
+            background: transparent;
+        }
+
+        &.cvat-header-inline-left {
+            grid-template-areas:
+                'brand location navigation account'
+                'preview preview preview preview';
+
+            .cvat-header-location {
+                border-inline-start: 0;
+                border-inline-end: 1px solid $layout-lg-grid-color;
+            }
+        }
+    }
+}
+
+:is(.cvat-header-browse, .cvat-header-menu-header).ant-layout-header,
+:is(.cvat-header-back-to-list, .cvat-header-sidebar).ant-layout-header:has(.cvat-header-location:not(:empty)) {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        'brand navigation location account'
+        'preview preview preview preview';
+
+    .cvat-header-links {
+        display: none;
+    }
+
+    .cvat-header-compact-navigation {
+        display: flex;
+        align-items: center;
+        gap: $grid-unit-size;
+    }
+
+    .cvat-header-location {
+        background: transparent;
+    }
+}
+
+.cvat-header-menu-header {
+    .cvat-left-header {
+        padding-inline: $grid-unit-size * 0.5 $grid-unit-size * 2;
+        border-inline-end: 1px solid $layout-lg-grid-color;
+    }
+
+    .cvat-header-compact-navigation .anticon {
+        font-size: 18px;
+    }
+
+    .cvat-resource-breadcrumb {
+        padding-inline-start: $grid-unit-size * 2.5;
+        font-size: 16px;
+    }
+}
+
+.cvat-header-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.cvat-header-compact-navigation,
+.cvat-workspace-sidebar {
+    display: none;
+}
+
+.cvat-app-layout:has(> .cvat-header-sidebar .cvat-header-location:not(:empty)):has(> .cvat-workspace-sidebar:not([hidden])) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+
+    > .cvat-header {
+        grid-column: 1 / -1;
+    }
+
+    > .cvat-workspace-sidebar {
+        display: block;
+        padding: $grid-unit-size;
+        border-inline-end: 1px solid $layout-lg-grid-color;
+        background: $background-color-2;
+
+        nav {
+            display: flex;
+            flex-direction: column;
+            gap: $grid-unit-size * 0.5;
+        }
+
+        .cvat-header-button {
+            justify-content: flex-start;
+            margin: 0;
+        }
+    }
 }
 
 .ant-btn.ant-btn-link.cvat-header-button {
@@ -50,17 +192,16 @@
         }
     }
 
-    .cvat-logo-icon {
-        margin: 0 $grid-unit-size * 2;
-    }
-
+    grid-area: navigation;
     display: flex;
+    flex-wrap: wrap;
+    min-height: $header-height;
     justify-content: flex-start;
     align-items: center;
 }
 
 .cvat-right-header {
-    width: 50%;
+    grid-area: account;
     display: flex;
     justify-content: flex-end;
     align-items: center;

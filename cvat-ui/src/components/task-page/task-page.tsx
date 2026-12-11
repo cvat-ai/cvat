@@ -109,12 +109,10 @@ function TaskPageComponent(): JSX.Element {
         return <TaskNotFoundComponent />;
     }
 
-    const onUpdateTask = (task: Task, fields: Parameters<Task['save']>[0] = {}): Promise<Task> => {
-        const promise = dispatch(updateTaskAsync(task, fields));
-        promise.then((updatedTask: Task) => {
-            setTaskInstance(updatedTask);
-        });
-        return promise;
+    const onUpdateTask = async (task: Task, fields: Parameters<Task['save']>[0] = {}): Promise<Task> => {
+        const updatedTask: Task = await dispatch(updateTaskAsync(task, fields));
+        setTaskInstance(updatedTask);
+        return updatedTask;
     };
 
     const onUpdateTaskMeta = (meta: FramesMetaData): Promise<void> => (

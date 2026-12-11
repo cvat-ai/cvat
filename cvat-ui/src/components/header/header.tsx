@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { connect } from 'react-redux';
 import { useHistory, useLocation } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
@@ -22,9 +22,12 @@ import {
     TeamOutlined,
     PlusOutlined,
     MailOutlined,
+    DownOutlined,
+    MenuOutlined,
+    LeftOutlined,
 } from '@ant-design/icons';
 import Layout from 'antd/lib/layout';
-import Button from 'antd/lib/button';
+import Button, { ButtonProps } from 'antd/lib/button';
 import Dropdown from 'antd/lib/dropdown';
 import Modal from 'antd/lib/modal';
 import Text from 'antd/lib/typography/Text';
@@ -34,12 +37,15 @@ import config from 'config';
 import { Organization } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import CVATLogo from 'components/common/cvat-logo';
+import {
+    HeaderLayout, NavigationDesignPreview, useNavigationDesign,
+} from 'components/common/navigation-design-preview';
 import { switchSettingsModalVisible as switchSettingsModalVisibleAction } from 'actions/settings-actions';
 import { logoutAsync } from 'actions/auth-actions';
 import { shortcutsActions, registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { getOrganizationsAsync, organizationActions } from 'actions/organization-actions';
 import { AboutState, CombinedState } from 'reducers';
-import { useIsMounted, usePlugins } from 'utils/hooks';
+import { useIsMounted, usePlugins, useResourceListUrl } from 'utils/hooks';
 import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
@@ -58,6 +64,7 @@ interface StateToProps {
     isAnalyticsPluginActive: boolean;
     whatsNewEnabled: boolean;
     organizationFetching: boolean;
+    prevLocation: string | null;
     currentOrganization: any | null;
     organizationsList: Organization[];
     organizationsListFetching: boolean;
@@ -90,6 +97,35 @@ const componentShortcuts = {
 
 registerComponentShortcuts(componentShortcuts);
 
+const workspaceLists = [
+    { key: 'projects', label: 'Projects' },
+    { key: 'tasks', label: 'Tasks' },
+    { key: 'jobs', label: 'Jobs' },
+    { key: 'cloudstorages', label: 'Cloud Storages' },
+    { key: 'requests', label: 'Requests' },
+    { key: 'models', label: 'Models' },
+];
+
+function keepBrowseKeys(event: React.KeyboardEvent): void {
+    if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
+        event.stopPropagation();
+    }
+}
+
+function backToListPath(pathname: string, previousPath: string | null): string {
+    const previousList = previousPath?.replace(/\/$/, '');
+    if (previousList && (/^\/(?:projects|tasks|jobs)$/.test(previousList) ||
+        /^\/(?:projects|tasks)\/\d+$/.test(previousList))) {
+        return previousList;
+    }
+
+    if (/^\/tasks\/\d+\/jobs\/\d+(?:\/|$)/.test(pathname)) {
+        return '/jobs';
+    }
+
+    return pathname.startsWith('/projects/') ? '/projects' : '/tasks';
+}
+
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
         auth: {
@@ -101,6 +137,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         about,
         shortcuts: { normalizedKeyMap, keyMap, visibleShortcutsHelp: shortcutsModalVisible },
         settings: { showDialog: settingsModalVisible },
+        navigation: { prevLocation },
         organizations: {
             fetching: organizationFetching,
             current: currentOrganization,
@@ -125,6 +162,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         isAnalyticsPluginActive: list.ANALYTICS,
         whatsNewEnabled: list.WHATS_NEW,
         organizationFetching,
+        prevLocation,
         currentOrganization,
         organizationsList,
         organizationsListFetching,
@@ -166,6 +204,7 @@ function HeaderComponent(props: Props): JSX.Element {
         switchSettingsShortcut,
         isAnalyticsPluginActive,
         organizationFetching,
+        prevLocation,
         currentOrganization,
         organizationsList,
         organizationsListFetching,
@@ -191,6 +230,10 @@ function HeaderComponent(props: Props): JSX.Element {
 
     const history = useHistory();
     const location = useLocation();
+    const listUrl = useResourceListUrl();
+    const { layout, setBreadcrumbTarget } = useNavigationDesign();
+    const menuHeader = layout === HeaderLayout.MENU_HEADER;
+    const [sidebarOpen, setSidebarOpen] = useState(false);
 
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
         SWITCH_SHORTCUTS: (event: KeyboardEvent | undefined) => {
@@ -333,7 +376,7 @@ function HeaderComponent(props: Props): JSX.Element {
                 icon: <MailOutlined />,
                 label: 'Invitations',
                 className: 'cvat-header-menu-organization-invitations-item',
-                onClick: () => history.push('/invitations'),
+                onClick: () => history.push(listUrl('/invitations')),
             }, {
                 key: 'create_organization',
                 icon: <PlusOutlined />,
@@ -402,97 +445,109 @@ function HeaderComponent(props: Props): JSX.Element {
             `${baseClass} cvat-active-header-button` : baseClass;
     };
 
-    return (
-        <Layout.Header className='cvat-header'>
+    function followWorkspaceLink(event: React.MouseEvent | React.KeyboardEvent, href: string, target?: string): void {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        if (target) {
+            window.open(href, target, 'noopener,noreferrer');
+        } else {
+            history.push(href);
+        }
+    }
+
+    function listButtonProps(path: string): ButtonProps & { href: string } {
+        const href = listUrl(path);
+        return {
+            type: 'link',
+            href,
+            onClick: (event) => followWorkspaceLink(event, href),
+        };
+    }
+
+    const workspaceLinks: (ButtonProps & { key: string; label: string; href: string })[] = workspaceLists.map(
+        ({ key, label }) => ({
+            key,
+            label,
+            ...listButtonProps(`/${key}`),
+            value: key,
+            className: getButtonClassName(key),
+        }),
+    );
+    if (isAnalyticsPluginActive && user.hasAnalyticsAccess) {
+        workspaceLinks.push({
+            key: 'analytics',
+            label: 'Analytics',
+            className: getButtonClassName('analytics', false),
+            type: 'link',
+            href: '/analytics',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+        });
+    }
+
+    const workspaceButtons = workspaceLinks.map(({ key, label, ...buttonProps }) => (
+        <Button key={key} {...buttonProps}>{label}</Button>
+    ));
+
+    const header = (
+        <Layout.Header className={`cvat-header cvat-header-${layout}`}>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
-            <div className='cvat-left-header'>
+            <div className='cvat-header-brand'>
                 <CVATLogo />
-                <Button
-                    className={getButtonClassName('projects')}
-                    type='link'
-                    value='projects'
-                    href='/projects?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/projects');
-                    }}
-                >
-                    Projects
-                </Button>
-                <Button
-                    className={getButtonClassName('tasks')}
-                    type='link'
-                    value='tasks'
-                    href='/tasks?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/tasks');
-                    }}
-                >
-                    Tasks
-                </Button>
-                <Button
-                    className={getButtonClassName('jobs')}
-                    type='link'
-                    value='jobs'
-                    href='/jobs?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/jobs');
-                    }}
-                >
-                    Jobs
-                </Button>
-                <Button
-                    className={getButtonClassName('cloudstorages')}
-                    type='link'
-                    value='cloudstorages'
-                    href='/cloudstorages?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/cloudstorages');
-                    }}
-                >
-                    Cloud Storages
-                </Button>
-                <Button
-                    className={getButtonClassName('requests')}
-                    type='link'
-                    value='requests'
-                    href='/requests?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/requests');
-                    }}
-                >
-                    Requests
-                </Button>
-                <Button
-                    className={getButtonClassName('models')}
-                    type='link'
-                    value='models'
-                    href='/models'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/models');
-                    }}
-                >
-                    Models
-                </Button>
-                {isAnalyticsPluginActive && user.hasAnalyticsAccess ? (
-                    <Button
-                        className={getButtonClassName('analytics', false)}
-                        type='link'
-                        href='/analytics'
-                        onClick={(event: React.MouseEvent): void => {
-                            event.preventDefault();
-                            window.open('/analytics', '_blank');
-                        }}
-                    >
-                        Analytics
-                    </Button>
-                ) : null}
             </div>
+            <nav className='cvat-left-header' aria-label='Main navigation'>
+                <div className='cvat-header-links'>{workspaceButtons}</div>
+                <div className='cvat-header-compact-navigation'>
+                    {layout === HeaderLayout.BACK_TO_LIST && (
+                        <Button
+                            {...listButtonProps(backToListPath(location.pathname, prevLocation))}
+                            icon={<LeftOutlined />}
+                        >
+                            Back to list
+                        </Button>
+                    )}
+                    {layout === HeaderLayout.SIDEBAR ? (
+                        <Button
+                            icon={<MenuOutlined />}
+                            aria-controls='cvat-workspace-sidebar'
+                            aria-expanded={sidebarOpen}
+                            onClick={() => setSidebarOpen(!sidebarOpen)}
+                        >
+                            Workspace
+                        </Button>
+                    ) : (
+                        <Dropdown
+                            autoFocus
+                            trigger={['click']}
+                            menu={{
+                                className: 'cvat-workspace-browse-menu',
+                                onKeyDown: keepBrowseKeys,
+                                items: workspaceLinks.map(({
+                                    key, label, href, target, rel,
+                                }) => ({
+                                    key,
+                                    label: <a href={href} target={target} rel={rel}>{label}</a>,
+                                    onClick: ({ domEvent }) => followWorkspaceLink(domEvent, href, target),
+                                })),
+                            }}
+                        >
+                            <Button
+                                type='text'
+                                size={menuHeader ? 'large' : 'middle'}
+                                icon={menuHeader ? <MenuOutlined /> : <DownOutlined />}
+                                iconPosition='end'
+                                title={menuHeader ? 'Browse' : undefined}
+                                aria-label='Browse'
+                                aria-haspopup='menu'
+                                onKeyDown={keepBrowseKeys}
+                            >
+                                {menuHeader ? null : 'Browse'}
+                            </Button>
+                        </Dropdown>
+                    )}
+                </div>
+            </nav>
+            <div className='cvat-header-location' ref={setBreadcrumbTarget} />
             <div className='cvat-right-header'>
                 {props.whatsNewEnabled && (
                     <WhatsNew
@@ -564,8 +619,20 @@ function HeaderComponent(props: Props): JSX.Element {
                     </span>
                 </Dropdown>
             </div>
+            <NavigationDesignPreview />
             <SettingsModal visible={settingsModalVisible} onClose={closeSettings} />
         </Layout.Header>
+    );
+
+    return (
+        <>
+            {header}
+            {layout === HeaderLayout.SIDEBAR && (
+                <aside id='cvat-workspace-sidebar' className='cvat-workspace-sidebar' hidden={!sidebarOpen}>
+                    <nav aria-label='Workspace navigation'>{workspaceButtons}</nav>
+                </aside>
+            )}
+        </>
     );
 }
 

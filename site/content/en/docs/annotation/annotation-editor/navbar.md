@@ -9,6 +9,9 @@ aliases:
 
 The navigation panel and drop-down **Menu**, allow you to switch
 between frames, change the annotation mode, save your work, and more.
+The header shows the current job ID and links to its task and project when you have access.
+Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
+Use **Browse** in the header to open Projects, Tasks, Jobs, and other workspace pages.
 
 ![CVAT Navbar](/images/cvat_job_menu.png)
 

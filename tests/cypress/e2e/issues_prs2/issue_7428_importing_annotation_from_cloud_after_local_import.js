@@ -83,7 +83,7 @@ context('Incorrect cloud storage filename used in subsequent import.', () => {
     });
 
     after(() => {
-        cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+        cy.browseWorkspace('Cloud Storages');
         cy.url().should('include', '/cloudstorages');
         cy.deleteCloudStorage(cloudStorageData.displayName);
     });

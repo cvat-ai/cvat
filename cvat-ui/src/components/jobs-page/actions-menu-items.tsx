@@ -14,6 +14,7 @@ interface MenuItemsData {
     jobId: number;
     taskId: number;
     projectId: number | null;
+    listUrl: (pathname: string) => string;
     pluginActions: ReturnType<typeof usePlugins>;
     isMergingConsensusEnabled: boolean;
     onOpenBugTracker: (() => void) | null;
@@ -57,6 +58,7 @@ export default function JobActionsItems(
         jobId,
         taskId,
         projectId,
+        listUrl,
         pluginActions,
         isMergingConsensusEnabled,
         onOpenBugTracker,
@@ -104,7 +106,7 @@ export default function JobActionsItems(
 
     menuItems.push([{
         key: MenuKeys.TASK,
-        label: withCount('Go to the task', MenuKeys.TASK, `/tasks/${taskId}`),
+        label: withCount('Go to the task', MenuKeys.TASK, listUrl(`/tasks/${taskId}`)),
         disabled: isDisabled(MenuKeys.TASK),
     }, 0]);
 
@@ -128,7 +130,7 @@ export default function JobActionsItems(
     if (projectId) {
         menuItems.push([{
             key: MenuKeys.PROJECT,
-            label: withCount('Go to the project', MenuKeys.PROJECT, `/projects/${projectId}`),
+            label: withCount('Go to the project', MenuKeys.PROJECT, listUrl(`/projects/${projectId}`)),
             disabled: isDisabled(MenuKeys.PROJECT),
         }, 30]);
     }

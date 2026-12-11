@@ -1,0 +1,15 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+@import 'base';
+
+.cvat-navigation-preview-controls {
+    grid-area: preview;
+    display: flex;
+    align-items: center;
+    gap: $grid-unit-size * 2;
+    padding: $grid-unit-size * 0.5 $grid-unit-size * 2;
+    line-height: 1.5;
+    background: $background-color-1;
+}

@@ -1285,6 +1285,7 @@ export interface RequestsState {
 
 export interface NavigationState {
     prevLocation: string | null;
+    listSearchByPath: Partial<Record<string, string>>;
 }
 
 export interface CombinedState {

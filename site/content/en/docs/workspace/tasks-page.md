@@ -85,11 +85,14 @@ Select `Open` to go to {{< ilink "/docs/workspace/tasks-page#task-details-page" 
 
 Task details is a task page that contains a preview, a progress bar,
 the details of the task (specified when the task was created), and the **Jobs** section.
+Use the breadcrumb in the header to open the parent project. On task and job subpages, the header
+breadcrumb links to the parent resources. Hover over a breadcrumb or focus it with the keyboard to see the full name.
+Open **Browse** and choose **Tasks** to return to the task list.
 
 ![Task details page example](/images/task-details-1.png)
 
 The next actions are available on this page:
-1. Change the task’s title.
+1. Use the pencil next to the task name to edit it, then press **Enter**.
 1. Open `Actions` menu.
 1. Change the issue tracker or open it if specified.
 1. Change labels (available only if the task is not related to the project).

@@ -9,7 +9,6 @@ import React, {
 } from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Tabs, { TabsProps } from 'antd/lib/tabs';
-import Title from 'antd/lib/typography/Title';
 import notification from 'antd/lib/notification';
 import Result from 'antd/lib/result';
 import { useDispatch } from 'react-redux';
@@ -21,8 +20,8 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
+import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
-import ResourceLink from 'components/common/resource-link';
 import { CombinedState, InstanceType } from 'reducers';
 import { updateJobAsync } from 'actions/jobs-actions';
 import { ActionUnion, createAction } from 'utils/redux';
@@ -35,6 +34,11 @@ import QualitySettingsTab, { UpdateSettingsData } from './quality-settings-tab';
 const core = getCore();
 
 type QualityControlTabItem = NonNullable<TabsProps['items']>[0];
+
+interface QualityControlSubpage {
+    title: string;
+    parent: { title: string; href: string };
+}
 
 interface State {
     instance: Task | Project | null;
@@ -223,6 +227,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     });
 
     const [activeTab, setActiveTab] = useState(getQualityTabFromHash);
+    const [breadcrumbSubpage, onBreadcrumbSubpageChange] = useState<QualityControlSubpage | null>(null);
 
     const { instance } = state;
     const pluginTabs = usePlugins((combinedState: CombinedState) => (
@@ -437,14 +442,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         setActiveTab(key);
     }, []);
 
-    const backNavigation: JSX.Element | null = (
-        <Row justify='center'>
-            <Col span={22} xl={18} xxl={14} className='cvat-task-top-bar'>
-                <GoBackButton />
-            </Col>
-        </Row>
-    );
-    let title: JSX.Element | null = null;
+    const subpage = activeTab === 'requirements' ? breadcrumbSubpage : null;
     let tabs: JSX.Element | null = null;
 
     const {
@@ -468,7 +466,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
                         status='error'
                         title='Could not open the page'
                         subTitle={error.message}
-                        extra={backNavigation}
+                        extra={<GoBackButton />}
                     />
                 </div>
             </div>
@@ -486,15 +484,6 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     }
 
     if (instance) {
-        title = (
-            <Col className='cvat-quality-page-header'>
-                <Title level={4} className='cvat-text-color'>
-                    {'Quality control for '}
-                    <ResourceLink resource={instance} />
-                </Title>
-            </Col>
-        );
-
         const tabsItems: QualityControlTabItem[] = [];
         const isTaskWithGT = instance instanceof Task && !!gtJobInstance && !!gtJobMeta;
         const isProject = instance instanceof Project;
@@ -502,11 +491,14 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         const sortedPluginTabs = [...pluginTabs].sort((first, second) => first.weight - second.weight);
         for (const [index, { component }] of sortedPluginTabs.entries()) {
             const renderPluginTab = component as (
-                props: { key: number; targetProps: State }
+                props: {
+                    key: number;
+                    targetProps: State & { onBreadcrumbSubpageChange(subpage: QualityControlSubpage | null): void };
+                }
             ) => QualityControlTabItem | null;
             const tabItem = renderPluginTab({
                 key: index,
-                targetProps: state,
+                targetProps: { ...state, onBreadcrumbSubpageChange },
             });
 
             if (tabItem) {
@@ -582,10 +574,13 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     return (
         <Row className='cvat-quality-control-page'>
             <Col className='cvat-quality-control-wrapper' span={24}>
-                {backNavigation}
                 <Row justify='center' className='cvat-quality-control-inner-wrapper'>
                     <Col span={22} xl={18} xxl={14} className='cvat-quality-control-inner'>
-                        {title}
+                        <ResourcePageNavigation
+                            resource={instance}
+                            section={subpage?.title ?? 'Quality control'}
+                            sectionParents={subpage ? [{ title: 'Quality control', href: '#' }, subpage.parent] : undefined}
+                        />
                         {tabs}
                     </Col>
                 </Row>

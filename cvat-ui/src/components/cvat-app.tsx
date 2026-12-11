@@ -557,7 +557,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                 return (
                     <GlobalErrorBoundary>
                         <ShortcutsContextProvider>
-                            <Layout>
+                            <Layout className='cvat-app-layout'>
                                 <Header whatsNewAutoOpenBlocked={this.state.githubStarPromptVisible} />
                                 <Layout.Content style={{ height: '100%', position: 'relative' }}>
                                     <ShortcutsDialog />

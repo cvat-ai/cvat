@@ -8,13 +8,15 @@ import {
     useRef, useEffect, useState, useCallback,
     useLayoutEffect, EffectCallback, DependencyList,
 } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useHistory, useLocation, useParams } from 'react-router';
 import { CombinedState, PluginComponent, InstanceType } from 'reducers';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { navigationActions } from 'actions/navigation-actions';
 import { authQuery } from './auth-query';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
 import { dispatchContextMenuEvent } from './context-menu-helper';
+import { updateHistoryFromQuery } from './resource-query';
 
 export function usePrevious<T>(value: T): T | undefined {
     const ref = useRef<T>();
@@ -63,16 +65,6 @@ export function usePlugins(
     }
 
     return ref.current;
-}
-
-export function useGoBack(): () => void {
-    const history = useHistory();
-    const prevLocation = useSelector((state: CombinedState) => state.navigation.prevLocation) ?? '/tasks';
-    const goBack = useCallback(() => {
-        history.push(prevLocation);
-    }, [prevLocation]);
-
-    return goBack;
 }
 
 export interface ICardHeightHOC {
@@ -257,6 +249,28 @@ interface ResourceQueryDefaultParams {
     filter?: string | null;
 }
 
+function resourceListPath(pathname: string): string {
+    return pathname.replace(/\/+$/, '') || '/';
+}
+
+export function useResourceListUrl(): (pathname: string) => string {
+    const listSearchByPath = useSelector((state: CombinedState) => state.navigation.listSearchByPath);
+    return useCallback((pathname: string): string => (
+        `${pathname}${listSearchByPath[resourceListPath(pathname)] ?? ''}`
+    ), [listSearchByPath]);
+}
+
+export function useGoBack(): () => void {
+    const history = useHistory();
+    const prevLocation = useSelector((state: CombinedState) => state.navigation.prevLocation) ?? '/tasks';
+    const listUrl = useResourceListUrl();
+    const goBack = useCallback(() => {
+        history.push(listUrl(prevLocation));
+    }, [prevLocation, listUrl]);
+
+    return goBack;
+}
+
 export function useResourceQuery<QueryType extends {
     page: number;
     pageSize: number;
@@ -268,9 +282,15 @@ export function useResourceQuery<QueryType extends {
         filter = null,
     } = defaultParams;
 
-    const history = useHistory();
+    const dispatch = useDispatch();
+    const { pathname, search } = useLocation();
 
-    const queryParams = new URLSearchParams(history.location.search);
+    const queryParams = new URLSearchParams(search);
+    const listSearch = updateHistoryFromQuery(queryParams);
+    useEffect(() => {
+        dispatch(navigationActions.rememberListSearch(resourceListPath(pathname), listSearch));
+    }, [dispatch, pathname, listSearch]);
+
     const updatedQuery = { ...query };
     for (const key of Object.keys(updatedQuery)) {
         (updatedQuery as Record<string, any>)[key] = queryParams.get(key) || null;

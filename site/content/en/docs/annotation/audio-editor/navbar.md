@@ -6,6 +6,9 @@ description: 'Use the Audio Editor menu and top bar to manage audio annotations 
 ---
 
 The Audio Editor top bar contains job actions, save and undo controls, and audio playback navigation.
+The header shows the current job ID and links to its task and project when you have access.
+Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
+Use **Browse** in the header to open Projects, Tasks, Jobs, and other workspace pages.
 
 ![CVAT Audio Menu and Navigation Bar](/images/audio_editor_navbar_01.webp)
 

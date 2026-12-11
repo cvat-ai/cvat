@@ -9,16 +9,15 @@ import React, {
 } from 'react';
 import { useParams } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
-import Title from 'antd/lib/typography/Title';
 import notification from 'antd/lib/notification';
 import { ConsensusSettings, Task, getCore } from 'cvat-core-wrapper';
-import GoBackButton from 'components/common/go-back-button';
+import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 
 import Tabs, { TabsProps } from 'antd/lib/tabs';
 import Result from 'antd/lib/result';
 
 import CVATLoadingSpinner from 'components/common/loading-spinner';
-import ResourceLink from 'components/common/resource-link';
+import GoBackButton from 'components/common/go-back-button';
 import { ActionUnion, createAction } from 'utils/redux';
 import { fetchTask } from 'utils/fetch';
 import { getTabFromHash } from 'utils/location-utils';
@@ -171,7 +170,7 @@ function ConsensusManagementPage(): JSX.Element {
     }, [requestedInstanceID]);
 
     useEffect(() => {
-        const onHashChange = () => setActiveTab(getTabFromHash(supportedTabs));
+        const onHashChange = (): void => setActiveTab(getTabFromHash(supportedTabs));
         window.addEventListener('hashchange', onHashChange);
         return () => window.removeEventListener('hashchange', onHashChange);
     }, []);
@@ -184,14 +183,6 @@ function ConsensusManagementPage(): JSX.Element {
         setActiveTab(key);
     }, []);
 
-    const backNavigation: JSX.Element | null = (
-        <Row justify='center'>
-            <Col span={22} xl={18} xxl={14} className='cvat-task-top-bar'>
-                <GoBackButton />
-            </Col>
-        </Row>
-    );
-    let title: JSX.Element | null = null;
     let tabs: JSX.Element | null = null;
 
     const {
@@ -211,7 +202,7 @@ function ConsensusManagementPage(): JSX.Element {
                         status='error'
                         title='Could not open the page'
                         subTitle={error.message}
-                        extra={backNavigation}
+                        extra={<GoBackButton />}
                     />
                 </div>
             </div>
@@ -229,15 +220,6 @@ function ConsensusManagementPage(): JSX.Element {
     }
 
     if (instance) {
-        title = (
-            <Col className='cvat-consensus-management-header'>
-                <Title level={4} className='cvat-text-color'>
-                    {'Consensus management for '}
-                    <ResourceLink resource={instance} />
-                </Title>
-            </Col>
-        );
-
         const tabsItems: NonNullable<TabsProps['items']>[0][] = [];
 
         if (consensusSettings) {
@@ -270,10 +252,9 @@ function ConsensusManagementPage(): JSX.Element {
         <div className='cvat-consensus-management-page'>
             <Row className='cvat-consensus-management-wrapper'>
                 <Col span={24}>
-                    {backNavigation}
                     <Row justify='center' className='cvat-consensus-management-inner-wrapper'>
                         <Col span={22} xl={18} xxl={14} className='cvat-consensus-management-inner'>
-                            {title}
+                            <ResourcePageNavigation resource={instance} section='Consensus management' />
                             {tabs}
                         </Col>
                     </Row>

@@ -19,6 +19,7 @@ import StandardWorkspace3DComponent from 'components/annotation-page/standard3D-
 import TagAnnotationWorkspace from 'components/annotation-page/tag-annotation-workspace/tag-annotation-workspace';
 import FiltersModalComponent from 'components/annotation-page/top-bar/filters-modal';
 import { JobNotFoundComponent } from 'components/common/not-found';
+import ResourceBreadcrumb from 'components/common/resource-breadcrumb';
 import StatisticsModalComponent from 'components/annotation-page/top-bar/statistics-modal';
 import AnnotationTopBarContainer from 'containers/annotation-page/top-bar/top-bar';
 import PolySimplifyController from 'containers/annotation-page/standard-workspace/poly-simplify-controller';
@@ -150,11 +151,17 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
     }
 
     if (workspace === Workspace.AUDIO) {
-        return <AudioAnnotationPage />;
+        return (
+            <>
+                <ResourceBreadcrumb resource={job} />
+                <AudioAnnotationPage />
+            </>
+        );
     }
 
     return (
         <Layout className='cvat-annotation-page'>
+            <ResourceBreadcrumb resource={job} />
             <Layout.Header className='cvat-annotation-header'>
                 <AnnotationTopBarContainer />
             </Layout.Header>

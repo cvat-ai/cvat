@@ -1,0 +1,111 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+@import 'base';
+
+.cvat-resource-breadcrumb {
+    padding: $grid-unit-size * 0.75 $grid-unit-size * 2;
+    overflow-x: auto;
+
+    > ol {
+        flex-wrap: nowrap;
+        align-items: center;
+        width: max-content;
+        max-width: 100%;
+        white-space: nowrap;
+
+        > li:last-child {
+            padding-inline-end: $grid-unit-size * 0.5;
+        }
+    }
+
+    .ant-breadcrumb-link {
+        display: block;
+
+        > a {
+            display: block;
+            height: auto;
+            color: $text-color;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        > [aria-current] {
+            display: block;
+            color: $text-color;
+            font-weight: 600;
+        }
+    }
+
+    .ant-breadcrumb-separator {
+        display: flex;
+        flex: none;
+        align-items: center;
+        color: $text-color-secondary;
+    }
+}
+
+.cvat-resource-breadcrumb-label {
+    display: grid;
+    grid-template-columns: minmax(6ch, 1fr);
+}
+
+.cvat-resource-breadcrumb-name,
+.cvat-resource-breadcrumb-section {
+    display: block;
+    max-width: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cvat-resource-breadcrumb-name {
+    color: $text-color;
+}
+
+.cvat-resource-breadcrumb-tooltip {
+    pointer-events: none;
+}
+
+.cvat-resource-page-title {
+    margin: 0;
+    color: $text-color;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.cvat-resource-details-heading {
+    margin-bottom: $grid-unit-size * 2;
+    padding-bottom: $grid-unit-size * 1.5;
+    border-bottom: 1px solid $border-color-1;
+}
+
+.cvat-resource-details-heading-row,
+.cvat-resource-details-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: $grid-unit-size;
+}
+
+.cvat-resource-details-breadcrumb {
+    flex: 1;
+    min-width: 0;
+}
+
+.cvat-resource-details-name-editor {
+    margin-top: $grid-unit-size;
+}
+
+.cvat-resource-page-navigation {
+    flex-shrink: 0;
+
+    .cvat-resource-details-heading-row {
+        flex-wrap: wrap;
+    }
+
+    .cvat-resource-details-breadcrumb {
+        flex-basis: auto;
+    }
+}

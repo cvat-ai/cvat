@@ -8,7 +8,7 @@
 import { fullMatch } from './utils';
 
 Cypress.Commands.add('goToProjectsList', () => {
-    cy.get('[value="projects"]').click();
+    cy.browseWorkspace('Projects');
     cy.url().should('include', '/projects');
     cy.get('.cvat-spinner').should('not.exist');
 });
