@@ -198,8 +198,18 @@ class DatumaroJobDataProvider(JobDataProvider):
         """Return the task frame index of a honeypot's source or the frame itself."""
         return self._source_frame_ids.get(frame_id, frame_id)
 
+    def get_source_annotation(
+        self, annotation: dm.Annotation
+    ) -> CommonData.Tag | CommonData.LabeledShape | CommonData.TrackedShape:
+        """Return the original CVAT annotation backing a converted annotation."""
+        return self._annotation_memo.get_source_ann(annotation)
+
+    def get_user_attributes(self, annotation: dm.Annotation) -> dict[str, Any]:
+        """Return user attributes preserved by 3D annotation conversion."""
+        return self._annotation_memo.get_user_attributes(annotation)
+
     def dm_ann_to_annotation_reference(self, ann: dm.Annotation) -> cdm.AnnotationReference:
-        source_ann = self._annotation_memo.get_source_ann(ann)
+        source_ann = self.get_source_annotation(ann)
         if hasattr(source_ann, "track_id"):
             source_ann_id = source_ann.track_id
             ann_type = cdm.AnnotationReferenceType.TRACK

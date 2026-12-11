@@ -40,14 +40,12 @@ class _CuboidView(DatumaroCuboidAdapter):
         super().__init__(
             view.native_annotation, reference_getter=provider.dm_ann_to_annotation_reference
         )
-        source = provider._annotation_memo.get_source_ann(view.native_annotation)
+        source = provider.get_source_annotation(view.native_annotation)
         # CVAT's shared 2D/3D cuboid wire format pads the nine 3D pose/size
         # components to 16 entries. The trailing seven values carry no 3D geometry.
         self.points = tuple(source.points[:9] if len(source.points) == 16 else source.points)
         self._source = source
-        self._attributes = dict(
-            provider._annotation_memo.get_user_attributes(view.native_annotation)
-        )
+        self._attributes = dict(provider.get_user_attributes(view.native_annotation))
 
     @property
     def source(self) -> str | None:
@@ -116,7 +114,7 @@ class Cuboid3DBackend(QualityBackend):
                 _CuboidView(view, provider)
                 for view in item.annotations
                 if isinstance(view, cdm.Cuboid)
-                and not provider._annotation_memo.get_source_ann(view.native_annotation).outside
+                and not provider.get_source_annotation(view.native_annotation).outside
             )
 
         for ds_item in self._ds_provider.dataset:

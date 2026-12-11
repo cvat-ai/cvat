@@ -24,29 +24,10 @@ from shared.utils.config import (
     post_method,
     put_method,
 )
+from shared.utils.helpers import generate_point_clouds
 
 from .test_quality_requirements import _QualityRequirementsTestBase
 from .utils import create_quality_report, create_task, export_backup, import_backup
-
-
-def point_clouds(*, context_images: bool = False) -> BytesIO:
-    """Repeated basenames exercise frame identity independently of file names."""
-    archive = BytesIO()
-    archive.name = "quality-clouds.zip"
-    with ZipFile(archive, "w") as output:
-        for frame in range(18):
-            output.writestr(
-                f"{frame:02d}/frame.pcd",
-                "VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\n"
-                "WIDTH 2\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS 2\nDATA ascii\n"
-                f"{frame} 0 0\n{frame} 1 1\n",
-            )
-            if context_images:
-                image = BytesIO()
-                Image.new("RGB", (8, 8), color=(frame * 10, 0, 0)).save(image, format="PNG")
-                output.writestr(f"{frame:02d}/frame.png", image.getvalue())
-    archive.seek(0)
-    return archive
 
 
 def cuboid(label_id, *, x=0, frame=0, size=(2, 2, 2), angles=(0, 0, 0), **fields):
@@ -64,9 +45,9 @@ def cuboid(label_id, *, x=0, frame=0, size=(2, 2, 2), angles=(0, 0, 0), **fields
 
 
 @pytest.mark.usefixtures(
-    "restore_db_per_function",
-    "restore_redis_inmem_per_function",
-    "restore_redis_ondisk_per_function",
+    "restore_db_per_class",
+    "restore_redis_inmem_per_class",
+    "restore_redis_ondisk_per_class",
 )
 @pytest.mark.timeout(120)
 class TestCuboidQuality(_QualityRequirementsTestBase):
@@ -102,7 +83,9 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             ]
         data = {
             "image_quality": 100,
-            "client_files": [point_clouds(context_images=validation_mode == "gt_pool")],
+            "client_files": [
+                generate_point_clouds(18, context_images=validation_mode == "gt_pool")
+            ],
             "start_frame": 10,
             "stop_frame": 16,
             "frame_filter": "step=2",
@@ -597,28 +580,10 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert preserved_base["enabled"] is True
         assert settings["updated_date"] == timestamp
 
-    def test_ground_truth_media_and_backup_restore(
+    def test_backup_restores_cuboid_quality(
         self, admin_user: str, cloud_task: SimpleNamespace, tmp_path: Path
     ) -> None:
         task = cloud_task
-        response = get_method(admin_user, f"jobs/{task.gt_id}/data/meta")
-        assert response.status_code == HTTPStatus.OK
-        # Media metadata uses source frame numbers; annotations and reports use task indices.
-        assert response.json()["included_frames"] == [10, 14]
-        for job_id, frame, quality in ((task.gt_id, 2, "original"), (task.job_id, 0, "compressed")):
-            response = get_method(
-                admin_user, f"jobs/{job_id}/data", type="frame", number=frame, quality=quality
-            )
-            assert response.status_code == HTTPStatus.OK
-            assert b"FIELDS" in response.content[:500]
-        response = get_method(
-            admin_user, f"jobs/{task.gt_id}/data", type="chunk", number=0, quality="compressed"
-        )
-        assert response.status_code == HTTPStatus.OK
-        with ZipFile(BytesIO(response.content)) as chunk:
-            assert chunk.namelist()
-            assert all(name.endswith(".pcd") for name in chunk.namelist())
-            assert all(b"FIELDS" in chunk.read(name)[:500] for name in chunk.namelist())
         shape = cuboid(task.labels["car"].id, angles=(0.31, -0.47, 0.83))
         self.put_annotations(admin_user, task.gt_id, shapes=[shape])
         self.enable(admin_user, task)
@@ -742,7 +707,7 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             {"name": "Filtered 3D honeypots", "labels": [{"name": "car", "type": "cuboid"}]},
             {
                 "image_quality": 100,
-                "client_files": [point_clouds()],
+                "client_files": [generate_point_clouds(18)],
                 "start_frame": 10,
                 "stop_frame": 16,
                 "frame_filter": "step=2",

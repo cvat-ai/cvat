@@ -25,10 +25,7 @@ from cvat.apps.quality_control.matching import (
     LabelEqualityFunction,
 )
 from cvat.apps.quality_control.matching import PairwiseComparison as _PairwiseComparison
-from cvat.apps.quality_control.matching import (
-    ShapeSimilarityFunction,
-    match_segments,
-)
+from cvat.apps.quality_control.matching import ShapeSimilarityFunction, match_segments
 from cvat.apps.quality_control.models import (
     DefaultComparisonSettings,
     PointSizeBase,
@@ -1032,34 +1029,33 @@ class DistanceComparator:
             get_b_boundary=_get_boundary,
         )
 
+    def get_annotation_instances(
+        self, item: dm.DatasetItem
+    ) -> tuple[list[list[dm.Annotation]], dict[int, int]]:
+        """Group same-label polygon/mask parts; keep other annotation types separate."""
+        annotations = self._get_ann_type(self.settings.annotation_type, item)
+        if self.allow_groups and self.settings.annotation_type in (
+            dm.AnnotationType.polygon,
+            dm.AnnotationType.mask,
+        ):
+            groups = datumaro.util.annotation_util.find_instances(annotations)
+        else:
+            groups = [[a] for a in annotations]
+
+        instances = []
+        instance_map = {}
+        for ann_group in groups:
+            ann_group = sorted(ann_group, key=lambda a: a.label)
+            for _, label_group in itertools.groupby(ann_group, key=lambda a: a.label):
+                label_group = list(label_group)
+                instance_id = len(instances)
+                instances.append(label_group)
+                for ann in label_group:
+                    instance_map[id(ann)] = instance_id
+        return instances, instance_map
+
     def match_segmentations(self, item_a: dm.DatasetItem, item_b: dm.DatasetItem) -> MatchResult:
-        def _get_segmentations(item):
-            return self._get_ann_type(self.settings.annotation_type, item)
-
         img_h, img_w = item_a.media_as(dm.Image).size
-
-        def _find_instances(annotations):
-            instances = []
-            instance_map = {}  # ann id -> instance id
-
-            if self.allow_groups:
-                # Group instance annotations by label.
-                # Annotations with the same label and group will be merged,
-                # and considered a single object in comparison
-                groups = datumaro.util.annotation_util.find_instances(annotations)
-            else:
-                groups = [[a] for a in annotations]  # ignore groups
-
-            for ann_group in groups:
-                ann_group = sorted(ann_group, key=lambda a: a.label)
-                for _, label_group in itertools.groupby(ann_group, key=lambda a: a.label):
-                    label_group = list(label_group)
-                    instance_id = len(instances)
-                    instances.append(label_group)
-                    for ann in label_group:
-                        instance_map[id(ann)] = instance_id
-
-            return instances, instance_map
 
         def _get_compiled_mask(
             anns: Sequence[dm.Annotation], *, instance_ids: dict[int, int]
@@ -1090,8 +1086,8 @@ class DistanceComparator:
                 instance_ids=(iid + 1 for iid in instance_ids),
             )
 
-        a_instances, a_instance_map = _find_instances(_get_segmentations(item_a))
-        b_instances, b_instance_map = _find_instances(_get_segmentations(item_b))
+        a_instances, a_instance_map = self.get_annotation_instances(item_a)
+        b_instances, b_instance_map = self.get_annotation_instances(item_b)
 
         if self.settings.panoptic_comparison:
             a_compiled_mask = _get_compiled_mask(
@@ -1608,6 +1604,12 @@ class Comparator:
         )
         self.coverage_threshold = settings.object_visibility_threshold
         self.group_match_threshold = settings.group_match_threshold
+
+    def get_annotation_instances(
+        self, item: dm.DatasetItem
+    ) -> tuple[list[list[dm.Annotation]], dict[int, int]]:
+        """Return the geometry instances used for area-based thresholds."""
+        return self._annotation_comparator.get_annotation_instances(item)
 
     def find_groups(
         self, item: dm.DatasetItem

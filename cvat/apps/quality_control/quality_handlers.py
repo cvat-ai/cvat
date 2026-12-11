@@ -581,10 +581,6 @@ class RequirementHandler(ABC):
         self.requirement = requirement
         self._backend = backend
         self._included_annotation_types = (requirement.comparison_annotation_type,)
-        if requirement.annotation_type == models.QualityRequirementAnnotationType.CUBOID:
-            RequirementJsonLogicFilter.validate_expression(
-                requirement.filter, annotation_type=requirement.annotation_type
-            )
         self._filter = RequirementJsonLogicFilter(
             expression=self.requirement.filter,
             catalog=self._backend.catalog,

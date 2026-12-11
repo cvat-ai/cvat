@@ -477,6 +477,13 @@ class QualitySettings(TimestampedModel):
 
     requirements: Sequence[QualityRequirement]
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        super().save(*args, **kwargs)
+        if self.task_id:
+            self.task.touch()
+        elif self.project_id:
+            self.project.touch()
+
     @property
     def organization_id(self):
         if self.task_id:

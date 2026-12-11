@@ -506,7 +506,8 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         allow_null=True,
         help_text=(
             "The minimum IoU for two shapes to match. "
-            "For cuboids, provide a number between 0 and 1, such as 0.5. "
+            f"Only used with the '{models.ShapeSimilarityMetricType.IOU}' similarity metric. "
+            "Provide a number between 0 and 1 for a fixed threshold. "
             "IoU policy objects, including constant policies, are supported only "
             "for rectangles, polygons, masks, and ellipses. "
             "Null inherits the whole threshold from the parent."
@@ -1089,12 +1090,6 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         self._validate_backend_parameters(
             attrs, effective_annotation_type, parent_requirement=parent_requirement
         )
-        if effective_annotation_type == models.QualityRequirementAnnotationType.CUBOID:
-            RequirementJsonLogicFilter.validate_expression(
-                attrs.get("filter", getattr(self.instance, "filter", "")),
-                annotation_type=effective_annotation_type,
-            )
-
         if self.instance and parent_requirement is not None:
             current_parent = parent_requirement
             visited_parent_ids: set[int] = set()
@@ -1740,10 +1735,5 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
                 self._sync_requirements(instance, requirements_data)
                 db_utils.clear_prefetched_relation_cache(instance, "requirements")
                 instance.touch()
-
-            if instance.task_id:
-                instance.task.touch()
-            elif instance.project_id:
-                instance.project.touch()
 
         return instance

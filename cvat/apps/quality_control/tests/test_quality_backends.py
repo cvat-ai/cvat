@@ -579,7 +579,7 @@ class TestAdaptiveShapeAreas(unittest.TestCase):
         ):
             self._report(
                 [make_item(*polygons, frame=3)],
-                [make_item(*(polygon.wrap() for polygon in polygons), frame=3)],
+                [make_item(frame=3)],
                 annotation_type="polygon",
             )
         self.assertIs(caught.exception.__cause__, cause)

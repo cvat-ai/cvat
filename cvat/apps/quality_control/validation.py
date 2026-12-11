@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from cvat.apps.quality_control.quality_handlers import EffectiveQualityRequirement
 
 
-def validate_quality_task(
+def get_validated_task_requirements(
     task: Task, requirements: Iterable[EffectiveQualityRequirement]
 ) -> list[EffectiveQualityRequirement]:
     """Validate and return requirements applicable to the task's backend.

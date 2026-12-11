@@ -17,7 +17,7 @@ import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import config from 'config';
-import { QualityRequirement, ServerError } from 'cvat-core-wrapper';
+import { QualityRequirement } from 'cvat-core-wrapper';
 import {
     QualityRequirementAnnotationType, QualityRequirementPointSizeBase, QualityRequirementSimilarityMetric,
 } from 'cvat-core/src/quality/server-response-types';
@@ -234,10 +234,6 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
             });
             onCancel();
         } catch (error: unknown) {
-            if (error instanceof ServerError && error.fieldErrors.name) {
-                form.setFields([{ name: 'name', errors: [error.fieldErrors.name] }]);
-                if (Object.keys(error.fieldErrors).length === 1) return;
-            }
             notification.error({
                 message: requirement ? 'Could not update requirement' : 'Could not create requirement',
                 description: error instanceof Error ? error.message : '',

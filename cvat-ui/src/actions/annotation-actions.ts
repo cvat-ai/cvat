@@ -1452,6 +1452,7 @@ export function getJobAsync({
             }
 
             let conflicts: QualityConflict[] = [];
+            // TODO: Display quality conflicts in 3D review alongside manually created issues.
             if (gtJob && job.dimension !== DimensionType.DIMENSION_3D) {
                 const [report] = await cvat.analytics.quality.reports({ jobID: job.id, target: 'job' });
                 if (report) {

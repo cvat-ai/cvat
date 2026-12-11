@@ -1959,6 +1959,74 @@ class TestPostTaskData:
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_class")
 class TestTaskData(TestTasksBase):
+    def test_can_get_original_video_gt_chunk_on_filesystem(
+        self, fxt_uploaded_video_task_with_gt: tuple[ITaskSpec, int]
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
+        task_spec, task_id = fxt_uploaded_video_task_with_gt
+        assert task_spec.use_cache is False
+
+        with make_api_client(self._USERNAME) as api_client:
+            task, _ = api_client.tasks_api.retrieve(task_id)
+            assert task.data_original_chunk_type == "video"
+            [job] = get_paginated_collection(
+                api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
+            )
+            assert job.data_original_chunk_type == "imageset"
+            meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
+            frames = sorted(meta.included_frames)
+            assert len(frames) == 2
+            _, response = api_client.jobs_api.retrieve_data(
+                job.id, type="chunk", index=0, quality="original", _parse_response=False
+            )
+
+        assert response.status == HTTPStatus.OK
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            names = sorted(archive.namelist())
+            assert len(names) == len(frames)
+            for frame, name in zip(frames, names):
+                with Image.open(io.BytesIO(archive.read(name))) as image:
+                    self._compare_images(
+                        task_spec.read_frame(frame), image, must_be_identical=False
+                    )
+
+    def test_can_get_point_cloud_gt_chunk_with_placeholders(
+        self, fxt_uploaded_pointcloud_task_with_gt: tuple[int, list[bytes]]
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
+        task_id, clouds = fxt_uploaded_pointcloud_task_with_gt
+        with make_api_client(self._USERNAME) as api_client:
+            [job] = get_paginated_collection(
+                api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
+            )
+            meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
+            frames = meta.included_frames
+            assert len(frames) == 2
+            assert job.data_original_chunk_type == job.data_compressed_chunk_type == "imageset"
+
+            _, original = api_client.jobs_api.retrieve_data(
+                job.id, type="chunk", index=0, quality="original", _parse_response=False
+            )
+            _, masked = api_client.jobs_api.retrieve_data(
+                job.id, type="chunk", number=0, quality="compressed", _parse_response=False
+            )
+
+        assert original.status == masked.status == HTTPStatus.OK
+        with zipfile.ZipFile(io.BytesIO(original.data)) as archive:
+            names = sorted(archive.namelist())
+            assert len(names) == len(frames)
+            for frame, name in zip(sorted(frames), names):
+                assert name.endswith(".pcd")
+                assert archive.read(name) == clouds[frame]
+
+        with zipfile.ZipFile(io.BytesIO(masked.data)) as archive:
+            assert archive.namelist() == [f"{frame:06d}.pcd" for frame in range(len(clouds))]
+            for frame, name in enumerate(archive.namelist()):
+                if frame in frames:
+                    assert archive.read(name) == clouds[frame]
+                else:
+                    assert b"POINTS 0\n" in archive.read(name)
+
     @staticmethod
     def _retrieve_data_with_range(
         api_client, resource, resource_id, *, range_header, extra_headers=None, **params

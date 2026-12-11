@@ -10,6 +10,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from cvat.apps.engine.models import (
+    JobType,
     Project,
     RequestTarget,
     Task,
@@ -22,8 +23,10 @@ from cvat.apps.quality_control.quality_calculators import (
 )
 from cvat.apps.quality_control.quality_handlers import resolve_effective_requirements
 from cvat.apps.quality_control.rq import QualityRequestId
-from cvat.apps.quality_control.validation import validate_quality_task
+from cvat.apps.quality_control.validation import get_validated_task_requirements
 from cvat.apps.redis_handler.background import AbstractRequestManager
+
+_VALIDATION_BATCH_SIZE = 1000
 
 
 class QualityReportQueueManager(AbstractRequestManager):
@@ -50,29 +53,37 @@ class QualityReportQueueManager(AbstractRequestManager):
             target_id=self.db_instance.pk,
         ).render()
 
-    def validate_request(self):
+    def validate_request(self) -> None:
         super().validate_request()
 
         if isinstance(self.db_instance, Project):
-            # Each contributing task is validated during project report computation.
-            return
+            tasks = (
+                self.db_instance.tasks.filter(segment__job__type=JobType.GROUND_TRUTH)
+                .select_related("quality_settings", "project__quality_settings")
+                .prefetch_related(
+                    "quality_settings__requirements__parent",
+                    "project__quality_settings__requirements__parent",
+                )
+                .iterator(chunk_size=_VALIDATION_BATCH_SIZE)
+            )
         elif isinstance(self.db_instance, Task):
             if self.db_instance.gt_job is None:
                 raise serializers.ValidationError(
                     "Quality reports require a Ground Truth job in the task"
                 )
-            quality_settings = QualitySettingsManager().get_task_settings(self.db_instance)
+            tasks = [self.db_instance]
+        else:
+            raise AssertionError(f"Unexpected quality report target {type(self.db_instance)}")
+
+        for task in tasks:
+            quality_settings = QualitySettingsManager().get_task_settings(task)
             try:
-                validate_quality_task(
-                    self.db_instance,
-                    resolve_effective_requirements(
-                        list(quality_settings.requirements.select_related("parent").all())
-                    ),
+                get_validated_task_requirements(
+                    task,
+                    resolve_effective_requirements(list(quality_settings.requirements.all())),
                 )
             except ValueError as error:
                 raise serializers.ValidationError(str(error)) from error
-        else:
-            assert False
 
     def init_callback_with_params(self):
         assert isinstance(self.db_instance, (Task, Project))

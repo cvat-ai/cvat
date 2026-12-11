@@ -16,7 +16,9 @@ class TestTaskQualityCalculatorCleanup(unittest.TestCase):
     def setUp(self):
         patches = ExitStack()
         self.addCleanup(patches.close)
-        patches.enter_context(mock.patch.object(quality_calculators, "validate_quality_task"))
+        patches.enter_context(
+            mock.patch.object(quality_calculators, "get_validated_task_requirements")
+        )
         self.task = SimpleNamespace(
             id=1,
             updated_date=datetime(2026, 11, 26, tzinfo=timezone.utc),

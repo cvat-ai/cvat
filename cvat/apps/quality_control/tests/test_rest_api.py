@@ -7,7 +7,7 @@ from typing import Any
 from django.contrib.auth.models import Group
 from rest_framework import status
 
-from cvat.apps.engine.models import Data, Job, JobType, Segment, Task
+from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task
 from cvat.apps.engine.tests.utils import ApiTestBase
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
@@ -270,6 +270,64 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
             set(self.task_default_base_requirements),
             set(models.QualityRequirementAnnotationType),
         )
+
+    def test_requirement_changes_update_task_timestamp(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4877448827
+        task = Task.objects.get(pk=self.settings["task_id"])
+        settings = task.quality_settings
+
+        def assert_parent_updated(previous):
+            task.refresh_from_db()
+            settings.refresh_from_db()
+            self.assertGreater(task.updated_date, previous)
+            self.assertGreaterEqual(task.updated_date, settings.updated_date)
+
+        previous = task.updated_date
+        response = self._create_child_requirement("timestamp", "rectangle")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        requirement_id = response.json()["id"]
+        assert_parent_updated(previous)
+
+        previous = task.updated_date
+        response = self._patch_request(
+            f"/api/quality/settings/requirements/{requirement_id}",
+            self.admin,
+            data={"required_score": 0.8},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        assert_parent_updated(previous)
+
+        previous = task.updated_date
+        response = self._delete_request(
+            f"/api/quality/settings/requirements/{requirement_id}", self.admin
+        )
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT, response.content)
+        assert_parent_updated(previous)
+
+    def test_requirement_changes_update_project_timestamp(self) -> None:
+        response = self._post_request(
+            "/api/projects", self.admin, data={"name": "requirement timestamps"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        project = Project.objects.get(pk=response.json()["id"])
+        settings = project.quality_settings
+        base = settings.requirements.get(annotation_type="rectangle")
+        previous = project.updated_date
+
+        response = self._post_request(
+            "/api/quality/settings/requirements/bulk",
+            self.admin,
+            data={
+                "settings_id": settings.id,
+                "requirements": [{"name": "project timestamp", "parent_requirement": base.id}],
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        project.refresh_from_db()
+        settings.refresh_from_db()
+        self.assertGreater(project.updated_date, previous)
+        self.assertGreaterEqual(project.updated_date, settings.updated_date)
 
     def test_can_use_all_supported_metrics(self):
         for (

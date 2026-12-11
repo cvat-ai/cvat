@@ -4,11 +4,16 @@
 
 from types import MappingProxyType
 
+from cvat.apps.engine.models import DimensionType, MediaType
 from cvat.apps.quality_control.backends.capabilities import QualityBackendCapabilities
+from cvat.apps.quality_control.models import (
+    QualityRequirementAnnotationType,
+    ShapeSimilarityMetricType,
+)
 
 CAPABILITIES = QualityBackendCapabilities(
-    dimension="2d",
-    media_types=frozenset({"image"}),
+    dimension=DimensionType.DIM_2D,
+    media_types=frozenset({MediaType.IMAGE}),
     supported_parameters=frozenset(
         {
             "annotation_type",
@@ -35,15 +40,30 @@ CAPABILITIES = QualityBackendCapabilities(
     ),
     similarity_metrics=MappingProxyType(
         {
-            "tag": ("equality",),
-            "rectangle": ("iou", "boundary_f"),
-            "polygon": ("iou", "boundary_f"),
-            "mask": ("iou", "boundary_f"),
-            "polyline": ("iou", "boundary_f"),
-            "ellipse": ("iou", "boundary_f"),
-            "points": ("oks",),
-            "skeleton": ("oks",),
-            "skeleton_keypoint": ("oks",),
+            QualityRequirementAnnotationType.TAG: (ShapeSimilarityMetricType.EQUALITY,),
+            QualityRequirementAnnotationType.RECTANGLE: (
+                ShapeSimilarityMetricType.IOU,
+                ShapeSimilarityMetricType.BOUNDARY_F,
+            ),
+            QualityRequirementAnnotationType.POLYGON: (
+                ShapeSimilarityMetricType.IOU,
+                ShapeSimilarityMetricType.BOUNDARY_F,
+            ),
+            QualityRequirementAnnotationType.MASK: (
+                ShapeSimilarityMetricType.IOU,
+                ShapeSimilarityMetricType.BOUNDARY_F,
+            ),
+            QualityRequirementAnnotationType.POLYLINE: (
+                ShapeSimilarityMetricType.IOU,
+                ShapeSimilarityMetricType.BOUNDARY_F,
+            ),
+            QualityRequirementAnnotationType.ELLIPSE: (
+                ShapeSimilarityMetricType.IOU,
+                ShapeSimilarityMetricType.BOUNDARY_F,
+            ),
+            QualityRequirementAnnotationType.POINTS: (ShapeSimilarityMetricType.OKS,),
+            QualityRequirementAnnotationType.SKELETON: (ShapeSimilarityMetricType.OKS,),
+            QualityRequirementAnnotationType.SKELETON_KEYPOINT: (ShapeSimilarityMetricType.OKS,),
         }
     ),
 )

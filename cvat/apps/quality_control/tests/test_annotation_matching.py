@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import unittest
 from typing import cast
+from unittest import mock
 
 import datumaro as dm
 import numpy as np
@@ -71,6 +72,15 @@ def _match_attributes(
 
 
 class TestComparator(unittest.TestCase):
+    def test_no_candidates_skips_gt_threshold(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4877328958
+        threshold = mock.Mock(return_value=0.5)
+
+        result = match_segments([0], [], distance=lambda a, b: 0, dist_thresh=threshold)
+
+        self.assertEqual(result, ([], [], [0], []))
+        threshold.assert_not_called()
+
     def test_zero_iou_is_not_matched_at_a_zero_threshold(self):
         matches, mismatches, missing, extra = match_segments(
             [0],

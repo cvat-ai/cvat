@@ -15,11 +15,9 @@ of a validation subset of frames. To estimate the task quality, CVAT compares
 all other jobs in the task against the established **Ground truth** job,
 and calculates annotation quality based on this comparison.
 
-{{% alert title="Note" color="primary" %}}
 Quality estimation supports 2D tasks (all annotation types except 2D cuboids)
 and 3D point cloud tasks (cuboids, compared using volumetric IoU).
 Both Ground Truth and Honeypots validation modes are available for point clouds.
-{{% /alert %}}
 
 {{% alert title="Note" color="primary" %}}
 Quality estimation is available for projects, tasks, and jobs.
@@ -396,14 +394,13 @@ threshold for pedestrians.
 Each enabled quality requirement has its own annotation type, target metric, threshold,
 filter, and comparison options. CVAT provides non-removable base requirements for all supported
 2D and 3D annotation types when a task or project is created. You can change a base requirement's
-settings or disable it. Configure project requirements before adding tasks or Ground Truth jobs.
+settings or disable it. Project requirements can be configured before or after adding tasks
+or Ground Truth jobs.
 ![Requirements configuration table](/images/requirement-table.webp)
 
 The table shows the requirement hierarchy, target annotation type, metric, threshold, and
 enabled state. Use the arrow beside a row to expand its child requirements. The actions in
 each row let you create a child rule, edit the rule, and, for custom rules, copy or delete it.
-Annotation type selectors group the types under **2D annotations** and **3D annotations**.
-The requirement tree lists 2D roots before 3D roots, preserving the order within each group.
 All requirements remain visible regardless of the task's media. Quality reports evaluate only
 the requirements applicable to each task: 2D requirements for image tasks and cuboid requirements
 for point cloud tasks. Other requirements remain saved for use with matching data.
@@ -414,8 +411,6 @@ Root requirements are at the top of the hierarchy. CVAT creates one for every su
 annotation type, and they cannot be deleted. They are useful as broad defaults, such as
 "all rectangles must reach 70% accuracy". Disable a root requirement when that annotation
 type must not participate in the report or immediate feedback.
-When adding a missing root, CVAT renames any existing requirement with the same name
-by appending `(custom)` and, if needed, a number to keep names unique.
 
 Use **+** button on a root or custom requirement to add a child. The parent and target
 annotation type are fixed for a child rule. Give the child a descriptive name and use its
@@ -508,9 +503,6 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 Save the settings after editing them. Changes apply when the next quality report is
 calculated; they do not alter existing reports. Open the **Requirements** tab to see the results.
 A requirement passes when its score meets or exceeds its threshold.
-
-For 3D cuboids, IoU compares intersection and union volumes and accounts for
-rotation around all three axes. Set a fixed numeric threshold for cuboids.
 
 ##### Interpolated annotation similarity thresholds
 
@@ -696,6 +688,15 @@ measures the overlap of the shape areas:
 ```
 IoU = intersection area / union area
 ```
+
+For 3D cuboids, IoU compares intersection and union volumes and accounts for
+rotation around all three axes:
+
+```
+IoU = intersection volume / union volume
+```
+
+Cuboid matching uses a fixed numeric IoU threshold.
 
 For example, for a pair of bounding boxes it can be visualized this way:
 

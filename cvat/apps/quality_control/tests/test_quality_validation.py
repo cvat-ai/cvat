@@ -7,8 +7,11 @@
 from unittest.mock import patch
 
 from django.test import TransactionTestCase
+from rest_framework import status
+from rest_framework.test import APIClient
 
 from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task, ValidationLayout
+from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
 from cvat.apps.quality_control.quality_calculators import (
     ProjectQualityCalculator,
@@ -90,3 +93,22 @@ class TestQualityValidation(TransactionTestCase):
         self.assertEqual(
             list(models.QualityReport.objects.values_list("id", flat=True)), [report.id]
         )
+
+    def test_invalid_project_request_is_rejected_before_scheduling(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4877577092
+        self.create_gt()
+        base = self.project.quality_settings.requirements.get(annotation_type="cuboid")
+        models.QualityRequirement.objects.filter(pk=base.pk).update(
+            enabled=True, compare_groups=True
+        )
+        admin = User.objects.create_superuser(username="admin", email="", password="admin")
+        client = APIClient()
+        client.force_authenticate(admin)
+
+        response = client.post(
+            "/api/quality/reports", {"project_id": self.project.id}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
+        self.assertIn("compare_groups", str(response.data))
+        self.assertFalse(models.QualityReport.objects.exists())

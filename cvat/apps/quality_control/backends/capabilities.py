@@ -24,6 +24,7 @@ class QualityBackendCapabilities:
 
 
 def get_all_backend_capabilities() -> tuple[QualityBackendCapabilities, ...]:
+    # Capability definitions use model enums; models import this module for defaults.
     from .cuboid.capabilities import CAPABILITIES as cuboid_capabilities
     from .datumaro.capabilities import CAPABILITIES as datumaro_capabilities
 

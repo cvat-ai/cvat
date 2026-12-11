@@ -53,7 +53,7 @@ from cvat.apps.quality_control.quality_handlers import (
     resolve_effective_requirements,
     select_requirement_calculation,
 )
-from cvat.apps.quality_control.validation import validate_quality_task
+from cvat.apps.quality_control.validation import get_validated_task_requirements
 from cvat.utils import django_database as db_utils
 
 _DEFAULT_FETCH_CHUNK_SIZE = 1000
@@ -99,12 +99,13 @@ class TaskQualityCalculator:
                 return None
 
             quality_settings = QualitySettingsManager().get_task_settings(task)
-            quality_requirements = validate_quality_task(
+            quality_requirements = get_validated_task_requirements(
                 task,
                 resolve_effective_requirements(
                     list(quality_settings.requirements.select_related("parent").all())
                 ),
             )
+            # Inherited project settings can change independently of the task.
             target_last_updated = max(task.updated_date, quality_settings.updated_date)
             report_parameters = self.get_report_parameters(task)
 
@@ -491,7 +492,7 @@ class ProjectQualityCalculator:
         task_quality_reports: dict[int, models.QualityReport] = {}
         for task in configured_tasks.values():
             quality_settings = QualitySettingsManager().get_task_settings(task)
-            validate_quality_task(
+            get_validated_task_requirements(
                 task,
                 resolve_effective_requirements(
                     list(quality_settings.requirements.select_related("parent").all())

@@ -238,12 +238,11 @@ function flattenFieldErrors(data: unknown, path: string[] = []): [string, string
 
 function generateError(errorData: AxiosError): ServerError {
     if (errorData.response) {
-        const serverError = (message: string, fieldErrors?: Record<string, string>): ServerError => new ServerError(
+        const serverError = (message: string): ServerError => new ServerError(
             message,
             errorData.response.status,
             // Axios may provide either HTTP status text or only its own text code.
             errorData.response.statusText || errorData.code,
-            fieldErrors,
         );
 
         if (errorData.response.status >= 500 && typeof errorData.response.data === 'string') {
@@ -277,11 +276,10 @@ function generateError(errorData: AxiosError): ServerError {
                 }
 
                 // serializers fields
-                const fieldErrors = flattenFieldErrors(errorData.response.data);
-                const message = fieldErrors.map(([key, value]) => (
+                const message = flattenFieldErrors(errorData.response.data).map(([key, value]) => (
                     `**${key}**: ${value}`
                 )).join('\n\n');
-                return serverError(message, Object.fromEntries(fieldErrors));
+                return serverError(message);
             }
 
             // errors with string data
