@@ -25,7 +25,10 @@ from cvat.apps.quality_control.matching import (
     LabelEqualityFunction,
 )
 from cvat.apps.quality_control.matching import PairwiseComparison as _PairwiseComparison
-from cvat.apps.quality_control.matching import ShapeSimilarityFunction, match_segments
+from cvat.apps.quality_control.matching import (
+    ShapeSimilarityFunction,
+    match_segments,
+)
 from cvat.apps.quality_control.models import (
     DefaultComparisonSettings,
     PointSizeBase,

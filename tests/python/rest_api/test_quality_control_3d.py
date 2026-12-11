@@ -14,7 +14,6 @@ from zipfile import ZipFile
 import pytest
 import requests
 from deepdiff import DeepDiff
-from PIL import Image
 
 from shared.utils.config import (
     delete_method,
