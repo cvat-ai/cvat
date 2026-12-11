@@ -6,6 +6,7 @@
 import _ from 'lodash';
 import { AnyAction } from 'redux';
 import { AnnotationActionTypes } from 'actions/annotation-actions';
+import { ReviewActionTypes } from 'actions/review-actions';
 import { JobsActionTypes } from 'actions/jobs-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
@@ -253,7 +254,8 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 }
                 workspaceSelected = workspaceSelected || (isReview ? Workspace.REVIEW : Workspace.STANDARD);
             } else {
-                workspaceSelected = Workspace.STANDARD3D;
+                workspaceSelected = queryParameters.initialWorkspace === Workspace.REVIEW || isReview ?
+                    Workspace.REVIEW : Workspace.STANDARD3D;
                 activeShapeType = ShapeType.CUBOID;
             }
 
@@ -633,13 +635,13 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
             };
         }
         case AnnotationActionTypes.UPDATE_ACTIVE_CONTROL: {
-            const { activeControl } = action.payload;
+            const { activeControl, preserveSelection } = action.payload;
 
             return {
                 ...state,
                 annotations: {
                     ...state.annotations,
-                    activatedStateID: null,
+                    activatedStateID: preserveSelection ? state.annotations.activatedStateID : null,
                 },
                 canvas: {
                     ...state.canvas,
@@ -1117,6 +1119,13 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 },
             };
         }
+        case ReviewActionTypes.MOVE_ISSUE_SUCCESS:
+        case ReviewActionTypes.ISSUE_MOVE_REPLAYED:
+        case ReviewActionTypes.REMOVE_ISSUE_SUCCESS:
+            return {
+                ...state,
+                annotations: { ...state.annotations, history: action.payload.history },
+            };
         case AnnotationActionTypes.UPDATE_CANVAS_HISTORY: {
             const { source, undoAction, redoAction } = action.payload;
             return {

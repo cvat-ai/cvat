@@ -899,6 +899,14 @@ export class Job extends Session {
         return result;
     }
 
+    async moveIssue(issue: Issue, position: number[]): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.moveIssue, issue, position);
+    }
+
+    async deleteIssue(issue: Issue): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.deleteIssue, issue);
+    }
+
     async close(): Promise<void> {
         const result = await PluginRegistry.apiWrapper.call(this, Job.prototype.close);
         return result;

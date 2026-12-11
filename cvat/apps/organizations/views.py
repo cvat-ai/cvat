@@ -155,7 +155,7 @@ class MembershipViewSet(
     ordering = "-id"
     http_method_names = ["get", "patch", "delete", "head", "options"]
     search_fields = ("user",)
-    simple_filters = (*search_fields, "role")
+    simple_filters = (*search_fields, "role", "is_active")
     filter_fields = (*simple_filters, "id")
     ordering_fields = list(filter_fields)
     lookup_fields = {"user": "user__username"}

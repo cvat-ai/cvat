@@ -13,7 +13,7 @@ import {
     QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
     ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken, AudioIntervalState,
-    Membership, AnnotationFormats, CloudStorage, UserGrowthData,
+    Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue,
 } from 'cvat-core-wrapper';
 
 import type { IntelligentScissors, OpenCVTracker } from 'utils/opencv-wrapper/opencv-wrapper';
@@ -496,6 +496,11 @@ export interface PluginsState {
                 };
             };
         };
+        organizationPage: {
+            transferOwnershipModal: {
+                extras: PluginComponent[];
+            };
+        };
         modelsPage: {
             topBar: {
                 items: PluginComponent[];
@@ -743,6 +748,8 @@ export interface NotificationsState {
         };
         review: {
             finishingIssue: null | ErrorState;
+            movingIssue: null | ErrorState;
+            savingIssueView: null | ErrorState;
             resolvingIssue: null | ErrorState;
             reopeningIssue: null | ErrorState;
             commentingIssue: null | ErrorState;
@@ -776,6 +783,7 @@ export interface NotificationsState {
             updatingMembership: null | ErrorState;
             removingMembership: null | ErrorState;
             deletingInvitation: null | ErrorState;
+            transferringOwnership: null | ErrorState;
         };
         webhooks: {
             fetching: null | ErrorState;
@@ -1165,8 +1173,10 @@ export enum NewIssueSource {
 }
 
 export interface ReviewState {
-    issues: any[];
-    frameIssues: any[];
+    activeIssueId: number | null;
+    highlightedIssueId: number | null;
+    issues: Issue[];
+    frameIssues: Issue[];
     latestComments: string[];
     newIssue: {
         position: number[] | null;

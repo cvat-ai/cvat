@@ -16,6 +16,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-2.85.0'></a>
+## \[2.85.0\] - 2026-12-09
+
+### Added
+
+- What's New popup, documentation history, and API for release notes and announcements
+  (<https://github.com/cvat-ai/cvat/pull/11436>)
+
+- \[SDK\] `TaskDataset.iter_samples`, and with it auto-annotation and AI agents,
+  can read frames of video tasks. This requires the OpenH264 2.x library
+  (<https://github.com/cvat-ai/cvat/pull/11421>)
+
+- Zooming and moving capabilities for related images in the 3D annotation workspace.
+  (<https://github.com/cvat-ai/cvat/pull/11527>)
+
+- Organization owners can transfer ownership to an active maintainer with
+  the new **Transfer ownership** action on the organization page
+  (<https://github.com/cvat-ai/cvat/pull/11529>)
+- \[Server API\] `GET /api/memberships` can filter memberships by `is_active`
+  (<https://github.com/cvat-ai/cvat/pull/11529>)
+
+- Advanced browser caching for frames, previews, and context images
+  (<https://github.com/cvat-ai/cvat/pull/11533>)
+
+- \[SDK\] `Task.import_annotations()`, `Job.import_annotations()` and `Project.import_dataset()`
+  can import a file from a cloud storage with the `location` and `cloud_storage_id` arguments
+  (<https://github.com/cvat-ai/cvat/pull/11542>)
+
+- `cvat-cli function create-native` accepts `--preview-file` for a custom preview and `--description-file` for a
+  Markdown description.
+  (<https://github.com/cvat-ai/cvat/pull/11568>)
+
+- \[CLI\] `cvat-cli openh264 install`, `remove [<major> | all]` and `status` download
+  Cisco's OpenH264 library, delete downloaded copies, or list the libraries found and show
+  which one is used to read video tasks
+  (<https://github.com/cvat-ai/cvat/pull/11550>)
+
+- A page-size selector for key points in the area-dependent IoU threshold editor
+  (<https://github.com/cvat-ai/cvat/pull/11554>)
+
+- Added a customizable shortcut (Shift+V by default) to expand the hovered view or restore the grid layout
+  when a task is displayed in a grid layout in the 2D or 3D annotation workspace
+  (<https://github.com/cvat-ai/cvat/pull/11553>)
+
+### Changed
+
+- Camera rays are now created with a dedicated tool in the 3D annotation workspace, rather than by clicking
+  calibrated related images directly.
+  (<https://github.com/cvat-ai/cvat/pull/11527>)
+
+- `PATCH /api/organizations/{id}` rejects unknown fields with 403
+  instead of ignoring them
+  (<https://github.com/cvat-ai/cvat/pull/11529>)
+
+- Video chunk quality is now mapped evenly from the 1..100 range to
+  the H.264 quantizer range 51..1
+  (<https://github.com/cvat-ai/cvat/pull/11559>)
+
+- Analytics records interactive Nuclio function calls before execution.
+  (<https://github.com/cvat-ai/cvat/pull/11581>)
+
+### Fixed
+
+- Database connections leaking when annotation guide assets and other files
+  served through nginx were downloaded
+  (<https://github.com/cvat-ai/cvat/pull/11373>)
+
+- Fixed occasional black initial scenes and improved default camera framing in the 3D annotation workspace.
+  (<https://github.com/cvat-ai/cvat/pull/11501>)
+
+- \[Server API\] Declining an organization invitation that was already accepted
+  no longer removes the membership; the request now returns 400
+  (<https://github.com/cvat-ai/cvat/pull/11516>)
+
+- Fixed 3D camera control shortcuts in the annotation workspace to respect user-configured bindings
+  and refreshed the camera control buttons to better reflect their actions.
+  (<https://github.com/cvat-ai/cvat/pull/11530>)
+
+- \[SDK\] Importing a local annotation file into a task, job or project with a cloud source storage
+  no longer fails
+  (<https://github.com/cvat-ai/cvat/pull/11542>)
+
+- The Frames table and pagination now stay inside the Quality Control Management panel.
+  The summary cards no longer cause an extra horizontal scrollbar.
+  (<https://github.com/cvat-ai/cvat/pull/11554>)
+
+- Fixed cases where **Remove underlying pixels** left overlapping pixels after editing or redrawing an existing mask.
+  (<https://github.com/cvat-ai/cvat/pull/11558>)
+
+### Security
+
+- Fixed an XSS vulnerability involving bug tracker URLs
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-7prg-qh7g-45jp>)
+
 <a id='changelog-2.84.0'></a>
 ## \[2.84.0\] - 2026-11-24
 

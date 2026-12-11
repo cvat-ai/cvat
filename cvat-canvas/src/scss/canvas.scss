@@ -495,7 +495,7 @@ g.cvat_canvas_shape_occluded {
                 stroke: gray;
             }
 
-            circle {
+            circle:not(.cvat_canvas_conflicted,.cvat_canvas_warned) {
                 fill: gray;
             }
         }
