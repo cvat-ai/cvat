@@ -856,10 +856,8 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
                 if shape.type == "rectangle":
                     dump_data.update(
                         {
-                            "xtl": f"{shape.points[0]:.2f}",
-                            "ytl": f"{shape.points[1]:.2f}",
-                            "xbr": f"{shape.points[2]:.2f}",
-                            "ybr": f"{shape.points[3]:.2f}",
+                            name: f"{shape.points[index]:.2f}"
+                            for index, name in enumerate(("xtl", "ytl", "xbr", "ybr"))
                         }
                     )
 
@@ -880,22 +878,11 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
                 elif shape.type == "cuboid":
                     dump_data.update(
                         {
-                            "xtl1": f"{shape.points[0]:.2f}",
-                            "ytl1": f"{shape.points[1]:.2f}",
-                            "xbl1": f"{shape.points[2]:.2f}",
-                            "ybl1": f"{shape.points[3]:.2f}",
-                            "xtr1": f"{shape.points[4]:.2f}",
-                            "ytr1": f"{shape.points[5]:.2f}",
-                            "xbr1": f"{shape.points[6]:.2f}",
-                            "ybr1": f"{shape.points[7]:.2f}",
-                            "xtl2": f"{shape.points[8]:.2f}",
-                            "ytl2": f"{shape.points[9]:.2f}",
-                            "xbl2": f"{shape.points[10]:.2f}",
-                            "ybl2": f"{shape.points[11]:.2f}",
-                            "xtr2": f"{shape.points[12]:.2f}",
-                            "ytr2": f"{shape.points[13]:.2f}",
-                            "xbr2": f"{shape.points[14]:.2f}",
-                            "ybr2": f"{shape.points[15]:.2f}",
+                            name: f"{shape.points[index]:.2f}"
+                            for index, name in enumerate(
+                                ("xtl1", "ytl1", "xbl1", "ybl1", "xtr1", "ytr1", "xbr1", "ybr1")
+                                + ("xtl2", "ytl2", "xbl2", "ybl2", "xtr2", "ytr2", "xbr2", "ybr2")
+                            )
                         }
                     )
                 elif shape.type == "mask":
@@ -996,10 +983,8 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
         if shape.type == "rectangle":
             dump_data.update(
                 {
-                    "xtl": f"{shape.points[0]:.2f}",
-                    "ytl": f"{shape.points[1]:.2f}",
-                    "xbr": f"{shape.points[2]:.2f}",
-                    "ybr": f"{shape.points[3]:.2f}",
+                    name: f"{shape.points[index]:.2f}"
+                    for index, name in enumerate(("xtl", "ytl", "xbr", "ybr"))
                 }
             )
 
@@ -1030,22 +1015,11 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
         elif shape.type == "cuboid":
             dump_data.update(
                 {
-                    "xtl1": f"{shape.points[0]:.2f}",
-                    "ytl1": f"{shape.points[1]:.2f}",
-                    "xbl1": f"{shape.points[2]:.2f}",
-                    "ybl1": f"{shape.points[3]:.2f}",
-                    "xtr1": f"{shape.points[4]:.2f}",
-                    "ytr1": f"{shape.points[5]:.2f}",
-                    "xbr1": f"{shape.points[6]:.2f}",
-                    "ybr1": f"{shape.points[7]:.2f}",
-                    "xtl2": f"{shape.points[8]:.2f}",
-                    "ytl2": f"{shape.points[9]:.2f}",
-                    "xbl2": f"{shape.points[10]:.2f}",
-                    "ybl2": f"{shape.points[11]:.2f}",
-                    "xtr2": f"{shape.points[12]:.2f}",
-                    "ytr2": f"{shape.points[13]:.2f}",
-                    "xbr2": f"{shape.points[14]:.2f}",
-                    "ybr2": f"{shape.points[15]:.2f}",
+                    name: f"{shape.points[index]:.2f}"
+                    for index, name in enumerate(
+                        ("xtl1", "ytl1", "xbl1", "ybl1", "xtr1", "ytr1", "xbr1", "ybr1")
+                        + ("xtl2", "ytl2", "xbl2", "ybl2", "xtr2", "ytr2", "xbr2", "ybr2")
+                    )
                 }
             )
         elif shape.type != "skeleton":
