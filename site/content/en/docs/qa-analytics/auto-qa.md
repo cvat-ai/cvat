@@ -11,14 +11,13 @@ products:
 ---
 
 In CVAT, it's possible to evaluate the quality of annotation through the creation
-of a validation subset of images. To estimate the task quality, CVAT compares
+of a validation subset of frames. To estimate the task quality, CVAT compares
 all other jobs in the task against the established **Ground truth** job,
 and calculates annotation quality based on this comparison.
 
-{{% alert title="Note" color="primary" %}}
-Quality estimation only supports
-2d tasks. It supports all the annotation types except 2d cuboids.
-{{% /alert %}}
+Quality estimation supports 2D tasks (all annotation types except 2D cuboids)
+and 3D point cloud tasks (cuboids, compared using volumetric IoU).
+Both Ground Truth and Honeypots validation modes are available for point clouds.
 
 {{% alert title="Note" color="primary" %}}
 Quality estimation is available for projects, tasks, and jobs.
@@ -206,8 +205,8 @@ This mode can only be used at task creation and cannot be changed later.
 
 The mode has some limitations on the compatible tasks:
 - It's not possible to use it for an already existing task, the task has to be recreated.
-- This mode assumes random frame ordering, so it is only available for image annotation tasks
-  and not for ordered sequences like videos.
+- This mode assumes random frame ordering, so it is available for image and point cloud
+  annotation tasks. Ordered sequences like videos are not supported.
 - Tracks are not supported in such tasks.
 
 The validation set can be managed after the task is created - annotations can be edited,
@@ -393,13 +392,18 @@ For example, you can require at least 90% recall for car bounding boxes while us
 threshold for pedestrians.
 
 Each enabled quality requirement has its own annotation type, target metric, threshold,
-filter, and comparison options. CVAT provides non-removable base requirements for supported
-annotation types. You can rename a base requirement, change its settings, or disable it.
+filter, and comparison options. CVAT provides non-removable base requirements for all supported
+2D and 3D annotation types when a task or project is created. You can change a base requirement's
+settings or disable it. Project requirements can be configured before or after adding tasks
+or Ground Truth jobs.
 ![Requirements configuration table](/images/requirement-table.webp)
 
 The table shows the requirement hierarchy, target annotation type, metric, threshold, and
 enabled state. Use the arrow beside a row to expand its child requirements. The actions in
 each row let you create a child rule, edit the rule, and, for custom rules, copy or delete it.
+All requirements remain visible regardless of the task's media. Quality reports evaluate only
+the requirements applicable to each task: 2D requirements for image tasks and cuboid requirements
+for point cloud tasks. Other requirements remain saved for use with matching data.
 
 ##### Root requirements and custom rules
 
@@ -684,6 +688,15 @@ measures the overlap of the shape areas:
 ```
 IoU = intersection area / union area
 ```
+
+For 3D cuboids, IoU compares intersection and union volumes and accounts for
+rotation around all three axes:
+
+```
+IoU = intersection volume / union volume
+```
+
+Cuboid matching uses a fixed numeric IoU threshold.
 
 For example, for a pair of bounding boxes it can be visualized this way:
 

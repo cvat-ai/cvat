@@ -67,9 +67,10 @@ def _match_segments_once(
     dist_thresh: float | Callable[[_ShapeT1], float] = 1.0,
     label_matcher: LabelEqualityFunction[_ShapeT1, _ShapeT2] = lambda a, b: a.label == b.label,
 ) -> SegmentMatchingResult[_ShapeT1, _ShapeT2]:
+    if not a_segms or not b_segms:
+        return [], [], list(a_segms), list(b_segms)
+
     max_anns = max(len(a_segms), len(b_segms))
-    if not max_anns:
-        return [], [], [], []
     distances = np.array(
         [
             [
@@ -88,11 +89,7 @@ def _match_segments_once(
     cutoffs = 1 - thresholds[:, np.newaxis] if callable(dist_thresh) else 1 - thresholds
     distances[distances > cutoffs] = 1
 
-    if a_segms and b_segms:
-        a_matches, b_matches = linear_sum_assignment(distances)
-    else:
-        a_matches = []
-        b_matches = []
+    a_matches, b_matches = linear_sum_assignment(distances)
 
     # matches: segments we succeeded to match completely
     # mispred: segments we succeeded to match, having label mismatch
@@ -117,10 +114,6 @@ def _match_segments_once(
                 matches.append((a_ann, b_ann))
             else:
                 mispred.append((a_ann, b_ann))
-
-    if not len(a_matches) and not len(b_matches):
-        a_unmatched = list(a_segms)
-        b_unmatched = list(b_segms)
 
     return matches, mispred, a_unmatched, b_unmatched
 

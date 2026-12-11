@@ -23,7 +23,7 @@ import {
 } from 'cvat-core/src/quality/server-response-types';
 import { validateThresholdPolicy } from 'cvat-core/src/quality/threshold-policy';
 import {
-    ANNOTATION_TYPES,
+    ANNOTATION_TYPE_GROUPS,
     formatAnnotationType,
     formatBaseMetric,
     formatMetric,
@@ -238,7 +238,6 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                 message: requirement ? 'Could not update requirement' : 'Could not create requirement',
                 description: error instanceof Error ? error.message : '',
             });
-            throw error;
         } finally {
             setSubmitting(false);
         }
@@ -610,7 +609,7 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                         </Col>
                     )}
                 </Row>
-                {annotationType === 'polyline' && (
+                {annotationType === QualityRequirementAnnotationType.POLYLINE && (
                     <>
                         <Divider />
                         <Row gutter={16}>
@@ -650,19 +649,23 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                         </Row>
                     </>
                 )}
-                <Divider />
-                <Row gutter={16}>
-                    <Col span={12}>
-                        {renderCheckbox('matchGroups', 'Match groups', requirementDescriptions.matchGroups)}
-                    </Col>
-                    <Col span={12}>
-                        {renderPercentInput(
-                            'groupMatchThreshold',
-                            'Min group match threshold (%)',
-                            requirementDescriptions.groupMatchThreshold,
-                        )}
-                    </Col>
-                </Row>
+                {annotationType !== QualityRequirementAnnotationType.CUBOID && (
+                    <>
+                        <Divider />
+                        <Row gutter={16}>
+                            <Col span={12}>
+                                {renderCheckbox('matchGroups', 'Match groups', requirementDescriptions.matchGroups)}
+                            </Col>
+                            <Col span={12}>
+                                {renderPercentInput(
+                                    'groupMatchThreshold',
+                                    'Min group match threshold (%)',
+                                    requirementDescriptions.groupMatchThreshold,
+                                )}
+                            </Col>
+                        </Row>
+                    </>
+                )}
             </>
         );
     };
@@ -699,20 +702,9 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                 }, {
                     max: 250,
                     message: 'Name must be at most 250 characters',
-                }, {
-                    validator: (_, value: string): Promise<void> => {
-                        const trimmedValue = value?.trim();
-                        const duplicate = settings.requirements.find((item) => (
-                            item.name === trimmedValue && item.id !== requirement?.id
-                        ));
-
-                        return duplicate ?
-                            Promise.reject(new Error('Requirement name must be unique')) :
-                            Promise.resolve();
-                    },
                 }]}
             >
-                <Input placeholder='Sample requirement name' />
+                <Input placeholder='Sample requirement name' disabled={isBaseRequirement || formDisabled} />
             </Form.Item>
             <Form.Item
                 name='parentRequirement'
@@ -748,10 +740,14 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                         rules={[{ required: true, message: 'This field is required' }]}
                     >
                         <Select disabled>
-                            {ANNOTATION_TYPES.map((value) => (
-                                <Select.Option key={value} value={value}>
-                                    {formatAnnotationType(value)}
-                                </Select.Option>
+                            {ANNOTATION_TYPE_GROUPS.map((group) => (
+                                <Select.OptGroup key={group.label} label={group.label}>
+                                    {group.types.map((value) => (
+                                        <Select.Option key={value} value={value}>
+                                            {formatAnnotationType(value)}
+                                        </Select.Option>
+                                    ))}
+                                </Select.OptGroup>
                             ))}
                         </Select>
                     </Form.Item>
@@ -767,6 +763,7 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                                 noStyle
                             >
                                 <QualityRequirementFilter
+                                    annotationType={annotationType}
                                     labels={labels}
                                     parentFilters={parentFilters}
                                     disabled={disabled}

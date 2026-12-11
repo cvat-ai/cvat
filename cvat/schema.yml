@@ -5358,6 +5358,7 @@ paths:
           - mask
           - polygon
           - ellipse
+          - cuboid
       - name: enabled
         in: query
         description: A simple equality filter for the enabled field
@@ -8208,6 +8209,7 @@ components:
       - mask
       - polygon
       - ellipse
+      - cuboid
       type: string
       description: |-
         * `tag` - Tag
@@ -8219,6 +8221,7 @@ components:
         * `mask` - Mask
         * `polygon` - Polygon
         * `ellipse` - Ellipse
+        * `cuboid` - Cuboid
     AnnouncementPreview:
       type: object
       properties:
@@ -11637,6 +11640,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -11663,10 +11667,11 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12594,6 +12599,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -12620,10 +12626,11 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicy'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -12821,6 +12828,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -12847,10 +12855,11 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -13075,6 +13084,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -13101,10 +13111,11 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicy'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -13304,6 +13315,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -13330,10 +13342,11 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
         oks_threshold:
           type: number
           format: double
@@ -13525,6 +13538,7 @@ components:
           description: |-
             The similarity metric used to match the objects. The supported metrics
             depend on the annotation type:
+            - cuboid: 'iou' (default);
             - ellipse: 'boundary_f', 'iou' (default);
             - mask: 'boundary_f', 'iou' (default);
             - points: 'oks' (default);
@@ -13551,10 +13565,11 @@ components:
             maximum: 1
           - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
           nullable: true
-          description: The minimal IoU for distinction between matched / unmatched
-            objects. Only used with the 'iou' similarity metric. A constant threshold
-            or an IoU policy by GT shape area (rectangle, polygon, mask, ellipse).
-            Null inherits the whole threshold from the parent.
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
         oks_threshold:
           type: number
           format: double

@@ -29,6 +29,7 @@ from cvat.apps.quality_control.backends.base import (
     FrameComparisonSample,
     QualityBackend,
 )
+from cvat.apps.quality_control.backends.datumaro.capabilities import CAPABILITIES
 from cvat.apps.quality_control.backends.datumaro.matching import (
     Comparator,
     ComparisonParameters,
@@ -58,6 +59,8 @@ if TYPE_CHECKING:
 
 
 class Datumaro2DBackend(QualityBackend):
+    capabilities = CAPABILITIES
+
     def __init__(
         self, ds_provider: DatumaroJobDataProvider, gt_provider: DatumaroJobDataProvider
     ) -> None:
@@ -203,9 +206,9 @@ class Datumaro2DBackend(QualityBackend):
         requirement: EffectiveQualityRequirement,
         gt_item: dm.DatasetItem,
         settings: ComparisonParameters,
-    ):
-        # TODO: remove this function from the backend
-        # variable thresholds are only used with the IoU similarity metric
+        comparator: Comparator,
+    ) -> None:
+        """Resolve IoU policies; evaluate all linear thresholds before matching."""
         if requirement.similarity_metric != ShapeSimilarityMetricType.IOU:
             return
 
@@ -217,25 +220,22 @@ class Datumaro2DBackend(QualityBackend):
             settings.iou_threshold = evaluator()
         elif isinstance(policy, LinearThresholdPolicy):
             thresholds = {}
-
-            def evaluate_gt_threshold(gt_annotation_parts: Sequence[dm.Annotation]) -> float:
+            instances, _ = comparator.get_annotation_instances(gt_item)
+            for gt_annotation_parts in instances:
                 key = tuple(id(ann) for ann in gt_annotation_parts)
-                if key not in thresholds:
-                    try:
-                        area = self.shape_area(
-                            [self._view(ann, self._gt_provider) for ann in gt_annotation_parts]
-                        )
-                        thresholds[key] = evaluator(area)
-                    except (ValueError, TypeError, ArithmeticError, ShapelyError) as error:
-                        raise ValueError(
-                            "Cannot compute linear IoU threshold for requirement "
-                            f"{requirement.name!r} on frame {gt_item.id!r}: "
-                            "invalid ground-truth shape area or geometry."
-                        ) from error
+                try:
+                    area = self.shape_area(
+                        [self._view(ann, self._gt_provider) for ann in gt_annotation_parts]
+                    )
+                    thresholds[key] = evaluator(area)
+                except (ValueError, TypeError, ArithmeticError, ShapelyError) as error:
+                    raise ValueError(
+                        "Cannot compute linear IoU threshold for requirement "
+                        f"{requirement.name!r} on frame {gt_item.id!r}: "
+                        "invalid ground-truth shape area or geometry."
+                    ) from error
 
-                return thresholds[key]
-
-            settings.iou_threshold = evaluate_gt_threshold
+            settings.iou_threshold = lambda parts: thresholds[tuple(id(ann) for ann in parts)]
         elif policy is not None and not isinstance(policy, float | int):
             raise AssertionError(f"Unsupported IoU threshold policy: {policy!r}")
 
@@ -301,8 +301,6 @@ class Datumaro2DBackend(QualityBackend):
             ]
         )
         settings = self._comparison_parameters(requirement)
-        self._configure_matching_threshold(requirement, gt_item, settings)
-
         comparator = Comparator(
             self._gt_provider.dataset.native_dataset.categories(),
             settings=settings,
@@ -310,6 +308,7 @@ class Datumaro2DBackend(QualityBackend):
                 self._view(a, self._gt_provider), self._view(b, self._ds_provider)
             ),
         )
+        self._configure_matching_threshold(requirement, gt_item, settings, comparator)
         native_results = comparator.match_annotations(gt_item, ds_item)
 
         def normalize(result):

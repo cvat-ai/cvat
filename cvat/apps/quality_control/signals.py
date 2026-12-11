@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: MIT
 
+from typing import Any
+
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -24,13 +26,13 @@ def _ensure_base_requirements_for_project(project: Project) -> None:
 
 @receiver(post_save, sender=Project)
 def __save_project__initialize_quality_settings(
-    instance: Project, created: bool, raw: bool, **kwargs
-):
+    instance: Project, created: bool, raw: bool, **kwargs: Any
+) -> None:
     if created and not raw:
         _ensure_base_requirements_for_project(instance)
 
 
 @receiver(post_save, sender=Task)
-def __save_task__initialize_quality_settings(instance: Task, created: bool, **kwargs):
+def __save_task__initialize_quality_settings(instance: Task, created: bool, **kwargs: Any) -> None:
     if created and not kwargs.get("raw"):
         _ensure_base_requirements_for_task(instance)

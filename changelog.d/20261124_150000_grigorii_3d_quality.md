@@ -1,0 +1,17 @@
+### Added
+
+- Quality reports for point cloud cuboids, including interpolated track states,
+  with Ground Truth and Honeypots validation modes
+  (<https://github.com/cvat-ai/cvat/pull/11557>)
+
+### Changed
+
+- Base quality requirements have fixed names. Their default names are reserved
+  when creating or renaming custom requirements.
+  (<https://github.com/cvat-ai/cvat/pull/11557>)
+
+### Fixed
+
+- Original media chunks for Ground Truth jobs in video tasks, including statically
+  stored chunks and jobs created during or after data upload
+  (<https://github.com/cvat-ai/cvat/pull/11557>)

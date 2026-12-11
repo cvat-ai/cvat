@@ -135,7 +135,7 @@
       "created_date": "2025-08-01T11:44:47.600000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
-      "data_original_chunk_type": "video",
+      "data_original_chunk_type": "imageset",
       "dimension": "2d",
       "frame_count": 3,
       "guide_id": null,

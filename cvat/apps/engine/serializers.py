@@ -21,6 +21,7 @@ from copy import copy
 from datetime import datetime
 from inspect import isclass
 from pathlib import Path
+from sys import float_info
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
 from urllib.parse import urlparse
@@ -1329,11 +1330,16 @@ class JobReadSerializer(serializers.ModelSerializer):
     def get_project_name(self, instance: models.Job) -> str | None:
         return instance.segment.task.project.name if self._can_see_project(instance) else None
 
-    def to_representation(self, instance: models.Job):
+    def to_representation(self, instance: models.Job) -> dict[str, Any]:
         data = super().to_representation(instance)
 
         if instance.segment.type == models.SegmentType.SPECIFIC_FRAMES:
-            data["data_compressed_chunk_type"] = models.DataChoice.IMAGESET
+            data["data_original_chunk_type"] = instance.segment.get_chunk_type(
+                models.FrameQuality.ORIGINAL
+            )
+            data["data_compressed_chunk_type"] = instance.segment.get_chunk_type(
+                models.FrameQuality.COMPRESSED
+            )
 
         if "replicas_count" in self.fields:
             data["replicas_count"] = getattr(instance, "child_jobs__count", 0)
@@ -1525,7 +1531,7 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
 
         if task.media_type == models.MediaType.AUDIO:
             frames = []
-        elif task.media_type == models.MediaType.IMAGE:
+        elif task.media_type in (models.MediaType.IMAGE, models.MediaType.POINT_CLOUD):
             task_size = task.data.size
             valid_frame_ids = task.data.get_valid_frame_indices()
 
@@ -2034,7 +2040,6 @@ class JobValidationLayoutWriteSerializer(serializers.Serializer):
         initial_chunks_updated_date = db_segment.chunks_updated_date
         db_task = db_segment.task
         task_frame_provider = TaskFrameProvider(db_task)
-        db_data = db_task.require_data()
 
         def _iterate_chunk_frames():
             for chunk_frame in chunk_frames:
@@ -2061,7 +2066,7 @@ class JobValidationLayoutWriteSerializer(serializers.Serializer):
                     f"expected_ts: {initial_chunks_updated_date}"
                 )
 
-            chunk_path = db_data.get_static_segment_chunk_path(chunk_id, db_segment_id, quality)
+            chunk_path = db_segment.get_static_chunk_path(chunk_id, quality)
             with open(chunk_path, "wb") as f:
                 f.write(chunk.getvalue())
 
@@ -4349,6 +4354,16 @@ class ShapeSerializer(serializers.Serializer):
             bad_num_points_unless(num_points >= 2 and num_points % 2 == 0)
         elif shape_type == models.ShapeType.CUBOID:
             bad_num_points_unless(num_points == CUBOID_POINTS_LENGTH)
+            if self.context.get("annotation_dimension") == models.DimensionType.DIM_3D:
+                points = attrs["points"]
+                if not all(-float_info.max <= point <= float_info.max for point in points):
+                    raise serializers.ValidationError(
+                        {"points": "Cuboid coordinates must be finite."}
+                    )
+                if min(points[CUBOID_3D_DIMENSIONS]) < 0:
+                    raise serializers.ValidationError(
+                        {"points": "Cuboid side lengths must be nonnegative."}
+                    )
         elif shape_type == models.ShapeType.MASK:
             bad_num_points_unless(num_points >= 5)
         elif shape_type == models.ShapeType.SKELETON:

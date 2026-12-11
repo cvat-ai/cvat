@@ -562,25 +562,6 @@ class Data(models.Model):
             assert False, f"unexpected chunk quality: {quality}"
         return DataChoice(chunk_type)
 
-    @staticmethod
-    def _get_chunk_name(segment_id: int, chunk_number: int, chunk_type: DataChoice | str) -> str:
-        if chunk_type == DataChoice.VIDEO:
-            ext = "mp4"
-        elif chunk_type == DataChoice.IMAGESET:
-            ext = "zip"
-        else:
-            assert False, f"Unexpected chunk type '{chunk_type}'"
-
-        return "segment_{}-{}.{}".format(segment_id, chunk_number, ext)
-
-    def get_static_segment_chunk_path(
-        self, chunk_number: int, segment_id: int, quality: FrameQuality
-    ) -> Path:
-        return Path(
-            self.get_static_cache_dirname(quality),
-            self._get_chunk_name(segment_id, chunk_number, self.get_chunk_type(quality)),
-        )
-
     def get_manifest_path(self) -> Path:
         return self.get_upload_dirname() / self.MANIFEST_FILENAME
 
@@ -1233,6 +1214,24 @@ class Segment(models.Model):
     @property
     def frame_count(self) -> int:
         return len(self.frame_set)
+
+    def get_chunk_type(self, quality: FrameQuality) -> DataChoice:
+        if self.type == SegmentType.SPECIFIC_FRAMES:
+            return DataChoice.IMAGESET
+
+        return self.task.require_data().get_chunk_type(quality)
+
+    def get_static_chunk_path(self, chunk_number: int, quality: FrameQuality) -> Path:
+        chunk_type = self.get_chunk_type(quality)
+        if chunk_type == DataChoice.VIDEO:
+            extension = "mp4"
+        elif chunk_type == DataChoice.IMAGESET:
+            extension = "zip"
+        else:
+            raise AssertionError(f"Unexpected static chunk type '{chunk_type}'")
+
+        cache_dir = self.task.require_data().get_static_cache_dirname(quality)
+        return cache_dir / f"segment_{self.id}-{chunk_number}.{extension}"
 
     @property
     def frame_set(self) -> Collection[int]:

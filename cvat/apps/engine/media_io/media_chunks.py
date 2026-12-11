@@ -9,6 +9,7 @@ import io
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
 from io import BytesIO
+from pathlib import Path
 from typing import Any, TypeAlias
 
 from cvat.apps.engine.cache import DataWithMime
@@ -54,18 +55,21 @@ class FileChunkLoader(ChunkLoader):
         self,
         *,
         reader_factory: ReaderFactory,
-        get_chunk_path_callback: Callable[[int], str],
+        get_chunk_path_callback: Callable[[int], Path],
+        missing_chunk_callback: Callable[[int], DataWithMime] | None = None,
     ) -> None:
         super().__init__(reader_factory=reader_factory)
         self.get_chunk_path = get_chunk_path_callback
+        self.missing_chunk_callback = missing_chunk_callback
 
     def read_chunk(self, chunk_id: int) -> DataWithMime:
         chunk_path = self.get_chunk_path(chunk_id)
-        with open(chunk_path, "rb") as f:
-            return (
-                io.BytesIO(f.read()),
-                mimetypes.guess_type(chunk_path)[0],
-            )
+        try:
+            return (io.BytesIO(chunk_path.read_bytes()), mimetypes.guess_type(chunk_path)[0])
+        except FileNotFoundError:
+            if self.missing_chunk_callback is None:
+                raise
+            return self.missing_chunk_callback(chunk_id)
 
 
 class BufferChunkLoader(ChunkLoader):

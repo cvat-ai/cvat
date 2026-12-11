@@ -8,6 +8,7 @@ from collections.abc import Callable, Generator
 from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import av
 import av.video.reformatter
@@ -16,6 +17,36 @@ import soundfile as sf
 from PIL import Image
 
 from shared.fixtures.init import get_server_image_tag
+
+
+def generate_point_cloud_files(count: int) -> list[BytesIO]:
+    files = []
+    for frame in range(count):
+        cloud = BytesIO(
+            (
+                "VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\n"
+                "WIDTH 2\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS 2\nDATA ascii\n"
+                f"{frame} 0 0\n{frame} 1 1\n"
+            ).encode()
+        )
+        cloud.name = f"{frame:06d}.pcd"
+        files.append(cloud)
+    return files
+
+
+def generate_point_clouds(count: int, *, context_images: bool = False) -> BytesIO:
+    """Create a PCD archive with repeated basenames and optional context images."""
+    archive = BytesIO()
+    archive.name = "point-clouds.zip"
+    with ZipFile(archive, "w") as output:
+        for frame, cloud in enumerate(generate_point_cloud_files(count)):
+            output.writestr(f"{frame:02d}/frame.pcd", cloud.getvalue())
+            if context_images:
+                image = BytesIO()
+                Image.new("RGB", (8, 8), color=(frame * 10, 0, 0)).save(image, format="PNG")
+                output.writestr(f"{frame:02d}/frame.png", image.getvalue())
+    archive.seek(0)
+    return archive
 
 
 def generate_image_file(filename="image.png", size=(100, 50), color=(0, 0, 0)):

@@ -123,8 +123,11 @@ context('Quality requirements UI', {
         cy.get('.cvat-quality-settings-save-btn').contains('button', 'Save').click();
     }
 
-    function expectNotification(message) {
+    function expectNotification(message, description) {
         cy.contains('.ant-notification-notice-message', message).should('be.visible');
+        if (description) {
+            cy.contains('.ant-notification-notice-description', description).should('be.visible');
+        }
         cy.closeNotification('.ant-notification-notice');
     }
 
@@ -306,14 +309,20 @@ context('Quality requirements UI', {
         submitForm();
         cy.contains('.ant-form-item-explain-error', 'This field is required').should('exist');
 
-        // Duplicate names are rejected.
+        cy.intercept({ method: 'POST', pathname: '/api/quality/settings/requirements' }).as('createRequirement');
+
+        // The server rejects reserved and duplicate names.
+        setFormName(defaultRectangleRequirementName);
+        submitForm();
+        cy.wait('@createRequirement').its('response.statusCode').should('equal', 400);
+        expectNotification('Could not create requirement', 'This name is reserved');
+
         setFormName(childRequirementName);
         submitForm();
-        cy.contains('.ant-form-item-explain-error', 'Requirement name must be unique').should('exist');
+        cy.wait('@createRequirement').its('response.statusCode').should('equal', 400);
+        expectNotification('Could not create requirement', 'Requirement with this name already exists');
 
-        // A valid unique name clears the name error.
         setFormName('E2E temporary requirement');
-        cy.contains('.ant-form-item-explain-error', 'Requirement name must be unique').should('not.exist');
 
         // Empty threshold is rejected.
         cy.get('.cvat-quality-requirement-form #requiredScore').clear();
@@ -325,6 +334,30 @@ context('Quality requirements UI', {
         cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
         cy.get('.cvat-quality-requirements-configuration-table').should('be.visible');
         requirementRow('E2E temporary requirement').should('not.exist');
+    });
+
+    it('Shows the server name validation message in a notification', () => {
+        openSettingsTab();
+        ensureRowExpanded(defaultRectangleRequirementName);
+        clickRowAction(childRequirementName, 'edit');
+
+        cy.intercept('PATCH', '**/api/quality/settings/requirements/*').as('renameRequirement');
+        setFormName(defaultRectangleRequirementName);
+        submitForm();
+        cy.wait('@renameRequirement').its('response.statusCode').should('equal', 400);
+        expectNotification('Could not update requirement', 'This name is reserved');
+
+        cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
+        requirementRow(childRequirementName).should('exist');
+    });
+
+    it('Shows the API schema description for the cuboid IoU threshold', () => {
+        openSettingsTab();
+        clickRowAction('Base cuboid', 'edit');
+
+        cy.contains('label', 'IoU threshold (%)').find('.ant-form-item-tooltip').trigger('mouseover');
+        cy.contains('.ant-tooltip-inner', 'Provide a number between 0 and 1 for a fixed threshold').should('be.visible');
+        cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
     });
 
     it('Edits a requirement threshold and propagates it to inheritors', () => {
@@ -437,22 +470,28 @@ context('Quality requirements UI', {
         requirementRow(grandchildRequirementName).contains('Jaccard Index (macro/mean)').should('exist');
     });
 
-    it('Renames a base requirement without sending empty inherited fields', () => {
+    it('Keeps the base requirement name read-only when saving', () => {
         openSettingsTab();
 
         clickRowAction(defaultRectangleRequirementName, 'edit');
         cy.get('.cvat-quality-requirement-form').should('be.visible');
-        setFormName('Base rectangle renamed');
+        cy.get('.cvat-quality-requirement-form #name')
+            .should('have.value', defaultRectangleRequirementName).and('be.disabled');
+        cy.intercept('PATCH', '/api/quality/settings/requirements/**').as('saveBaseRequirement');
         submitForm();
 
+        cy.wait('@saveBaseRequirement').then(({ request, response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(request.body.name).to.equal(defaultRectangleRequirementName);
+        });
         expectNotification('Requirement has been updated');
         cy.get('.cvat-quality-requirements-configuration-table').should('be.visible');
-        requirementRow('Base rectangle renamed').should('be.visible');
+        requirementRow(defaultRectangleRequirementName).should('be.visible');
     });
 
     it('Edits and persists interpolated IoU', () => {
         openSettingsTab();
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         const editor = '.cvat-threshold-policy-editor';
         const rows = `${editor} .cvat-threshold-policy-row`;
         const canvas = `${editor} .cvat-threshold-policy-chart canvas`;
@@ -571,14 +610,14 @@ context('Quality requirements UI', {
         expectNotification('Requirement has been updated');
         cy.reload();
         cy.get('.cvat-quality-requirements-configuration-table').should('be.visible');
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         expectLinearThreshold();
         cy.get('.cvat-quality-requirement-form-actions').contains('button', 'Cancel').click();
     });
 
     it('Shows cell errors and undoes whole numeric edits with a local action description', () => {
         openSettingsTab();
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         const undo = `${thresholdEditor} .cvat-threshold-policy-undo button`;
         cy.get(undo).should('be.disabled');
         cy.get(thresholdRows).last().find('input[id*="area"]').clear();
@@ -625,7 +664,7 @@ context('Quality requirements UI', {
         };
         openSettingsTab();
         setRectangleThresholdPolicy(precisePolicy);
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         cy.window().then((win) => {
             const rounded = (number) => number.toLocaleString(win.navigator.language, {
                 maximumFractionDigits: 2, useGrouping: false,
@@ -659,7 +698,7 @@ context('Quality requirements UI', {
 
     it('Limits numeric input and paste to two decimal places', () => {
         openSettingsTab();
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         const area = `${thresholdRows}:first input[id*="area"]`;
         const iou = `${thresholdRows}:first input[id*="iou"]`;
         cy.get(area).clear();
@@ -696,7 +735,7 @@ context('Quality requirements UI', {
         };
         openSettingsTab();
         setRectangleThresholdPolicy(largePolicy);
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         cy.get(thresholdRows).should('have.length', 10);
         cy.get(`${thresholdEditor} button[aria-label="Add point"]`).should('be.disabled');
         cy.get(`${thresholdEditor} input[aria-label="Search key points"]`).type('19900');
@@ -732,7 +771,7 @@ context('Quality requirements UI', {
 
     it('Preserves inherited IoU when another field changes, overrides it and resets the whole policy', () => {
         openSettingsTab();
-        ensureRowExpanded('Base rectangle renamed');
+        ensureRowExpanded(defaultRectangleRequirementName);
         clickRowAction(childRequirementName, 'edit');
         expectLinearThreshold();
         setFormThreshold(91);
@@ -773,7 +812,7 @@ context('Quality requirements UI', {
 
     it('Reverts all editor state when the inherited policy equals the published value', () => {
         openSettingsTab();
-        ensureRowExpanded('Base rectangle renamed');
+        ensureRowExpanded(defaultRectangleRequirementName);
         clickRowAction(childRequirementName, 'edit');
         expectLinearThreshold();
         selectThresholdMode('Constant');
@@ -819,7 +858,7 @@ context('Quality requirements UI', {
 
     it('Copies a local IoU curve without changing the source requirement', () => {
         openSettingsTab();
-        ensureRowExpanded('Base rectangle renamed');
+        ensureRowExpanded(defaultRectangleRequirementName);
         clickRowAction(childRequirementName, 'edit');
         expectLinearThreshold();
         cy.get(thresholdRows).last().find('input[id*="iou"]').clear();
@@ -854,7 +893,7 @@ context('Quality requirements UI', {
 
     it('Keeps the curve draft when switching modes and saves a constant IoU', () => {
         openSettingsTab();
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         expectLinearThreshold();
         selectThresholdMode('Constant');
         cy.get(`${thresholdEditor} .cvat-threshold-policy-chart`).should('not.exist');
@@ -871,7 +910,7 @@ context('Quality requirements UI', {
         expectNotification('Requirement has been updated');
         cy.reload();
         cy.get('.cvat-quality-requirements-configuration-table').should('be.visible');
-        clickRowAction('Base rectangle renamed', 'edit');
+        clickRowAction(defaultRectangleRequirementName, 'edit');
         cy.get(`${thresholdEditor} .cvat-threshold-policy-chart`).should('not.exist');
         cy.get(`${thresholdEditor} input.ant-input-number-input`).should('have.length', 1).and('have.value', '70');
         // Tests share the page; visiting the same #settings URL does not close this form.
@@ -919,7 +958,7 @@ context('Quality requirements UI', {
         // Reload to fetch API changes; visiting the same #settings URL preserves the current page.
         cy.reload();
         cy.get('.cvat-quality-requirements-configuration-table').should('be.visible');
-        ensureRowExpanded('Base rectangle renamed');
+        ensureRowExpanded(defaultRectangleRequirementName);
         clickRowAction(childRequirementName, 'edit');
         expectLinearThreshold();
         cy.get(thresholdRows).first().find('input[id*="area"]').then(($input) => {
