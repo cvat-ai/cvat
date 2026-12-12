@@ -160,7 +160,16 @@ context('Audio annotation. Interval playback behavior.', () => {
             createShortInterval();
             cy.get('.cvat-audio-region-item').first()
                 .find('.cvat-audio-interval-header-index').dblclick();
-            cy.get('.cvat-player-pause-button').should('exist').click();
+            cy.get('.cvat-player-pause-button').should('exist');
+            getIntervalBounds().then(({ left, right }) => {
+                cy.getAudioWaveformCursor().should(($cursor) => {
+                    const position = $cursor[0].getBoundingClientRect().left;
+
+                    expect(position).to.be.greaterThan(left + CURSOR_TOLERANCE_PX);
+                    expect(position).to.be.lessThan(right - CURSOR_TOLERANCE_PX);
+                });
+            });
+            cy.get('.cvat-player-pause-button').click();
             cy.get('.cvat-player-play-button').should('exist');
             getIntervalBounds().then(({ right }) => {
                 getCursorPosition().should('be.lessThan', right - CURSOR_TOLERANCE_PX);
