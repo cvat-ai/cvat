@@ -544,12 +544,12 @@ export default class Collection {
                     rotation: object.rotation,
                     z_order: object.zOrder,
                     outside: false,
-                    attributes: Object.keys(object.attributes).reduce((accumulator, attrID) => {
+                    attributes: Array.from(object.attributes).reduce((accumulator, [attrID, value]) => {
                         // We save only mutable attributes inside a keyframe
                         if (attrID in labelAttributes && labelAttributes[attrID].mutable) {
                             accumulator.push({
-                                spec_id: +attrID,
-                                value: object.attributes[attrID],
+                                spec_id: attrID,
+                                value,
                             });
                         }
                         return accumulator;
@@ -588,10 +588,10 @@ export default class Collection {
                     // We do not save an attribute if it has the same value
                     // We save only updates
                     let updatedAttributes = false;
-                    for (const attrID in shape.attributes) {
-                        if (!(attrID in attributes) || attributes[attrID] !== shape.attributes[attrID]) {
+                    for (const [attrID, value] of shape.attributes) {
+                        if (!(attrID in attributes) || attributes[attrID] !== value) {
                             updatedAttributes = true;
-                            attributes[attrID] = shape.attributes[attrID];
+                            attributes[attrID] = value;
                         }
                     }
 
@@ -672,11 +672,11 @@ export default class Collection {
             group: 0,
             source: Source.MANUAL,
             label_id: label.id,
-            attributes: Object.keys(objectsForMerge[0].attributes).reduce((accumulator, attrID) => {
+            attributes: Array.from(objectsForMerge[0].attributes).reduce((accumulator, [attrID, value]) => {
                 if (!labelAttributes[attrID].mutable) {
                     accumulator.push({
-                        spec_id: +attrID,
-                        value: objectsForMerge[0].attributes[attrID],
+                        spec_id: attrID,
+                        value,
                     });
                 }
 
