@@ -819,6 +819,7 @@ context('3D spatial review', { browser: '!firefox' }, () => {
             [-0.2, 0, 8.3],
             [1.8, 0, 8.3, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0],
         ];
+        seedCuboid(positions[1]);
         cy.getCookie('csrftoken').then((cookie) => {
             positions.forEach((position) => cy.request({
                 method: 'POST',
@@ -846,6 +847,24 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 });
             }).find('text').should('not.exist');
 
+        cy.then(() => {
+            const projection = `.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"]`;
+            const expanded = '.cvat-canvas-grid-fullscreen-item';
+            cy.get(projection).first().closest('.cvat-canvas-grid-item')
+                .find('.cvat-grid-item-fullscreen-handler').click();
+            const annotation = '.cvat-objects-sidebar-state-item';
+            const face = `${expanded} .cvat-context-image-cuboid-projection polygon`;
+            cy.get(face).last().trigger('mouseover');
+            cy.get(annotation).should('have.class', 'cvat-objects-sidebar-state-active-item');
+            cy.get(face).last().click();
+            cy.get(annotation).should('have.class', 'cvat-objects-sidebar-state-active-item');
+            cy.get(expanded).should('exist');
+            cy.get(face).last().dblclick();
+            cy.get(expanded).should('not.exist');
+            cy.get(projection).should('exist');
+            checkIssueCuboidFit(issueIds[1]);
+        });
+
         function checkCuboidColor(color, hex) {
             cy.then(() => {
                 cy.get(`.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"] g[fill]`).first()
@@ -872,6 +891,43 @@ context('3D spatial review', { browser: '!firefox' }, () => {
                 method: 'DELETE', url: `/api/issues/${id}`, headers: { 'X-CSRFToken': cookie.value },
             }));
         });
+    });
+
+    it('focuses an issue from a docked image and restores the grid when focusing an expanded annotation', () => {
+        let issueId;
+        const cuboid = [1.8, 0, 8.3, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0];
+        seedCuboid([-3.8, ...cuboid.slice(1)]);
+        cy.getCookie('csrftoken').then((cookie) => cy.request({
+            method: 'POST',
+            url: '/api/issues',
+            headers: { 'X-CSRFToken': cookie.value },
+            body: {
+                job: jobId, frame: 0, position: cuboid, message: 'Focus this cuboid issue',
+            },
+        })).then(({ body }) => { issueId = body.id; });
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
+
+        const expanded = '.cvat-canvas-grid-fullscreen-item';
+        cy.then(() => {
+            const projection = `.cvat-context-image-issue-cuboid[data-issue-id="${issueId}"]`;
+            cy.get(projection).first().find('polygon').last().then(([face]) => {
+                const vertices = Array.from(face.points);
+                const [x, y] = vertices.reduce(([sx, sy], vertex) => [sx + vertex.x, sy + vertex.y], [0, 0]);
+                const point = new face.ownerDocument.defaultView.DOMPoint(x / vertices.length, y / vertices.length)
+                    .matrixTransform(face.getScreenCTM());
+                const target = face.ownerDocument.elementFromPoint(point.x, point.y);
+                expect(target?.classList.contains('cvat-context-image-svg-overlay-hit-area')).to.equal(true);
+                const bounds = target.getBoundingClientRect();
+                cy.wrap(target).dblclick(point.x - bounds.left, point.y - bounds.top, { scrollBehavior: false });
+            });
+            cy.get(expanded).should('not.exist');
+            checkIssueCuboidFit(issueId);
+            cy.get(projection).first().closest('.cvat-canvas-grid-item')
+                .find('.cvat-grid-item-fullscreen-handler').click();
+        });
+        cy.get(`${expanded} .cvat-context-image-cuboid-projection polygon`).last().dblclick();
+        cy.get(expanded).should('not.exist');
+        cy.get('.cvat-context-image-cuboid-projection').should('exist');
     });
 
     it('clips issue labels to the visible cuboid region in orthographic views', () => {

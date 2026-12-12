@@ -5,7 +5,7 @@
 import React, { useMemo } from 'react';
 import { useSelector } from 'react-redux';
 
-import { isIssueCuboid, projectPoint } from 'cvat-canvas3d-wrapper';
+import { Canvas3d, isIssueCuboid, projectPoint } from 'cvat-canvas3d-wrapper';
 import { CombinedState } from 'reducers';
 import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 import { shallowEqual } from 'utils/redux';
@@ -16,11 +16,16 @@ import type { SVGObject } from '../context-image-svg-overlay';
 import CuboidProjection from '../cuboid-projection';
 
 export default function useIssueProjections({
-    contextImageName, imageSize,
-}: Pick<ContextImageOverlayProps, 'contextImageName' | 'imageSize'>): SVGObject[] {
+    contextImageName, imageSize, focusEnabled, onObjectFocused,
+}: Pick<ContextImageOverlayProps, 'contextImageName' | 'imageSize'> & {
+    focusEnabled: boolean;
+    onObjectFocused?(): void;
+}): SVGObject[] {
     const {
-        ready, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId, draft, calibration,
+        canvas, ready, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId,
+        draft, calibration,
     } = useSelector((state: CombinedState) => ({
+        canvas: state.annotation.canvas.instance,
         ready: state.annotation.canvas.ready,
         frameIssues: state.review.frameIssues,
         issuesHidden: state.review.issuesHidden,
@@ -54,6 +59,10 @@ export default function useIssueProjections({
                 const color = highlighted ? 'yellow' : 'red';
                 return [{
                     ...object,
+                    onDoubleClick: focusEnabled && id !== 0 && canvas instanceof Canvas3d ? () => {
+                        canvas.focusPosition(position);
+                        onObjectFocused?.();
+                    } : undefined,
                     render: (scale) => (
                         <g className='cvat-context-image-issue-cuboid' data-issue-id={id}>
                             <CuboidProjection
@@ -91,7 +100,7 @@ export default function useIssueProjections({
             }];
         });
     }, [
-        ready, calibration, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId,
-        draft, width, height,
+        canvas, ready, calibration, frameIssues, issuesHidden, issuesResolvedHidden,
+        activeIssueId, highlightedIssueId, draft, width, height, focusEnabled, onObjectFocused,
     ]);
 }

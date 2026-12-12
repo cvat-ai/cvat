@@ -17,13 +17,15 @@ import useIssueProjections from './hooks/use-issue-projections';
 
 interface Props {
     offset: number[];
+    onObjectFocused?(): void;
 }
 
 function ContextImage3DOverlay({
     imageSize,
     contextImageName,
     scale,
-}: ContextImageOverlayProps): JSX.Element {
+    onObjectFocused,
+}: ContextImageOverlayProps & Pick<Props, 'onObjectFocused'>): JSX.Element {
     const {
         isPickingCameraRay,
         objects: cameraRayObjects,
@@ -35,8 +37,10 @@ function ContextImage3DOverlay({
         onObjectClick: onCuboidProjectionClick,
         onObjectMouseEnter: onCuboidProjectionMouseEnter,
         onObjectDoubleClick: onCuboidProjectionDoubleClick,
-    } = use3dCuboidProjections({ contextImageName, imageSize });
-    const issueProjectionObjects = useIssueProjections({ contextImageName, imageSize });
+    } = use3dCuboidProjections({ contextImageName, imageSize, onObjectFocused });
+    const issueProjectionObjects = useIssueProjections({
+        contextImageName, imageSize, focusEnabled: !isPickingCameraRay, onObjectFocused,
+    });
 
     const onBackgroundClick = useCallback((
         point: [number, number],
@@ -77,16 +81,19 @@ function ContextImage3DOverlay({
     );
 }
 
-function ContextImage3D({ offset }: Props): JSX.Element {
+function ContextImage3D({ offset, onObjectFocused }: Props): JSX.Element {
     const dispatch = useDispatch<ThunkDispatch>();
     const onBackgroundClick = useCallback((): void => {
         dispatch(activateObject(null, null, null));
     }, [dispatch]);
+    const renderOverlay = useCallback((props: ContextImageOverlayProps): JSX.Element => (
+        <ContextImage3DOverlay {...props} onObjectFocused={onObjectFocused} />
+    ), [onObjectFocused]);
 
     return (
         <ContextImage
             offset={offset}
-            Overlay={ContextImage3DOverlay}
+            renderOverlay={renderOverlay}
             onClick={onBackgroundClick}
         />
     );

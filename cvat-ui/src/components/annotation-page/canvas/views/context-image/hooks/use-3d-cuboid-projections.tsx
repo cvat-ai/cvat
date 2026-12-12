@@ -22,6 +22,7 @@ import type { SVGObject } from '../context-image-svg-overlay';
 interface Params {
     contextImageName: string | undefined;
     imageSize: Size;
+    onObjectFocused?(): void;
 }
 
 interface CuboidProjectionInteraction {
@@ -34,6 +35,7 @@ interface CuboidProjectionInteraction {
 export default function useCuboidProjections({
     contextImageName,
     imageSize,
+    onObjectFocused,
 }: Params): CuboidProjectionInteraction {
     const dispatch = useDispatch<ThunkDispatch>();
     const {
@@ -154,7 +156,8 @@ export default function useCuboidProjections({
         event.stopPropagation();
         focusObject(object.state, canvas);
         dispatch(collapseObjectItems([object.state], false));
-    }, [canvas, dispatch]);
+        onObjectFocused?.();
+    }, [canvas, dispatch, onObjectFocused]);
 
     return {
         objects,

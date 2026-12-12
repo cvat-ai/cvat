@@ -31,12 +31,12 @@ export interface ContextImageOverlayProps {
 
 interface Props {
     offset: number[];
-    Overlay?: React.ComponentType<ContextImageOverlayProps>;
+    renderOverlay?(props: ContextImageOverlayProps): React.ReactNode;
     onClick?(): void;
 }
 
 function ContextImage(props: Props): JSX.Element {
-    const { offset, Overlay, onClick } = props;
+    const { offset, renderOverlay, onClick } = props;
     const defaultFrameOffset = (offset[0] || 0);
     const defaultContextImageOffset = (offset[1] || 0);
 
@@ -169,13 +169,11 @@ function ContextImage(props: Props): JSX.Element {
                         }}
                     >
                         <canvas ref={canvasRef} className='cvat-context-image-canvas' />
-                        {imageViewport && Overlay && contextImage && contextImageName ? (
-                            <Overlay
-                                imageSize={contextImage}
-                                contextImageName={contextImageName}
-                                scale={imageViewport.scale}
-                            />
-                        ) : null}
+                        {imageViewport && contextImage && contextImageName && renderOverlay?.({
+                            imageSize: contextImage,
+                            contextImageName,
+                            scale: imageViewport.scale,
+                        })}
                     </div>
                 </div>
                 /* eslint-enable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */
