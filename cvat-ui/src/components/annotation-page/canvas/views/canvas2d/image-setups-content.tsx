@@ -200,7 +200,7 @@ export default function ImageSetupsContent(): JSX.Element {
                 </Col>
             </Row>
             <GammaFilter />
-            { relatedFiles > 0 && (
+
                 <>
                     <Text>Related image overlay</Text>
                     <hr />
@@ -255,7 +255,6 @@ export default function ImageSetupsContent(): JSX.Element {
                         </Row>
                     )}
                 </>
-            )}
             <Row className='cvat-image-setups-reset-color-settings' justify='space-around'>
                 <Col>
                     <Button

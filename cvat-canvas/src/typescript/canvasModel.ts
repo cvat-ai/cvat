@@ -224,6 +224,7 @@ export enum FrameZoom {
 
 export enum UpdateReasons {
     IMAGE_CHANGED = 'image_changed',
+    RELATED_IMAGE_CHANGED = 'related_image_changed',
     IMAGE_ZOOMED = 'image_zoomed',
     IMAGE_FITTED = 'image_fitted',
     IMAGE_MOVED = 'image_moved',
@@ -281,6 +282,7 @@ export interface CanvasModel {
     readonly imageID: number | null;
     readonly imageBitmap: boolean;
     readonly imageIsDeleted: boolean;
+    readonly relatedImage: Image | null;
     readonly image: Image | null;
     readonly issueRegions: Record<number, { hidden: boolean; points: number[] }>;
     readonly objects: any[];
@@ -328,9 +330,9 @@ export interface CanvasModel {
     selectObjects(selectData: SelectData): void;
     setSelectedObjects(clientIDs: number[]): void;
     interact(interactionData: InteractionData): void;
-
     fitCanvas(width: number, height: number): void;
     bitmap(enabled: boolean): void;
+    setRelatedImage(image: Image | null): void;
     selectRegion(enabled: boolean): void;
     dragCanvas(enable: boolean): void;
     zoomCanvas(enable: boolean): void;
@@ -403,6 +405,7 @@ export class CanvasModelImpl extends MasterImpl implements CanvasModel {
         configuration: Configuration;
         imageBitmap: boolean;
         image: Image | null;
+        relatedImage: Image | null;
         imageID: number | null;
         imageOffset: number;
         imageSize: Size;
@@ -478,6 +481,7 @@ export class CanvasModelImpl extends MasterImpl implements CanvasModel {
             },
             imageBitmap: false,
             image: null,
+            relatedImage: null,
             imageID: null,
             imageOffset: 0,
             imageSize: {
@@ -567,6 +571,11 @@ export class CanvasModelImpl extends MasterImpl implements CanvasModel {
         this.notify(UpdateReasons.BITMAP);
     }
 
+    public setRelatedImage(image: Image | null): void {
+        this.data.relatedImage = image;
+        this.notify(UpdateReasons.RELATED_IMAGE_CHANGED);
+    }
+
     public selectRegion(enable: boolean): void {
         if (enable && this.data.mode !== Mode.IDLE) {
             throw Error(`Canvas is busy. Action: ${this.data.mode}`);
@@ -633,6 +642,8 @@ export class CanvasModelImpl extends MasterImpl implements CanvasModel {
 
         this.data.imageID = frameData.number;
         this.data.imageIsDeleted = frameData.deleted;
+        this.data.relatedImage = null;
+        this.notify(UpdateReasons.RELATED_IMAGE_CHANGED);
         if (this.data.imageIsDeleted) {
             this.data.angle = 0;
         }
@@ -1189,6 +1200,10 @@ export class CanvasModelImpl extends MasterImpl implements CanvasModel {
 
     public get image(): Image | null {
         return this.data.image;
+    }
+
+    public get relatedImage(): Image | null {
+        return this.data.relatedImage;
     }
 
     public get issueRegions(): Record<number, { hidden: boolean; points: number[] }> {

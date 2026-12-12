@@ -14,6 +14,7 @@ import {
     InteractionResult as _InteractionResult,
     HighlightSeverity as _HighlightSeverity,
     RenderData as _RenderData,
+    Image as _Image,
 } from 'cvat-canvas/src/typescript/canvas';
 
 export function convertShapesForInteractor(
@@ -40,8 +41,14 @@ export type InteractionData = _InteractionData;
 export type InteractionResult = _InteractionResult;
 export type HighlightSeverity = _HighlightSeverity;
 export type RenderData = _RenderData;
+export type Image = _Image;
 
 export {
-    Canvas, CanvasMode, CanvasHistorySource, CanvasEditOperation, RectDrawingMethod, CuboidDrawingMethod,
+    Canvas,
+    CanvasMode,
+    CanvasHistorySource,
+    CanvasEditOperation,
+    RectDrawingMethod,
+    CuboidDrawingMethod,
     finalizePastedShapePoints,
 };

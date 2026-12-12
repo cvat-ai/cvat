@@ -82,6 +82,7 @@ interface SelectionPreviewShape {
 
 export interface CanvasView {
     html(): HTMLDivElement;
+    setRelatedImageOpacity(opacity: number): void;
     setupConflictRegions(clientID: number): number[];
     translateFromSVG(points: number[]): number[];
     undo(): boolean;
@@ -93,6 +94,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
     private adoptedText: SVG.Container;
     private background: HTMLCanvasElement;
     private masksContent: HTMLCanvasElement;
+    private relatedImage: HTMLCanvasElement;
     private bitmap: HTMLCanvasElement;
     private bitmapUpdateReqId: number;
     private grid: SVGSVGElement;
@@ -877,7 +879,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
     };
 
     private moveCanvas(): void {
-        for (const obj of [this.background, this.grid, this.bitmap]) {
+        for (const obj of [this.background, this.relatedImage, this.grid, this.bitmap]) {
             obj.style.top = `${this.geometry.top}px`;
             obj.style.left = `${this.geometry.left}px`;
         }
@@ -911,6 +913,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
         // Transform canvas
         for (const obj of [
             this.background,
+            this.relatedImage,
             this.grid,
             this.content,
             this.bitmap,
@@ -1001,7 +1004,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
     }
 
     private resizeCanvas(): void {
-        for (const obj of [this.background, this.masksContent, this.grid, this.bitmap]) {
+        for (const obj of [this.background, this.relatedImage, this.masksContent, this.grid, this.bitmap]) {
             obj.style.width = `${this.geometry.image.width}px`;
             obj.style.height = `${this.geometry.image.height}px`;
         }
@@ -2315,6 +2318,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
         this.text = window.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         this.adoptedText = SVG.adopt((this.text as any) as HTMLElement) as SVG.Container;
         this.background = window.document.createElement('canvas');
+        this.relatedImage = window.document.createElement('canvas');
         this.masksContent = window.document.createElement('canvas');
         this.bitmapUpdateReqId = 0;
         this.bitmap = window.document.createElement('canvas');
@@ -2378,6 +2382,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
         // Setup content
         this.text.setAttribute('id', 'cvat_canvas_text_content');
         this.background.setAttribute('id', 'cvat_canvas_background');
+        this.relatedImage.setAttribute('id', 'cvat_canvas_related_image');
         this.masksContent.setAttribute('id', 'cvat_canvas_masks_content');
         this.content.setAttribute('id', 'cvat_canvas_content');
         this.bitmap.setAttribute('id', 'cvat_canvas_bitmap');
@@ -2398,6 +2403,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
         this.canvas.appendChild(this.text);
         this.canvas.appendChild(this.background);
+        this.canvas.appendChild(this.relatedImage);
         this.canvas.appendChild(this.masksContent);
         this.canvas.appendChild(this.bitmap);
         this.canvas.appendChild(this.grid);
@@ -2750,6 +2756,29 @@ export class CanvasViewImpl implements CanvasView, Listener {
             } else {
                 this.isImageLoading = true;
             }
+        } else if (reason === UpdateReasons.RELATED_IMAGE_CHANGED) {
+            const { relatedImage } = model;
+            const ctx = this.relatedImage.getContext('2d');
+
+            if (ctx) {
+                this.relatedImage.width = relatedImage ? relatedImage.renderWidth : 0;
+                this.relatedImage.height = relatedImage ? relatedImage.renderHeight : 0;
+                ctx.clearRect(0, 0, this.relatedImage.width, this.relatedImage.height);
+
+                if (relatedImage) {
+                    ctx.drawImage(
+                        relatedImage.imageData,
+                        0,
+                        0,
+                        relatedImage.renderWidth,
+                        relatedImage.renderHeight,
+                    );
+                }
+            }
+
+            this.moveCanvas();
+            this.resizeCanvas();
+            this.transformCanvas();
         } else if (reason === UpdateReasons.FITTED_CANVAS) {
             // Canvas geometry is going to be changed. Old object positions aren't valid any more
             this.setupObjects([]);
@@ -3098,6 +3127,10 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
     public html(): HTMLDivElement {
         return this.canvas;
+    }
+
+    public setRelatedImageOpacity(opacity: number): void {
+        this.relatedImage.style.opacity = `${opacity}`;
     }
 
     public undo(): boolean {

@@ -13,6 +13,7 @@ import {
     HighlightSeverity as _HighlightSeverity,
     CanvasHistorySource,
     PolyEditData, RenderData as _RenderData,
+    Image,
 } from './canvasModel';
 import { Master } from './master';
 import { CanvasController, CanvasControllerImpl } from './canvasController';
@@ -48,6 +49,8 @@ interface Canvas {
 
     fitCanvas(): void;
     bitmap(enable: boolean): void;
+    setRelatedImage(image: Image | null): void;
+    setRelatedImageOpacity(opacity: number): void;
     selectRegion(enable: boolean): void;
     dragCanvas(enable: boolean): void;
     zoomCanvas(enable: boolean): void;
@@ -100,6 +103,14 @@ class CanvasImpl implements Canvas {
 
     public bitmap(enable: boolean): void {
         this.model.bitmap(enable);
+    }
+
+    public setRelatedImage(image: Image | null): void {
+        this.model.setRelatedImage(image);
+    }
+
+    public setRelatedImageOpacity(opacity: number): void {
+        this.view.setRelatedImageOpacity(opacity);
     }
 
     public selectRegion(enable: boolean): void {
@@ -225,3 +236,5 @@ export {
     CanvasEditOperation,
     finalizePastedShapePoints,
 };
+
+export type { Image } from './canvasModel';

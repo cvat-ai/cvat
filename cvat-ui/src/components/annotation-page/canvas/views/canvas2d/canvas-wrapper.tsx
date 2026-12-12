@@ -19,7 +19,7 @@ import {
 } from 'reducers';
 import { EventScope } from 'cvat-logger';
 import {
-    Canvas, HighlightSeverity, RenderData, CanvasHistorySource, CanvasEditOperation,
+    Canvas, HighlightSeverity, CanvasHint, RenderData, CanvasHistorySource, CanvasEditOperation, Image,
 } from 'cvat-canvas-wrapper';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
@@ -456,10 +456,13 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
 type Props = StateToProps & DispatchToProps;
 
 class CanvasWrapperComponent extends React.PureComponent<Props> {
+    private relatedImageRequestID = 0;
     private debouncedUpdate = debounce(this.updateCanvas.bind(this), 250, { leading: true });
     private canvasTipsRef = React.createRef<CanvasTipsComponent>();
 
     public componentDidMount(): void {
+        (this.props as Props & { canvasInstance: Canvas }).canvasInstance
+            .setRelatedImageOpacity(this.props.relatedOverlayOpacity);
         const {
             automaticBordering,
             snapToPoint,
@@ -514,6 +517,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
 
         this.initialSetup();
         this.updateCanvas();
+        this.updateRelatedImage();
     }
 
     public componentDidUpdate(prevProps: Props): void {
@@ -561,7 +565,9 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             renderData,
         } = this.props;
         const { canvasInstance } = this.props as { canvasInstance: Canvas };
-
+        if (prevProps.relatedOverlayOpacity !== relatedOverlayOpacity) {
+            canvasInstance.setRelatedImageOpacity(relatedOverlayOpacity);
+        }
         if (
             prevProps.showObjectsTextAlways !== showObjectsTextAlways ||
             prevProps.automaticBordering !== automaticBordering ||
@@ -668,23 +674,11 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         if (prevProps.imageFilters !== imageFilters) {
             canvasInstance.configure({ forceFrameUpdate: true });
         }
-
-        if (
-            prevProps.relatedOverlayEnabled !== relatedOverlayEnabled ||
-            prevProps.relatedOverlayOpacity !== relatedOverlayOpacity ||
-            prevProps.relatedOverlayIndex !== relatedOverlayIndex
-        ) {
-            canvasInstance.configure({ forceFrameUpdate: true });
-        }
-
         if (
             prevProps.annotations !== annotations ||
             prevProps.frameData !== frameData ||
             prevProps.hiddenZLayers !== hiddenZLayers ||
-            prevProps.renderData !== renderData ||
-            prevProps.relatedOverlayEnabled !== relatedOverlayEnabled ||
-            prevProps.relatedOverlayOpacity !== relatedOverlayOpacity ||
-            prevProps.relatedOverlayIndex !== relatedOverlayIndex
+            prevProps.renderData !== renderData
         ) {
             this.updateCanvas();
         } else if (prevProps.imageFilters !== imageFilters) {
@@ -706,10 +700,20 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
 
         this.activateOnCanvas();
+        if (
+            prevProps.relatedOverlayEnabled !== relatedOverlayEnabled ||
+            prevProps.relatedOverlayIndex !== relatedOverlayIndex ||
+            prevProps.frame !== this.props.frame ||
+            prevProps.jobInstance !== this.props.jobInstance
+        ) {
+            this.updateRelatedImage();
+        }
     }
 
     public componentWillUnmount(): void {
+        this.relatedImageRequestID += 1;
         const { canvasInstance } = this.props as { canvasInstance: Canvas };
+        canvasInstance.setRelatedImage(null);
 
         canvasInstance.html().removeEventListener('mousedown', this.onCanvasMouseDown);
         canvasInstance.html().removeEventListener('click', this.onCanvasClicked);
@@ -1204,7 +1208,6 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         const {
             hiddenZLayers, annotations, frameData, jobInstance,
             workspace, frame, imageFilters, renderData,
-            relatedOverlayEnabled, relatedOverlayOpacity, relatedOverlayIndex,
         } = this.props;
 
         const { canvasInstance } = this.props as { canvasInstance: Canvas };
@@ -1251,36 +1254,6 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
                                 }
                             }
 
-                            if (relatedOverlayEnabled) {
-                                try {
-                                    const relatedImages: Record<string, ImageBitmap> =
-                                        await jobInstance.frames.contextImage(frame);
-                                    const relatedKeys = Object.keys(relatedImages).sort();
-                                    const selectedRelatedKey = relatedKeys[relatedOverlayIndex] ?? relatedKeys[0];
-                                    const relatedBitmap = relatedImages[selectedRelatedKey];
-                                    if (relatedBitmap) {
-                                        const { renderWidth, renderHeight } = result;
-                                        const offscreen = new OffscreenCanvas(renderWidth, renderHeight);
-                                        const ctx = offscreen.getContext('2d') as OffscreenCanvasRenderingContext2D;
-                                        ctx.drawImage(result.imageData, 0, 0, renderWidth, renderHeight);
-                                        ctx.globalAlpha = relatedOverlayOpacity;
-                                        ctx.drawImage(relatedBitmap, 0, 0, renderWidth, renderHeight);
-                                        ctx.globalAlpha = 1;
-                                        result = {
-                                            renderWidth,
-                                            renderHeight,
-                                            imageData: await createImageBitmap(offscreen),
-                                        };
-                                    }
-                                } catch (error: any) {
-                                    notification.error({
-                                        description: error.toString(),
-                                        message: 'Could not display related image',
-                                        className: 'cvat-notification-notice-image-processing-error',
-                                    });
-                                }
-                            }
-
                             return result;
                         };
                     }
@@ -1296,6 +1269,58 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
     }
 
+    private async updateRelatedImage(): Promise<void> {
+        const {
+            relatedOverlayEnabled,
+            relatedOverlayIndex,
+            frame,
+            jobInstance,
+        } = this.props;
+
+        const { canvasInstance } = this.props as { canvasInstance: Canvas };
+        const requestID = ++this.relatedImageRequestID;
+
+        if (!relatedOverlayEnabled || !jobInstance) {
+            canvasInstance.setRelatedImage(null);
+            return;
+        }
+
+        try {
+            const relatedImages: Record<string, ImageBitmap> =
+                await jobInstance.frames.contextImage(frame);
+
+            if (requestID !== this.relatedImageRequestID) {
+                return;
+            }
+
+            const relatedKeys = Object.keys(relatedImages).sort();
+            const selectedKey = relatedKeys[relatedOverlayIndex] ?? relatedKeys[0];
+            const relatedBitmap = relatedImages[selectedKey];
+
+            if (!relatedBitmap) {
+                canvasInstance.setRelatedImage(null);
+                return;
+            }
+
+            canvasInstance.setRelatedImage({
+                renderWidth: relatedBitmap.width,
+                renderHeight: relatedBitmap.height,
+                imageData: relatedBitmap,
+            });
+        } catch (error: any) {
+            if (requestID !== this.relatedImageRequestID || error?.name === 'RequestOutdatedError') {
+                return;
+            }
+
+            canvasInstance.setRelatedImage(null);
+
+            notification.error({
+                description: error.toString(),
+                message: 'Could not display related image',
+                className: 'cvat-notification-notice-image-processing-error',
+            });
+        }
+    }
     private initialSetup(): void {
         const {
             grid,

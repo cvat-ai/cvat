@@ -849,7 +849,7 @@ export async function getContextImage(
             frameData.latestContextImagesRequest = requestId;
             const executor = (): void => {
                 if (frameData.latestContextImagesRequest !== requestId) {
-                    reject(frame);
+                    reject(new RequestOutdatedError());
                 } else if (frame in frameData.contextCache) {
                     resolve(frameData.contextCache[frame].data);
                 } else {
@@ -873,11 +873,11 @@ export async function getContextImage(
                         };
 
                         if (frameData.latestContextImagesRequest !== requestId) {
-                            reject(frame);
+                            reject(new RequestOutdatedError());
                         } else {
                             resolve(images);
                         }
-                    }).finally(() => {
+                    }).catch(reject).finally(() => {
                         frameData.activeContextRequest = null;
                     });
                 }
@@ -894,7 +894,10 @@ export async function getContextImage(
                         // all these requests will stuck on "finally"
                         // and when the promise is fulfilled, it will run all the microtasks
                         // since they all have the same request id, all they will perform in executor()
-                        frameData.activeContextRequest.finally(() => setTimeout(checkAndExecute));
+                        frameData.activeContextRequest.then(
+                            () => setTimeout(checkAndExecute),
+                            () => setTimeout(checkAndExecute),
+                        );
                     } else {
                         executor();
                     }
