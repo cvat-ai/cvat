@@ -1,0 +1,4 @@
+### Added
+
+- \[CLI\] Agents now terminate gracefully upon receiving SIGTERM
+  (<https://github.com/cvat-ai/cvat/pull/6435>)
