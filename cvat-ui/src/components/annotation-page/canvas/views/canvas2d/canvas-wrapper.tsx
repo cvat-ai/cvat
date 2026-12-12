@@ -19,7 +19,7 @@ import {
 } from 'reducers';
 import { EventScope } from 'cvat-logger';
 import {
-    Canvas, HighlightSeverity, CanvasHint, RenderData, CanvasHistorySource, CanvasEditOperation, Image,
+    Canvas, HighlightSeverity, RenderData, CanvasHistorySource, CanvasEditOperation, Image,
 } from 'cvat-canvas-wrapper';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
