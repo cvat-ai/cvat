@@ -520,6 +520,14 @@ g.cvat_canvas_shape_occluded {
     box-shadow: 2px 2px 5px 0 rgba(0, 0, 0, 75%);
 }
 
+#cvat_canvas_related_image {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    width: 100%;
+    height: 100%;
+}
+
 #cvat_canvas_bitmap {
     @extend .cvat_canvas_pixelized;
 
