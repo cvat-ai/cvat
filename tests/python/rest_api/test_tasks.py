@@ -1673,6 +1673,47 @@ class TestTaskBackups:
         )["id"]
         self._test_can_restore_task_from_backup(task_id)
 
+    def test_backup_preserves_disabled_validation_frames(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11584
+        task_id, _ = create_task(
+            self.user,
+            spec={"name": "Validation layout backup", "labels": []},
+            data={
+                "image_quality": 70,
+                "start_frame": 2,
+                "frame_filter": "step=3",
+                "client_files": generate_image_files(9),
+            },
+        )
+        response = post_method(
+            self.user,
+            "jobs",
+            {
+                "task_id": task_id,
+                "type": "ground_truth",
+                "frame_selection_method": "manual",
+                "frames": [0, 2],
+            },
+        )
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        response = patch_method(
+            self.user, f"tasks/{task_id}/validation_layout", {"disabled_frames": [2]}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["disabled_frames"] == [2]
+        response = patch_method(self.user, f"tasks/{task_id}/data/meta", {"deleted_frames": [1]})
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        restored = self._test_can_restore_task_from_backup(task_id)
+
+        response = get_method(self.user, f"tasks/{restored.id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["validation_frames"] == [0, 2]
+        assert response.json()["disabled_frames"] == [2]
+        response = get_method(self.user, f"tasks/{restored.id}/data/meta")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["deleted_frames"] == [1]
+
     def test_can_import_backup_with_consensus_task(self, tasks_with_replicas):
         task_id = next(t for t in tasks_with_replicas if t["dimension"] == "2d")["id"]
         self._test_can_restore_task_from_backup(task_id)

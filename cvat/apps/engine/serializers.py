@@ -1653,7 +1653,14 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
         job.make_dirs()
 
         task.data.update_validation_layout(
-            models.ValidationLayout(mode=models.ValidationMode.GT, frames=frames)
+            models.ValidationLayout(
+                mode=models.ValidationMode.GT,
+                frames=(
+                    list(map(TaskFrameProvider(task).get_rel_frame_number, frames))
+                    if frames
+                    else []
+                ),
+            )
         )
 
         return job
