@@ -4,7 +4,6 @@
 
 import React, { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { RightOutlined } from '@ant-design/icons';
 import Breadcrumb from 'antd/lib/breadcrumb';
 import { Link } from 'react-router-dom';
 
@@ -14,7 +13,7 @@ import {
 import { formatTimeShort } from 'audio/utils/format-audio-time';
 import { useResourceListUrl } from 'utils/hooks';
 import CVATTooltip from './cvat-tooltip';
-import { BreadcrumbSeparator, useNavigationDesign } from './navigation-design-preview';
+import { useHeaderBreadcrumb } from './header-breadcrumb-context';
 import './resource-breadcrumb.scss';
 
 interface ResourceBreadcrumbLink {
@@ -51,7 +50,7 @@ export default function ResourceBreadcrumb({
     resource, section, sectionParents = [],
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
     const listUrl = useResourceListUrl();
-    const { breadcrumbTarget, separator } = useNavigationDesign();
+    const { breadcrumbTarget } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
 
     useLayoutEffect(() => {
@@ -145,7 +144,7 @@ export default function ResourceBreadcrumb({
             aria-label='Breadcrumb'
             className='cvat-resource-breadcrumb'
             items={[...items, { key: 'current', title: currentItem }]}
-            separator={separator === BreadcrumbSeparator.SLASH ? '/' : <RightOutlined />}
+            separator='/'
         />,
         breadcrumbTarget,
     );

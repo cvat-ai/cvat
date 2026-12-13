@@ -51,7 +51,7 @@ context('Resource breadcrumb navigation', () => {
         const { taskId, jobIds: [jobId] } = projectTask;
         cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
 
-        cy.get(browseButton).should('be.visible').and('have.text', 'Browse').find('svg').should('have.length', 1);
+        cy.get(browseButton).should('be.visible').find('.anticon-compass').should('be.visible');
         cy.get('.cvat-navigation-preview-controls').should('not.exist');
         cy.get(breadcrumb).within(() => {
             cy.get('.ant-breadcrumb-separator').should('have.text', '//');
@@ -76,49 +76,18 @@ context('Resource breadcrumb navigation', () => {
         cy.get(breadcrumb).should('not.exist');
     });
 
-    it('switches header layouts and restores the selected layout when reopening a job', () => {
+    it('aligns the workspace compass with the breadcrumb when opening a job', () => {
         const { taskId, jobIds: [jobId] } = projectTask;
-        cy.viewport(1500, 900);
-        cy.visit(`/tasks/${taskId}/jobs/${jobId}?navigationPreview=below&navigationPreviewToolbar`);
-
-        ['Below', 'Inline', 'Split'].forEach((layout) => {
-            cy.contains('[aria-label="Header layout"] label', layout).click();
-            cy.get(`.cvat-header-${layout.toLowerCase()}`).within(() => {
-                cy.contains('nav[aria-label="Breadcrumb"]', `Job #${jobId}`).should('be.visible');
-                cy.get('.cvat-header-jobs-button').should('be.visible');
-            });
-        });
-
-        cy.contains('[aria-label="Header layout"] label', 'Inline left').click();
-        cy.get('.cvat-header-inline-left').should(([header]) => {
-            const trail = header.querySelector('.cvat-header-location').getBoundingClientRect();
-            const nav = header.querySelector('.cvat-left-header').getBoundingClientRect();
-            expect(trail.right).to.be.at.most(nav.left);
-            expect(trail.top).to.be.lessThan(nav.bottom);
-            expect(trail.bottom).to.be.greaterThan(nav.top);
-        });
-
-        cy.get(breadcrumb).contains('a', projectTaskName).click();
-        cy.location('pathname').should('equal', `/tasks/${taskId}`);
-        cy.get(breadcrumb).contains('[aria-current="page"]', projectTaskName).should('be.visible');
+        cy.visit(`/tasks/${taskId}`);
         cy.contains('a', `Job #${jobId}`).click();
-        cy.get('.cvat-header-inline-left').contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
-    });
 
-    it('keeps the job breadcrumb separator when changing header layouts', () => {
-        const { taskId, jobIds: [jobId] } = projectTask;
-        const separators = `${breadcrumb} .ant-breadcrumb-separator`;
-        const toolbar = '[aria-label="Breadcrumb separator"]';
-        cy.visit(`/tasks/${taskId}/jobs/${jobId}?navigationPreview=browse&navigationPreviewToolbar`);
-
-        cy.get(separators).should('have.text', '//');
-        cy.get(toolbar).find('[title="Chevron"]').click();
-        cy.get(separators).find('svg').should('have.length', 2);
-
-        cy.contains('[aria-label="Header layout"] label', 'Split').click();
-        cy.get(separators).find('svg').should('have.length', 2);
-        cy.get(toolbar).find('[title="Slash"]').click();
-        cy.get(separators).should('have.text', '//');
+        cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
+        cy.get('.cvat-header').should(([header]) => {
+            const nav = header.querySelector('nav[aria-label="Main navigation"]').getBoundingClientRect();
+            const trail = header.querySelector('nav[aria-label="Breadcrumb"]').getBoundingClientRect();
+            expect(trail.left).to.be.at.least(nav.right);
+            expect((trail.top + trail.bottom) / 2).to.be.closeTo((nav.top + nav.bottom) / 2, 1);
+        });
     });
 
     it('offers the workspace menu on detail pages and renames resources from their cards', () => {
@@ -222,7 +191,7 @@ context('Resource breadcrumb navigation', () => {
 
         cy.contains('a', `Job #${jobId}`).click();
         cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
-        cy.get('.cvat-header-projects-button').should('not.be.visible');
+        cy.get('.cvat-header-projects-button').should('not.exist');
         cy.get(browseButton).focus();
         cy.realPress('Enter');
         cy.get('[role="menu"]').contains('[role="menuitem"]', /^Tasks$/).focus();
@@ -235,38 +204,16 @@ context('Resource breadcrumb navigation', () => {
         cy.get(browseButton).should('be.visible');
     });
 
-    it('returns to the task job list with its query and uses Jobs for a direct job link', () => {
+    it('restores the task job list query through the breadcrumb', () => {
         const { taskId, jobIds: [jobId] } = projectTask;
+        const taskPath = `/tasks/${taskId}`;
         const search = '?sort=id&page=1&pageSize=10';
-        cy.visit(`/tasks/${taskId}${search}&navigationPreview=back-to-list`);
+        cy.visit(`${taskPath}${search}`);
         cy.contains('a', `Job #${jobId}`).click();
 
-        cy.contains('.cvat-header a', 'Back to list').should('have.attr', 'href', `/tasks/${taskId}${search}`).click();
-        cy.location('pathname').should('equal', `/tasks/${taskId}`);
+        cy.get(breadcrumb).contains('a', projectTaskName).should('have.attr', 'href', `${taskPath}${search}`).click();
+        cy.location('pathname').should('equal', taskPath);
         cy.location('search').should('equal', search);
-
-        cy.visit(`/tasks/${taskId}/jobs/${jobId}?navigationPreview=back-to-list`);
-        cy.contains('.cvat-header a', 'Back to list').should('have.attr', 'href', '/jobs');
-    });
-
-    it('opens and collapses the workspace sidebar beside the editor', () => {
-        const { taskId, jobIds: [jobId] } = projectTask;
-        const sidebar = 'nav[aria-label="Workspace navigation"]';
-        cy.visit(`/tasks/${taskId}/jobs/${jobId}?navigationPreview=sidebar`);
-
-        cy.get(sidebar).should('not.be.visible');
-        cy.get('.cvat-navigation-preview-controls').should('not.exist');
-        cy.contains('.cvat-header button', 'Workspace').click();
-        cy.contains('.cvat-header button', 'Workspace').should('have.attr', 'aria-expanded', 'true');
-        cy.get(sidebar).contains('a', /^Projects$/).should('be.visible');
-        cy.get('.cvat-annotation-page').should(([editor]) => {
-            const panel = editor.closest('.cvat-app-layout').querySelector(sidebar);
-            expect(panel.getBoundingClientRect().right).to.be.at.most(editor.getBoundingClientRect().left);
-        });
-
-        cy.contains('.cvat-header button', 'Workspace').click();
-        cy.contains('.cvat-header button', 'Workspace').should('have.attr', 'aria-expanded', 'false');
-        cy.get(sidebar).should('not.be.visible');
     });
 
     [
@@ -294,7 +241,7 @@ context('Resource breadcrumb navigation', () => {
     it('links to the project, task, and job from job analytics', () => {
         const { taskId, jobIds: [jobId] } = projectTask;
         const jobPath = `/tasks/${taskId}/jobs/${jobId}`;
-        cy.visit(`${jobPath}/analytics?navigationPreview=split`);
+        cy.visit(`${jobPath}/analytics`);
         cy.get(breadcrumb).within(() => {
             cy.get('.ant-breadcrumb-separator').should('have.text', '///');
             cy.contains('[aria-current="page"]', 'Analytics').should('be.visible');
