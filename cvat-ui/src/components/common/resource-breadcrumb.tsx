@@ -72,20 +72,27 @@ export default function ResourceBreadcrumb({
     let resourcePath: string | null;
     const isJob = resource instanceof Job;
     const resourceTitle = isJob ? `Job #${resource.id}` : resource.name;
-    const details = isJob ? jobDetails(resource) : undefined;
+    const details = isJob ? jobDetails(resource) :
+        `${resource instanceof Task ? 'Task' : 'Project'} #${resource.id} · ${resourceTitle}`;
 
     if (!(resource instanceof Project) && resource.projectId !== null && resource.projectName !== null) {
         parents.push({
             title: resource.projectName,
             href: `/projects/${resource.projectId}`,
             truncate: true,
+            details: `Project #${resource.projectId} · ${resource.projectName}`,
         });
     }
 
     if (isJob) {
         const { taskId, taskName } = resource;
         if (taskId !== null && taskName !== null) {
-            parents.push({ title: taskName, href: `/tasks/${taskId}`, truncate: true });
+            parents.push({
+                title: taskName,
+                href: `/tasks/${taskId}`,
+                truncate: true,
+                details: `Task #${taskId} · ${taskName}`,
+            });
         }
         resourcePath = taskId === null ? null : `/tasks/${taskId}/jobs/${resource.id}`;
     } else {
@@ -103,13 +110,12 @@ export default function ResourceBreadcrumb({
         title, href, truncate, details: parentDetails,
     }) => {
         const label = resourceLabel(title, truncate);
-        const tooltip = parentDetails ?? (truncate ? title : undefined);
         const link = href.startsWith('#') ? <a href={href}>{label}</a> : <Link to={listUrl(href)}>{label}</Link>;
         return {
             key: href,
-            title: tooltip ? (
+            title: parentDetails ? (
                 <CVATTooltip
-                    title={tooltip}
+                    title={parentDetails}
                     trigger={['hover', 'focus']}
                     rootClassName='cvat-resource-breadcrumb-tooltip'
                 >
@@ -123,7 +129,7 @@ export default function ResourceBreadcrumb({
     ) : resourceLabel(resourceTitle, !isJob);
     const currentItem = (
         <CVATTooltip
-            title={section ?? details ?? resourceTitle}
+            title={section ?? details}
             trigger={['hover', 'focus']}
             rootClassName='cvat-resource-breadcrumb-tooltip'
         >
