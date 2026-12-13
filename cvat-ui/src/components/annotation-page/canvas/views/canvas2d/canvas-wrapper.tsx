@@ -1246,6 +1246,10 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
                                         imageData: newImageBitmap,
                                     };
                                 } catch (error: any) {
+                                    if (frame !== this.props.frame || error?.name === 'RequestOutdatedError') {
+                                        return result;
+                                    }
+
                                     notification.error({
                                         description: error.toString(),
                                         message: 'Image processing error occurred',
