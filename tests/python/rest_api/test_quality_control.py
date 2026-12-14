@@ -745,6 +745,75 @@ class TestGetQualityReportData(_PermissionTestBase):
         assert "frame_results" not in report_data
         assert isinstance(report_data["groups"], dict)
 
+    @pytest.mark.usefixtures("restore_db_per_function")
+    @pytest.mark.parametrize("target", ["task", "job"])
+    def test_gt_annotation_links_use_validation_frames_in_honeypot_task(
+        self, admin_user, target, tasks, jobs
+    ):
+        # Checks for regressions against the issue https://github.com/cvat-ai/cvat/issues/8628
+
+        task_id = next(t["id"] for t in tasks if t["validation_mode"] == "gt_pool")
+        task_jobs = [j for j in jobs if j["task_id"] == task_id]
+        gt_job = next(j for j in task_jobs if j["type"] == "ground_truth")
+        self.enable_base_quality_requirement(admin_user, task_id)
+        label_id = get_method(admin_user, "labels", task_id=task_id).json()["results"][0]["id"]
+
+        for job in task_jobs:
+            points = [1, 1, 5, 5] if job["type"] == "ground_truth" else [50, 50, 60, 60]
+            shapes = [
+                {"type": "rectangle", "frame": frame, "label_id": label_id, "points": points}
+                for frame in range(job["start_frame"], job["stop_frame"] + 1)
+            ]
+            response = patch_method(
+                admin_user,
+                f"jobs/{job['id']}/annotations",
+                {"shapes": shapes, "tracks": [], "tags": []},
+                action="create",
+            )
+            assert response.status_code == HTTPStatus.OK, response.content
+
+        response = get_method(admin_user, f"jobs/{gt_job['id']}/annotations")
+        assert response.status_code == HTTPStatus.OK, response.content
+        gt_shape_frames = {shape["id"]: shape["frame"] for shape in response.json()["shapes"]}
+
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.partial_update(
+                gt_job["id"],
+                patched_job_write_request=models.PatchedJobWriteRequest(
+                    stage="acceptance", state="completed"
+                ),
+            )
+
+            report = create_quality_report(user=admin_user, task_id=task_id)
+            if target == "job":
+                report = api_client.quality_api.list_reports(target="job", parent_id=report["id"])[
+                    0
+                ].results[0]
+                report_id = report.id
+            else:
+                report_id = report["id"]
+
+        report_data = json.loads(self._test_get_report_data_200(admin_user, report_id).data)
+
+        gt_annotation_links = [
+            (conflict["frame_id"], ann_id)
+            for group in report_data["groups"].values()
+            for frame_result in group["frame_results"].values()
+            for conflict in frame_result["conflicts"]
+            for ann_id in conflict["annotation_ids"]
+            if ann_id["job_id"] == gt_job["id"]
+        ]
+        assert any(
+            conflict_frame != gt_shape_frames[ann_id["obj_id"]]
+            for conflict_frame, ann_id in gt_annotation_links
+        )
+        for _, ann_id in gt_annotation_links:
+            assert ann_id["url"].endswith(
+                f"tasks/{task_id}/jobs/{gt_job['id']}"
+                f"?frame={gt_shape_frames[ann_id['obj_id']]}"
+                f"&type=shape&serverID={ann_id['obj_id']}"
+            )
+
     def test_cannot_get_report_data_as_csv(self, admin_user, quality_reports):
         report_id = next(iter(quality_reports))["id"]
 
