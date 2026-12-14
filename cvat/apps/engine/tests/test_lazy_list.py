@@ -48,6 +48,13 @@ class TestLazyList(unittest.TestCase):
         self.assertEqual(self.lazy_list[1], 2)
         self.assertEqual(self.lazy_list[:3], [1, 2, 3])
 
+    def test_getitem_negative_index(self):
+        expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        for index in range(-1, -len(expected) - 1, -1):
+            with self.subTest(index=index):
+                lazy_list = LazyList(string="1,2,,3,4,5,6,7,8,9,10,11,12,,13,14,15", converter=int)
+                self.assertEqual(lazy_list[index], expected[index])
+
     def test_iter(self):
         iterator = iter(self.lazy_list)
         self.assertEqual(next(iterator), 1)
