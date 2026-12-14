@@ -128,6 +128,7 @@ interface Props {
     removeShortcut: string;
     sliceShortcut: string;
     runAnnotationsActionShortcut: string;
+    smartFitShortcut: string;
     changeColor(color: string): void;
     changeLabel(label: any): void;
     copy(): void;
@@ -141,6 +142,7 @@ interface Props {
     toForeground(): void;
     toOneLayerForward(): void;
     toSpecificLayer(zOrder: number): void;
+    smartFit?: () => void;
     resetCuboidPerspective(): void;
     runAnnotationAction(): void;
     edit(): void;
@@ -186,6 +188,8 @@ function ItemTopComponent(props: Props): JSX.Element {
         toOneLayerBackward,
         toOneLayerForward,
         toSpecificLayer,
+        smartFit,
+        smartFitShortcut,
         resetCuboidPerspective,
         runAnnotationAction,
         edit,
@@ -281,6 +285,8 @@ function ItemTopComponent(props: Props): JSX.Element {
                         toForeground,
                         toOneLayerBackward,
                         toOneLayerForward,
+                        smartFit,
+                        smartFitShortcut,
                         resetCuboidPerspective,
                         setColorPickerVisible,
                         edit,

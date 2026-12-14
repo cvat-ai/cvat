@@ -57,6 +57,12 @@ import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 const cvat = getCore();
 
 const componentShortcuts = {
+    SMART_FIT_CUBOID: {
+        name: 'Smart Fit cuboid',
+        description: 'Fit the selected cuboid to its point cloud',
+        sequences: ['shift+q'],
+        scope: ShortcutScope['3D_ANNOTATION_WORKSPACE'],
+    },
     TILT_UP: {
         name: 'Rotate camera up',
         description: 'Rotate the camera upward around the target',
@@ -362,6 +368,9 @@ export const PerspectiveViewComponent = React.memo(
         };
 
         const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
+            SMART_FIT_CUBOID: () => {
+                if (canvasIsReady && activatedStateID !== null) canvas.smartFit(activatedStateID);
+            },
             TILT_UP: () => cameraControl(CameraAction.ROTATE_UP),
             TILT_DOWN: () => cameraControl(CameraAction.ROTATE_DOWN),
             ROTATE_LEFT: () => cameraControl(CameraAction.ROTATE_LEFT),

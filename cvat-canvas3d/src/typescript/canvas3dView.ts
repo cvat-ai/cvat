@@ -18,6 +18,9 @@ import {
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
+import { buildFittedCuboid } from './geometry/cuboid-fit';
+import { selectNonGroundPointsInCuboid } from './geometry/ground-segmentation';
+import { filterDensityOutliers } from './geometry/outlier-filter';
 import { disposeObject3D, disposeScene } from './utils';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
@@ -29,6 +32,7 @@ export interface Canvas3dView {
     render(): void;
     cameraControl(action: CameraAction): void;
     focusObjectByClientId(clientID: number, animate?: boolean): void;
+    smartFit(clientID: number): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
@@ -1355,6 +1359,24 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             resize: null,
         };
         this.model.mode = Mode.IDLE;
+    }
+
+    public smartFit(clientID: number): void {
+        if (!this.model.data.configuration.cuboidEditingEnabled || this.mode !== Mode.IDLE ||
+            this.model.data.isFrameUpdating) return;
+
+        const state = this.model.objects.find((object: ObjectState) => object.clientID === clientID);
+        const cloud = this.views.perspective.scene.children.find((child) => child instanceof THREE.Points) as
+            THREE.Points | undefined;
+        if (!state || state.lock || state.outside || !this.drawnObjects[clientID] || !cloud) return;
+
+        const cuboidNonGroundPoints = selectNonGroundPointsInCuboid(cloud, state.points);
+        const pointsToFit = filterDensityOutliers(cuboidNonGroundPoints);
+        const rotationZ = state.points[5];
+        const fittedCuboid = buildFittedCuboid(pointsToFit, rotationZ);
+        if (!fittedCuboid) return;
+
+        this.dispatchEvent(new CustomEvent('canvas.edited', { detail: { state, points: fittedCuboid } }));
     }
 
     private completeActions(): void {

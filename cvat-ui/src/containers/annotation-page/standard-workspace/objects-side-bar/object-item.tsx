@@ -21,7 +21,7 @@ import {
     selectObjectsAsync,
 } from 'actions/annotation-actions';
 import {
-    ActiveControl, CombinedState, ColorBy, isMultiSelectionSupported,
+    ActiveControl, CombinedState, ColorBy, Workspace, isMultiSelectionSupported,
 } from 'reducers';
 import { openAnnotationsActionModal } from 'components/annotation-page/annotations-actions/annotations-actions-modal';
 import ObjectStateItemComponent from 'components/annotation-page/standard-workspace/objects-side-bar/object-item';
@@ -66,6 +66,7 @@ interface StateToProps {
     normalizedKeyMap: Record<string, string>;
     canvasInstance: Canvas | Canvas3d;
     focusedObjectPadding: number;
+    workspace: Workspace;
 }
 
 interface DispatchToProps {
@@ -127,6 +128,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         normalizedKeyMap,
         canvasInstance: canvasInstance as Canvas | Canvas3d,
         focusedObjectPadding,
+        workspace,
     };
 }
 
@@ -487,6 +489,11 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
         }
     };
 
+    private smartFit = (): void => {
+        const { canvasInstance, objectState } = this.props;
+        if (canvasInstance instanceof Canvas3d) canvasInstance.smartFit(objectState.clientID);
+    };
+
     private runAnnotationAction = (): void => {
         const { objectState } = this.props;
         openAnnotationsActionModal({ defaultObjectState: objectState });
@@ -509,6 +516,7 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
             colorBy,
             normalizedKeyMap,
             jobInstance,
+            workspace,
             zLayerDragProps,
             zLayerDragging,
             visibleSkeletonElements = {},
@@ -572,6 +580,7 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
                 edit={this.edit}
                 slice={this.slice}
                 simplify={this.requestSimplification}
+                smartFit={workspace === Workspace.STANDARD3D ? this.smartFit : undefined}
                 resetCuboidPerspective={this.resetCuboidPerspective}
                 runAnnotationAction={this.runAnnotationAction}
             />

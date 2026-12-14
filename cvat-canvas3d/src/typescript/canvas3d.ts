@@ -43,6 +43,7 @@ interface Canvas3d {
     fitCanvas(): void;
     fit(): void;
     focus(clientID: number): void;
+    smartFit(clientID: number): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
@@ -134,6 +135,10 @@ class Canvas3dImpl implements Canvas3d {
 
     public focus(clientID: number): void {
         this.view.focusObjectByClientId(clientID, true);
+    }
+
+    public smartFit(clientID: number): void {
+        this.view.smartFit(clientID);
     }
 
     public setupIssueCuboids(regions: IssueCuboid[], activeID: number | null = null): void {

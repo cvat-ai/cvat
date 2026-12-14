@@ -8,7 +8,7 @@ import Button from 'antd/lib/button';
 import { MenuProps } from 'antd/lib/menu';
 import Icon, {
     LinkOutlined, CopyOutlined, BlockOutlined, RetweetOutlined, DeleteOutlined, EditOutlined,
-    FunctionOutlined, VerticalAlignBottomOutlined,
+    FunctionOutlined, VerticalAlignBottomOutlined, CompressOutlined,
 } from '@ant-design/icons';
 
 import {
@@ -41,6 +41,7 @@ interface Props {
     toOneLayerForwardShortcut: string;
     removeShortcut: string;
     runAnnotationsActionShortcut: string;
+    smartFitShortcut: string;
     closeMenu(): void;
     changeColor(value: string): void;
     copy(): void;
@@ -53,6 +54,7 @@ interface Props {
     toForeground(): void;
     toOneLayerBackward(): void;
     toOneLayerForward(): void;
+    smartFit?: () => void;
     resetCuboidPerspective(): void;
     setLayerPopoverVisible(visible: boolean): void;
     setColorPickerVisible(visible: boolean): void;
@@ -226,6 +228,22 @@ function OrientationItem(): JSX.Element {
     );
 }
 
+function SmartFitItem(props: ItemProps): JSX.Element {
+    const { smartFit, smartFitShortcut } = props.toolProps;
+    return (
+        <CVATTooltip title={smartFitShortcut}>
+            <Button
+                type='link'
+                icon={<CompressOutlined />}
+                onClick={smartFit}
+                className='cvat-object-item-menu-smart-fit'
+            >
+                Smart Fit
+            </Button>
+        </CVATTooltip>
+    );
+}
+
 function ResetPerspectiveItem(props: ItemProps): JSX.Element {
     const { toolProps } = props;
     const { resetCuboidPerspective } = toolProps;
@@ -388,6 +406,7 @@ export default function ItemMenu(props: Props): MenuProps {
         SWITCH_ORIENTATION = 'switch_orientation',
         ORIENTATION = 'orientation',
         RESET_PERSPECTIVE = 'reset_perspective',
+        SMART_FIT = 'smart_fit',
         TO_BACKGROUND = 'to_background',
         TO_FOREGROUND = 'to_foreground',
         TO_ONE_LAYER_BACKWARD = 'to_one_layer_backward',
@@ -463,6 +482,13 @@ export default function ItemMenu(props: Props): MenuProps {
                 key: `${MenuKeys.ORIENTATION}_${degrees}`,
                 label: <ChangeOrientationItem toolProps={props} degrees={degrees} />,
             })),
+        });
+    }
+
+    if (!is2D && !locked && shapeType === ShapeType.CUBOID && props.smartFit) {
+        items.push({
+            key: MenuKeys.SMART_FIT,
+            label: <SmartFitItem toolProps={props} />,
         });
     }
 

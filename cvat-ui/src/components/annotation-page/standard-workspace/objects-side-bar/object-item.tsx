@@ -61,6 +61,7 @@ interface Props {
     remove(): void;
     changeLabel(label: any): void;
     changeColor(color: string): void;
+    smartFit?: () => void;
     resetCuboidPerspective(): void;
     runAnnotationAction(): void;
     edit(): void;
@@ -110,6 +111,7 @@ function ObjectItemComponent(props: Props): JSX.Element {
         remove,
         changeLabel,
         changeColor,
+        smartFit,
         resetCuboidPerspective,
         runAnnotationAction,
         edit,
@@ -229,6 +231,8 @@ function ObjectItemComponent(props: Props): JSX.Element {
                     toOneLayerBackward={toOneLayerBackward}
                     toOneLayerForward={toOneLayerForward}
                     toSpecificLayer={toSpecificLayer}
+                    smartFit={smartFit}
+                    smartFitShortcut={normalizedKeyMap.SMART_FIT_CUBOID}
                     resetCuboidPerspective={resetCuboidPerspective}
                     edit={edit}
                     slice={slice}
