@@ -1372,3 +1372,141 @@ class TestLabelUpdates:
         assert len(updated_jobs) == len(nested_jobs)
         for job in updated_jobs:
             assert updated_task["updated_date"] == job["updated_date"]
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+class TestLabelAttributeDefaultValues:
+    # Checks for regressions against the issue https://github.com/cvat-ai/cvat/issues/2927
+
+    def _create_project(self, admin_user: str, attribute: dict[str, Any]):
+        return post_method(
+            admin_user,
+            "projects",
+            {
+                "name": "test attribute default values",
+                "labels": [{"name": "test", "attributes": [{"mutable": False, **attribute}]}],
+            },
+        )
+
+    def _get_project_attribute(self, admin_user: str, project_id: int) -> dict[str, Any]:
+        response = get_method(admin_user, "labels", project_id=project_id)
+        assert response.status_code == HTTPStatus.OK, response.content
+        (label,) = response.json()["results"]
+        (attribute,) = label["attributes"]
+        return attribute
+
+    @pytest.mark.parametrize(
+        "attribute",
+        [
+            {"name": "a", "input_type": "checkbox", "values": ["false"], "default_value": ""},
+            {"name": "a", "input_type": "checkbox", "values": ["false"], "default_value": "yes"},
+            {"name": "a", "input_type": "radio", "values": ["1", "2"], "default_value": "3"},
+            {"name": "a", "input_type": "select", "values": ["1", "2"], "default_value": ""},
+            {
+                "name": "a",
+                "input_type": "number",
+                "values": ["0", "10", "1"],
+                "default_value": "11",
+            },
+            {"name": "a", "input_type": "select", "values": []},
+        ],
+    )
+    def test_cannot_create_attribute_with_invalid_default_value(
+        self, admin_user: str, attribute: dict[str, Any]
+    ):
+        response = self._create_project(admin_user, attribute)
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert any('Attribute field "default_value" is invalid' in m for m in response.json())
+
+    @pytest.mark.parametrize(
+        "attribute, expected_default_value",
+        [
+            ({"name": "a", "input_type": "checkbox", "values": ["true"]}, "true"),
+            ({"name": "a", "input_type": "checkbox", "values": []}, "false"),
+            ({"name": "a", "input_type": "radio", "values": ["1", "2"]}, "1"),
+            ({"name": "a", "input_type": "select", "values": ["1", "2"]}, "1"),
+            ({"name": "a", "input_type": "number", "values": ["0", "10", "1"]}, "0"),
+            ({"name": "a", "input_type": "text", "values": ["some text"]}, ""),
+        ],
+    )
+    def test_can_create_attribute_without_default_value(
+        self, admin_user: str, attribute: dict[str, Any], expected_default_value: str
+    ):
+        assert "default_value" not in attribute
+
+        response = self._create_project(admin_user, attribute)
+
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        created_attribute = self._get_project_attribute(admin_user, response.json()["id"])
+        assert created_attribute["default_value"] == expected_default_value
+
+    def test_cannot_add_attribute_with_invalid_default_value(self, admin_user: str):
+        response = self._create_project(
+            admin_user, {"name": "a", "input_type": "text", "values": []}
+        )
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        project_id = response.json()["id"]
+        old_attribute = self._get_project_attribute(admin_user, project_id)
+        (label,) = get_method(admin_user, "labels", project_id=project_id).json()["results"]
+
+        response = patch_method(
+            admin_user,
+            f'labels/{label["id"]}',
+            {
+                "attributes": [
+                    {
+                        "name": "b",
+                        "mutable": False,
+                        "input_type": "checkbox",
+                        "values": ["false"],
+                        "default_value": "",
+                    }
+                ]
+            },
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert any('Attribute field "default_value" is invalid' in m for m in response.json())
+        assert self._get_project_attribute(admin_user, project_id) == old_attribute
+
+    def test_can_add_attribute_without_default_value(self, admin_user: str):
+        response = self._create_project(
+            admin_user, {"name": "a", "input_type": "text", "values": []}
+        )
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        (label,) = get_method(admin_user, "labels", project_id=response.json()["id"]).json()[
+            "results"
+        ]
+
+        response = patch_method(
+            admin_user,
+            f'labels/{label["id"]}',
+            {
+                "attributes": [
+                    {"name": "b", "mutable": False, "input_type": "select", "values": ["x", "y"]}
+                ]
+            },
+        )
+
+        assert response.status_code == HTTPStatus.OK, response.content
+        added_attribute = next(a for a in response.json()["attributes"] if a["name"] == "b")
+        assert added_attribute["default_value"] == "x"
+
+    @pytest.mark.parametrize("missing_field", ["mutable", "input_type", "values"])
+    def test_cannot_add_attribute_without_required_field(self, admin_user: str, missing_field: str):
+        response = self._create_project(
+            admin_user, {"name": "a", "input_type": "text", "values": []}
+        )
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        project_id = response.json()["id"]
+        old_attribute = self._get_project_attribute(admin_user, project_id)
+        (label,) = get_method(admin_user, "labels", project_id=project_id).json()["results"]
+        attribute = {"name": "b", "mutable": False, "input_type": "select", "values": ["x"]}
+        del attribute[missing_field]
+
+        response = patch_method(admin_user, f'labels/{label["id"]}', {"attributes": [attribute]})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert any(f'"{missing_field}"' in m for m in response.json())
+        assert self._get_project_attribute(admin_user, project_id) == old_attribute
