@@ -44,6 +44,7 @@ import {
     getCopiedTouchedFields,
     getInitialValues,
     hasLocalInheritedField,
+    isFormFieldSupported,
     METRIC_OPTION_GROUPS,
     OverridableFormFieldName,
     OVERRIDABLE_FORM_FIELDS,
@@ -649,7 +650,7 @@ export default function QualityRequirementForm(props: Readonly<QualityRequiremen
                         </Row>
                     </>
                 )}
-                {annotationType !== QualityRequirementAnnotationType.CUBOID && (
+                {isFormFieldSupported(annotationType, 'matchGroups') && (
                     <>
                         <Divider />
                         <Row gutter={16}>

@@ -402,7 +402,7 @@ The table shows the requirement hierarchy, target annotation type, metric, thres
 enabled state. Use the arrow beside a row to expand its child requirements. The actions in
 each row let you create a child rule, edit the rule, and, for custom rules, copy or delete it.
 All requirements remain visible regardless of the task's media. Quality reports evaluate only
-the requirements applicable to each task: 2D requirements for image tasks and cuboid requirements
+the requirements applicable to each task: 2D requirements for 2D tasks and cuboid requirements
 for point cloud tasks. Other requirements remain saved for use with matching data.
 
 ##### Root requirements and custom rules
@@ -439,7 +439,7 @@ return to the parent value. A child requirement always keeps its parent and anno
 The **Filter** control selects the annotations evaluated by a requirement. Use it to narrow a
 rule by label, annotation type, area, source, visibility, track properties, or label-specific
 attributes. Combine rules in the filter builder to describe the subset that the requirement
-must evaluate.
+must evaluate. Area filters are not available for cuboid requirements.
 
 Parent filters are displayed alongside the current filter. They are always applied to child
 requirements, so a child can only narrow its parent's scope. For example, a parent filtered
@@ -499,6 +499,9 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 | Group comparison | Min group match threshold | The minimum share of matched annotations, computed as the IoU of the group members, required for groups to be considered matching. |
 | Attribute comparison | Match unspecified attributes exactly | Matches every attribute without an explicit rule using the Exact comparator. |
 | Attribute comparison | Attribute rules | Configures a comparator for individual attributes. The Levenshtein comparator also has a similarity threshold. |
+
+Cuboid requirements support only the general parameters, the IoU threshold,
+and attribute comparison.
 
 Save the settings after editing them. Changes apply when the next quality report is
 calculated; they do not alter existing reports. Open the **Requirements** tab to see the results.
@@ -689,20 +692,17 @@ measures the overlap of the shape areas:
 IoU = intersection area / union area
 ```
 
-For 3D cuboids, IoU compares intersection and union volumes and accounts for
-rotation around all three axes:
-
-```
-IoU = intersection volume / union volume
-```
-
-Cuboid matching uses a fixed numeric IoU threshold.
-
 For example, for a pair of bounding boxes it can be visualized this way:
 
 ![Bbox IoU](/images/quality_comparison_bbox1.svg)
 
 The green part is the intersection, and green, yellow and red ones together are the union.
+
+For 3D cuboids, IoU compares intersection and union volumes:
+
+```
+IoU = intersection volume / union volume
+```
 
 IoU evaluates the whole object area, so it's a good default choice for most of the
 shape types. However, it can be too strict for small and thin objects, where a shift of
@@ -838,10 +838,16 @@ The available similarity metrics and the comparison details depend on the shape 
 | Points | OKS |
 | Skeletons | OKS |
 | Skeleton keypoints | OKS |
+| 3D cuboids | IoU |
 
 ##### Rectangles and ellipses
 
 Rectangles are compared including their rotation.
+
+##### 3D cuboids
+
+Cuboids in point cloud tasks are compared including their rotation around all three axes.
+Each cuboid is compared as a separate object, and the IoU threshold is a fixed number.
 
 ##### Polygons and masks
 
