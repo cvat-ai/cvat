@@ -91,7 +91,7 @@ tasks with no data, or video tasks when the OpenH264 library is not set up:
 
 ```text
 Skipped task 41: The task has no data
-Skipped task 42: Decoding video chunks requires OpenH264. Set CVAT_OPENH264_LIBRARY to the path of the OpenH264 shared library.
+Skipped task 42: OpenH264 library not found. Run `cvat-cli openh264 install` to download it from Cisco, or set CVAT_OPENH264_LIBRARY to the path of an OpenH264 2.x shared library.
 ```
 
 ### The script
