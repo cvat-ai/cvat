@@ -6,6 +6,7 @@ import {
     Canvas,
     CanvasMode,
     CanvasHistorySource,
+    CanvasEditOperation,
     RectDrawingMethod,
     CuboidDrawingMethod,
     finalizePastedShapePoints,
@@ -41,6 +42,6 @@ export type HighlightSeverity = _HighlightSeverity;
 export type RenderData = _RenderData;
 
 export {
-    Canvas, CanvasMode, CanvasHistorySource, RectDrawingMethod, CuboidDrawingMethod,
+    Canvas, CanvasMode, CanvasHistorySource, CanvasEditOperation, RectDrawingMethod, CuboidDrawingMethod,
     finalizePastedShapePoints,
 };

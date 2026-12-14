@@ -11,7 +11,6 @@ exactly, so every declaration can be checked side by side against its C original
 import ctypes
 
 from cvat_sdk.datasets._video_chunks.openh264.exceptions import VideoDecoderUnavailableError
-from cvat_sdk.settings import OPENH264_LIBRARY_ENV_VAR
 
 
 # codec_app_def.h
@@ -113,7 +112,4 @@ def declare_functions(library: ctypes.CDLL) -> None:
         library.WelsGetCodecVersionEx.argtypes = [ctypes.POINTER(OpenH264Version)]
         library.WelsGetCodecVersionEx.restype = None
     except AttributeError as exc:
-        raise VideoDecoderUnavailableError(
-            f"The library that {OPENH264_LIBRARY_ENV_VAR} points to "
-            "is not a compatible OpenH264 library."
-        ) from exc
+        raise VideoDecoderUnavailableError("The library is not an OpenH264 library") from exc
