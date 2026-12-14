@@ -29,3 +29,24 @@
 .cvat-delete-account-ready ul {
     padding-left: 20px;
 }
+
+.cvat-delete-account-reasons-options {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+
+.cvat-delete-account-blockers {
+    margin-bottom: 16px;
+
+    .ant-typography {
+        margin-bottom: 8px;
+    }
+}
+
+// about five rows, then the list scrolls
+.cvat-delete-account-blockers-list {
+    max-height: 200px;
+    overflow-y: auto;
+}
