@@ -13,6 +13,7 @@ import ContextImageSVGOverlay, { SVGObjectType } from './context-image-svg-overl
 import type { SVGObject } from './context-image-svg-overlay';
 import use3dCameraRay from './hooks/use-3d-camera-ray';
 import use3dCuboidProjections from './hooks/use-3d-cuboid-projections';
+import useIssueProjections from './hooks/use-issue-projections';
 
 interface Props {
     offset: number[];
@@ -35,6 +36,7 @@ function ContextImage3DOverlay({
         onObjectMouseEnter: onCuboidProjectionMouseEnter,
         onObjectDoubleClick: onCuboidProjectionDoubleClick,
     } = use3dCuboidProjections({ contextImageName, imageSize });
+    const issueProjectionObjects = useIssueProjections({ contextImageName, imageSize });
 
     const onBackgroundClick = useCallback((
         point: [number, number],
@@ -65,7 +67,7 @@ function ContextImage3DOverlay({
         <ContextImageSVGOverlay
             imageSize={imageSize}
             scale={scale}
-            objects={[...cuboidProjectionObjects, ...cameraRayObjects]}
+            objects={[...cuboidProjectionObjects, ...cameraRayObjects, ...issueProjectionObjects]}
             className={isPickingCameraRay ? 'cvat-context-image-camera-ray-picking' : undefined}
             onBackgroundClick={onBackgroundClick}
             onObjectClick={onObjectClick}

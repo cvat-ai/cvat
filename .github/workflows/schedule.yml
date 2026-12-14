@@ -39,7 +39,7 @@ jobs:
 
   search_cache:
     needs: check_updates
-    uses: ./.github/workflows/search-cache.yml
+    uses: $/.github/workflows/search-cache.yml
 
   build:
     needs: search_cache
@@ -201,7 +201,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
             node-version: '22.x'
 
@@ -338,6 +338,6 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       actions: read
-    uses: ./.github/workflows/upload-testops-results.yml
+    uses: $/.github/workflows/upload-testops-results.yml
     secrets:
       ALLURE_TOKEN: ${{ secrets.ALLURE_TOKEN }}

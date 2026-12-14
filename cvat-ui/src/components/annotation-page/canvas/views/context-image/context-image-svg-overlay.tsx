@@ -11,6 +11,7 @@ import type { Size } from 'utils/geometry';
 export enum SVGObjectType {
     CAMERA_RAY = 'camera-ray',
     CUBOID_PROJECTION = 'cuboid-projection',
+    ISSUE_PROJECTION = 'issue-projection',
 }
 
 export type SVGObject = {
@@ -66,23 +67,22 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
                 width={imageWidth}
                 height={imageHeight}
             />
-            {objects.map((object) => (
-                <g
-                    key={object.id}
-                    className={object.className}
-                    onClick={(event) => {
-                        onObjectClick(object, event);
-                    }}
-                    onMouseEnter={() => {
-                        onObjectMouseEnter(object);
-                    }}
-                    onDoubleClick={(event) => {
-                        onObjectDoubleClick(object, event);
-                    }}
-                >
-                    {object.render(scale)}
-                </g>
-            ))}
+            {objects.map((object) => {
+                const passive = object.type === SVGObjectType.ISSUE_PROJECTION;
+                return (
+                    <g
+                        key={object.id}
+                        className={object.className}
+                        pointerEvents={passive ? 'none' : undefined}
+                        aria-hidden={passive || undefined}
+                        onClick={passive ? undefined : (event) => onObjectClick(object, event)}
+                        onMouseEnter={passive ? undefined : () => onObjectMouseEnter(object)}
+                        onDoubleClick={passive ? undefined : (event) => onObjectDoubleClick(object, event)}
+                    >
+                        {object.render(scale)}
+                    </g>
+                );
+            })}
         </svg>
     );
 }
