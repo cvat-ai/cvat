@@ -1,0 +1,31 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+// PROTOTYPE: account deletion with a cooldown
+
+.cvat-account-deletion-gate {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f0f2f5;
+    padding: 24px;
+}
+
+.cvat-account-deletion-gate-card {
+    max-width: 560px;
+    width: 100%;
+    text-align: center;
+    padding: 16px;
+}
+
+.cvat-account-deletion-gate-icon {
+    font-size: 48px;
+    color: #faad14;
+}
+
+.cvat-delete-account-ready ul {
+    padding-left: 20px;
+}

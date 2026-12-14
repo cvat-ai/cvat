@@ -76,6 +76,7 @@ export default interface CVATCore {
     };
     server: {
         about: () => Promise<AboutData>;
+        configuration: () => Promise<Record<string, any>>;
         share: (
             ...args: Parameters<typeof serverProxy.server.share>
         ) => Promise<{

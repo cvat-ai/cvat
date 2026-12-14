@@ -55,6 +55,10 @@ function build(): CVATCore {
                 const result = await PluginRegistry.apiWrapper(cvat.server.about);
                 return result;
             },
+            async configuration() {
+                const result = await PluginRegistry.apiWrapper(cvat.server.configuration);
+                return result;
+            },
             async share(directory = '/', searchPrefix?: string) {
                 const result = await PluginRegistry.apiWrapper(cvat.server.share, directory, searchPrefix);
                 return result;

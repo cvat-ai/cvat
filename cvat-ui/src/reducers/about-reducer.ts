@@ -10,6 +10,7 @@ import pjson from '../../package.json';
 
 const defaultState: AboutState = {
     server: null,
+    configuration: {},
     packageVersion: {
         ui: pjson.version,
     },
@@ -35,6 +36,7 @@ export default function (
                 fetching: false,
                 initialized: true,
                 server: action.payload.server,
+                configuration: action.payload.configuration,
             };
         case AboutActionTypes.GET_ABOUT_FAILED:
             return {

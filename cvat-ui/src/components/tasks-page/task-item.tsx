@@ -16,6 +16,7 @@ import Preview from 'components/common/preview';
 import { ActiveInference } from 'reducers';
 import StatusMessage from 'components/requests-page/request-status';
 import { useContextMenuClick, useIsMounted } from 'utils/hooks';
+import DeactivatedTag from 'components/account-deletion/deactivated-tag';
 import AutomaticAnnotationProgress from './automatic-annotation-progress';
 import TaskActionsComponent from './actions-menu';
 
@@ -205,7 +206,11 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
                 <br />
                 {owner && (
                     <>
-                        <Text type='secondary'>{`Created ${owner ? `by ${owner}` : ''} on ${created}`}</Text>
+                        <Text type='secondary'>
+                            {`Created ${owner ? `by ${owner}` : ''}`}
+                            <DeactivatedTag user={taskInstance.owner} />
+                            {` on ${created}`}
+                        </Text>
                         <br />
                     </>
                 )}

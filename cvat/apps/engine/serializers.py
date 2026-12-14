@@ -338,7 +338,8 @@ class OrgTransferableMixin:
 class BasicUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ("url", "id", "username", "first_name", "last_name")
+        fields = ("url", "id", "username", "first_name", "last_name", "is_active")
+        read_only_fields = ("is_active",)
 
 
 OTHER_OPTION = "other"

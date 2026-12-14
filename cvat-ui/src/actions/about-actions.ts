@@ -15,7 +15,9 @@ export enum AboutActionTypes {
 
 const aboutActions = {
     getAbout: () => createAction(AboutActionTypes.GET_ABOUT),
-    getAboutSuccess: (server: AboutData) => createAction(AboutActionTypes.GET_ABOUT_SUCCESS, { server }),
+    getAboutSuccess: (server: AboutData, configuration: Record<string, any>) => createAction(
+        AboutActionTypes.GET_ABOUT_SUCCESS, { server, configuration },
+    ),
     getAboutFailed: (error: any) => createAction(AboutActionTypes.GET_ABOUT_FAILED, { error }),
 };
 
@@ -25,8 +27,12 @@ export const getAboutAsync = (): ThunkAction => async (dispatch): Promise<void> 
     dispatch(aboutActions.getAbout());
 
     try {
-        const about = await core.server.about();
-        dispatch(aboutActions.getAboutSuccess(about));
+        // PROTOTYPE: the server configuration is loaded together with about
+        const [about, configuration] = await Promise.all([
+            core.server.about(),
+            core.server.configuration().catch(() => ({})),
+        ]);
+        dispatch(aboutActions.getAboutSuccess(about, configuration));
     } catch (error) {
         dispatch(aboutActions.getAboutFailed(error));
     }

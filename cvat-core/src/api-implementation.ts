@@ -83,6 +83,7 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
         const result = await serverProxy.server.about();
         return new AboutData(result);
     });
+    implementationMixin(cvat.server.configuration, async () => serverProxy.server.configuration());
     implementationMixin(cvat.server.share, async (
         ...args: Parameters<typeof serverProxy.server.share>
     ) => {

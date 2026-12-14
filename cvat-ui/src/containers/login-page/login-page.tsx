@@ -5,7 +5,7 @@
 import { connect } from 'react-redux';
 import LoginPageComponent from 'components/login-page/login-page';
 import { CombinedState } from 'reducers';
-import { loginAsync } from 'actions/auth-actions';
+import { loginAsync, PendingAccountDeletion } from 'actions/auth-actions';
 
 interface StateToProps {
     fetching: boolean;
@@ -13,6 +13,7 @@ interface StateToProps {
     hasEmailVerificationBeenSent: boolean;
     renderRegistrationComponent: boolean;
     renderBasicLoginComponent: boolean;
+    pendingAccountDeletion: PendingAccountDeletion | null;
 }
 
 interface DispatchToProps {
@@ -26,6 +27,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         renderRegistrationComponent: state.serverAPI.configuration.isRegistrationEnabled,
         renderBasicLoginComponent: state.serverAPI.configuration.isBasicLoginEnabled,
         hasEmailVerificationBeenSent: state.auth.hasEmailVerificationBeenSent,
+        pendingAccountDeletion: state.auth.pendingAccountDeletion,
     };
 }
 

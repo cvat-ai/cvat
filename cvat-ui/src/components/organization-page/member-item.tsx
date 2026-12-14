@@ -15,6 +15,7 @@ import { MoreOutlined } from '@ant-design/icons';
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
 import { updateOrganizationMemberAsync } from 'actions/organization-actions';
 import { useContextMenuClick } from 'utils/hooks';
+import DeactivatedTag from 'components/account-deletion/deactivated-tag';
 import MemberActionsMenu from './actions-menu';
 import MemberRoleSelector from './member-role-selector';
 
@@ -84,7 +85,10 @@ function MemberItem(props: Readonly<Props>): JSX.Element {
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Col span={5} className='cvat-organization-member-item-username'>
-                <Text strong>{username}</Text>
+                <Text strong>
+                    {username}
+                    <DeactivatedTag user={user} />
+                </Text>
             </Col>
             <Col span={6} className='cvat-organization-member-item-name'>
                 <Text strong>{`${firstName || ''} ${lastName || ''}`}</Text>

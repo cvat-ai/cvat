@@ -16,6 +16,7 @@ import { Project } from 'cvat-core-wrapper';
 import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
+import DeactivatedTag from 'components/account-deletion/deactivated-tag';
 import ProjectActionsComponent from './actions-menu';
 
 const useCardHeight = useCardHeightHOC({
@@ -86,6 +87,7 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
                             className='cvat-resource-card-line'
                         >
                             {ownerName}
+                            <DeactivatedTag user={instance.owner} />
                         </Text>
                     ),
                 },

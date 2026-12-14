@@ -243,6 +243,7 @@ function generateError(errorData: AxiosError): ServerError {
             errorData.response.status,
             // Axios may provide either HTTP status text or only its own text code.
             errorData.response.statusText || errorData.code,
+            errorData.response.data ?? null,
         );
 
         if (errorData.response.status >= 500 && typeof errorData.response.data === 'string') {
@@ -459,6 +460,18 @@ function setAuthData(response: AxiosResponse): void {
         // In NodeJS we need do it manually
         const cookies = response.headers['set-cookie'].join(';');
         Axios.defaults.headers.common.Cookie = cookies;
+    }
+}
+
+// PROTOTYPE: server settings grouped by feature, e.g. { account_deletion: { cooldown_days: 14 } }
+async function configuration(): Promise<Record<string, any>> {
+    const { backendAPI } = config;
+
+    try {
+        const response = await Axios.get(`${backendAPI}/server/configuration`);
+        return response.data;
+    } catch (errorData) {
+        throw generateError(errorData);
     }
 }
 
@@ -2749,6 +2762,7 @@ async function getQualityReports(
 export default Object.freeze({
     server: Object.freeze({
         about,
+        configuration,
         share,
         formats,
         login,

@@ -15,6 +15,26 @@ import { ChangePasswordData, CombinedState } from 'reducers';
 
 const cvat = getCore();
 
+// The server refuses to sign in an account that is scheduled for deletion (403)
+// and returns a short-lived ticket that only allows cancelling the deletion
+export interface PendingAccountDeletion {
+    username: string;
+    scheduledFor: string;
+    ticket: string;
+}
+
+function getPendingAccountDeletion(error: unknown): PendingAccountDeletion | null {
+    const { code, data } = (error ?? {}) as { code?: number; data?: Record<string, unknown> | null };
+    if (code === 403 && data?.code === 'account_pending_deletion') {
+        return {
+            username: String(data.username),
+            scheduledFor: String(data.scheduled_for),
+            ticket: String(data.ticket),
+        };
+    }
+    return null;
+}
+
 export enum AuthActionTypes {
     AUTHENTICATED_REQUEST = 'AUTHENTICATED_REQUEST',
     AUTHENTICATED_SUCCESS = 'AUTHENTICATED_SUCCESS',
@@ -61,7 +81,11 @@ export const authActions = {
     login: () => createAction(AuthActionTypes.LOGIN),
     loginSuccess: (user: User) => createAction(AuthActionTypes.LOGIN_SUCCESS, { user }),
     loginFailed: (error: any, hasEmailVerificationBeenSent = false) => (
-        createAction(AuthActionTypes.LOGIN_FAILED, { error, hasEmailVerificationBeenSent })
+        createAction(AuthActionTypes.LOGIN_FAILED, {
+            error,
+            hasEmailVerificationBeenSent,
+            pendingAccountDeletion: getPendingAccountDeletion(error),
+        })
     ),
     register: () => createAction(AuthActionTypes.REGISTER),
     registerSuccess: (

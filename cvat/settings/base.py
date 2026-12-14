@@ -860,6 +860,10 @@ CLOUD_DATA_DOWNLOADING_MAX_THREADS_NUMBER_PER_CPU = 4
 TMP_FILE_OR_DIR_RETENTION_DAYS = 3
 
 LOGO_FILENAME = "logo.svg"
+# Dotted paths to callables returning dicts merged into GET /api/server/configuration.
+# Enterprise and SaaS layers append their own providers.
+SERVER_CONFIGURATION_PROVIDERS = []
+
 ABOUT_INFO = {
     "subtitle": "Open Data Annotation Platform",
 }
