@@ -2,7 +2,7 @@
 title: 'Upgrade guide'
 linkTitle: 'Upgrade guide'
 weight: 60
-description: 'Instructions for upgrading CVAT deployed with docker compose'
+description: 'Upgrade CVAT with Docker Compose or migrate database charts on Kubernetes.'
 aliases:
 - /docs/administration/advanced/upgrade_guide/
 products:
@@ -242,46 +242,13 @@ The Bitnami Redis pod must remain running.
 kubectl get pods --namespace "$CVAT_NAMESPACE"
 ```
 
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" -it $REDIS_POD_NAME -- /bin/bash
-```
-
-ex. kubectl -n cvat exec -it cvat-redis-master-0 -- /bin/bash
-
-Login to the Redis cli with your Redis password (you can find Redis password in your Redis secret)
-```shell
-redis-cli -a your_password_for_redis
-```
-
-Record the database size and keyspace information. `DBSIZE` reports the number
-of keys in the currently selected database; `INFO keyspace` reports all
-non-empty databases.
-
-```shell
-DBSIZE
-INFO keyspace
-```
-
-Create the final RDB snapshot, just run this command in the Redis cli:
-
-```shell
-SAVE
-exit
-exit
-```
-
-The command must return `OK`. Do not continue if it fails.
-
-Copy dump locally, even if you will be using PVC method, just in case.
-```shell
-kubectl cp \
-  "$CVAT_NAMESPACE/$REDIS_POD_NAME:/data/dump.rdb" \
-  ./cvat-redis-dump.rdb
-```
+{{< ilink "/docs/administration/community/advanced/backup_guide#back-up-redis"
+  "Back up Redis" >}} before continuing with either transfer method.
+Keep the local RDB snapshot even if you plan to reuse the existing PVC.
 
 ## Method 1: Reuse the existing PVC
 
-Find the PVC mounted as the Bitnami Redis data volume:
+Find the PVC the Bitnami Redis pod uses to mount its data volume.
 
 ```shell
 OLD_REDIS_PVC=$(kubectl get pod \
@@ -326,7 +293,7 @@ redis:
 The `existingClaim` setting must remain in the values file after the migration.
 Removing it causes the CloudPirates StatefulSet to use a different PVC.
 
-If you want to update file permissions on the PVC, because Bitnami and CloudPirates
+If you want to update file permissions on the volume because Bitnami and CloudPirates
 use different user IDs, enable the CloudPirates volume-permissions init
 container, provided that the cluster security policy permits it:
 
@@ -361,13 +328,8 @@ exit
 
 The standard Bitnami configuration returns `/data`.
 
-Copy the snapshot to a machine with enough free disk space:
-
-```shell
-kubectl cp \
-  "$CVAT_NAMESPACE/$REDIS_POD_NAME:/data/dump.rdb" \
-  ./cvat-redis-dump.rdb
-```
+{{< ilink "/docs/administration/community/advanced/backup_guide#copy-the-redis-snapshot"
+  "Copy the snapshot locally" >}}.
 
 Keep this file until the migration and the CVAT upgrade have been verified,
 then continue with the next section.
@@ -440,77 +402,15 @@ For the RDB method, restore the dump before verification.
 
 ## Restore the RDB dump
 
-This section applies only to the RDB method.
-
-Connect to the new Redis pod and check its persistence settings:
-
-```shell
-NEW_REDIS_POD="$CVAT_RELEASE-redis-0"
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$NEW_REDIS_POD" -it -- /bin/bash
-
-redis-cli -a your_password_for_redis
-
-CONFIG GET dir
-
-CONFIG GET appendonly
-exit
-exit
-```
-
-Continue only if the data directory is `/data` and `appendonly` is `no`. When
-AOF is enabled, Redis does not restore its state from the RDB file in this
-procedure. (By default CloudPirates Redis does not use AOF)
-
-Copy the saved snapshot into the new pod:
-
-```shell
-kubectl cp \
-  ./cvat-redis-dump.rdb \
-  "$CVAT_NAMESPACE/$NEW_REDIS_POD:/data/dump.rdb"
-```
-
-Restart Redis without saving the empty database that is currently in memory:
-
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" "$NEW_REDIS_POD" -- \
-  env REDISCLI_AUTH="your_redis_password" redis-cli SHUTDOWN NOSAVE
-```
-
-The connection closes when Redis stops. Kubernetes restarts the container, and
-Redis loads `/data/dump.rdb` during startup.
-
-Redis might overwrite your backup when it receives SIGTERM signal from Kubernetes,
-so we need to force it not to save its state during
-shutdown. This is done by using `SHUTDOWN NOSAVE` command.
-
-Wait for the pod to become ready again.
+For the RDB method, {{< ilink "/docs/administration/community/advanced/backup_guide#restore-redis"
+  "restore the RDB dump" >}}
+and wait for the new Redis pod to become ready.
 
 ## Verify the migrated data
 
-Check the database size and keyspace information in the new Redis instance:
-
-```shell
-NEW_REDIS_POD="$CVAT_RELEASE-redis-0"
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$NEW_REDIS_POD" -it -- /bin/bash
-
-redis-cli -a your_password_for_redis
-
-DBSIZE
-
-INFO keyspace
-```
-
-Compare the output with the values recorded before the migration. Expiring
-keys can make the counts slightly lower. Investigate large differences before
-bringing CVAT back online.
-
-Use `SCAN` for an optional key check:
-
-```shell
-SCAN 0 MATCH "rq:*" COUNT 100
-```
+{{< ilink "/docs/administration/community/advanced/backup_guide#verify-redis"
+  "Verify the Redis data" >}}
+for either transfer method before bringing CVAT back online.
 
 ## Bring CVAT back online
 
@@ -559,22 +459,22 @@ after data was validated.
 This procedure applies to CVAT installations deployed with the Helm chart. It
 migrates the CVAT database from the Bitnami PostgreSQL chart to the
 CloudPirates PostgreSQL chart by creating a logical dump and restoring it into
-a new persistent volume claim (PVC).
+a new database on a separate persistent volume.
 
 The migration requires downtime. Do not start it while imports, exports,
 backups, or other background jobs are running.
 
 ## Before you begin
 
-1. Back up all CVAT data as described in the
-   {{< ilink "/docs/administration/community/advanced/backup_guide" "backup guide" >}}.
+1. Make sure you have a current
+   {{< ilink "/docs/administration/community/advanced/backup_guide#kubernetes" "backup of all CVAT data" >}}.
+   Take the final database dump during maintenance as described below.
 1. Keep the PostgreSQL major version unchanged during the chart migration. The
    example configuration migrates PostgreSQL 15 to PostgreSQL 15. Upgrade the
    database major version in a separate maintenance operation.
-1. Check the source database size and make sure that both the migration PVC and
-   the new PostgreSQL PVC have enough free space. The supplied migration
-   manifest requests 20 GiB; increase it before applying the manifest when
-   necessary.
+1. Check the source database size and ensure that the migration volume and the new
+   PostgreSQL volume have enough free space. The supplied manifest requests 20 GiB.
+   Increase it before applying the manifest when necessary.
 1. Record every values file used by the current Helm release and its order. Use
    the same files in every `helm upgrade` command below, with
    `values-maintenance.yaml` last while maintenance mode is required.
@@ -602,92 +502,16 @@ kubectl get statefulset,pod,pvc --namespace "$CVAT_NAMESPACE"
 
 ## Put CVAT into maintenance mode
 
-Before changing `Chart.yaml` or the PostgreSQL values, upgrade the existing
-release with the Bitnami PostgreSQL chart still configured:
-
-```shell
-cd your_cvat_helm_chart_directory
-
-helm upgrade \
-  --namespace "$CVAT_NAMESPACE" \
-  "$CVAT_RELEASE" \
-  . \
-  -f your-cvat-values.yaml \
-  -f values-maintenance.yaml
-```
-
-Wait until the CVAT frontend, backend server, initializer, and worker pods have
-terminated. The Bitnami PostgreSQL pod must remain running and ready. Do not
-create the final dump until all database writers have stopped.
+Before changing `Chart.yaml` or the PostgreSQL values,
+{{< ilink "/docs/administration/community/advanced/backup_guide#put-cvat-into-maintenance-mode"
+  "put CVAT into maintenance mode" >}}
+with the Bitnami PostgreSQL chart still configured. Keep PostgreSQL running.
 
 ## Create and verify the database dump
 
-Apply the supplied migration manifest:
-
-```shell
-kubectl apply \
-  --namespace "$CVAT_NAMESPACE" \
-  -f postgres-migration/pg-dump-pod.yaml
-
-kubectl wait \
-  --namespace "$CVAT_NAMESPACE" \
-  --for=condition=Ready \
-  "pod/$MIGRATION_POD" \
-  --timeout=5m
-```
-
-Follow the migration pod logs:
-
-```shell
-kubectl logs \
-  --namespace "$CVAT_NAMESPACE" \
-  --follow "$MIGRATION_POD"
-```
-
-Wait for the following message, then stop following the logs with `Ctrl+C`:
-
-```text
-Dump saved to /backup/cvat.dump
-```
-
-Do not continue if `pg_dump` reports an error. Verify that the custom-format
-dump is readable and record the source roles, database owner, and tables:
-
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  pg_restore --list /backup/cvat.dump > /dev/null
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d postgres -c 'SHOW server_version;'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d postgres -c '\du'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d postgres -c '\l'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d cvat -c '\dt'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d cvat -c \
-    'SELECT pg_size_pretty(pg_database_size(current_database())) AS database_size;'
-```
-
-The source installation must contain both the `postgres` and `cvat` roles, and
-the `cvat` role must own the `cvat` database. Investigate any different setup
-before continuing because the target chart creates this standard role and
-ownership layout.
-
-Copy the dump to a machine with enough free disk space. Keep this independent
-copy even though the migration pod retains another copy on its PVC:
-
-```shell
-kubectl cp \
-  --namespace "$CVAT_NAMESPACE" \
-  "$MIGRATION_POD:/backup/cvat.dump" \
-  ./cvat.dump
-```
+{{< ilink "/docs/administration/community/advanced/backup_guide#back-up-postgresql"
+  "Create and verify the PostgreSQL dump" >}}.
+Keep the migration pod running and return here after copying the dump locally.
 
 ## Protect the old PostgreSQL volume
 
@@ -869,47 +693,10 @@ kubectl get pod,pvc --namespace "$CVAT_NAMESPACE"
 
 ## Restore and verify the database
 
-The migration pod now connects to the new PostgreSQL service. Confirm that the
-target database contains the expected roles and database ownership:
-
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d postgres -c 'SHOW server_version;'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d postgres -c '\du'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d postgres -c '\l'
-
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d cvat -c '\dt'
-```
-
-Both the `postgres` and `cvat` roles must exist, the `cvat` role must own the
-`cvat` database, and the new `cvat` database must not contain application
-tables before the restore.
-
-Restore the dump as one transaction and stop on the first error:
-
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  pg_restore \
-    --verbose \
-    --exit-on-error \
-    --single-transaction \
-    --dbname=cvat \
-    /backup/cvat.dump
-```
-
-Do not bring CVAT back online if the restore reports an error. After a
-successful restore, list the restored tables and compare them with the source
-table list recorded earlier:
-
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  psql -d cvat -c '\dt'
-```
+The migration pod now connects to the new PostgreSQL service.
+{{< ilink "/docs/administration/community/advanced/backup_guide#restore-postgresql"
+  "Restore and verify the database" >}}
+before restarting CVAT.
 
 ## Bring CVAT back online
 
@@ -933,7 +720,7 @@ PV until all checks have passed and the normal backup policy has produced a new
 verified backup. The retained old volume is also the rollback path: if the
 restore or verification fails, keep CVAT in maintenance mode, restore the
 Bitnami dependency and values, delete the new PostgreSQL StatefulSet, and run
-the Helm upgrade again so that Bitnami reattaches its original PVC.
+the Helm upgrade again so that Bitnami mounts the original volume using its existing PVC.
 
 After the migration has been fully validated, the migration pod and PVC can be
 removed:
@@ -953,7 +740,7 @@ database and rollback path are no longer needed.
 This procedure applies to CVAT installations deployed with the Helm chart. It
 migrates the analytics database from the Bitnami ClickHouse chart to the
 [Altinity ClickHouse chart](https://github.com/Altinity/helm-charts) by creating
-a logical dump and restoring it into a new persistent volume claim (PVC).
+a logical dump and restoring it on a separate persistent volume.
 
 The migration requires downtime. Do not start it while imports, exports, or
 other background jobs are running. The procedure covers the standard CVAT
@@ -967,17 +754,18 @@ Apache-2.0.
 
 ## Before you begin
 
-1. Back up all CVAT data as described in the
-   {{< ilink "/docs/administration/community/advanced/backup_guide" "backup guide" >}}.
+1. Make sure you have a current
+   {{< ilink "/docs/administration/community/advanced/backup_guide#kubernetes" "backup of all CVAT data" >}}.
+   Take the final database dump during maintenance as described below.
 1. Confirm that the Kubernetes cluster is version 1.25 or later. Altinity
    ClickHouse Operator 0.27 requires Kubernetes 1.25 or later.
 1. Keep the ClickHouse server version unchanged during the chart migration.
    The example below migrates CVAT ClickHouse 23.12.2 to the upstream
    `clickhouse/clickhouse-server:23.12.2.59` image. Upgrade ClickHouse in a
    separate maintenance operation.
-1. Check the source database size and make sure that both the migration PVC and
-   the new ClickHouse PVC have enough free space. The supplied migration
-   manifest requests 20 GiB; increase it when necessary.
+1. Check the source database size and ensure that the migration volume and the new
+   ClickHouse volume have enough free space. The supplied manifest requests 20 GiB.
+   Increase it before applying the manifest when necessary.
 1. Record every values file used by the current Helm release and its order. Use
    the same files in every `helm upgrade` command below. Append both maintenance
    values files, in the order shown, while maintenance mode is required.
@@ -1011,112 +799,21 @@ kubectl get statefulset,pod,pvc,service --namespace "$CVAT_NAMESPACE"
 
 ## Put CVAT and Vector into maintenance mode
 
-Before changing `Chart.yaml`, the ClickHouse values, or the analytics secret,
-upgrade the existing release with the Bitnami ClickHouse chart still
-configured. First stop the CVAT frontend, backend server, initializer, and
-workers while leaving Vector running so that it can send any buffered events:
-
-```shell
-cd your_cvat_helm_chart_directory
-
-helm upgrade \
-  --namespace "$CVAT_NAMESPACE" \
-  "$CVAT_RELEASE" \
-  . \
-  -f your-cvat-values.yaml \
-  -f values-maintenance.yaml
-```
-
-Wait until the CVAT application pods have terminated. The Bitnami ClickHouse
-pod and the Vector pod must remain running. Check the Vector logs and wait for
-it to finish sending buffered events.
-
-Then stop Vector by applying the additional analytics maintenance values:
-
-```shell
-helm upgrade \
-  --namespace "$CVAT_NAMESPACE" \
-  "$CVAT_RELEASE" \
-  . \
-  -f your-cvat-values.yaml \
-  -f values-maintenance.yaml \
-  -f values-maintenance-analytics.yaml
-```
-
-Confirm that Vector has stopped and that the source ClickHouse pod remains
-ready:
-
-```shell
-kubectl get pod \
-  --namespace "$CVAT_NAMESPACE" \
-  "$CLICKHOUSE_POD"
-```
-
-Do not create the final dump until all analytics writers have stopped.
+Before changing `Chart.yaml`, the ClickHouse values or the analytics secret,
+keep the Bitnami ClickHouse chart configured and
+{{< ilink "/docs/administration/community/advanced/backup_guide#put-cvat-into-maintenance-mode"
+  "put CVAT into maintenance mode" >}}.
+Then {{< ilink "/docs/administration/community/advanced/backup_guide#stop-vector"
+  "drain and stop Vector" >}}. Keep ClickHouse running.
 
 ## Create and verify the ClickHouse dump
 
-Apply the supplied migration manifest. It creates a temporary PVC and a
-ClickHouse client pod that exports the database and table definitions and saves
-the `events` table in ClickHouse Native format:
-
-```shell
-kubectl apply \
-  --namespace "$CVAT_NAMESPACE" \
-  -f clickhouse-migration/clickhouse-dump-pod.yaml
-
-kubectl wait \
-  --namespace "$CVAT_NAMESPACE" \
-  --for=condition=Ready \
-  "pod/$MIGRATION_POD" \
-  --timeout=30m
-```
-
-The pod becomes ready only after the dump has completed. Follow its logs:
-
-```shell
-kubectl logs \
-  --namespace "$CVAT_NAMESPACE" \
-  --follow "$MIGRATION_POD"
-```
-
-Wait for the following message, then stop following the logs with `Ctrl+C`:
-
-```text
-Dump saved to /backup/cvat
-```
-
-Do not continue if the pod reports an error. The manifest deliberately fails
-if `events` is not the only table in the `cvat` database; extend the dump and
-restore procedure before continuing in that case.
-
-Verify the checksums and record the source version, table list, and row
-statistics:
-
-```shell
-kubectl exec --namespace "$CVAT_NAMESPACE" "$MIGRATION_POD" -- \
-  /bin/bash -ec '
-    cd /backup/cvat
-    sha256sum -c SHA256SUMS
-    cat source-version.txt
-    cat source-tables.txt
-    cat source-statistics.tsv
-  '
-```
-
-The source version must be `23.12.2.59` when the target image shown in this
-guide is used. If it differs, stop and select the matching upstream ClickHouse
-image instead of changing the server version during the chart migration.
-
-Copy the dump to a machine with enough free disk space. Keep this independent
-copy even though the migration pod retains another copy on its PVC:
-
-```shell
-kubectl cp \
-  --namespace "$CVAT_NAMESPACE" \
-  "$MIGRATION_POD:/backup/cvat" \
-  ./clickhouse-migration-backup
-```
+{{< ilink "/docs/administration/community/advanced/backup_guide#back-up-clickhouse"
+  "Create and verify the ClickHouse dump" >}}.
+When checking `source-version.txt`, confirm that the source version is `23.12.2.59`
+for the target image in this guide. If it differs, stop and select the matching
+upstream ClickHouse image. Keep the migration pod running and return here after
+copying the dump locally.
 
 ## Protect the old ClickHouse volume
 
@@ -1376,80 +1073,9 @@ missing.
 
 ## Restore and verify the ClickHouse data
 
-Connect to the migration pod, which contains the dump and the target service
-hostname:
-
-```shell
-kubectl exec \
-  --namespace "$CVAT_NAMESPACE" \
-  -it "$MIGRATION_POD" -- \
-  /bin/bash
-```
-
-Inside the migration pod, verify the dump and create a client command for the
-new ClickHouse server:
-
-```shell
-cd /backup/cvat
-sha256sum -c SHA256SUMS
-
-target_client=(
-    clickhouse-client
-    --host "$CLICKHOUSE_TARGET_HOST"
-    --port "$CLICKHOUSE_NATIVE_PORT"
-    --user "$CLICKHOUSE_USER"
-    --password "$CLICKHOUSE_PASSWORD"
-)
-
-"${target_client[@]}" --query "SELECT version()"
-```
-
-The target version must match `source-version.txt`. Confirm that the target
-database does not exist before restoring it:
-
-```shell
-"${target_client[@]}" \
-    --query "EXISTS DATABASE ${CLICKHOUSE_DB}"
-```
-
-The command must return `0`. If it returns `1`, stop and investigate. The
-restore is intended for a new empty ClickHouse installation and must not be
-run twice.
-
-Restore the database definition, table definition, and data:
-
-```shell
-"${target_client[@]}" --multiquery < database.sql
-"${target_client[@]}" --multiquery < events.sql
-
-"${target_client[@]}" \
-    --query "INSERT INTO ${CLICKHOUSE_DB}.events FORMAT Native" \
-    < events.native
-```
-
-Record the target statistics and compare them with the source statistics:
-
-```shell
-"${target_client[@]}" \
-    --query "
-        SELECT
-            count() AS rows,
-            min(timestamp) AS min_timestamp,
-            max(timestamp) AS max_timestamp
-        FROM ${CLICKHOUSE_DB}.events
-        FORMAT TSVWithNames
-    " > target-statistics.tsv
-
-diff -u source-statistics.tsv target-statistics.tsv
-
-"${target_client[@]}" \
-    --query "CHECK TABLE ${CLICKHOUSE_DB}.events"
-
-exit
-```
-
-Do not bring CVAT back online if the statistics differ or `CHECK TABLE` does
-not succeed.
+{{< ilink "/docs/administration/community/advanced/backup_guide#restore-clickhouse"
+  "Restore and verify the ClickHouse data" >}}
+before bringing CVAT and Vector back online.
 
 ## Bring CVAT back online
 
