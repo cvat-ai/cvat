@@ -137,7 +137,7 @@ const getAttributesSubfields = (labels: Label[], includeSublabels = true): Recor
     return subfields;
 };
 
-const getShapeSubfields = (labels: Label[]): Record<string, unknown> => ({
+const getShapeSubfields = (labels: Label[], isCuboid: boolean): Record<string, unknown> => ({
     label: {
         label: 'Label',
         type: 'text',
@@ -149,11 +149,13 @@ const getShapeSubfields = (labels: Label[]): Record<string, unknown> => ({
             listValues: ANNOTATION_TYPE_VALUES,
         },
     },
-    area: {
-        label: 'Area',
-        type: 'number',
-        fieldSettings: { min: 0 },
-    },
+    ...(!isCuboid ? {
+        area: {
+            label: 'Area',
+            type: 'number',
+            fieldSettings: { min: 0 },
+        },
+    } : {}),
     source: {
         label: 'Source',
         type: 'select',
@@ -453,10 +455,10 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
     });
 
     const config = useMemo<Config>(() => {
+        const isCuboid = annotationType === QualityRequirementAnnotationType.CUBOID;
         const attributeSubfields = getAttributesSubfields(labels);
-        const shapeSubfields = getShapeSubfields(labels);
-        if (annotationType === QualityRequirementAnnotationType.CUBOID) delete shapeSubfields.area;
-        const result = {
+        const shapeSubfields = getShapeSubfields(labels, isCuboid);
+        return {
             ...AntdConfig,
             fields: {
                 'shape.label': {
@@ -474,11 +476,13 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
                         listValues: ANNOTATION_TYPE_VALUES,
                     },
                 },
-                'shape.area': {
-                    label: 'Area',
-                    type: 'number',
-                    fieldSettings: { min: 0 },
-                },
+                ...(!isCuboid ? {
+                    'shape.area': {
+                        label: 'Area',
+                        type: 'number',
+                        fieldSettings: { min: 0 },
+                    },
+                } : {}),
                 'shape.source': {
                     label: 'Source',
                     type: 'select',
@@ -486,16 +490,18 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
                         listValues: SOURCE_VALUES,
                     },
                 },
-                'shape.skeleton': {
-                    label: 'Skeleton',
-                    type: '!struct',
-                    subfields: shapeSubfields,
-                    fieldSettings: {
-                        treeSelectOnlyLeafs: true,
-                        treeDefaultExpandAll: false,
-                        treeNodeFilterProp: 'title',
+                ...(!isCuboid ? {
+                    'shape.skeleton': {
+                        label: 'Skeleton',
+                        type: '!struct',
+                        subfields: shapeSubfields,
+                        fieldSettings: {
+                            treeSelectOnlyLeafs: true,
+                            treeDefaultExpandAll: false,
+                            treeNodeFilterProp: 'title',
+                        },
                     },
-                },
+                } : {}),
                 'shape.track': {
                     label: 'Track',
                     type: '!struct',
@@ -536,16 +542,18 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
                     type: 'text',
                     hideForSelect: true,
                 },
-                'shape.skeleton.attribute.name': {
-                    label: 'Skeleton attribute name',
-                    type: 'text',
-                    hideForSelect: true,
-                },
-                'shape.skeleton.attribute.value': {
-                    label: 'Skeleton attribute value',
-                    type: 'text',
-                    hideForSelect: true,
-                },
+                ...(!isCuboid ? {
+                    'shape.skeleton.attribute.name': {
+                        label: 'Skeleton attribute name',
+                        type: 'text',
+                        hideForSelect: true,
+                    },
+                    'shape.skeleton.attribute.value': {
+                        label: 'Skeleton attribute value',
+                        type: 'text',
+                        hideForSelect: true,
+                    },
+                } : {}),
                 'shape.occluded': {
                     label: 'Occluded',
                     type: 'boolean',
@@ -568,15 +576,7 @@ export default function QualityRequirementFilter(props: Readonly<Props>): JSX.El
                 ...AntdConfig.settings,
                 renderField: (_props: any) => <FieldDropdown {..._props} />,
             },
-        };
-        const fields = result.fields as Config['fields'];
-        if (annotationType === QualityRequirementAnnotationType.CUBOID) {
-            delete fields['shape.area'];
-            for (const key of Object.keys(fields)) {
-                if (key.startsWith('shape.skeleton')) delete fields[key];
-            }
-        }
-        return result as Config;
+        } as Config;
     }, [labels, annotationType]);
     const readonlyConfig = useMemo<Config>(() => ({
         ...config,

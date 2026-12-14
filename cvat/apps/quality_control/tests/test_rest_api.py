@@ -330,6 +330,25 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
         self.assertGreater(project.updated_date, previous)
         self.assertGreaterEqual(project.updated_date, settings.updated_date)
 
+    def test_base_requirement_backfill_does_not_update_task_timestamp(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557
+        task = Task.objects.get(pk=self.settings["task_id"])
+        settings = task.quality_settings
+        settings.requirements.get(annotation_type="cuboid").delete()
+        task.refresh_from_db()
+        settings.refresh_from_db()
+        task_updated_date = task.updated_date
+        settings_updated_date = settings.updated_date
+
+        response = self._get_request(f"/api/quality/settings/{settings.pk}", self.admin)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertIn("cuboid", [r["annotation_type"] for r in response.json()["requirements"]])
+        task.refresh_from_db()
+        settings.refresh_from_db()
+        self.assertEqual(task.updated_date, task_updated_date)
+        self.assertGreater(settings.updated_date, settings_updated_date)
+
     def test_can_use_all_supported_metrics(self):
         for (
             annotation_type,

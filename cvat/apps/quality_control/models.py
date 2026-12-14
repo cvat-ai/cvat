@@ -476,8 +476,17 @@ class QualitySettings(TimestampedModel):
 
     requirements: Sequence[QualityRequirement]
 
-    def save(self, *args: Any, **kwargs: Any) -> None:
+    def save(self, *args: Any, touch_parent: bool = True, **kwargs: Any) -> None:
+        """
+        Save the settings and update the parent task or project timestamp.
+        The parent is not updated when the settings are created
+        or when touch_parent is False.
+        """
+        created = self._state.adding
         super().save(*args, **kwargs)
+        if created or not touch_parent:
+            return
+
         if self.task_id:
             self.task.touch()
         elif self.project_id:
@@ -731,5 +740,6 @@ def ensure_base_quality_requirements(quality_settings: QualitySettings) -> bool:
 
         db_utils.bulk_create(QualityRequirement, requirements_to_create)
         db_utils.clear_prefetched_relation_cache(quality_settings, "requirements")
-        quality_settings.touch()
+        # Base requirements are initialized by the server, not changed by the user
+        quality_settings.save(update_fields=["updated_date"], touch_parent=False)
         return True
