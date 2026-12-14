@@ -389,6 +389,10 @@ export interface PluginsState {
         auth: {
             onAuthenticationStart: (() => void)[];
         };
+        accountDeletion: {
+            // the account is deactivated and its deletion is scheduled; called before the sign-out
+            onScheduled: ((scheduledFor: string) => void)[];
+        };
         annotationPage: {
             header: {
                 menu: {
@@ -462,6 +466,10 @@ export interface PluginsState {
             privacyConsent: {
                 items: PluginComponent[];
             };
+        };
+        accountDeletionDialog: {
+            // rendered in the "Delete your account?" dialog, between what happens and the confirmation
+            items: PluginComponent[];
         };
         qualityControlPage: {
             tabs: {

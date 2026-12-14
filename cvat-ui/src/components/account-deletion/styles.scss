@@ -26,15 +26,37 @@
     color: #faad14;
 }
 
-.cvat-delete-account-ready ul {
-    padding-left: 20px;
+.cvat-delete-account-timeline {
+    margin-top: 16px;
+
+    // the same neutral dot for every step
+    .ant-timeline-item-head {
+        border-color: rgba(0, 0, 0, 88%);
+        color: rgba(0, 0, 0, 88%);
+    }
+
+    .ant-timeline-item {
+        padding-bottom: 12px;
+    }
+
+    // antd keeps room under the last item for a pending dot
+    .ant-timeline-item-last {
+        padding-bottom: 0;
+
+        > .ant-timeline-item-content {
+            min-height: 0;
+        }
+    }
+
+    ul {
+        margin: 4px 0 0;
+        padding-left: 20px;
+        list-style: disc;
+    }
 }
 
-.cvat-delete-account-reasons-options {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-bottom: 8px;
+.cvat-delete-account-ready > .cvat-delete-account-timeline {
+    margin-bottom: 24px;
 }
 
 .cvat-delete-account-blockers {

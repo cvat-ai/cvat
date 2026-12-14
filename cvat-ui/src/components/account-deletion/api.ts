@@ -36,23 +36,13 @@ const URL = '/api/account-deletion';
 // the deletion state is per user, never per organization
 const params = { org: undefined };
 
-export type DeletionReason = 'no_longer_needed' | 'switching_tool' | 'too_expensive' | 'missing_features' |
-'hard_to_use' | 'duplicate_account' | 'other';
-
-// Optional: why the user leaves
-export interface DeletionFeedback {
-    reasons: DeletionReason[];
-    comment: string;
-}
-
 // Deactivates the account and schedules its deletion; the server also ends the session.
 // A refusal (409) is thrown as DeletionBlockedError with the reasons.
-export async function requestDeletion(feedback: DeletionFeedback): Promise<ScheduledDeletion> {
+export async function requestDeletion(): Promise<ScheduledDeletion> {
     // validateStatus: keep the 409 body, which core's ServerError would drop
     const response = await core.server.request(URL, {
         method: 'DELETE',
         params,
-        data: feedback,
         validateStatus: (code: number) => code < 400 || code === 409,
     }) as { status: number; data: ScheduledDeletion & { blockers?: DeletionBlocker[] } };
 

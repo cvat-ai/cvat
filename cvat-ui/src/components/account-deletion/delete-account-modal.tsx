@@ -10,18 +10,19 @@ import dayjs from 'dayjs';
 import { ExportOutlined } from '@ant-design/icons';
 import Modal from 'antd/lib/modal';
 import Button from 'antd/lib/button';
-import Checkbox from 'antd/lib/checkbox';
 import Form from 'antd/lib/form';
 import Input from 'antd/lib/input';
 import List from 'antd/lib/list';
+import Timeline from 'antd/lib/timeline';
 import Typography from 'antd/lib/typography';
 import notification from 'antd/lib/notification';
 
 import { CombinedState } from 'reducers';
 import { logoutAsync } from 'actions/auth-actions';
+import { usePlugins } from 'utils/hooks';
 import {
-    CancelledPlan, DeletionBlocker, DeletionBlockedError, DeletionReason, getCancelledPlans, openInOrganization,
-    requestDeletion, useCooldownDays,
+    CancelledPlan, DeletionBlocker, DeletionBlockedError, getCancelledPlans, openInOrganization, requestDeletion,
+    useCooldownDays,
 } from './api';
 import './styles.scss';
 
@@ -155,35 +156,17 @@ function BlockedContent({ blockers }: Readonly<{ blockers: DeletionBlocker[] }>)
     );
 }
 
-const REASON_OPTIONS: { value: DeletionReason; label: string }[] = [
-    { value: 'no_longer_needed', label: 'I no longer need CVAT' },
-    { value: 'switching_tool', label: 'I\'m switching to another tool' },
-    { value: 'too_expensive', label: 'It\'s too expensive' },
-    { value: 'missing_features', label: 'It\'s missing features I need' },
-    { value: 'hard_to_use', label: 'It\'s too hard to use' },
-    { value: 'duplicate_account', label: 'I have another CVAT account' },
-    { value: 'other', label: 'Other' },
-];
-
-const COMMENT_MAX_LENGTH = 1000;
-
-interface Feedback {
-    reasons: DeletionReason[];
-    comment: string;
-}
-
 function ReadyContent({
-    username, confirmation, setConfirmation, feedback, setFeedback,
+    username, confirmation, setConfirmation,
 }: Readonly<{
     username: string;
     confirmation: string;
     setConfirmation: (value: string) => void;
-    feedback: Feedback;
-    setFeedback: (value: Feedback) => void;
 }>): JSX.Element {
     const cooldownDays = useCooldownDays() ?? 0;
     const date = dayjs().add(cooldownDays, 'day').format('D MMMM YYYY');
     const [cancelledPlans, setCancelledPlans] = useState<CancelledPlan[]>([]);
+    const plugins = usePlugins((state: CombinedState) => state.plugins.components.accountDeletionDialog.items);
 
     useEffect(() => {
         getCancelledPlans(username).then(setCancelledPlans);
@@ -191,64 +174,56 @@ function ReadyContent({
 
     return (
         <div className='cvat-delete-account-ready'>
-            <Typography.Title level={5}>Right away</Typography.Title>
-            <Typography.Paragraph>
-                Your account is deactivated. You, your API tokens and your scripts lose access.
-            </Typography.Paragraph>
-            {cancelledPlans.length > 0 && (
-                <Typography.Paragraph className='cvat-delete-account-cancelled-plan'>
-                    {cancelledPlans.map(({ organization, paidUntil }) => {
-                        const until = dayjs(paidUntil).format('D MMMM YYYY');
-                        return organization ?
-                            `The paid plan of the organization '${organization}' runs until ${until}. ` :
-                            `Your paid plan runs until ${until}. `;
-                    }).join('')}
-                    {'Your account is deactivated now, so you can\'t use the remaining time, and it isn\'t refunded.'}
-                </Typography.Paragraph>
-            )}
-            <Typography.Title level={5}>{`On ${date}, unless you cancel`}</Typography.Title>
-            <ul>
-                <li>Your account and personal data are deleted.</li>
-                <li>
-                    Projects, tasks and cloud storages in your personal workspace, and organizations where you
-                    are the only member, are deleted with their data. This cannot be undone.
-                </li>
-                <li>What you created in organizations shared with other people stays there.</li>
-            </ul>
-            <Typography.Title level={5}>Changed your mind?</Typography.Title>
-            <Typography.Paragraph>
-                {`Sign in before ${date} and select "Cancel deletion".`}
-            </Typography.Paragraph>
+            {/* what happens, in date order */}
+            <Timeline
+                className='cvat-delete-account-timeline'
+                items={[{
+                    children: (
+                        <>
+                            <Typography.Text strong>Right away</Typography.Text>
+                            <div>Your account is deactivated. You, your API tokens and your scripts lose access.</div>
+                            {cancelledPlans.length > 0 && (
+                                <div className='cvat-delete-account-cancelled-plan'>
+                                    {cancelledPlans.map(({ organization, paidUntil }) => {
+                                        const until = dayjs(paidUntil).format('D MMMM YYYY');
+                                        const plan = organization ?
+                                            `The paid plan of the organization '${organization}'` : 'Your paid plan';
+                                        return `${plan} runs until ${until}. `;
+                                    }).join('')}
+                                    {'You can\'t use the remaining time, and it isn\'t refunded.'}
+                                </div>
+                            )}
+                        </>
+                    ),
+                }, {
+                    children: (
+                        <>
+                            <Typography.Text strong>{`Until ${date}`}</Typography.Text>
+                            <div>Changed your mind? Sign in and select &quot;Cancel deletion&quot;.</div>
+                        </>
+                    ),
+                }, {
+                    children: (
+                        <>
+                            <Typography.Text strong>{`On ${date}`}</Typography.Text>
+                            <ul>
+                                <li>Your account and personal data are deleted.</li>
+                                <li>
+                                    Projects, tasks and cloud storages in your personal workspace, and organizations
+                                    where you are the only member, are deleted with their data. This cannot be undone.
+                                </li>
+                                <li>What you created in organizations shared with other people stays there.</li>
+                            </ul>
+                        </>
+                    ),
+                }]}
+            />
+            {/* e.g. an optional question to the user, above the confirmation */}
+            {[...plugins].sort((x, y) => x.weight - y.weight).map(({ component: Component }, index) => (
+                <Component key={index} />
+            ))}
             {/* same confirmation as the transfer-ownership dialog */}
             <Form layout='vertical'>
-                <Form.Item
-                    className='cvat-delete-account-reasons'
-                    label={(
-                        <Typography.Text>
-                            Why are you leaving?
-                            {' '}
-                            <Typography.Text type='secondary'>(optional)</Typography.Text>
-                        </Typography.Text>
-                    )}
-                >
-                    <Checkbox.Group
-                        className='cvat-delete-account-reasons-options'
-                        options={REASON_OPTIONS}
-                        value={feedback.reasons}
-                        onChange={(values) => setFeedback({ ...feedback, reasons: values as DeletionReason[] })}
-                    />
-                    <Input.TextArea
-                        className='cvat-delete-account-comment'
-                        placeholder='Tell us more'
-                        autoSize={{ minRows: 2, maxRows: 5 }}
-                        maxLength={COMMENT_MAX_LENGTH}
-                        showCount
-                        value={feedback.comment}
-                        onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => {
-                            setFeedback({ ...feedback, comment: event.target.value });
-                        }}
-                    />
-                </Form.Item>
                 <Form.Item
                     label={(
                         <Typography.Text>
@@ -278,15 +253,16 @@ function DeleteAccountModal({ onClose }: Readonly<Props>): JSX.Element {
     const [blockers, setBlockers] = useState<DeletionBlocker[]>([]);
     const [submitting, setSubmitting] = useState(false);
     const [confirmation, setConfirmation] = useState('');
-    // kept while the dialog is open, also across the switch to the blocked view
-    const [feedback, setFeedback] = useState<Feedback>({ reasons: [], comment: '' });
+    const onScheduledCallbacks = useSelector(
+        (state: CombinedState) => state.plugins.callbacks.accountDeletion.onScheduled,
+    );
     const blocked = blockers.length > 0;
 
     // No request on open: DELETE is sent on confirm, and a refusal brings the reasons
     const onSubmit = (): void => {
         setSubmitting(true);
-        const { reasons, comment } = feedback;
-        requestDeletion({ reasons, comment: comment.trim() }).then(({ scheduled_for: scheduledFor }) => {
+        requestDeletion().then(({ scheduled_for: scheduledFor }) => {
+            onScheduledCallbacks.forEach((callback) => callback(scheduledFor));
             // The account is inactive now and the server has ended the session
             const date = dayjs(scheduledFor).format('D MMMM YYYY');
             notification.info({
@@ -337,8 +313,6 @@ function DeleteAccountModal({ onClose }: Readonly<Props>): JSX.Element {
                     username={username}
                     confirmation={confirmation}
                     setConfirmation={setConfirmation}
-                    feedback={feedback}
-                    setFeedback={setFeedback}
                 />
             )}
         </Modal>
