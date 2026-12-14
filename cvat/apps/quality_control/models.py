@@ -430,9 +430,8 @@ class DefaultComparisonSettings:
     def get_default_similarity_metric(
         annotation_type: QualityRequirementAnnotationType,
     ) -> ShapeSimilarityMetricType:
-        capabilities = get_backend_capabilities(annotation_type)
-        return ShapeSimilarityMetricType(
-            capabilities.get_default_similarity_metric(annotation_type)
+        return get_backend_capabilities(annotation_type).get_default_similarity_metric(
+            annotation_type
         )
 
     @classmethod
@@ -661,9 +660,7 @@ class QualityRequirement(TimestampedModel):
         dict[QualityRequirementAnnotationType, tuple[ShapeSimilarityMetricType, ...]]
     ):
         return {
-            QualityRequirementAnnotationType(annotation_type): tuple(
-                ShapeSimilarityMetricType(metric) for metric in metrics
-            )
+            annotation_type: metrics
             for capabilities in get_all_backend_capabilities()
             for annotation_type, metrics in capabilities.similarity_metrics.items()
         }

@@ -2,8 +2,19 @@
 #
 # SPDX-License-Identifier: MIT
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    # Quality models import this module for requirement defaults.
+    from cvat.apps.engine.models import DimensionType, MediaType
+    from cvat.apps.quality_control.models import (
+        QualityRequirementAnnotationType,
+        ShapeSimilarityMetricType,
+    )
 
 
 @dataclass(frozen=True)
@@ -14,12 +25,16 @@ class QualityBackendCapabilities:
     absent from supported_parameters must remain disabled, including new ones.
     """
 
-    dimension: str
-    media_types: frozenset[str]
+    dimension: DimensionType
+    media_types: frozenset[MediaType]
     supported_parameters: frozenset[str]
-    similarity_metrics: Mapping[str, tuple[str, ...]]
+    similarity_metrics: Mapping[
+        QualityRequirementAnnotationType, tuple[ShapeSimilarityMetricType, ...]
+    ]
 
-    def get_default_similarity_metric(self, annotation_type: str) -> str:
+    def get_default_similarity_metric(
+        self, annotation_type: QualityRequirementAnnotationType | str
+    ) -> ShapeSimilarityMetricType:
         return self.similarity_metrics[annotation_type][0]
 
 
@@ -31,7 +46,9 @@ def get_all_backend_capabilities() -> tuple[QualityBackendCapabilities, ...]:
     return (datumaro_capabilities, cuboid_capabilities)
 
 
-def get_backend_capabilities(annotation_type: str) -> QualityBackendCapabilities:
+def get_backend_capabilities(
+    annotation_type: QualityRequirementAnnotationType | str,
+) -> QualityBackendCapabilities:
     for capabilities in get_all_backend_capabilities():
         if annotation_type in capabilities.similarity_metrics:
             return capabilities
