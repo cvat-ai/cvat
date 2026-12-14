@@ -4,21 +4,14 @@
 
 import json
 from http import HTTPStatus
-from io import BytesIO
-from pathlib import Path
-from time import monotonic, sleep
 from types import SimpleNamespace
-from typing import Any
-from zipfile import ZipFile
 
 import pytest
-import requests
 from deepdiff import DeepDiff
 
 from shared.utils.config import (
     delete_method,
     get_method,
-    make_api_client,
     patch_method,
     post_method,
     put_method,
@@ -26,7 +19,7 @@ from shared.utils.config import (
 from shared.utils.helpers import generate_point_clouds
 
 from .test_quality_requirements import _QualityRequirementsTestBase
-from .utils import create_quality_report, create_task, export_backup, import_backup
+from .utils import create_quality_report, create_task
 
 
 def cuboid(label_id, *, x=0, frame=0, size=(2, 2, 2), angles=(0, 0, 0), **fields):
@@ -82,9 +75,7 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             ]
         data = {
             "image_quality": 100,
-            "client_files": [
-                generate_point_clouds(18, context_images=validation_mode == "gt_pool")
-            ],
+            "client_files": [generate_point_clouds(18)],
             "start_frame": 10,
             "stop_frame": 16,
             "frame_filter": "step=2",
@@ -579,44 +570,6 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert preserved_base["enabled"] is True
         assert settings["updated_date"] == timestamp
 
-    def test_backup_restores_cuboid_quality(
-        self, admin_user: str, cloud_task: SimpleNamespace, tmp_path: Path
-    ) -> None:
-        task = cloud_task
-        shape = cuboid(task.labels["car"].id, angles=(0.31, -0.47, 0.83))
-        self.put_annotations(admin_user, task.gt_id, shapes=[shape])
-        self.enable(admin_user, task)
-        report, _ = self.report(admin_user, task)
-        assert len(self._get_report_conflicts(admin_user, report["id"])) == 1
-        with make_api_client(admin_user) as client:
-            backup = export_backup(client.tasks_api, id=task.id, lightweight=False)
-            backup_path = tmp_path / "3d-quality-backup.zip"
-            backup_path.write_bytes(backup)
-            with backup_path.open("rb") as backup_file:
-                request = import_backup(
-                    client.tasks_api, task_file_request={"task_file": backup_file}
-                )
-            assert request.status.value == "finished", request.message
-            restored_id = request.result_id
-        settings = self._get_task_settings(admin_user, task_id=restored_id)
-        base = next(r for r in settings["requirements"] if r["annotation_type"] == "cuboid")
-        assert base["annotation_type"] == "cuboid"
-        # Backups recreate the GT and its default requirements, not quality settings.
-        assert base["enabled"] is False
-        response = get_method(admin_user, "jobs", task_id=restored_id, type="ground_truth")
-        assert response.status_code == HTTPStatus.OK
-        [gt] = response.json()["results"]
-        self._complete_job(admin_user, gt["id"])
-        response = get_method(admin_user, f"jobs/{gt['id']}/annotations")
-        assert response.status_code == HTTPStatus.OK
-        [restored_shape] = response.json()["shapes"]
-        assert restored_shape["type"] == "cuboid"
-        assert restored_shape["points"] == shape["points"]
-        restored = SimpleNamespace(id=restored_id, base=base)
-        self.enable(admin_user, restored)
-        report, _ = self.report(admin_user, restored)
-        assert len(self._get_report_conflicts(admin_user, report["id"])) == 1
-
     def test_report_without_ground_truth_is_rejected(self, admin_user):
         task = self.create_cloud_task(admin_user, gt=False)
         response = post_method(admin_user, "quality/reports", {"task_id": task.id})
@@ -836,240 +789,3 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         assert data["comparison_summary"]["frames"] == layout["honeypot_frames"]
         assert data["groups"]["Base cuboid"]["comparison_summary"]["score"] == 1
         assert self._get_report_conflicts(admin_user, report["id"]) == []
-
-    def assert_honeypot_media(self, user: str, task: SimpleNamespace) -> None:
-        response = get_method(user, f"tasks/{task.id}/data/meta")
-        assert response.status_code == HTTPStatus.OK
-        meta = response.json()
-        for frame, source in zip(
-            task.layout["honeypot_frames"], task.layout["honeypot_real_frames"]
-        ):
-            job = next(job for job in task.jobs if job["start_frame"] <= frame <= job["stop_frame"])
-            assert meta["frames"][frame]["name"] == meta["frames"][source]["name"]
-            assert meta["frames"][frame]["related_files"] == 1
-            for quality in ("original", "compressed"):
-                response = self.get_media(
-                    user, f"jobs/{task.gt_id}/data", type="frame", number=source, quality=quality
-                )
-                assert response.status_code == HTTPStatus.OK
-                source_pcd = response.content
-                assert b"FIELDS x y z" in source_pcd[:500]
-                response = self.get_media(
-                    user, f"jobs/{job['id']}/data", type="frame", number=frame, quality=quality
-                )
-                assert response.status_code == HTTPStatus.OK
-                assert response.content == source_pcd
-                response = self.get_media(
-                    user,
-                    f"jobs/{job['id']}/data",
-                    type="chunk",
-                    index=(frame - job["start_frame"]) // meta["chunk_size"],
-                    quality=quality,
-                )
-                assert response.status_code == HTTPStatus.OK
-                with ZipFile(BytesIO(response.content)) as chunk:
-                    assert (
-                        chunk.read(
-                            chunk.namelist()[(frame - job["start_frame"]) % meta["chunk_size"]]
-                        )
-                        == source_pcd
-                    )
-            context_images = []
-            for job_id, number in ((task.gt_id, source), (job["id"], frame)):
-                response = self.get_media(
-                    user, f"jobs/{job_id}/data", type="context_image", number=number
-                )
-                assert response.status_code == HTTPStatus.OK
-                with ZipFile(BytesIO(response.content)) as chunk:
-                    [name] = chunk.namelist()
-                    context_images.append(chunk.read(name))
-            assert context_images[0] == context_images[1]
-
-    @staticmethod
-    def get_media(user: str, endpoint: str, **params: Any) -> requests.Response:
-        deadline = monotonic() + 30
-        while True:
-            response = get_method(user, endpoint, **params)
-            if response.status_code != HTTPStatus.TOO_MANY_REQUESTS or monotonic() >= deadline:
-                return response
-            sleep(float(response.headers["Retry-After"]))
-
-    @pytest.mark.parametrize("target", ["task", "job"])
-    def test_can_replace_honeypots_and_refresh_point_cloud_media(
-        self,
-        admin_user: str,
-        honeypot_task: SimpleNamespace,
-        target: str,
-    ) -> None:
-        task = honeypot_task
-        self.put_annotations(
-            admin_user,
-            task.gt_id,
-            shapes=[
-                cuboid(task.labels["car"].id, frame=frame)
-                for frame in task.layout["validation_frames"]
-            ],
-        )
-        response = get_method(admin_user, f"jobs/{task.gt_id}/annotations")
-        assert response.status_code == HTTPStatus.OK
-        saved_gt = response.json()
-        for job in task.jobs:
-            self.put_annotations(
-                admin_user,
-                job["id"],
-                shapes=[
-                    cuboid(task.labels["car"].id, frame=frame)
-                    for frame in task.layout["honeypot_frames"]
-                    if job["start_frame"] <= frame <= job["stop_frame"]
-                ],
-            )
-        self.assert_honeypot_media(admin_user, task)
-        first_job = task.jobs[0]
-        replacement_frames = [
-            task.layout["validation_frames"][1 - task.layout["validation_frames"].index(source)]
-            for source in task.layout["honeypot_real_frames"]
-        ]
-        if target == "task":
-            endpoint = f"tasks/{task.id}/validation_layout"
-            requested_frames = replacement_frames
-            changed_frames = task.layout["honeypot_frames"]
-        else:
-            endpoint = f"jobs/{first_job['id']}/validation_layout"
-            changed_frames = [
-                frame
-                for frame in task.layout["honeypot_frames"]
-                if first_job["start_frame"] <= frame <= first_job["stop_frame"]
-            ]
-            requested_frames = [
-                source
-                for frame, source in zip(task.layout["honeypot_frames"], replacement_frames)
-                if frame in changed_frames
-            ]
-
-        response = patch_method(
-            admin_user,
-            endpoint,
-            {
-                "frame_selection_method": "manual",
-                "honeypot_real_frames": requested_frames,
-            },
-        )
-
-        assert response.status_code == HTTPStatus.OK, response.content
-        response = get_method(admin_user, f"tasks/{task.id}/validation_layout")
-        assert response.status_code == HTTPStatus.OK
-        new_layout = response.json()
-        assert new_layout["honeypot_real_frames"] == [
-            new if frame in changed_frames else old
-            for frame, old, new in zip(
-                task.layout["honeypot_frames"],
-                task.layout["honeypot_real_frames"],
-                replacement_frames,
-            )
-        ]
-        task.layout = new_layout
-        self.assert_honeypot_media(admin_user, task)
-        for job in task.jobs:
-            response = get_method(admin_user, f"jobs/{job['id']}/annotations")
-            assert response.status_code == HTTPStatus.OK
-            assert {shape["frame"] for shape in response.json()["shapes"]} == {
-                frame
-                for frame in task.layout["honeypot_frames"]
-                if job["start_frame"] <= frame <= job["stop_frame"] and frame not in changed_frames
-            }
-        response = get_method(admin_user, f"jobs/{task.gt_id}/annotations")
-        assert response.status_code == HTTPStatus.OK
-        assert response.json()["shapes"] == saved_gt["shapes"]
-
-    def test_random_honeypot_replacement_uses_active_validation_frames(
-        self,
-        admin_user: str,
-        honeypot_task: SimpleNamespace,
-    ) -> None:
-        task = honeypot_task
-        [disabled, active] = task.layout["validation_frames"]
-
-        response = patch_method(
-            admin_user,
-            f"tasks/{task.id}/validation_layout",
-            {
-                "disabled_frames": [disabled],
-                "frame_selection_method": "random_uniform",
-            },
-        )
-
-        assert response.status_code == HTTPStatus.OK, response.content
-        assert response.json()["honeypot_real_frames"] == [active] * task.layout["honeypot_count"]
-        response = patch_method(
-            admin_user,
-            f"jobs/{task.jobs[0]['id']}/validation_layout",
-            {
-                "frame_selection_method": "manual",
-                "honeypot_real_frames": [disabled],
-            },
-        )
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert "disabled" in response.text
-
-    def test_honeypot_backup_restores_layout_annotations_media_and_quality(
-        self,
-        admin_user: str,
-        honeypot_task: SimpleNamespace,
-        tmp_path: Path,
-    ) -> None:
-        task = honeypot_task
-        self.put_annotations(
-            admin_user,
-            task.gt_id,
-            shapes=[
-                cuboid(task.labels["car"].id, frame=frame, angles=(0.31, -0.47, 0.83))
-                for frame in task.layout["validation_frames"]
-            ],
-        )
-        self.enable(admin_user, task)
-        _, expected_data = self.report(admin_user, task)
-        with make_api_client(admin_user) as client:
-            backup = export_backup(client.tasks_api, id=task.id, lightweight=False)
-            backup_path = tmp_path / "3d-honeypots.zip"
-            backup_path.write_bytes(backup)
-            with backup_path.open("rb") as backup_file:
-                request = import_backup(
-                    client.tasks_api, task_file_request={"task_file": backup_file}
-                )
-            assert request.status.value == "finished", request.message
-        restored = SimpleNamespace(id=request.result_id)
-        response = get_method(admin_user, "jobs", task_id=restored.id)
-        assert response.status_code == HTTPStatus.OK
-        restored.jobs = [job for job in response.json()["results"] if job["type"] == "annotation"]
-        restored.gt_id = next(
-            job["id"] for job in response.json()["results"] if job["type"] == "ground_truth"
-        )
-        response = get_method(admin_user, f"tasks/{restored.id}/validation_layout")
-        assert response.status_code == HTTPStatus.OK
-        restored.layout = response.json()
-        assert restored.layout == task.layout
-        self.assert_honeypot_media(admin_user, restored)
-        restored.base = next(
-            r
-            for r in self._get_task_settings(admin_user, task_id=restored.id)["requirements"]
-            if r["annotation_type"] == "cuboid"
-        )
-        assert restored.base["annotation_type"] == "cuboid"
-        self._complete_job(admin_user, restored.gt_id)
-        self.enable(admin_user, restored)
-
-        _, restored_data = self.report(admin_user, restored)
-
-        assert (
-            restored_data["comparison_summary"]["frames"]
-            == expected_data["comparison_summary"]["frames"]
-        )
-        assert restored_data["groups"]["Base cuboid"]["comparison_summary"]["score"] == 0
-        response = get_method(admin_user, f"jobs/{restored.gt_id}/annotations")
-        assert response.status_code == HTTPStatus.OK
-        assert {shape["frame"] for shape in response.json()["shapes"]} == set(
-            task.layout["validation_frames"]
-        )
-        assert all(
-            shape["points"][3:6] == [0.31, -0.47, 0.83] for shape in response.json()["shapes"]
-        )
