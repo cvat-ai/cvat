@@ -37,7 +37,10 @@ function ContextImage3DOverlay({
         onObjectMouseEnter: onCuboidProjectionMouseEnter,
         onObjectDoubleClick: onCuboidProjectionDoubleClick,
     } = use3dCuboidProjections({ contextImageName, imageSize, onObjectFocused });
-    const issueProjectionObjects = useIssueProjections({
+    const {
+        objects: issueProjectionObjects,
+        onDoubleClick: onIssueProjectionDoubleClick,
+    } = useIssueProjections({
         contextImageName, imageSize, focusEnabled: !isPickingCameraRay, onObjectFocused,
     });
 
@@ -76,6 +79,7 @@ function ContextImage3DOverlay({
             onObjectClick={onObjectClick}
             onObjectMouseEnter={onObjectMouseEnter}
             onObjectDoubleClick={onObjectDoubleClick}
+            onDoubleClickCapture={onIssueProjectionDoubleClick}
         />
     );
 }
