@@ -19,7 +19,7 @@ from pytest_cases import fixture_ref, parametrize
 from shared.fixtures.data import CloudStorageAssets
 from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
 
@@ -79,6 +79,21 @@ class TestProjectUsecases(TestDatasetExport):
                 "name": "test_project",
                 "labels": [{"name": "car"}, {"name": "person"}],
                 "target_storage": {
+                    "location": Location.CLOUD_STORAGE,
+                    "cloud_storage_id": IMPORT_EXPORT_BUCKET_ID,
+                },
+            },
+        )
+
+        return project
+
+    @pytest.fixture
+    def fxt_new_project_with_source_storage(self):
+        project = self.client.projects.create(
+            spec={
+                "name": "test_project",
+                "labels": [{"name": "car"}, {"name": "person"}],
+                "source_storage": {
                     "location": Location.CLOUD_STORAGE,
                     "cloud_storage_id": IMPORT_EXPORT_BUCKET_ID,
                 },
@@ -184,6 +199,47 @@ class TestProjectUsecases(TestDatasetExport):
         assert all(
             [s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes]
         )
+
+    @pytest.mark.with_external_services
+    def test_can_import_dataset_from_cloud_storage(
+        self,
+        fxt_new_project: Project,
+        fxt_coco_dataset: Path,
+        fxt_uploaded_s3_file,
+        cloud_storages: CloudStorageAssets,
+    ):
+        key = f"sdk_cloud_import/project_{fxt_new_project.id}/coco_dataset.zip"
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages),
+            path=key,
+            data=fxt_coco_dataset.read_bytes(),
+        )
+
+        fxt_new_project.import_dataset(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+        )
+
+        assert fxt_new_project.get_tasks()[0].size == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_dataset_locally_into_project_with_cloud_source_storage(
+        self, fxt_new_project_with_source_storage: Project, fxt_coco_dataset: Path
+    ):
+        # A local import must not read the file
+        # from the project's cloud source storage
+        assert (
+            fxt_new_project_with_source_storage.source_storage.location.value
+            == Location.CLOUD_STORAGE
+        )
+
+        fxt_new_project_with_source_storage.import_dataset("COCO 1.0", fxt_coco_dataset)
+
+        assert fxt_new_project_with_source_storage.get_tasks()[0].size == 1
+        assert self.stdout.getvalue() == ""
 
     def test_can_retrieve_project(self, fxt_new_project: Project):
         project_id = fxt_new_project.id

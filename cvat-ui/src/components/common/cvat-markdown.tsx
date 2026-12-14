@@ -8,6 +8,11 @@ import { Link, Router, RouteComponentProps } from 'react-router-dom';
 
 export type UseHistoryType = RouteComponentProps['history'];
 
+const RESTRICTED_MARKDOWN_ELEMENTS = [
+    'a', 'blockquote', 'br', 'code', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'hr', 'li', 'ol', 'p', 'pre', 'strong', 'ul',
+];
+
 const RouterLinkHOC = (history?: UseHistoryType) => (
     function (props: { children: React.ReactNode, href?: string }): JSX.Element {
         const { href, children } = props;
@@ -24,11 +29,17 @@ const RouterLinkHOC = (history?: UseHistoryType) => (
         return (<a href={href}>{children}</a>);
     });
 
-export default function CVATMarkdown(props: { history?: UseHistoryType, children: string }): JSX.Element {
-    const { children, history } = props;
+export default function CVATMarkdown(props: {
+    history?: UseHistoryType;
+    children: string;
+    restrictedMarkdown?: boolean;
+}): JSX.Element {
+    const { children, history, restrictedMarkdown } = props;
 
     const content = (
         <ReactMarkdown
+            allowedElements={restrictedMarkdown ? RESTRICTED_MARKDOWN_ELEMENTS : undefined}
+            skipHtml={restrictedMarkdown}
             components={{
                 a: RouterLinkHOC(history),
             }}

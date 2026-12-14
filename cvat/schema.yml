@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: CVAT REST API
-  version: 2.84.1
+  version: 2.85.1
   description: REST API for Computer Vision Annotation Tool (CVAT)
   termsOfService: https://www.google.com/policies/terms/
   contact:
@@ -1661,7 +1661,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this user growth data.
         required: true
       tags:
       - growth
@@ -1686,7 +1687,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this user growth data.
         required: true
       tags:
       - growth
@@ -2078,6 +2080,8 @@ paths:
       responses:
         '204':
           description: The invitation has been declined
+        '400':
+          description: The invitation is already accepted
   /api/invitations/{key}/resend:
     post:
       operationId: invitations_resend
@@ -2308,6 +2312,8 @@ paths:
           description: ''
     patch:
       operationId: issues_partial_update
+      description: Saved views can be updated only for 3D issues. Send metadata.views
+        to add or replace views by ID.
       summary: Update an issue
       parameters:
       - in: path
@@ -3742,9 +3748,14 @@ paths:
 
           Details about the syntax used can be found at the link: https://jsonlogic.com/
 
-           Available filter_fields: ['id', 'role', 'user'].
+           Available filter_fields: ['id', 'is_active', 'role', 'user'].
         schema:
           type: string
+      - name: is_active
+        in: query
+        description: A simple equality filter for the is_active field
+        schema:
+          type: boolean
       - name: org
         in: query
         description: |
@@ -3797,7 +3808,7 @@ paths:
         required: false
         in: query
         description: 'Which field to use when ordering the results. Available ordering_fields:
-          [''id'', ''role'', ''user'']'
+          [''id'', ''is_active'', ''role'', ''user'']'
         schema:
           type: string
       - name: user
@@ -7884,6 +7895,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/Events'
           description: ''
+  /api/whats-new/acknowledge:
+    post:
+      operationId: whats_new_create_acknowledge
+      summary: Acknowledge displayed updates for the current user
+      tags:
+      - whats-new
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatesAcknowledgementRequest'
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/UpdatesState'
+          description: ''
+  /api/whats-new/summary:
+    get:
+      operationId: whats_new_retrieve_summary
+      summary: Get the What's New popup summary and the current user's seen state
+      tags:
+      - whats-new
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/UpdatesSummary'
+          description: ''
 components:
   schemas:
     About:
@@ -8163,6 +8219,60 @@ components:
         * `mask` - Mask
         * `polygon` - Polygon
         * `ellipse` - Ellipse
+    AnnouncementPreview:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        announce:
+          type: boolean
+        editions:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9-]*$
+        url:
+          type: string
+          format: uri
+        source:
+          $ref: '#/components/schemas/AnnouncementSource'
+        image_url:
+          type: string
+          format: uri
+        video_url:
+          type: string
+          format: uri
+        image_alt:
+          type: string
+        cta:
+          type: string
+          description: Call-to-action button label for opening the announcement URL.
+        label:
+          type: string
+      required:
+      - announce
+      - description
+      - editions
+      - id
+      - published_at
+      - source
+      - title
+      - url
+    AnnouncementSource:
+      enum:
+      - hugo
+      - external
+      type: string
+      description: |-
+        * `hugo` - Hugo
+        * `external` - External
     AssetRead:
       type: object
       properties:
@@ -9519,6 +9629,170 @@ components:
       required:
       - email
       - role
+    Issue2DView:
+      type: object
+      description: Image viewport state saved when a 2D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
+        center:
+          type: array
+          items:
+            type: number
+            format: double
+          description: Viewport center in unrotated image pixel coordinates.
+          maxItems: 2
+          minItems: 2
+        scale:
+          type: number
+          format: double
+          description: Canvas pixels per image pixel.
+        rotation:
+          allOf:
+          - $ref: '#/components/schemas/RotationEnum'
+          description: |-
+            Clockwise image rotation in degrees.
+
+            * `0` - 0
+            * `90` - 90
+            * `180` - 180
+            * `270` - 270
+      required:
+      - center
+      - format
+      - rotation
+      - scale
+    Issue2DViewFormatEnum:
+      enum:
+      - 2d-image-v1
+      type: string
+      description: '* `2d-image-v1` - 2D image v1'
+    Issue2DViewRequest:
+      type: object
+      description: Image viewport state saved when a 2D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
+        center:
+          type: array
+          items:
+            type: number
+            format: double
+          description: Viewport center in unrotated image pixel coordinates.
+          maxItems: 2
+          minItems: 2
+        scale:
+          type: number
+          format: double
+          description: Canvas pixels per image pixel.
+        rotation:
+          allOf:
+          - $ref: '#/components/schemas/RotationEnum'
+          description: |-
+            Clockwise image rotation in degrees.
+
+            * `0` - 0
+            * `90` - 90
+            * `180` - 180
+            * `270` - 270
+      required:
+      - center
+      - format
+      - rotation
+      - scale
+    Issue3DView:
+      type: object
+      description: Saved Perspective camera state for a 3D issue.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    Issue3DViewFormatEnum:
+      enum:
+      - 3d-perspective-v1
+      type: string
+      description: '* `3d-perspective-v1` - 3D Perspective v1'
+    Issue3DViewRequest:
+      type: object
+      description: Saved Perspective camera state for a 3D issue.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    IssueMetadata:
+      type: object
+      properties:
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueView'
+          description: Saved camera or viewport states keyed by view ID.
+    IssueMetadataRequest:
+      type: object
+      properties:
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueViewRequest'
+          description: Saved camera or viewport states keyed by view ID.
     IssueRead:
       type: object
       properties:
@@ -9533,6 +9807,11 @@ components:
           items:
             type: number
             format: double
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadata'
+          readOnly: true
+          nullable: true
         job:
           type: integer
           readOnly: true
@@ -9562,6 +9841,24 @@ components:
       required:
       - comments
       - position
+    IssueView:
+      oneOf:
+      - $ref: '#/components/schemas/Issue3DView'
+      - $ref: '#/components/schemas/Issue2DView'
+      discriminator:
+        propertyName: format
+        mapping:
+          3d-perspective-v1: '#/components/schemas/Issue3DView'
+          2d-image-v1: '#/components/schemas/Issue2DView'
+    IssueViewRequest:
+      oneOf:
+      - $ref: '#/components/schemas/Issue3DViewRequest'
+      - $ref: '#/components/schemas/Issue2DViewRequest'
+      discriminator:
+        propertyName: format
+        mapping:
+          3d-perspective-v1: '#/components/schemas/Issue3DViewRequest'
+          2d-image-v1: '#/components/schemas/Issue2DViewRequest'
     IssueWriteRequest:
       type: object
       properties:
@@ -9574,6 +9871,14 @@ components:
           items:
             type: number
             format: double
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         job:
           type: integer
         assignee:
@@ -11084,6 +11389,14 @@ components:
           items:
             type: number
             format: double
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         assignee:
           type: integer
           nullable: true
@@ -11221,6 +11534,9 @@ components:
         description:
           type: string
         contact: {}
+        owner_id:
+          type: integer
+          writeOnly: true
     PatchedProjectWriteRequest:
       type: object
       properties:
@@ -11697,9 +12013,12 @@ components:
           type: boolean
         MODELS:
           type: boolean
+        WHATS_NEW:
+          type: boolean
       required:
       - ANALYTICS
       - MODELS
+      - WHATS_NEW
     ProjectFileRequest:
       type: object
       properties:
@@ -13584,6 +13903,44 @@ components:
       - related_image
       type: string
       description: '* `related_image` - related_image'
+    ReleaseNote:
+      type: object
+      properties:
+        version:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        announce:
+          type: boolean
+        editions:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9-]*$
+        url:
+          type: string
+          format: uri
+        has_edition_sections:
+          type: boolean
+        highlights:
+          type: array
+          items:
+            type: string
+      required:
+      - announce
+      - description
+      - editions
+      - has_edition_sections
+      - highlights
+      - published_at
+      - title
+      - url
+      - version
     ReplicaJobCreateRequest:
       type: object
       properties:
@@ -13717,6 +14074,18 @@ components:
         * `supervisor` - Supervisor
         * `maintainer` - Maintainer
         * `owner` - Owner
+    RotationEnum:
+      enum:
+      - 0
+      - 90
+      - 180
+      - 270
+      type: integer
+      description: |-
+        * `0` - 0
+        * `90` - 90
+        * `180` - 180
+        * `270` - 270
     RqId:
       type: object
       properties:
@@ -14617,6 +14986,77 @@ components:
       required:
       - frame
       - type
+    UpdatesAcknowledgementRequest:
+      type: object
+      properties:
+        release_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+        announcements_seen_at:
+          type: string
+          format: date-time
+    UpdatesState:
+      type: object
+      properties:
+        last_seen_release_notes_version:
+          type: string
+        last_seen_announcements_date:
+          type: string
+          format: date-time
+          nullable: true
+        promotion_notifications_allowed:
+          type: boolean
+      required:
+      - last_seen_announcements_date
+      - last_seen_release_notes_version
+      - promotion_notifications_allowed
+    UpdatesSummary:
+      type: object
+      properties:
+        edition:
+          type: string
+          pattern: ^[a-z][a-z0-9-]*$
+        state:
+          $ref: '#/components/schemas/UpdatesState'
+        latest_release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseNote'
+          nullable: true
+        latest_announced_release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseNote'
+          nullable: true
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnouncementPreview'
+        unavailable_sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnouncementSource'
+          description: Sources that could not be refreshed; their content may be missing
+            or stale.
+        release_history_url:
+          type: string
+          format: uri
+        announcement_history_url:
+          type: string
+          format: uri
+        updates_history_url:
+          type: string
+          format: uri
+      required:
+      - announcement_history_url
+      - announcements
+      - edition
+      - latest_announced_release
+      - latest_release
+      - release_history_url
+      - state
+      - unavailable_sources
+      - updates_history_url
     User:
       type: object
       properties:
@@ -14739,6 +15179,14 @@ components:
           readOnly: true
         promotion_notifications_allowed:
           type: boolean
+        last_seen_release_notes_version:
+          type: string
+          readOnly: true
+        last_seen_announcements_date:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
     UserIdentifiers:
       type: object
       properties:

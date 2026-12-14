@@ -87,9 +87,10 @@ RUN --mount=type=cache,target=/root/.cache/pip/http-v2 \
     -r /tmp/cvat/requirements/${CVAT_CONFIGURATION}.txt \
     -w /tmp/wheelhouse
 
-FROM golang:1.27.3 AS build-smokescreen
+FROM ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8 AS build-smokescreen
 
-RUN GOBIN=/tmp go install github.com/stripe/smokescreen@5b4b7aabca9bc70a8435358d648edd03294c299e
+# This build stage only exists as a workaround for <https://github.com/dependabot/dependabot-core/issues/5103>.
+# If that bug gets fixed, it should be replaced with a `COPY --from` command.
 
 FROM ${BASE_IMAGE}
 
@@ -140,7 +141,7 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # Install smokescreen
-COPY --from=build-smokescreen /tmp/smokescreen /usr/local/bin/smokescreen
+COPY --from=build-smokescreen /smokescreen /usr/local/bin/smokescreen
 
 # Add a non-root user
 ENV USER=${USER}
