@@ -26,6 +26,7 @@ import {
 import config from 'config';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { Canvas } from 'cvat-canvas-wrapper';
+import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { DimensionType } from 'cvat-core-wrapper';
 import { CombinedState } from 'reducers';
 import CanvasWrapperComponent from 'components/annotation-page/canvas/views/canvas2d/canvas-wrapper';
@@ -38,6 +39,7 @@ import CanvasWrapper3DComponent, {
 import ContextImage from 'components/annotation-page/canvas/views/context-image/context-image';
 import ContextImage3D from 'components/annotation-page/canvas/views/context-image/context-image-3d';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { REVEAL_PERSPECTIVE_EVENT } from 'utils/annotation';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { ShortcutScope } from 'utils/enums';
 import { useUpdateEffect } from 'utils/hooks';
@@ -250,6 +252,17 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
         window.dispatchEvent(new Event('resize'));
     }, []);
     const restoreGridView = useCallback((): void => setFullView(''), [setFullView]);
+
+    useEffect(() => {
+        if (!(canvasInstance instanceof Canvas3d) || !fullscreenKey || fullscreenKey === ViewType.CANVAS_3D) {
+            return undefined;
+        }
+
+        const { perspective } = canvasInstance.html();
+        perspective.addEventListener(REVEAL_PERSPECTIVE_EVENT, restoreGridView);
+        return () => perspective.removeEventListener(REVEAL_PERSPECTIVE_EVENT, restoreGridView);
+    }, [canvasInstance, fullscreenKey, restoreGridView]);
+
     const children = layoutConfig.map((value, index) => ViewFabric(
         value, type as DimensionType, fullscreenKey === layout[index].i ? restoreGridView : undefined,
     ));

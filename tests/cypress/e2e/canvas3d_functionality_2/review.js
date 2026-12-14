@@ -930,6 +930,39 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.get('.cvat-context-image-cuboid-projection').should('exist');
     });
 
+    it('reveals Perspective when focusing a cuboid from the Objects sidebar', () => {
+        let shapeId;
+        seedCuboid([0.8, 0.2, 0.5, 0, 0, 0, 0.5, 0.5, 0.5, 0, 0, 0, 0, 0, 0, 0]).then((id) => {
+            shapeId = id;
+        });
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=review`);
+
+        const perspective = '.cvat-canvas3d-perspective';
+        const expanded = '.cvat-canvas-grid-fullscreen-item';
+        const object = '.cvat-objects-sidebar-state-item';
+        const expandView = (selector) => {
+            cy.get(selector).first().closest('.cvat-canvas-grid-item')
+                .find('.cvat-grid-item-fullscreen-handler').click();
+            cy.get(expanded).find(selector).should('exist');
+        };
+
+        ['.cvat-context-image-wrapper', '.cvat-canvas3d-topview'].forEach((view) => {
+            expandView(view);
+            cy.get(object).should('have.length', 1).dblclick();
+            cy.get(expanded).should('not.exist');
+        });
+        cy.get(`${perspective} canvas`).then(([canvas]) => settledPerspectiveSnapshot(canvas, shapeId)
+            .then(({ point }) => {
+                const bounds = canvas.getBoundingClientRect();
+                expect(point.clientX).to.be.closeTo(bounds.left + bounds.width / 2, 1);
+                expect(point.clientY).to.be.closeTo(bounds.top + bounds.height / 2, 1);
+            }));
+
+        expandView(perspective);
+        cy.get(object).dblclick();
+        cy.get(expanded).find(perspective).should('exist');
+    });
+
     it('clips issue labels to the visible cuboid region in orthographic views', () => {
         const fixtureId = 2147483000;
         const ids = [];

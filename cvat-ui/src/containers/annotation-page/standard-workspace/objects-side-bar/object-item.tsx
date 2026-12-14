@@ -36,7 +36,7 @@ import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { filterApplicableLabels } from 'utils/filter-applicable-labels';
 import { toClipboard } from 'utils/to-clipboard';
 import changeObjectOrientation, { type OrientationAngle } from 'utils/change-object-orientation';
-import { focusObject } from 'utils/annotation';
+import { focusObject, REVEAL_PERSPECTIVE_EVENT } from 'utils/annotation';
 
 interface OwnProps {
     objectState: ObjectState;
@@ -417,6 +417,9 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
             objectState, canvasInstance, focusedObjectPadding, expandObject,
         } = this.props;
 
+        if (canvasInstance instanceof Canvas3d && objectState.shapeType === ShapeType.CUBOID) {
+            canvasInstance.html().perspective.dispatchEvent(new Event(REVEAL_PERSPECTIVE_EVENT));
+        }
         focusObject(objectState, canvasInstance, focusedObjectPadding);
         expandObject(objectState);
     };

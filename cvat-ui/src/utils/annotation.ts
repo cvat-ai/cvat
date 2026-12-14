@@ -11,6 +11,8 @@ import {
     DimensionType, HistoryActions, Job, ObjectState, ObjectType,
 } from 'cvat-core-wrapper';
 
+export const REVEAL_PERSPECTIVE_EVENT = 'canvas.revealperspective';
+
 export function jobHasUnsavedChanges(jobInstance: Job): boolean {
     return jobInstance.annotations.hasUnsavedChanges() || jobInstance.frames.hasUnsavedChanges();
 }
