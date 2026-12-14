@@ -33,6 +33,7 @@ from django.utils import timezone
 
 from cvat.apps.engine import models
 from cvat.apps.engine.cache import MediaCache
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS
 from cvat.apps.engine.label_colors import get_label_color
 from cvat.apps.engine.lazy_list import LazyList
 from cvat.apps.engine.media_io.frame_provider import FrameOutputType, TaskFrameProvider
@@ -2350,7 +2351,8 @@ class CvatToDmAnnotationConverter:
                 anno_id = getattr(shape, "track_id", None)
                 if anno_id is None:
                     anno_id = self.num_of_tracks + index
-                position, rotation, scale = dm_points[0:3], dm_points[3:6], dm_points[6:9]
+                position, rotation = dm_points[0:3], dm_points[3:6]
+                scale = dm_points[CUBOID_3D_DIMENSIONS]
                 anno = dm.Cuboid3d(
                     id=anno_id,
                     position=position,

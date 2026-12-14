@@ -47,7 +47,7 @@ async function imageGenerator(args) {
     for (let i = 1; i <= count; i++) {
         let image = await createImage(width, height, color);
         image = await appendText(image, posX, posY, message, i);
-        image.write(`${file}_${i}.${extension}`);
+        await image.writeAsync(`${file}_${i}.${extension}`);
     }
     return null;
 }

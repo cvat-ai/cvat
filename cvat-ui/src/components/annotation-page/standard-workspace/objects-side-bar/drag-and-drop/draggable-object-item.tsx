@@ -23,6 +23,7 @@ interface Props {
     multiSelectionSupported: boolean;
     partsExpanded?: boolean;
     onPartsExpandedChange?(clientID: number, expanded: boolean): void;
+    onFocusObject?(objectState: ObjectState): void;
 }
 
 function isRangeModifierPressed(event: React.MouseEvent | React.PointerEvent): boolean {
@@ -33,7 +34,7 @@ function isRangeModifierPressed(event: React.MouseEvent | React.PointerEvent): b
 function DraggableObjectItem(props: Props): JSX.Element {
     const {
         objectState, zOrder, lastInLayer, visibleObjectIDs, draggable, visibleSkeletonElements,
-        toggleSelection, selectRange, multiSelectionSupported, partsExpanded, onPartsExpandedChange,
+        toggleSelection, selectRange, multiSelectionSupported, partsExpanded, onPartsExpandedChange, onFocusObject,
     } = props;
     const clientID = objectState.clientID as number;
 
@@ -93,6 +94,7 @@ function DraggableObjectItem(props: Props): JSX.Element {
                 visibleSkeletonElements={visibleSkeletonElements}
                 partsExpanded={partsExpanded}
                 onPartsExpandedChange={onPartsExpandedChange}
+                onFocusObject={onFocusObject}
                 zLayerDragging={isDragging}
                 zLayerDragProps={draggable ? {} : undefined}
             />
