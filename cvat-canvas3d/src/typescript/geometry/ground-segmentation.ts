@@ -8,7 +8,8 @@ import { cuboidCorners } from '../cuboid';
 const AREA_MARGIN = 1;
 const TILE_SIZE = 0.15;
 const SURFACE_FIT_TOLERANCE = 0.12;
-const GROUND_DISTANCE_THRESHOLD = 0.06;
+const FOOTPRINT_GROUND_THRESHOLD = 0.05;
+const OUTSIDE_GROUND_THRESHOLD = 0.15;
 const MAX_GROUND_SLOPE = 0.5;
 const SEED_PERCENTILE = 0.1;
 const MIN_GROUND_CELLS = 3;
@@ -29,6 +30,13 @@ interface GroundTile {
     height: number;
     plane: GroundPlane;
     children: GroundTile[];
+}
+
+interface Footprint {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
 }
 
 function groundHeight(plane: GroundPlane, x: number, y: number): number {
@@ -119,11 +127,11 @@ function cellIndex(coordinate: number, minimum: number, scale: number, divisions
 }
 
 /**
- * Returns a function that classifies points as ground or non-ground.
+ * Estimate the ground surface and provide tile lookup.
  */
 function segmentGround(
     points: readonly THREE.Vector3[], withMarginBoundingBox: THREE.Box3,
-): (point: THREE.Vector3) => boolean {
+): (point: THREE.Vector3) => GroundTile | null {
     const width = withMarginBoundingBox.max.x - withMarginBoundingBox.min.x;
     const height = withMarginBoundingBox.max.y - withMarginBoundingBox.min.y;
     // how many times the area must be split in half to achieve a tile size of TILE_SIZE or smaller
@@ -162,8 +170,8 @@ function segmentGround(
     };
     const rootTile = initialTile ? buildTileHierarchy(lowestPoints, initialTile, depth) : null;
 
-    return (point: THREE.Vector3): boolean => {
-        if (!rootTile) return false;
+    return (point: THREE.Vector3): GroundTile | null => {
+        if (!rootTile) return null;
 
         // look at the most fine tile available for this point
         let tile = rootTile;
@@ -172,8 +180,35 @@ function segmentGround(
             tile = tile.children[index];
         }
 
-        return Math.abs(point.z - groundHeight(tile.plane, point.x, point.y)) <= GROUND_DISTANCE_THRESHOLD;
+        return tile;
     };
+}
+
+function buildFootprint(
+    points: readonly THREE.Vector3[], groundAt: (point: THREE.Vector3) => GroundTile | null,
+): Footprint | null {
+    let footprint: Footprint | null = null;
+    for (const point of points) {
+        const tile = groundAt(point);
+        if (tile && point.z - groundHeight(tile.plane, point.x, point.y) > OUTSIDE_GROUND_THRESHOLD) {
+            if (!footprint) {
+                footprint = {
+                    minX: point.x, maxX: point.x, minY: point.y, maxY: point.y,
+                };
+            } else {
+                footprint.minX = Math.min(footprint.minX, point.x);
+                footprint.maxX = Math.max(footprint.maxX, point.x);
+                footprint.minY = Math.min(footprint.minY, point.y);
+                footprint.maxY = Math.max(footprint.maxY, point.y);
+            }
+        }
+    }
+    return footprint;
+}
+
+function isInsideFootprint(point: THREE.Vector3, footprint: Footprint | null): boolean {
+    return !!footprint && point.x >= footprint.minX && point.x <= footprint.maxX &&
+        point.y >= footprint.minY && point.y <= footprint.maxY;
 }
 
 /**
@@ -198,16 +233,14 @@ export function selectNonGroundPointsInCuboid(cloud: THREE.Points, cuboid: numbe
         }
     }
 
-    const isGround = segmentGround(withinMarginPoints, withMarginBoundingBox);
+    const groundAt = segmentGround(withinMarginPoints, withMarginBoundingBox);
     const [x, y, z, rotationX, rotationY, rotationZ, width, height, depth] = cuboid;
     const center = new THREE.Vector3(x, y, z);
     const inverseRotation = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(rotationX, rotationY, rotationZ),
     ).invert();
 
-    return withinMarginPoints.filter((candidatePoint) => {
-        if (isGround(candidatePoint)) return false;
-
+    const cuboidPoints = withinMarginPoints.filter((candidatePoint) => {
         // point in local upright cuboid coordinates with it's center at the origin
         const localPoint = candidatePoint.clone().sub(center).applyQuaternion(inverseRotation);
 
@@ -215,4 +248,15 @@ export function selectNonGroundPointsInCuboid(cloud: THREE.Points, cuboid: numbe
             Math.abs(localPoint.y) <= height / 2 &&
             Math.abs(localPoint.z) <= depth / 2;
     });
+    const footprint = buildFootprint(cuboidPoints, groundAt);
+    const selectedPoints = cuboidPoints.filter((candidatePoint) => {
+        const tile = groundAt(candidatePoint);
+        if (!tile) return true;
+
+        const threshold = isInsideFootprint(candidatePoint, footprint) ?
+            FOOTPRINT_GROUND_THRESHOLD : OUTSIDE_GROUND_THRESHOLD;
+        return Math.abs(candidatePoint.z - groundHeight(tile.plane, candidatePoint.x, candidatePoint.y)) > threshold;
+    });
+
+    return selectedPoints;
 }

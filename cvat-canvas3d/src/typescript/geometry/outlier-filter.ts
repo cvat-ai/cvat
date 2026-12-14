@@ -15,7 +15,7 @@ function cellKey(x: number, y: number, z: number): string {
     return `${x},${y},${z}`;
 }
 
-/** Estimate point spacing as the median nearest-neighbor distance of samples taken across the input array. */
+/** Estimate spacing using the median distance to a nearest distinct position for samples across the input array. */
 function typicalNeighborDistance(points: readonly THREE.Vector3[]): number {
     const sampleCount = Math.min(points.length, MAX_DENSITY_SAMPLES);
     const sampleStep = points.length / sampleCount;
@@ -31,7 +31,7 @@ function typicalNeighborDistance(points: readonly THREE.Vector3[]): number {
         points.forEach((point, neighborIndex) => {
             if (index === neighborIndex) return;
             const distance = points[index].distanceToSquared(point);
-            if (distance < nearest) {
+            if (distance > 0 && distance < nearest) {
                 nearest = distance;
             }
         });
