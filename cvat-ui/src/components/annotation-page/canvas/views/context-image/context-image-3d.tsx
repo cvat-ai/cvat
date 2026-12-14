@@ -13,6 +13,7 @@ import ContextImageSVGOverlay, { SVGObjectType } from './context-image-svg-overl
 import type { SVGObject } from './context-image-svg-overlay';
 import use3dCameraRay from './hooks/use-3d-camera-ray';
 import use3dCuboidProjections from './hooks/use-3d-cuboid-projections';
+import useIssueProjections from './hooks/use-issue-projections';
 
 interface Props {
     offset: number[];
@@ -23,8 +24,8 @@ function ContextImage3DOverlay({
     contextImageName,
     scale,
 }: ContextImageOverlayProps): JSX.Element {
-    const dispatch = useDispatch<ThunkDispatch>();
     const {
+        isPickingCameraRay,
         objects: cameraRayObjects,
         onImageClick,
         onObjectClick: onCameraRayClick,
@@ -34,12 +35,15 @@ function ContextImage3DOverlay({
         onObjectClick: onCuboidProjectionClick,
         onObjectMouseEnter: onCuboidProjectionMouseEnter,
         onObjectDoubleClick: onCuboidProjectionDoubleClick,
-    } = use3dCuboidProjections({ contextImageName });
+    } = use3dCuboidProjections({ contextImageName, imageSize });
+    const issueProjectionObjects = useIssueProjections({ contextImageName, imageSize });
 
-    const onBackgroundClick = useCallback((point: [number, number]): void => {
-        dispatch(activateObject(null, null, null));
-        onImageClick(point);
-    }, [dispatch, onImageClick]);
+    const onBackgroundClick = useCallback((
+        point: [number, number],
+        event: React.MouseEvent<SVGSVGElement>,
+    ): void => {
+        onImageClick(point, event);
+    }, [onImageClick]);
     const onObjectClick = useCallback((object: SVGObject, event: React.MouseEvent<SVGGElement>): void => {
         switch (object.type) {
             case SVGObjectType.CAMERA_RAY:
@@ -55,15 +59,16 @@ function ContextImage3DOverlay({
     const onObjectMouseEnter = useCallback((object: SVGObject): void => {
         onCuboidProjectionMouseEnter(object);
     }, [onCuboidProjectionMouseEnter]);
-    const onObjectDoubleClick = useCallback((object: SVGObject): void => {
-        onCuboidProjectionDoubleClick(object);
+    const onObjectDoubleClick = useCallback((object: SVGObject, event: React.MouseEvent<SVGGElement>): void => {
+        onCuboidProjectionDoubleClick(object, event);
     }, [onCuboidProjectionDoubleClick]);
 
     return (
         <ContextImageSVGOverlay
             imageSize={imageSize}
             scale={scale}
-            objects={[...cuboidProjectionObjects, ...cameraRayObjects]}
+            objects={[...cuboidProjectionObjects, ...cameraRayObjects, ...issueProjectionObjects]}
+            className={isPickingCameraRay ? 'cvat-context-image-camera-ray-picking' : undefined}
             onBackgroundClick={onBackgroundClick}
             onObjectClick={onObjectClick}
             onObjectMouseEnter={onObjectMouseEnter}
@@ -73,7 +78,18 @@ function ContextImage3DOverlay({
 }
 
 function ContextImage3D({ offset }: Props): JSX.Element {
-    return <ContextImage offset={offset} Overlay={ContextImage3DOverlay} />;
+    const dispatch = useDispatch<ThunkDispatch>();
+    const onBackgroundClick = useCallback((): void => {
+        dispatch(activateObject(null, null, null));
+    }, [dispatch]);
+
+    return (
+        <ContextImage
+            offset={offset}
+            Overlay={ContextImage3DOverlay}
+            onClick={onBackgroundClick}
+        />
+    );
 }
 
 export default React.memo(ContextImage3D);

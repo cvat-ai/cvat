@@ -97,13 +97,15 @@
 .cvat-slice-control,
 .cvat-split-track-control,
 .cvat-issue-control,
+.cvat-issue-cuboid-control,
 .cvat-tools-control,
 .cvat-extra-controls-control,
 .cvat-opencv-control,
 .cvat-snap-tools-control,
 .cvat-audio-interval-region-control,
 .cvat-audio-split-control,
-.cvat-audio-loop-control {
+.cvat-audio-loop-control,
+.cvat-camera-ray-control {
     border-radius: $border-radius-base;
     transition: $annotation-view-control-transition;
     transform: scale(0.75);

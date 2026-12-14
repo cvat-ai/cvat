@@ -25,8 +25,8 @@ interface Props {
     sizeParams: SizeParams | null;
     changeSize(sizeType: SizeType, value: number): void;
     source: Source;
-    score: number;
-    votes: number;
+    score: number | undefined;
+    votes: number | undefined;
     textContent: string;
     detailsLabel?: string;
 }
@@ -105,8 +105,8 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
     } = props;
 
     const isConsensus = source === Source.CONSENSUS;
-    const withScore = isConsensus;
-    const withVotes = isConsensus;
+    const withScore = isConsensus && score !== undefined;
+    const withVotes = isConsensus && votes !== undefined;
 
     const hasDetails = attributes.length > 0 || sizeParams !== null;
 

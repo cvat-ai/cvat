@@ -44,10 +44,10 @@ downloads the object itself, so nothing is uploaded from the machine running
 the script. Useful when a model writes its predictions to the bucket, or when
 the archive is too big to push through your own connection.
 
-The high-level `Task.import_annotations()` always uploads a local file, so this
-recipe posts the import request through the low-level
-`client.api_client.tasks_api` with `location=Location.CLOUD_STORAGE` and awaits
-the returned `rq_id` with `client.wait_for_completion()`.
+The recipe calls the high-level `Task.import_annotations()` with
+`location=Location.CLOUD_STORAGE` and a `cloud_storage_id`; the file name is
+then the object key in the bucket. `Job.import_annotations()` and
+`Project.import_dataset()` take the same two arguments.
 
 | Flag | Required | Meaning |
 | --- | --- | --- |
@@ -182,8 +182,8 @@ _Other SDK options:_
 | `Task.import_annotations(..., conv_mask_to_poly=True)` | Convert imported masks to polygons on the fly. |
 | `Task.import_annotations(..., pbar=ProgressReporter())` | Report upload progress (a `cvat_sdk.core.progress.ProgressReporter`). |
 | `Job.import_annotations(format_name, path)` | The same import scoped to a single job. |
-| `jobs_api.create_annotations(id, format=..., filename=..., location=..., cloud_storage_id=...)` | The bucket import scoped to a single job. |
-| `projects_api.create_dataset(id, format=..., filename=..., location=..., cloud_storage_id=...)` | Import a whole dataset into a project from a bucket. |
+| `Job.import_annotations(format_name, key, location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | The bucket import scoped to a single job. |
+| `Project.import_dataset(format_name, key, location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | Import a whole dataset into a project from a bucket. |
 | `cloudstorages_api.retrieve_content_v2(id, prefix=...)` | List a bucket's objects, to check a key before importing it. |
 | `Task.set_annotations(LabeledDataRequest(...))` | Replace a task's annotations with the given objects. |
 | `Task.update_annotations(PatchedLabeledDataRequest(...), action=AnnotationUpdateAction.CREATE \| UPDATE \| DELETE)` | Partial update: create, update, or delete only the objects in the request. |
@@ -200,10 +200,9 @@ _Notes:_
   "after" counts show the server's state, not the client's intention.
 - The duplicate search reads only; `Task.remove_annotations(ids=[...])` is what
   removes the extra objects once you have decided which copy to keep.
-- A bucket import is a background request: the POST only returns an `rq_id`,
-  and the annotations appear once `client.wait_for_completion()` returns. A
-  missing key or wrong credentials surface as a failed request, not as an error
-  on the POST, so check the request's message when an import fails.
+- A bucket import runs on the server as a background request;
+  `Task.import_annotations()` returns once it has finished. A missing key or
+  wrong credentials raise `BackgroundRequestException` with the server's message.
 - `--filename` is the object key as seen from the bucket root, including any
   "directory" prefix.
 - Full recipes:

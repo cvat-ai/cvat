@@ -730,8 +730,17 @@ export class CanvasModelImpl extends MasterImpl implements CanvasModel {
     }
 
     public highlight(clientIDs: number[], severity: HighlightSeverity | null): void {
+        const { visibleSkeletonElements } = this.data.renderData;
         const elementsIDs = clientIDs.filter((id: number): boolean => (
-            this.objects.find((_state: any): boolean => _state.clientID === id)
+            this.objects.some((state: any): boolean => (
+                state.clientID === id || (
+                    state.shapeType === 'skeleton' && !state.hidden && !state.outside &&
+                    (visibleSkeletonElements[state.clientID]?.includes(id) ?? true) &&
+                    state.elements.some((element: any): boolean => (
+                        element.clientID === id && !element.hidden && !element.outside
+                    ))
+                )
+            ))
         ));
 
         this.data.highlightedElements = {
