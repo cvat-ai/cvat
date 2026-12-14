@@ -437,7 +437,11 @@ function sortAndMap(objectStates: ObjectState[], ordering: StatesOrdering): numb
     return sorted.map((state: ObjectState) => state.clientID).filter((id): id is number => id !== null);
 }
 
-type Props = StateToProps & DispatchToProps;
+interface OwnProps {
+    onFocusObject?(objectState: ObjectState): void;
+}
+
+type Props = StateToProps & DispatchToProps & OwnProps;
 
 interface State {
     statesOrdering: StatesOrdering;
@@ -985,6 +989,7 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
                     showAllStates={this.onShowAllStates}
                     changeShowGroundTruth={this.changeShowGroundTruth}
                     selectObjects={selectObjects}
+                    onFocusObject={this.props.onFocusObject}
                 />
             </>
         );
