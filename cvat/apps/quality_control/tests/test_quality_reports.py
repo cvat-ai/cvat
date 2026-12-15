@@ -70,7 +70,7 @@ class TestMemoizingAnnotationConverter(unittest.TestCase):
 
 class TestDatumaroJobDataProvider(TestCase):
     def test_honeypots_sharing_a_validation_frame_are_separate_samples(self) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4916978889
+        # https://github.com/cvat-ai/cvat/pull/11613
         task = Task.objects.create(
             name="honeypots",
             dimension=DimensionType.DIM_2D,

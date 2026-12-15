@@ -1926,6 +1926,7 @@ class TestQualityReportContents(_PermissionTestBase):
     def test_can_compute_report_when_honeypots_in_a_job_share_a_validation_frame(
         self, admin_user, tasks, jobs
     ):
+        # https://github.com/cvat-ai/cvat/pull/11613
         task_id = next(t["id"] for t in tasks if t["validation_mode"] == "gt_pool")
         gt_job = next(j for j in jobs if j["task_id"] == task_id if j["type"] == "ground_truth")
         self.enable_base_quality_requirement(admin_user, task_id)

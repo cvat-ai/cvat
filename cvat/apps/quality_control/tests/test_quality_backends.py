@@ -464,6 +464,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         self.assertEqual(len(list(ds.dataset.native_dataset)[0].annotations), 1)
 
     def test_honeypots_are_compared_with_their_validation_frames(self):
+        # https://github.com/cvat-ai/cvat/pull/11613
         gt = make_provider(1, make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0), frame=5))
         ds = make_provider(
             2,
