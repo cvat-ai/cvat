@@ -129,6 +129,7 @@ interface StateToProps {
     sidebarCollapsed: boolean;
     automaticBordering: boolean;
     snapToPoint: boolean;
+    snapToolsDisabled: boolean;
     adaptiveZoom: boolean;
     intelligentPolygonCrop: boolean;
     switchableAutomaticBordering: boolean;
@@ -181,7 +182,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 activeControl, instance: canvasInstance, ready: canvasIsReady, activeObjectHidden,
             },
             drawing: { activeLabelID, activeObjectType },
-            job: { instance: jobInstance },
+            job: { instance: jobInstance, labels },
             player: {
                 frame: { data: frameData, number: frame },
                 frameAngles,
@@ -238,6 +239,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         canvasInstance,
         jobInstance,
         frameData,
+        snapToolsDisabled: !labels.length || !!frameData?.deleted,
         frameAngle: frameAngles[frame - jobInstance.startFrame],
         canvasIsReady,
         frame,
@@ -1303,6 +1305,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             keyMap,
             automaticBordering,
             snapToPoint,
+            snapToolsDisabled,
             showTagsOnFrame,
             canvasIsReady,
             annotations,
@@ -1348,11 +1351,15 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
             SWITCH_AUTOMATIC_BORDERING: (event: KeyboardEvent | undefined) => {
                 preventDefault(event);
-                onSwitchAutomaticBordering(!automaticBordering);
+                if (!snapToolsDisabled) {
+                    onSwitchAutomaticBordering(!automaticBordering);
+                }
             },
             SWITCH_SNAP_TO_POINT: (event: KeyboardEvent | undefined) => {
                 preventDefault(event);
-                onSwitchSnapToPoint(!snapToPoint);
+                if (!snapToolsDisabled) {
+                    onSwitchSnapToPoint(!snapToPoint);
+                }
             },
             NEXT_OBJECT: (event: KeyboardEvent | undefined) => {
                 preventDefault(event);
