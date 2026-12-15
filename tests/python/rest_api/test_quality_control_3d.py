@@ -506,6 +506,7 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             {"iou_threshold": 1.1},
             {"similarity_metric": "boundary_f"},
             {"match_groups": True},
+            {"match_groups": False},
             {"group_match_threshold": 0.5},
             {"panoptic_comparison": True},
             {"filter": '{"var":"shape.area"}'},

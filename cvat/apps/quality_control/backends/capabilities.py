@@ -22,7 +22,7 @@ class QualityBackendCapabilities:
     """Configuration support, available without importing a backend implementation.
 
     Each annotation type lists its default similarity metric first. Parameters
-    absent from supported_parameters must remain disabled, including new ones.
+    absent from supported_parameters must be unset (None), including new ones.
     """
 
     dimension: DimensionType

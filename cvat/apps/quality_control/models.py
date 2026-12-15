@@ -639,11 +639,6 @@ class QualityRequirement(TimestampedModel):
         return self.parent_id is None
 
     @classmethod
-    def get_disabled_parameter_value(cls, field_name: str) -> bool | None:
-        """Use False for switches and None for other inapplicable parameters."""
-        return False if isinstance(cls._meta.get_field(field_name), models.BooleanField) else None
-
-    @classmethod
     def get_base_defaults(cls, annotation_type: QualityRequirementAnnotationType) -> dict[str, Any]:
         default_settings = DefaultComparisonSettings.as_dict()
         default_settings.update(
@@ -660,7 +655,7 @@ class QualityRequirement(TimestampedModel):
         capabilities = get_backend_capabilities(annotation_type)
         for field_name in default_settings:
             if field_name not in capabilities.supported_parameters:
-                default_settings[field_name] = cls.get_disabled_parameter_value(field_name)
+                default_settings[field_name] = None
 
         return default_settings
 

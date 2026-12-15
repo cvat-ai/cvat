@@ -984,24 +984,13 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
                     }
                 )
 
-    def _validate_backend_parameters(
-        self,
-        attrs: dict[str, Any],
-        annotation_type: str,
-        *,
-        parent_requirement: models.QualityRequirement | None,
-    ) -> None:
+    def _validate_backend_parameters(self, attrs: dict[str, Any], annotation_type: str) -> None:
         capabilities = get_backend_capabilities(annotation_type)
         for field_name in models.INHERITED_REQUIREMENT_FIELDS:
-            if field_name in capabilities.supported_parameters or field_name not in attrs:
+            if field_name in capabilities.supported_parameters:
                 continue
 
-            value = attrs[field_name]
-            disabled_value = models.QualityRequirement.get_disabled_parameter_value(field_name)
-            if value is None:
-                if parent_requirement is None:
-                    attrs[field_name] = disabled_value
-            elif value is not disabled_value:
+            if attrs.get(field_name) is not None:
                 raise serializers.ValidationError(
                     {
                         self._field_to_public_name(field_name): (
@@ -1090,9 +1079,7 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         self._validate_similarity_metric(attrs, effective_annotation_type)
         self._validate_similarity_threshold(attrs, effective_annotation_type)
-        self._validate_backend_parameters(
-            attrs, effective_annotation_type, parent_requirement=parent_requirement
-        )
+        self._validate_backend_parameters(attrs, effective_annotation_type)
         if self.instance and parent_requirement is not None:
             current_parent = parent_requirement
             visited_parent_ids: set[int] = set()

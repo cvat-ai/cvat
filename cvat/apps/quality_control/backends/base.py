@@ -83,9 +83,7 @@ class QualityBackend(ABC):
         for field_name in models.INHERITED_REQUIREMENT_FIELDS:
             if field_name in capabilities.supported_parameters:
                 continue
-            value = getattr(requirement, field_name)
-            disabled_value = models.QualityRequirement.get_disabled_parameter_value(field_name)
-            if value is not None and value is not disabled_value:
+            if getattr(requirement, field_name) is not None:
                 raise ValueError(
                     f"The '{field_name}' setting is not supported "
                     f"for '{requirement.annotation_type}' requirements"
