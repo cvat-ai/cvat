@@ -16,6 +16,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-2.86.0'></a>
+## \[2.86.0\] - 2026-12-14
+
+### Added
+
+- Review workflow for 3D tasks with current-frame point and cuboid issues, comments,
+  issue navigation, editable issue geometry, saved Perspective views, and projections
+  on calibrated camera images.
+  (<https://github.com/cvat-ai/cvat/pull/11534>)
+
+### Fixed
+
+- Improved validation and error messages for JSON Logic filters in list endpoints. The endpoints
+  produced a 500 error or wrong results for invalid filters instead of clear error messages.
+  (<https://github.com/cvat-ai/cvat/pull/11543>)
+- Different interpretation of the `{"var": "<name>"}` term in JSON Logic filters, between
+  a standalone term and an argument of `in` and comparison operators.
+  (<https://github.com/cvat-ai/cvat/pull/11543>)
+
+- Importing a YOLO dataset could fail with `'NoneType' object has no attribute 'astype'` error
+  when the archive had an image that could not be decoded. The error now names that file
+  (<https://github.com/cvat-ai/cvat/pull/11582>)
+
+- Review mode shows conflict markers for unmatched skeleton keypoints.
+  Hovering a marker or its Issues entry highlights the affected keypoint.
+  (<https://github.com/cvat-ai/cvat/pull/11577>)
+
+- Double-clicking an annotation cuboid or a cuboid issue on a related image
+  focuses the 3D camera. If the image is expanded, the grid is restored.
+  Double-clicking a cuboid in the Objects sidebar also restores the grid when
+  an expanded view hides Perspective.
+  (<https://github.com/cvat-ai/cvat/pull/11589>)
+
+- Detector functions can mark shapes and skeleton points as occluded.
+  The lambda manager no longer drops the `occluded` flag from the function's response.
+  (<https://github.com/cvat-ai/cvat/pull/11599>)
+
+### Security
+
+- Removed vulnerable orjson dependency
+  (<https://github.com/cvat-ai/cvat/pull/11597>)
+
 <a id='changelog-2.85.0'></a>
 ## \[2.85.0\] - 2026-12-09
 

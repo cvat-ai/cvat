@@ -6,7 +6,7 @@ import './styles.scss';
 import 'react-grid-layout/css/styles.css';
 
 import React, {
-    useCallback, useEffect, useRef, useState,
+    useCallback, useEffect, useImperativeHandle, useRef, useState,
 } from 'react';
 import { useSelector } from 'react-redux';
 import RGL, { WidthProvider } from 'react-grid-layout';
@@ -58,7 +58,9 @@ const componentShortcuts = {
 
 registerComponentShortcuts(componentShortcuts);
 
-const ViewFabric = (itemLayout: ItemLayout, dimension: DimensionType): JSX.Element => {
+const ViewFabric = (
+    itemLayout: ItemLayout, dimension: DimensionType, onObjectFocused?: () => void,
+): JSX.Element => {
     const { viewType: type, offset } = itemLayout;
 
     let component = null;
@@ -71,7 +73,7 @@ const ViewFabric = (itemLayout: ItemLayout, dimension: DimensionType): JSX.Eleme
             break;
         case ViewType.RELATED_IMAGE:
             component = dimension === DimensionType.DIMENSION_3D ?
-                <ContextImage3D offset={offset} /> : <ContextImage offset={offset} />;
+                <ContextImage3D offset={offset} onObjectFocused={onObjectFocused} /> : <ContextImage offset={offset} />;
             break;
         case ViewType.CANVAS_3D_FRONT:
             component = <FrontViewComponent />;
@@ -162,7 +164,16 @@ const fitLayout = (type: DimensionType, layoutConfig: ItemLayout[]): ItemLayout[
     return updatedLayout;
 };
 
-function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
+export interface CanvasLayoutHandle {
+    revealMainView(): void;
+}
+
+interface Props {
+    type?: DimensionType;
+    layoutRef?: React.Ref<CanvasLayoutHandle>;
+}
+
+function CanvasLayout({ type, layoutRef }: Props): JSX.Element {
     const {
         relatedFiles,
         canvasInstance,
@@ -235,7 +246,6 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
         window.dispatchEvent(new Event('resize'));
     }, [layoutConfig]);
 
-    const children = layoutConfig.map((value: ItemLayout) => ViewFabric(value, type as DimensionType));
     const layout = layoutConfig.map((value: ItemLayout) => ({
         x: value.x,
         y: value.y,
@@ -244,10 +254,22 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
         i: typeof (value.viewIndex) !== 'undefined' ? `${value.viewType}_${value.viewIndex}` : `${value.viewType}`,
     }));
 
-    const setFullView = (key: string): void => {
+    const setFullView = useCallback((key: string): void => {
         setFullscreenKey(key);
         window.dispatchEvent(new Event('resize'));
-    };
+    }, []);
+    const restoreGridView = useCallback((): void => setFullView(''), [setFullView]);
+
+    useImperativeHandle(layoutRef, () => ({
+        revealMainView(): void {
+            const mainView = type === DimensionType.DIMENSION_3D ? ViewType.CANVAS_3D : ViewType.CANVAS;
+            if (fullscreenKey && fullscreenKey !== mainView) restoreGridView();
+        },
+    }), [type, fullscreenKey, restoreGridView]);
+
+    const children = layoutConfig.map((value, index) => ViewFabric(
+        value, type as DimensionType, fullscreenKey === layout[index].i ? restoreGridView : undefined,
+    ));
 
     const handlers = {
         TOGGLE_FULL_VIEW: (): boolean => {
@@ -393,7 +415,7 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                                     <CVATTooltip title={`Restore grid view ${normalizedKeyMap.TOGGLE_FULL_VIEW}`}>
                                         <FullscreenExitOutlined
                                             className='cvat-grid-item-fullscreen-handler'
-                                            onClick={() => setFullView('')}
+                                            onClick={restoreGridView}
                                         />
                                     </CVATTooltip>
                                 ) : (

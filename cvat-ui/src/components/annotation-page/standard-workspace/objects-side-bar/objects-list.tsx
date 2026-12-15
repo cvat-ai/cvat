@@ -106,6 +106,7 @@ interface Props {
     showAllStates(): void;
     changeShowGroundTruth(): void;
     selectObjects(clientIDs: number[]): void;
+    onFocusObject?(objectState: ObjectState): void;
 }
 
 function ObjectListComponent(props: Props): JSX.Element {
@@ -138,6 +139,7 @@ function ObjectListComponent(props: Props): JSX.Element {
         showAllStates,
         changeShowGroundTruth,
         selectObjects,
+        onFocusObject,
     } = props;
     const multiSelectionSupported = isMultiSelectionSupported(workspace);
 
@@ -581,6 +583,7 @@ function ObjectListComponent(props: Props): JSX.Element {
                                 visibleSkeletonElements={visibleSkeletonElements}
                                 partsExpanded={expandedSkeletons.has(clientID)}
                                 onPartsExpandedChange={toggleSkeletonParts}
+                                onFocusObject={onFocusObject}
                                 draggable={!row.objectState.lock}
                                 toggleSelection={(): void => toggleObjectSelection(clientID)}
                                 selectRange={(): void => (
@@ -600,6 +603,7 @@ function ObjectListComponent(props: Props): JSX.Element {
                             visibleSkeletonElements={visibleSkeletonElements}
                             partsExpanded={expandedSkeletons.has(row.objectState.clientID as number)}
                             onPartsExpandedChange={toggleSkeletonParts}
+                            onFocusObject={onFocusObject}
                         />
                     </div>
                 );
