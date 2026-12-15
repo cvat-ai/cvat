@@ -14,6 +14,7 @@ const MAX_GROUND_SLOPE = 0.5;
 const SEED_PERCENTILE = 0.1;
 const MIN_GROUND_CELLS = 3;
 const MIN_PLANE_SPREAD = TILE_SIZE / 2;
+const COORDINATE_ROUNDING_TOLERANCE = 32 * Number.EPSILON;
 
 interface GroundPlane {
     x: number;
@@ -236,6 +237,10 @@ export function selectNonGroundPointsInCuboid(cloud: THREE.Points, cuboid: numbe
     const groundAt = segmentGround(withinMarginPoints, withMarginBoundingBox);
     const [x, y, z, rotationX, rotationY, rotationZ, width, height, depth] = cuboid;
     const center = new THREE.Vector3(x, y, z);
+    // Fitting and rotating back can place boundary points just outside due to floating-point rounding.
+    const boundaryTolerance = COORDINATE_ROUNDING_TOLERANCE * Math.max(
+        1, Math.abs(x), Math.abs(y), Math.abs(z), Math.abs(width), Math.abs(height), Math.abs(depth),
+    );
     const inverseRotation = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(rotationX, rotationY, rotationZ),
     ).invert();
@@ -244,9 +249,9 @@ export function selectNonGroundPointsInCuboid(cloud: THREE.Points, cuboid: numbe
         // point in local upright cuboid coordinates with it's center at the origin
         const localPoint = candidatePoint.clone().sub(center).applyQuaternion(inverseRotation);
 
-        return Math.abs(localPoint.x) <= width / 2 &&
-            Math.abs(localPoint.y) <= height / 2 &&
-            Math.abs(localPoint.z) <= depth / 2;
+        return Math.abs(localPoint.x) <= width / 2 + boundaryTolerance &&
+            Math.abs(localPoint.y) <= height / 2 + boundaryTolerance &&
+            Math.abs(localPoint.z) <= depth / 2 + boundaryTolerance;
     });
     const footprint = buildFootprint(cuboidPoints, groundAt);
     const selectedPoints = cuboidPoints.filter((candidatePoint) => {
