@@ -17,7 +17,7 @@ import implementProject from './project-implementation';
 import { Attribute, Label } from './labels';
 import MLModel from './ml-model';
 import { FrameData, FramesMetaData } from './frames';
-import { PCD } from './pcd';
+import { PointCloud } from './point-cloud';
 import CloudStorage from './cloud-storage';
 import Organization from './organization';
 import Webhook from './webhook';
@@ -496,7 +496,7 @@ function build(): CVATCore {
             Comment,
             Issue,
             FrameData,
-            PCD,
+            PointCloud,
             CloudStorage,
             Organization,
             Webhook,

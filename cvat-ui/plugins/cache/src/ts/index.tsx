@@ -5,7 +5,7 @@
 import React from 'react';
 import { PluginEntryPoint, ComponentBuilder } from 'components/plugins-entrypoint';
 import { Job } from 'cvat-core-wrapper';
-import type { PCD, PCDProcessor } from 'cvat-core/src/pcd';
+import type { PointCloud, PointCloudProcessor } from 'cvat-core/src/point-cloud';
 import { logError, EventScope } from 'cvat-logger';
 import indexedStorage, { DatabaseStore, LoggingCallbacks } from './indexed-storage';
 import {
@@ -192,21 +192,21 @@ async function cachedChunksLeave(this: Job, plugin: CachePlugin, result: number[
     }
 }
 
-function processedPCDKey(pcd: PCD): string {
-    return `${pcd.jobID}_${pcd.frameNumber}_${pcd.sourceVersion}`;
+function processedPointCloudKey(pointCloud: PointCloud): string {
+    return `${pointCloud.jobID}_${pointCloud.frameNumber}_${pointCloud.sourceVersion}`;
 }
 
-async function processedPCDEnter<T, S>(
-    this: PCD, plugin: CachePlugin, processor: PCDProcessor<T, S>,
+async function processedPointCloudEnter<T, S>(
+    this: PointCloud, plugin: CachePlugin, processor: PointCloudProcessor<T, S>,
 ): Promise<{ preventMethodCallWithReturn: T } | undefined> {
     if (!plugin.data.enabled || !this.sourceVersion) return undefined;
 
-    const key = processedPCDKey(this);
+    const key = processedPointCloudKey(this);
     let stored: S | null;
     try {
         stored = await indexedStorage.getItem<S>(DatabaseStore.PROCESSED_PCDS, key);
     } catch (error) {
-        console.warn('Could not read processed PCD from storage', error);
+        console.warn('Could not read processed point cloud from storage', error);
         return undefined;
     }
 
@@ -218,21 +218,21 @@ async function processedPCDEnter<T, S>(
             return { preventMethodCallWithReturn: result };
         }
     } catch (error) {
-        console.warn('Could not deserialize processed PCD from storage', error);
+        console.warn('Could not deserialize processed point cloud from storage', error);
     }
 
     await indexedStorage.deleteItem(DatabaseStore.PROCESSED_PCDS, key).catch((deleteError) => {
-        console.warn('Could not delete invalid processed PCD from storage', deleteError);
+        console.warn('Could not delete invalid processed point cloud from storage', deleteError);
     });
     return undefined;
 }
 
-async function processedPCDLeave<T, S>(
-    this: PCD, plugin: CachePlugin, result: T, processor: PCDProcessor<T, S>,
+async function processedPointCloudLeave<T, S>(
+    this: PointCloud, plugin: CachePlugin, result: T, processor: PointCloudProcessor<T, S>,
 ): Promise<T> {
     if (!plugin.data.enabled || !this.sourceVersion) return result;
 
-    const key = processedPCDKey(this);
+    const key = processedPointCloudKey(this);
     window.setTimeout(async () => {
         try {
             if (!await indexedStorage.hasItem(DatabaseStore.PROCESSED_PCDS, key)) {
@@ -242,7 +242,7 @@ async function processedPCDLeave<T, S>(
                 }
             }
         } catch (error) {
-            console.warn('Could not write processed PCD to storage', error);
+            console.warn('Could not write processed PointCloud to storage', error);
         }
     }, 0);
     return result;
@@ -276,11 +276,11 @@ const plugin: CachePlugin = {
     },
     cvat: {
         classes: {
-            PCD: {
+            PointCloud: {
                 prototype: {
                     process: {
-                        enter: processedPCDEnter,
-                        leave: processedPCDLeave,
+                        enter: processedPointCloudEnter,
+                        leave: processedPointCloudLeave,
                     },
                 },
             },

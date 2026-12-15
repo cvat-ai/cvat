@@ -8,7 +8,7 @@ import {
     FrameDecoder, BlockType, DimensionType, ChunkQuality, extractContextImages, RequestOutdatedError,
 } from 'cvat-data';
 import PluginRegistry from './plugins';
-import { PCD } from './pcd';
+import { PointCloud } from './point-cloud';
 import { MediaType } from './enums';
 import serverProxy, { PREVIEW_DEFAULT, PreviewResponse } from './server-proxy';
 import {
@@ -482,7 +482,7 @@ export class FrameData {
     async data(onServerRequest = () => {}): Promise<{
         renderWidth: number;
         renderHeight: number;
-        imageData: ImageBitmap | PCD;
+        imageData: ImageBitmap | PointCloud;
     }> {
         const result = await PluginRegistry.apiWrapper.call(this, FrameData.prototype.data, onServerRequest);
         return result;
@@ -746,7 +746,7 @@ Object.defineProperty(FrameData.prototype.data, 'implementation', {
 
             return {
                 ...rawResult,
-                imageData: new PCD(rawResult.imageData, this.jobID, this.number, this.chunksUpdatedDate),
+                imageData: new PointCloud(rawResult.imageData, this.jobID, this.number, this.chunksUpdatedDate),
             };
         }
 
