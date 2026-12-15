@@ -30,7 +30,7 @@ import type { IssueCuboid } from './issueCuboid';
 
 interface Canvas3d {
     html(): ViewsDOM;
-    setup(frameData: any, objectStates: any[], sourceVersion?: string | null): void;
+    setup(frameData: any, objectStates: any[]): void;
     isAbleToChangeFrame(): boolean;
     mode(): Mode;
     render(): void;
@@ -88,8 +88,8 @@ class Canvas3dImpl implements Canvas3d {
         this.model.draw(drawData);
     }
 
-    public setup(frameData: any, objectStates: any[], sourceVersion: string | null = null): void {
-        this.model.setup(frameData, objectStates, sourceVersion);
+    public setup(frameData: any, objectStates: any[]): void {
+        this.model.setup(frameData, objectStates);
     }
 
     public mode(): Mode {
