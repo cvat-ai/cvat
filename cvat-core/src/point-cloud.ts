@@ -15,7 +15,7 @@ export class PointCloud {
         public readonly blob: Blob,
         public readonly jobID: number,
         public readonly frameNumber: number,
-        public readonly sourceVersion: string,
+        public readonly chunksUpdatedVersion: string,
     ) {}
 
     async process<T, S>(processor: PointCloudProcessor<T, S>): Promise<T> {

@@ -193,13 +193,13 @@ async function cachedChunksLeave(this: Job, plugin: CachePlugin, result: number[
 }
 
 function processedPointCloudKey(pointCloud: PointCloud): string {
-    return `${pointCloud.jobID}_${pointCloud.frameNumber}_${pointCloud.sourceVersion}`;
+    return `${pointCloud.jobID}_${pointCloud.frameNumber}_${pointCloud.chunksUpdatedVersion}`;
 }
 
-async function processedPointCloudEnter<T, S>(
+async function processPointCloudEnter<T, S>(
     this: PointCloud, plugin: CachePlugin, processor: PointCloudProcessor<T, S>,
 ): Promise<{ preventMethodCallWithReturn: T } | undefined> {
-    if (!plugin.data.enabled || !this.sourceVersion) return undefined;
+    if (!plugin.data.enabled) return undefined;
 
     const key = processedPointCloudKey(this);
     let stored: S | null;
@@ -227,10 +227,10 @@ async function processedPointCloudEnter<T, S>(
     return undefined;
 }
 
-async function processedPointCloudLeave<T, S>(
+async function processPointCloudLeave<T, S>(
     this: PointCloud, plugin: CachePlugin, result: T, processor: PointCloudProcessor<T, S>,
 ): Promise<T> {
-    if (!plugin.data.enabled || !this.sourceVersion) return result;
+    if (!plugin.data.enabled) return result;
 
     const key = processedPointCloudKey(this);
     window.setTimeout(async () => {
@@ -279,8 +279,8 @@ const plugin: CachePlugin = {
             PointCloud: {
                 prototype: {
                     process: {
-                        enter: processedPointCloudEnter,
-                        leave: processedPointCloudLeave,
+                        enter: processPointCloudEnter,
+                        leave: processPointCloudLeave,
                     },
                 },
             },
