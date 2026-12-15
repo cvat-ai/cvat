@@ -8,6 +8,7 @@ import ast
 import json
 import math
 import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -92,7 +93,12 @@ def make_item(*annotations, frame=0):
     )
 
 
-def make_provider(job_id, *items, labels=None, source_frame_ids=None):
+def make_provider(
+    job_id: int,
+    *items: dm.DatasetItem,
+    labels: Sequence[cdm.Label] | None = None,
+    source_frame_ids: Mapping[int, int] | None = None,
+) -> DatumaroJobDataProvider:
     if labels is None:
         labels = (cdm.Label(10, "car", "any"), cdm.Label(20, "person", "any"))
     categories = dm.LabelCategories()
@@ -167,7 +173,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         result = handler.match_annotations(sample)
         return result, backend, iterator, handler, sample
 
-    def test_matching_and_pairwise_data_preserve_native_results(self):
+    def test_matching_and_pairwise_data_preserve_native_results(self) -> None:
         factories = {
             "rectangle": lambda label, id: dm.Bbox(1, 1, 10, 10, label=label, id=id),
             "polygon": lambda label, id: dm.Polygon(
@@ -333,7 +339,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                 )
                 self.assertEqual(summary.score, 0 if ds_item.annotations else None)
 
-    def test_provider_cleanup_does_not_materialize_a_dataset(self):
+    def test_provider_cleanup_does_not_materialize_a_dataset(self) -> None:
         provider = DatumaroJobDataProvider.__new__(DatumaroJobDataProvider)
         provider._annotation_memo = _MemoizingAnnotationConverterFactory()
         with mock.patch.object(provider, "_make_dm_dataset", side_effect=AssertionError):
@@ -440,7 +446,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                 self.assertEqual(result.summary.conflicts, [])
                 iterator.close()
 
-    def test_multiple_requirements_and_frames_preserve_sources_and_counts(self):
+    def test_multiple_requirements_and_frames_preserve_sources_and_counts(self) -> None:
         gt = make_provider(
             1,
             make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0)),
@@ -463,7 +469,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         self.assertEqual(report.get_conflicts(), [])
         self.assertEqual(len(list(ds.dataset.native_dataset)[0].annotations), 1)
 
-    def test_honeypots_are_compared_with_their_validation_frames(self):
+    def test_honeypots_are_compared_with_their_validation_frames(self) -> None:
         # https://github.com/cvat-ai/cvat/pull/11613
         gt = make_provider(1, make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0), frame=5))
         ds = make_provider(

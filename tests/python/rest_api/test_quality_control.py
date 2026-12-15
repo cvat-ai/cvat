@@ -16,6 +16,7 @@ from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 
+from shared.fixtures.data import Container
 from shared.tasks.utils import parse_frame_step
 from shared.utils.config import (
     delete_method,
@@ -1924,17 +1925,54 @@ class TestQualityReportContents(_PermissionTestBase):
                 v for v in honeypot_frames if v not in excluded_gt_frame_honeypots
             ] == json.loads(response.data)["comparison_summary"]["frames"]
 
-    def test_can_compute_report_when_honeypots_in_a_job_share_a_validation_frame(
-        self, admin_user, tasks, jobs
-    ):
+    def test_can_compute_report_when_frame_names_differ_only_by_extension(
+        self, admin_user: str
+    ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11613
-        task_id = next(t["id"] for t in tasks if t["validation_mode"] == "gt_pool")
-        gt_job = next(j for j in jobs if j["task_id"] == task_id if j["type"] == "ground_truth")
+        filenames = ["frame.jpg", "frame.png"]
+        task_id, _ = create_task(
+            admin_user,
+            spec={
+                "name": "Frames with different extensions",
+                "labels": [{"name": "car", "type": "rectangle"}],
+            },
+            data={
+                "image_quality": 70,
+                "client_files": generate_image_files(len(filenames), filenames=filenames),
+                "validation_params": {
+                    "mode": "gt",
+                    "frame_selection_method": "manual",
+                    "frames": filenames,
+                },
+            },
+        )
         self.enable_base_quality_requirement(admin_user, task_id)
+        with make_api_client(admin_user) as api_client:
+            meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
+            assert [frame.name for frame in meta.frames] == filenames
 
+        report = create_quality_report(user=admin_user, task_id=task_id)
+
+        with make_api_client(admin_user) as api_client:
+            _, response = api_client.quality_api.retrieve_report_data(report["id"])
+        assert response.status == HTTPStatus.OK
+        assert json.loads(response.data)["comparison_summary"]["frames"] == [0, 1]
+
+    @pytest.mark.parametrize("task_id", [33])
+    def test_can_compute_report_when_honeypots_in_a_job_share_a_validation_frame(
+        self, admin_user: str, task_id: int, jobs: Container
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11613
         response = get_method(admin_user, f"tasks/{task_id}/validation_layout")
         assert response.status_code == HTTPStatus.OK
         layout = response.json()
+        assert layout["mode"] == "gt_pool" and any(
+            sum(j["start_frame"] <= f <= j["stop_frame"] for f in layout["honeypot_frames"]) > 1
+            for j in jobs
+            if j["task_id"] == task_id and j["type"] == "annotation"
+        ), f"Task {task_id} must have at least two honeypots in the same annotation job"
+
+        self.enable_base_quality_requirement(admin_user, task_id)
         source_frame, *other_validation_frames = layout["validation_frames"]
         response = patch_method(
             admin_user,
@@ -1946,12 +1984,8 @@ class TestQualityReportContents(_PermissionTestBase):
             },
         )
         assert response.status_code == HTTPStatus.OK, response.content
-        assert any(
-            sum(j["start_frame"] <= f <= j["stop_frame"] for f in layout["honeypot_frames"]) > 1
-            for j in jobs
-            if j["task_id"] == task_id and j["type"] == "annotation"
-        )
 
+        gt_job = next(j for j in jobs if j["task_id"] == task_id and j["type"] == "ground_truth")
         with make_api_client(admin_user) as api_client:
             api_client.jobs_api.partial_update(
                 gt_job["id"],
