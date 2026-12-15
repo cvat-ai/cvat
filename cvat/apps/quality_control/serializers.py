@@ -26,14 +26,16 @@ from cvat.apps.quality_control.attribute_comparison import (
     attribute_comparison_may_compare,
     normalize_attribute_comparison,
 )
-from cvat.apps.quality_control.backends.capabilities import get_backend_capabilities
+from cvat.apps.quality_control.backends.capabilities import (
+    UnsupportedRequirementParameterError,
+    get_backend_capabilities,
+)
 from cvat.apps.quality_control.comparison_report import (
     RequirementCalculationReason,
     RequirementCalculationStatus,
 )
 from cvat.apps.quality_control.filters import RequirementJsonLogicFilter
 from cvat.apps.quality_control.threshold_policy import (
-    ADAPTIVE_IOU_TYPES,
     MAX_THRESHOLD_POINTS,
     ThresholdPolicyMode,
 )
@@ -951,53 +953,20 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         extra_kwargs.setdefault("boundary_f_tolerance", {}).setdefault("min_value", 0)
 
-    def _validate_similarity_metric(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        similarity_metric = attrs.get("similarity_metric")
-        if similarity_metric is None:
-            return
-
-        supported_metrics = models.QualityRequirement.get_supported_similarity_metrics()[
-            models.QualityRequirementAnnotationType(annotation_type)
-        ]
-        if similarity_metric not in supported_metrics:
-            raise serializers.ValidationError(
-                {
-                    "similarity_metric": (
-                        f"The '{similarity_metric}' similarity metric is not supported "
-                        f"for '{annotation_type}' requirements. Supported metrics: "
-                        + ", ".join(f"'{metric}'" for metric in sorted(supported_metrics))
-                        + "."
-                    )
-                }
+    def _validate_requirement_parameters(self, attrs: dict[str, Any], annotation_type: str) -> None:
+        parameters = {
+            field_name: attrs[field_name]
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS
+            if field_name in attrs
+        }
+        try:
+            get_backend_capabilities(annotation_type).validate_requirement_parameters(
+                annotation_type, parameters
             )
-
-    def _validate_similarity_threshold(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        if isinstance(attrs.get("iou_threshold"), dict):
-            if annotation_type not in ADAPTIVE_IOU_TYPES:
-                raise serializers.ValidationError(
-                    {
-                        "iou_threshold": (
-                            "IoU policies only support {} requirements.".format(
-                                ", ".join(t.value for t in ADAPTIVE_IOU_TYPES)
-                            )
-                        )
-                    }
-                )
-
-    def _validate_backend_parameters(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        capabilities = get_backend_capabilities(annotation_type)
-        for field_name in models.INHERITED_REQUIREMENT_FIELDS:
-            if field_name in capabilities.supported_parameters:
-                continue
-
-            if attrs.get(field_name) is not None:
-                raise serializers.ValidationError(
-                    {
-                        self._field_to_public_name(field_name): (
-                            f"This setting is not supported for '{annotation_type}' requirements."
-                        )
-                    }
-                )
+        except UnsupportedRequirementParameterError as error:
+            raise serializers.ValidationError(
+                {self._field_to_public_name(error.field_name): str(error)}
+            ) from error
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
@@ -1077,9 +1046,7 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
                 {"annotation_type": "This field is required for root requirements."}
             )
 
-        self._validate_similarity_metric(attrs, effective_annotation_type)
-        self._validate_similarity_threshold(attrs, effective_annotation_type)
-        self._validate_backend_parameters(attrs, effective_annotation_type)
+        self._validate_requirement_parameters(attrs, effective_annotation_type)
         if self.instance and parent_requirement is not None:
             current_parent = parent_requirement
             visited_parent_ids: set[int] = set()

@@ -12,6 +12,7 @@ from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task
 from cvat.apps.engine.tests.utils import ApiTestBase
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
+from cvat.apps.quality_control.backends.capabilities import get_backend_capabilities
 
 
 def create_image_gt(task_id):
@@ -393,6 +394,25 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
                         response.status_code, status.HTTP_400_BAD_REQUEST, response.content
                     )
                     self.assertIn("similarity_metric", response.json())
+
+    def test_child_requirement_cannot_set_unsupported_parameters(self):
+        capabilities = get_backend_capabilities("cuboid")
+        assert "compare_groups" not in capabilities.supported_parameters
+        assert "cuboid" not in capabilities.threshold_policy_types
+
+        for fields, error_field in (
+            ({"match_groups": False}, "match_groups"),
+            ({"iou_threshold": {"type": "iou", "mode": "constant", "value": 0.5}}, "iou_threshold"),
+        ):
+            with self.subTest(fields=fields):
+                response = self._create_child_requirement(
+                    f"child {error_field}", "cuboid", **fields
+                )
+
+                self.assertEqual(
+                    response.status_code, status.HTTP_400_BAD_REQUEST, response.content
+                )
+                self.assertIn(error_field, response.json())
 
     def test_base_requirement_cannot_inherit_metric(self):
         response = self._patch_request(

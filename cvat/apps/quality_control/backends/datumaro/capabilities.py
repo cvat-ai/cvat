@@ -11,6 +11,7 @@ from cvat.apps.quality_control.models import (
     QualityRequirementAnnotationType,
     ShapeSimilarityMetricType,
 )
+from cvat.apps.quality_control.threshold_policy import ADAPTIVE_IOU_TYPES
 
 CAPABILITIES = QualityBackendCapabilities(
     dimension=DimensionType.DIM_2D,
@@ -68,4 +69,5 @@ CAPABILITIES = QualityBackendCapabilities(
             QualityRequirementAnnotationType.SKELETON_KEYPOINT: (ShapeSimilarityMetricType.OKS,),
         }
     ),
+    threshold_policy_types=ADAPTIVE_IOU_TYPES,
 )

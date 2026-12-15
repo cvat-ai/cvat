@@ -30,4 +30,5 @@ CAPABILITIES = QualityBackendCapabilities(
     similarity_metrics=MappingProxyType(
         {QualityRequirementAnnotationType.CUBOID: (ShapeSimilarityMetricType.IOU,)}
     ),
+    threshold_policy_types=frozenset(),
 )

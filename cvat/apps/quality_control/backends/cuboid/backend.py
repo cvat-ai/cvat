@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import logging
-import math
 from collections.abc import Collection, Iterator, Mapping
 from functools import cached_property
 from types import MappingProxyType
@@ -81,16 +80,6 @@ class _CuboidView(DatumaroCuboidAdapter):
 
 class Cuboid3DBackend(QualityBackend):
     capabilities = CAPABILITIES
-
-    @classmethod
-    def validate_requirement(cls, requirement: EffectiveQualityRequirement) -> None:
-        super().validate_requirement(requirement)
-        if (
-            not isinstance(requirement.iou_threshold, (int, float))
-            or not math.isfinite(requirement.iou_threshold)
-            or not 0 <= requirement.iou_threshold <= 1
-        ):
-            raise ValueError("Cuboid IoU requires a numeric threshold")
 
     def __init__(
         self, ds_provider: DatumaroJobDataProvider, gt_provider: DatumaroJobDataProvider

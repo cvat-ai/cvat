@@ -66,42 +66,6 @@ class QualityBackend(ABC):
                 + ", ".join(f"'{media_type}'" for media_type in sorted(capabilities.media_types))
             )
 
-    @classmethod
-    def validate_requirement(cls, requirement: EffectiveQualityRequirement) -> None:
-        # Models load the backend package to access capability definitions.
-        from cvat.apps.quality_control import models
-        from cvat.apps.quality_control.filters import RequirementJsonLogicFilter
-
-        capabilities = cls.get_capabilities()
-        if requirement.annotation_type not in capabilities.similarity_metrics:
-            raise ValueError(
-                f"Quality reports for {capabilities.dimension} data support only "
-                + ", ".join(capabilities.similarity_metrics)
-                + " requirements"
-            )
-
-        for field_name in models.INHERITED_REQUIREMENT_FIELDS:
-            if field_name in capabilities.supported_parameters:
-                continue
-            if getattr(requirement, field_name) is not None:
-                raise ValueError(
-                    f"The '{field_name}' setting is not supported "
-                    f"for '{requirement.annotation_type}' requirements"
-                )
-
-        if (
-            requirement.similarity_metric
-            not in capabilities.similarity_metrics[requirement.annotation_type]
-        ):
-            raise ValueError(
-                f"The '{requirement.similarity_metric}' similarity metric is not supported "
-                f"for '{requirement.annotation_type}' requirements"
-            )
-
-        RequirementJsonLogicFilter.validate_expression(
-            requirement.filter, annotation_type=requirement.annotation_type
-        )
-
     @property
     @abstractmethod
     def catalog(self) -> cdm.LabelCatalog:
