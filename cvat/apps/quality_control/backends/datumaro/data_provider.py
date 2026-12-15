@@ -29,6 +29,7 @@ class _Quality3DDataExtractor(CvatDataExtractor):
     @staticmethod
     def _load_user_info(meta: dict) -> dict:
         # QC does not export author metadata; the task owner may have been deleted.
+        # TODO: remove after https://github.com/cvat-ai/cvat/pull/11612 is merged
         return {}
 
     def _process_one_frame_data(self, frame_data: CommonData.Frame) -> dm.DatasetItem:
@@ -49,20 +50,15 @@ class _MemoizingAnnotationConverterFactory:
         attribute_spec_ids_by_label: dict[str, dict[str, int]] | None = None,
     ) -> None:
         self._annotation_mapping = {}  # dm annotation -> cvat annotation
-        self._user_attributes = {}
         self._attribute_spec_ids_by_label = attribute_spec_ids_by_label or {}
 
     def remember_conversion(
         self,
         cvat_ann: Any,
         dm_anns: Sequence[dm.Annotation],
-        *,
-        user_attributes: dict[str, Any] | None = None,
     ) -> None:
         for dm_ann in dm_anns:
             self._remember_annotation(cvat_ann, dm_ann)
-            if user_attributes is not None:
-                self._user_attributes[self._make_key(dm_ann)] = user_attributes
 
     def _remember_annotation(self, cvat_ann: Any, dm_ann: dm.Annotation) -> None:
         self._annotation_mapping[self._make_key(dm_ann)] = cvat_ann
@@ -86,12 +82,8 @@ class _MemoizingAnnotationConverterFactory:
         "Retrieve the original CVAT annotation for a Datumaro annotation"
         return self._annotation_mapping[self._make_key(dm_ann)]
 
-    def clear(self):
+    def clear(self) -> None:
         self._annotation_mapping.clear()
-        self._user_attributes.clear()
-
-    def get_user_attributes(self, dm_ann: dm.Annotation) -> dict[str, Any]:
-        return self._user_attributes[self._make_key(dm_ann)]
 
     def __call__(self, *args, **kwargs) -> list[dm.Annotation]:
         converter = _MemoizingAnnotationConverter(
@@ -131,17 +123,12 @@ class _MemoizingAnnotationConverter(CvatToDmAnnotationConverter):
         self._factory.remember_conversion(tag, converted)
         return converted
 
-    def _convert_shape(self, shape, *, index):
+    def _convert_shape(self, shape: CommonData.LabeledShape, *, index: int) -> list[dm.Annotation]:
         converted = list(super()._convert_shape(shape, index=index))
         for dm_ann in converted:
             dm_ann.id = shape.id
 
-        user_attributes = (
-            self._convert_attrs(shape.label, shape.attributes)
-            if converted and self.dimension == DimensionType.DIM_3D
-            else None
-        )
-        self._factory.remember_conversion(shape, converted, user_attributes=user_attributes)
+        self._factory.remember_conversion(shape, converted)
         return converted
 
 
@@ -213,10 +200,6 @@ class DatumaroJobDataProvider(JobDataProvider):
         """Return the original CVAT annotation backing a converted annotation."""
         return self._annotation_memo.get_source_ann(annotation)
 
-    def get_user_attributes(self, annotation: dm.Annotation) -> dict[str, Any]:
-        """Return user attributes preserved by 3D annotation conversion."""
-        return self._annotation_memo.get_user_attributes(annotation)
-
     def dm_ann_to_annotation_reference(self, ann: dm.Annotation) -> cdm.AnnotationReference:
         source_ann = self.get_source_annotation(ann)
         if isinstance(source_ann, CommonData.TrackedShape):
@@ -249,5 +232,4 @@ class DatumaroJobDataProvider(JobDataProvider):
         """Release both views and conversion caches without constructing a dataset."""
         self.__dict__.pop("dataset", None)
         self.__dict__.pop("dm_dataset", None)
-        self.__dict__.pop("_source_frame_ids", None)
         self._annotation_memo.clear()

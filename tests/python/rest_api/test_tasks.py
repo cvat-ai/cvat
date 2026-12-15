@@ -42,7 +42,11 @@ from PIL import Image
 from pytest_cases import fixture, fixture_ref, parametrize
 
 import shared.utils.s3 as s3
-from rest_api._test_base import SHARE_DIR, TestTasksBase
+from rest_api._test_base import (
+    SHARE_DIR,
+    TestTasksBase,
+    create_point_cloud_validation_task,
+)
 from rest_api.utils import (
     DATUMARO_FORMAT_FOR_DIMENSION,
     CollectionSimpleFilterTestBase,
@@ -71,7 +75,7 @@ from shared.utils.config import (
     post_method,
     put_method,
 )
-from shared.utils.helpers import generate_image_files, generate_point_clouds
+from shared.utils.helpers import generate_image_files
 
 
 def count_frame_uses(data: Sequence[int], *, included_frames: Sequence[int]) -> dict[int, int]:
@@ -1499,50 +1503,6 @@ class TestWorkWithTask:
                 assert image_name in ex.body
 
 
-def create_point_cloud_validation_task(user: str, validation_mode: str) -> dict[str, Any]:
-    validation_params = {
-        "mode": validation_mode,
-        "frame_selection_method": "random_uniform",
-        "frame_count": 2,
-        "random_seed": 42,
-    }
-    if validation_mode == "gt_pool":
-        validation_params["frames_per_job_count"] = 1
-
-    task_id, _ = create_task(
-        user,
-        {
-            "name": f"Point cloud {validation_mode} task",
-            "labels": [{"name": "car", "type": "cuboid"}],
-            "segment_size": 4,
-        },
-        {
-            "image_quality": 100,
-            "client_files": [generate_point_clouds(18, context_images=True)],
-            "sorting_method": "random",
-            "use_cache": True,
-            "chunk_size": 2,
-            "validation_params": validation_params,
-        },
-    )
-
-    response = get_method(user, "jobs", task_id=task_id)
-    assert response.status_code == HTTPStatus.OK
-    jobs = response.json()["results"]
-    response = get_method(user, f"tasks/{task_id}/validation_layout")
-    assert response.status_code == HTTPStatus.OK
-    [label] = get_method(user, "labels", task_id=task_id).json()["results"]
-    return {
-        "id": task_id,
-        "label_id": label["id"],
-        "gt_id": next(j["id"] for j in jobs if j["type"] == "ground_truth"),
-        "jobs": sorted(
-            (j for j in jobs if j["type"] == "annotation"), key=lambda j: j["start_frame"]
-        ),
-        "layout": response.json(),
-    }
-
-
 def make_cuboid(label_id: int, frame: int) -> dict[str, Any]:
     return {
         "type": "cuboid",
@@ -2930,11 +2890,38 @@ class TestWorkWithHoneypotTasks:
                     validation_frame_counts.values()
                 )
 
-    @parametrize("task, gt_job, annotation_jobs", [fixture_ref(fxt_task_with_honeypots)])
+    @fixture
+    def fxt_point_cloud_task_with_honeypots(
+        self, admin_user: str
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        task = create_point_cloud_validation_task(admin_user, "gt_pool")
+        response = get_method(admin_user, f"jobs/{task['gt_id']}")
+        assert response.status_code == HTTPStatus.OK
+        return response.json(), task["jobs"]
+
+    @fixture
+    def fxt_image_jobs_with_honeypots(
+        self,
+        fxt_task_with_honeypots: tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]],
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        _, gt_job, annotation_jobs = fxt_task_with_honeypots
+        return gt_job, annotation_jobs
+
+    @parametrize(
+        "gt_job, annotation_jobs",
+        [
+            fixture_ref(fxt_image_jobs_with_honeypots),
+            fixture_ref(fxt_point_cloud_task_with_honeypots),
+        ],
+    )
     @parametrize("frame_selection_method", ["manual", "random_uniform"])
     def test_can_change_honeypot_frames_in_annotation_jobs(
-        self, admin_user, task, gt_job, annotation_jobs, frame_selection_method: str
-    ):
+        self,
+        admin_user: str,
+        gt_job: dict[str, Any],
+        annotation_jobs: list[dict[str, Any]],
+        frame_selection_method: str,
+    ) -> None:
         _MAX_RANDOM_ATTEMPTS = 20  # This test can have random outcomes, it's expected
 
         assert gt_job["stop_frame"] - gt_job["start_frame"] + 1 >= 2
@@ -3005,67 +2992,12 @@ class TestWorkWithHoneypotTasks:
                 new_job_meta, _ = api_client.jobs_api.retrieve_data_meta(annotation_job["id"])
                 assert new_job_meta.chunks_updated_date > old_job_meta.chunks_updated_date
 
-    @staticmethod
-    def _get_media(user: str, endpoint: str, **params: Any) -> requests.Response:
-        deadline = time() + 30
-        while True:
-            response = get_method(user, endpoint, **params)
-            if response.status_code != HTTPStatus.TOO_MANY_REQUESTS or time() >= deadline:
-                return response
-            sleep(float(response.headers["Retry-After"]))
-
-    def _check_point_cloud_honeypot_media(self, user: str, task: dict[str, Any]) -> None:
-        layout = task["layout"]
-        response = get_method(user, f"tasks/{task['id']}/data/meta")
-        assert response.status_code == HTTPStatus.OK
-        meta = response.json()
-        for frame, source in zip(layout["honeypot_frames"], layout["honeypot_real_frames"]):
-            job = next(j for j in task["jobs"] if j["start_frame"] <= frame <= j["stop_frame"])
-            assert meta["frames"][frame]["name"] == meta["frames"][source]["name"]
-            assert meta["frames"][frame]["related_files"] == 1
-
-            for quality in ("original", "compressed"):
-                response = self._get_media(
-                    user, f"jobs/{task['gt_id']}/data", type="frame", number=source, quality=quality
-                )
-                assert response.status_code == HTTPStatus.OK
-                source_pcd = response.content
-                assert b"FIELDS x y z" in source_pcd[:500]
-
-                response = self._get_media(
-                    user, f"jobs/{job['id']}/data", type="frame", number=frame, quality=quality
-                )
-                assert response.status_code == HTTPStatus.OK
-                assert response.content == source_pcd
-
-                chunk_frame = frame - job["start_frame"]
-                response = self._get_media(
-                    user,
-                    f"jobs/{job['id']}/data",
-                    type="chunk",
-                    index=chunk_frame // meta["chunk_size"],
-                    quality=quality,
-                )
-                assert response.status_code == HTTPStatus.OK
-                with zipfile.ZipFile(io.BytesIO(response.content)) as chunk:
-                    chunk_file = chunk.namelist()[chunk_frame % meta["chunk_size"]]
-                    assert chunk.read(chunk_file) == source_pcd
-
-            context_images = []
-            for job_id, number in ((task["gt_id"], source), (job["id"], frame)):
-                response = self._get_media(
-                    user, f"jobs/{job_id}/data", type="context_image", number=number
-                )
-                assert response.status_code == HTTPStatus.OK
-                with zipfile.ZipFile(io.BytesIO(response.content)) as images:
-                    [name] = images.namelist()
-                    context_images.append(images.read(name))
-            assert context_images[0] == context_images[1]
-
     @pytest.mark.usefixtures("restore_redis_inmem_per_function")
     @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
     @parametrize("target", ["task", "job"])
-    def test_can_change_honeypot_frames_in_point_cloud_task(self, admin_user: str, target: str):
+    def test_changing_honeypots_removes_affected_cuboids(
+        self, admin_user: str, target: str
+    ) -> None:
         task = create_point_cloud_validation_task(admin_user, "gt_pool")
         layout = task["layout"]
         assert len(task["jobs"]) == layout["honeypot_count"] == 4
@@ -3090,7 +3022,6 @@ class TestWorkWithHoneypotTasks:
                 {"shapes": [make_cuboid(task["label_id"], f) for f in job_frames]},
             )
             assert response.status_code == HTTPStatus.OK, response.content
-        self._check_point_cloud_honeypot_media(admin_user, task)
 
         first_job = task["jobs"][0]
         replacement_frames = [
@@ -3130,7 +3061,6 @@ class TestWorkWithHoneypotTasks:
                 layout["honeypot_frames"], layout["honeypot_real_frames"], replacement_frames
             )
         ]
-        self._check_point_cloud_honeypot_media(admin_user, task)
         for job in task["jobs"]:
             response = get_method(admin_user, f"jobs/{job['id']}/annotations")
             assert response.status_code == HTTPStatus.OK
@@ -3819,6 +3749,56 @@ class TestImportTaskAnnotations:
             assert response.status == HTTPStatus.OK
             annotations = json.loads(response.data)["shapes"]
             assert len(annotations) > 0
+
+    @pytest.mark.parametrize(
+        "component, value, error",
+        [
+            ("position", "nan", "Cuboid coordinates must be finite"),
+            ("position", "inf", "Cuboid coordinates must be finite"),
+            ("dimensions", -1, "Cuboid side lengths must be nonnegative"),
+        ],
+        ids=["nan", "infinity", "negative-side-length"],
+    )
+    def test_cannot_import_invalid_cuboid(
+        self, tasks, component: str, value: str | int, error: str
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4917617255
+        task_id = next(t["id"] for t in tasks if t["dimension"] == "3d" and t["size"])
+        task = self.client.tasks.retrieve(task_id)
+        label = next(label for label in task.get_labels() if label.type in ("any", "cuboid"))
+        response = put_method(
+            self.user,
+            f"tasks/{task_id}/annotations",
+            {"shapes": [make_cuboid(label.id, 0)]},
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        format_name = "Sly Point Cloud Format 1.0"
+        dataset = export_dataset(
+            self.client.api_client.tasks_api,
+            id=task_id,
+            save_images=False,
+            format=format_name,
+        )
+        path = self.tmp_dir / "annotations.zip"
+        changed_cuboids = 0
+        with (
+            zipfile.ZipFile(io.BytesIO(dataset)) as archive,
+            zipfile.ZipFile(path, "w") as output,
+        ):
+            for name in archive.namelist():
+                contents = archive.read(name)
+                if name.startswith("ds0/ann/") and name.endswith(".json"):
+                    entry = json.loads(contents)
+                    for figure in entry.get("figures", ()):
+                        # The importer converts the coordinate values to floats.
+                        figure["geometry"][component]["x"] = value
+                        changed_cuboids += 1
+                    contents = json.dumps(entry).encode()
+                output.writestr(name, contents)
+        assert changed_cuboids == 1
+
+        with pytest.raises(BackgroundRequestException, match=error):
+            task.import_annotations(format_name, path)
 
     def _delete_annotations(self, task_id):
         with make_api_client(self.user) as api_client:

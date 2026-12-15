@@ -549,6 +549,7 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         required=False,
         help_text=textwrap.dedent("""
             The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
             """).strip(),
     )
     point_size = serializers.FloatField(
@@ -955,9 +956,8 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
     def _validate_requirement_parameters(self, attrs: dict[str, Any], annotation_type: str) -> None:
         parameters = {
-            field_name: attrs[field_name]
+            field_name: attrs.get(field_name, getattr(self.instance, field_name, None))
             for field_name in models.INHERITED_REQUIREMENT_FIELDS
-            if field_name in attrs
         }
         try:
             get_backend_capabilities(annotation_type).validate_requirement_parameters(
@@ -967,6 +967,13 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {self._field_to_public_name(error.field_name): str(error)}
             ) from error
+
+    def validate_parent_requirement(
+        self, parent: models.QualityRequirement | None
+    ) -> models.QualityRequirement | None:
+        if self.instance is not None and getattr(parent, "pk", None) != self.instance.parent_id:
+            raise serializers.ValidationError("The parent requirement cannot be changed.")
+        return parent
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
@@ -992,18 +999,13 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"parent_requirement": "This field is required for custom requirements."}
             )
-        elif self.instance is not None and self.instance.is_base:
-            if parent_requirement is not None:
-                raise serializers.ValidationError(
-                    {"parent_requirement": "Base quality requirements cannot have a parent."}
-                )
-            if annotation_type != self.instance.annotation_type:
-                raise serializers.ValidationError(
-                    {"annotation_type": "Base quality requirement type cannot be changed."}
-                )
-        elif parent_requirement is None:
+        if (
+            self.instance is not None
+            and self.instance.is_base
+            and annotation_type != self.instance.annotation_type
+        ):
             raise serializers.ValidationError(
-                {"parent_requirement": "Custom quality requirements must have a parent."}
+                {"annotation_type": "Base quality requirement type cannot be changed."}
             )
 
         if "attribute_comparison" in attrs:
@@ -1047,22 +1049,6 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
             )
 
         self._validate_requirement_parameters(attrs, effective_annotation_type)
-        if self.instance and parent_requirement is not None:
-            current_parent = parent_requirement
-            visited_parent_ids: set[int] = set()
-            while current_parent is not None:
-                if current_parent.id == self.instance.id:
-                    raise serializers.ValidationError(
-                        {"parent_requirement": "A requirement cannot reference itself as a parent."}
-                    )
-
-                if current_parent.id in visited_parent_ids:
-                    raise serializers.ValidationError(
-                        {"parent_requirement": "Requirement parent cycle is not allowed."}
-                    )
-
-                visited_parent_ids.add(current_parent.id)
-                current_parent = current_parent.parent
 
         if parent_requirement is None:
             capabilities = get_backend_capabilities(effective_annotation_type)
@@ -1474,63 +1460,12 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
         except (TypeError, ValueError):
             return None
 
-    def _get_initial_requirement_parent_id(
+    def _get_requirement_parent_id(
         self, child_serializer: QualityRequirementSerializer
     ) -> int | None:
-        if "parent_requirement" in child_serializer.initial_data:
-            return self._parse_requirement_id(child_serializer.initial_data["parent_requirement"])
-
-        parent = getattr(child_serializer.instance, "parent", None)
-        return getattr(parent, "id", None)
-
-    def _sort_requirement_serializers_for_save(
-        self,
-        child_serializers: list[QualityRequirementSerializer],
-    ) -> list[QualityRequirementSerializer]:
-        serializers_by_requirement_id = {
-            child_serializer.instance.id: child_serializer
-            for child_serializer in child_serializers
-            if child_serializer.instance is not None
-        }
-        positions_by_serializer_id = {
-            id(child_serializer): index for index, child_serializer in enumerate(child_serializers)
-        }
-
-        def serializer_key(
-            child_serializer: QualityRequirementSerializer,
-        ) -> tuple[str, int]:
-            requirement_id = getattr(child_serializer.instance, "id", None)
-            if requirement_id is not None:
-                return ("existing", requirement_id)
-
-            return ("new", positions_by_serializer_id[id(child_serializer)])
-
-        ordered_serializers: list[QualityRequirementSerializer] = []
-        visited_serializer_keys: set[tuple[str, int]] = set()
-        visiting_serializer_keys: set[tuple[str, int]] = set()
-
-        def visit(child_serializer: QualityRequirementSerializer) -> None:
-            key = serializer_key(child_serializer)
-            if key in visited_serializer_keys:
-                return
-            if key in visiting_serializer_keys:
-                raise serializers.ValidationError(
-                    {"requirements": "Requirement parent cycle is not allowed."}
-                )
-
-            visiting_serializer_keys.add(key)
-            parent_id = self._get_initial_requirement_parent_id(child_serializer)
-            if parent_serializer := serializers_by_requirement_id.get(parent_id):
-                visit(parent_serializer)
-
-            visiting_serializer_keys.remove(key)
-            visited_serializer_keys.add(key)
-            ordered_serializers.append(child_serializer)
-
-        for child_serializer in child_serializers:
-            visit(child_serializer)
-
-        return ordered_serializers
+        if child_serializer.instance is not None:
+            return child_serializer.instance.parent_id
+        return self._parse_requirement_id(child_serializer.initial_data.get("parent_requirement"))
 
     def _sync_requirements(
         self,
@@ -1635,7 +1570,7 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
         referenced_parent_ids = {
             parent_id
             for child_serializer in child_serializers
-            if (parent_id := self._get_initial_requirement_parent_id(child_serializer)) is not None
+            if (parent_id := self._get_requirement_parent_id(child_serializer)) is not None
         }
         missing_parent_ids = referenced_parent_ids - retained_requirement_ids
         if missing_parent_ids:
@@ -1647,31 +1582,10 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
                 }
             )
 
-        prospective_parent_ids = {}
-        for child_serializer in child_serializers:
-            if child_serializer.instance is None:
-                continue
-
-            prospective_parent_ids[child_serializer.instance.id] = (
-                self._get_initial_requirement_parent_id(child_serializer)
-            )
-
-        for requirement_id in prospective_parent_ids:
-            visited_requirement_ids = set()
-            parent_id = prospective_parent_ids[requirement_id]
-            while parent_id is not None and parent_id in prospective_parent_ids:
-                if parent_id == requirement_id or parent_id in visited_requirement_ids:
-                    raise serializers.ValidationError(
-                        {"requirements": "Requirement parent cycle is not allowed."}
-                    )
-
-                visited_requirement_ids.add(parent_id)
-                parent_id = prospective_parent_ids[parent_id]
-
         if obsolete_requirement_ids:
             instance.requirements.filter(id__in=obsolete_requirement_ids).delete()
 
-        for child_serializer in self._sort_requirement_serializers_for_save(child_serializers):
+        for child_serializer in child_serializers:
             child_serializer.is_valid(raise_exception=True)
 
             requirement_name = child_serializer.validated_data.get(

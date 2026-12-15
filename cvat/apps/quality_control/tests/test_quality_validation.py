@@ -4,6 +4,7 @@
 
 """Validation of new annotations and handling of legacy quality data."""
 
+import json
 from unittest.mock import patch
 
 from django.test import TransactionTestCase
@@ -27,6 +28,7 @@ from cvat.apps.engine.models import (
 )
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
+from cvat.apps.quality_control.comparison_report import RequirementCalculationStatus
 from cvat.apps.quality_control.quality_calculators import (
     ProjectQualityCalculator,
     TaskQualityCalculator,
@@ -92,7 +94,7 @@ class TestQualityValidation(TransactionTestCase):
             list(models.QualityReport.objects.values_list("id", flat=True)), [report.id]
         )
 
-    def test_project_request_with_unsupported_task_media_is_rejected_before_scheduling(
+    def test_report_request_with_unsupported_task_media_is_rejected_before_scheduling(
         self,
     ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4877577092
@@ -103,38 +105,78 @@ class TestQualityValidation(TransactionTestCase):
         client = APIClient()
         client.force_authenticate(admin)
 
-        response = client.post(
-            "/api/quality/reports", {"project_id": self.project.id}, format="json"
-        )
+        for target in ({"project_id": self.project.id}, {"task_id": self.task.id}):
+            with self.subTest(target=target):
+                response = client.post("/api/quality/reports", target, format="json")
 
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
-        self.assertIn(f"Cannot create a quality report for task {self.task.pk}", str(response.data))
-        self.assertFalse(models.QualityReport.objects.exists())
-
-    def test_3d_annotation_api_rejects_negative_cuboid_side_lengths(self) -> None:
-        gt = self.create_gt()
-        label = Label.objects.create(project=self.project, name="car", type=ShapeType.CUBOID)
-        admin = User.objects.create_superuser(username="admin", email="", password="admin")
-        client = APIClient()
-        client.force_authenticate(admin)
-        points = [0, 0, 0, 0, 0, 0, -1, 1, 1] + [0] * 7
-        shape = {"type": ShapeType.CUBOID, "frame": 0, "points": points}
-
-        for path, annotations in (
-            (f"/api/jobs/{gt.pk}/annotations", {"shapes": [{**shape, "label_id": label.pk}]}),
-            (
-                f"/api/tasks/{self.task.pk}/annotations",
-                {"tracks": [{"label_id": label.pk, "frame": 0, "shapes": [shape]}]},
-            ),
-        ):
-            with self.subTest(path=path):
-                response = client.put(path, annotations, format="json")
                 self.assertEqual(
                     response.status_code, status.HTTP_400_BAD_REQUEST, response.content
                 )
-                self.assertIn("Cuboid side lengths must be nonnegative.", str(response.data))
+                self.assertIn(
+                    f"Cannot create a quality report for task {self.task.pk}",
+                    str(response.data),
+                )
+        self.assertFalse(models.QualityReport.objects.exists())
 
-    def test_legacy_invalid_cuboid_is_unmatched_instead_of_failing_the_report(self) -> None:
+    def test_3d_annotation_api_rejects_invalid_cuboids(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4917617255
+        gt = self.create_gt()
+        label = Label.objects.create(project=self.project, name="car", type=ShapeType.CUBOID)
+        skeleton_label = Label.objects.create(
+            project=self.project, name="skeleton", type=ShapeType.SKELETON
+        )
+        admin = User.objects.create_superuser(username="admin", email="", password="admin")
+        client = APIClient()
+        client.force_authenticate(admin)
+        points = [0, 0, 0, 0, 0, 0, 1, 1, 1] + [0] * 7
+        task_path = f"/api/tasks/{self.task.pk}/annotations"
+        for coordinate, value, message in (
+            (0, "1e999", "Cuboid coordinates must be finite."),
+            (6, "-1", "Cuboid side lengths must be nonnegative."),
+        ):
+            invalid_points = points.copy()
+            invalid_points[coordinate] = "INVALID"
+            shape = {"type": ShapeType.CUBOID, "frame": 0, "points": invalid_points}
+            track = {"label_id": label.pk, "frame": 0, "shapes": [shape]}
+            parent_track = {
+                "label_id": skeleton_label.pk,
+                "frame": 0,
+                "shapes": [{"type": ShapeType.SKELETON, "frame": 0}],
+                "elements": [track],
+            }
+            for path, annotations in (
+                (f"/api/jobs/{gt.pk}/annotations", {"shapes": [{**shape, "label_id": label.pk}]}),
+                (task_path, {"tracks": [track]}),
+                (task_path, {"tracks": [parent_track]}),
+            ):
+                with self.subTest(path=path, annotations=annotations, value=value):
+                    payload = json.dumps(annotations).replace('"INVALID"', value)
+                    response = client.put(path, payload, content_type="application/json")
+                    self.assertEqual(
+                        response.status_code,
+                        status.HTTP_400_BAD_REQUEST,
+                        response.content,
+                    )
+                    self.assertIn(message, str(response.data))
+
+    def test_requirement_without_cuboids_is_not_computed(self) -> None:
+        self.create_gt()
+        Image.objects.create(data=self.task.data, path="cloud.pcd", frame=0, width=1, height=1)
+        segment = Segment.objects.create(task=self.task, start_frame=0, stop_frame=0)
+        Job.objects.create(segment=segment, type=JobType.ANNOTATION)
+        self.project.quality_settings.requirements.filter(
+            annotation_type=models.QualityRequirementAnnotationType.CUBOID
+        ).update(enabled=True)
+
+        report = TaskQualityCalculator().compute_report(self.task)
+
+        self.assertIsNotNone(report)
+        [result] = report.summary.requirements.items
+        self.assertEqual(result.calculation.status, RequirementCalculationStatus.NOT_COMPUTED)
+
+    def test_legacy_invalid_cuboid_is_unmatched_instead_of_failing_the_report(
+        self,
+    ) -> None:
         gt = self.create_gt()
         data = self.task.data
         Image.objects.create(data=data, path="cloud.pcd", frame=0, width=1, height=1)

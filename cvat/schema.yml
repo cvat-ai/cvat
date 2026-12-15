@@ -11633,8 +11633,9 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
         similarity_metric:
           nullable: true
           description: |-
@@ -12589,8 +12590,9 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
         effective:
           type: object
           readOnly: true
@@ -13077,8 +13079,9 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
         similarity_metric:
           nullable: true
           description: |-
@@ -13308,8 +13311,9 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
         similarity_metric:
           nullable: true
           description: |-
@@ -13531,8 +13535,9 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
         similarity_metric:
           nullable: true
           description: |-

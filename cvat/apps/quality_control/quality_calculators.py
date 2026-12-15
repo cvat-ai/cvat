@@ -25,6 +25,7 @@ from cvat.apps.engine.models import (
 from cvat.apps.engine.utils import take_by
 from cvat.apps.quality_control import models
 from cvat.apps.quality_control.backends.capabilities import get_backend_capabilities
+from cvat.apps.quality_control.backends.factory import get_quality_backend_class
 from cvat.apps.quality_control.comparison_report import (
     AnnotationConflict,
     ComparisonReport,
@@ -491,13 +492,7 @@ class ProjectQualityCalculator:
 
         task_quality_reports: dict[int, models.QualityReport] = {}
         for task in configured_tasks.values():
-            quality_settings = QualitySettingsManager().get_task_settings(task)
-            get_validated_task_requirements(
-                task,
-                resolve_effective_requirements(
-                    list(quality_settings.requirements.select_related("parent").all())
-                ),
-            )
+            get_quality_backend_class(task.dimension).validate_task(task)
             latest_task_quality_report_id = getattr(task, "latest_quality_report_id", None)
             latest_task_quality_report = latest_quality_reports.get(latest_task_quality_report_id)
             if not latest_task_quality_report:

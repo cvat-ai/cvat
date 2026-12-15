@@ -1826,11 +1826,7 @@ class TaskViewSet(
                 return get_410_response_when_checking_process_status("import")
 
             serializer = LabeledDataSerializer(
-                data=request.data,
-                context={
-                    "annotation_action": dm.task.PatchAction.CREATE,
-                    "annotation_dimension": self._object.dimension,
-                },
+                data=request.data, context={"annotation_action": dm.task.PatchAction.CREATE}
             )
             if serializer.is_valid(raise_exception=True):
                 data = dm.task.put_task_data(pk, serializer.validated_data)
@@ -1846,13 +1842,7 @@ class TaskViewSet(
                     "Please specify a correct 'action' for the request"
                 )
             serializer = LabeledDataSerializer(
-                data=request.data,
-                context={
-                    "annotation_action": action,
-                    "annotation_dimension": (
-                        self._object.dimension if action != dm.task.PatchAction.DELETE else None
-                    ),
-                },
+                data=request.data, context={"annotation_action": action}
             )
             if serializer.is_valid(raise_exception=True):
                 try:
@@ -2570,11 +2560,7 @@ class JobViewSet(
                 return get_410_response_when_checking_process_status("import")
 
             serializer = LabeledDataSerializer(
-                data=request.data,
-                context={
-                    "annotation_action": dm.task.PatchAction.CREATE,
-                    "annotation_dimension": self._object.segment.task.dimension,
-                },
+                data=request.data, context={"annotation_action": dm.task.PatchAction.CREATE}
             )
             if serializer.is_valid(raise_exception=True):
                 try:
@@ -2592,15 +2578,7 @@ class JobViewSet(
                     "Please specify a correct 'action' for the request"
                 )
             serializer = LabeledDataSerializer(
-                data=request.data,
-                context={
-                    "annotation_action": action,
-                    "annotation_dimension": (
-                        self._object.segment.task.dimension
-                        if action != dm.task.PatchAction.DELETE
-                        else None
-                    ),
-                },
+                data=request.data, context={"annotation_action": action}
             )
             if serializer.is_valid(raise_exception=True):
                 try:

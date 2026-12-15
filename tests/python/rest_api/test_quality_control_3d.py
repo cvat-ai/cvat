@@ -424,7 +424,9 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             frames[0]
         ]
 
-    def test_metadata_filters_and_attribute_comparison(self, admin_user, cloud_task):
+    def test_metadata_filters_and_attribute_comparison(
+        self, admin_user: str, cloud_task: SimpleNamespace
+    ) -> None:
         task = cloud_task
         label = task.labels["car"]
         source_id = next(attr.id for attr in label.attributes if attr.name == "source")
@@ -457,11 +459,22 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
                 task,
                 filter="",
                 attribute_comparison={
-                    "rules": [{"spec_id": source_id, "enabled": True, **comparator}]
+                    "default": {"enabled": True},
+                    "rules": [{"spec_id": source_id, "enabled": True, **comparator}],
                 },
             )
             report, _ = self.report(admin_user, task)
             assert len(self._get_report_conflicts(admin_user, report["id"])) == count
+
+        # As in 2D tasks, "occluded" is compared like an attribute
+        shape["occluded"] = False
+        self.put_annotations(admin_user, task.job_id, shapes=[shape])
+        report, _ = self.report(admin_user, task)
+        conflicts = self._get_report_conflicts(admin_user, report["id"])
+        assert sorted(conflict["type"] for conflict in conflicts) == [
+            "extra_annotation",
+            "missing_annotation",
+        ]
 
     def test_requirement_inheritance_and_settings_round_trip(self, admin_user, cloud_task):
         task = cloud_task

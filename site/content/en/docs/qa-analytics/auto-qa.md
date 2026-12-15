@@ -17,7 +17,8 @@ and calculates annotation quality based on this comparison.
 
 Quality estimation supports 2D tasks (all annotation types except 2D cuboids)
 and 3D point cloud tasks (cuboids, compared using volumetric IoU).
-Both Ground Truth and Honeypots validation modes are available for point clouds.
+See [Validation modes](#validation-modes) for the types of tasks and annotations
+you can use with Ground Truth and Honeypots.
 
 {{% alert title="Note" color="primary" %}}
 Quality estimation is available for projects, tasks, and jobs.
@@ -476,14 +477,14 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 
 | Group | Parameter | Description |
 | - | - | - |
-| General | Name | A unique name for the requirement. |
-| General | Target | The annotation type that the requirement evaluates. Child requirements inherit this from their parent. |
-| General | Filter | Limits the annotations evaluated by the requirement. Child filters are applied in addition to their parent filters. |
-| General | Target metric | The metric used to evaluate the requirement. |
-| General | Target metric threshold | The minimum target metric score required to complete the requirement. |
-| General | Enabled | Includes or excludes the requirement from reports and immediate feedback. |
-| Shape comparison | Similarity metric | The metric used to compare the shapes. The available metrics depend on the target annotation type. Read more in [Shape types](#shape-types). |
-| Shape comparison (IoU metric) | IoU threshold | The minimum IoU value used to distinguish matched and unmatched shapes. For rectangles, polygons, masks, and ellipses, it can depend on the GT shape area. Read more in [Interpolated annotation similarity thresholds](#interpolated-annotation-similarity-thresholds). |
+| General (all requirements) | Name | A unique name for the requirement. |
+| General (all requirements) | Target | The annotation type that the requirement evaluates. Child requirements inherit this from their parent. |
+| General (all requirements) | Filter | Limits the annotations evaluated by the requirement. Child filters are applied in addition to their parent filters. |
+| General (all requirements) | Target metric | The metric used to evaluate the requirement. |
+| General (all requirements) | Target metric threshold | The minimum target metric score required to complete the requirement. |
+| General (all requirements) | Enabled | Includes or excludes the requirement from reports and immediate feedback. |
+| Shape comparison | Similarity metric | The metric used to compare the shapes. Cuboids use volumetric IoU. Read more in [Shape types](#shape-types). |
+| Shape comparison (IoU metric) | IoU threshold | The minimum IoU value used to distinguish matched and unmatched shapes. Cuboids use a constant threshold. For rectangles, polygons, masks, and ellipses, it can depend on the GT shape area. Read more in [Interpolated annotation similarity thresholds](#interpolated-annotation-similarity-thresholds). |
 | Shape comparison (Boundary F metric) | Boundary F threshold | The minimum Boundary F value used to distinguish matched and unmatched shapes. |
 | Shape comparison (Boundary F metric) | Boundary tolerance | The maximum allowed distance between the shape boundaries, in pixels. Boundary deviations within this distance are not counted as errors. |
 | Shape comparison (OKS metric) | OKS threshold | The minimum OKS value used to distinguish matched and unmatched shapes. |
@@ -495,13 +496,10 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 | Shape comparison (polygons, masks) | Check covered annotations | Checks for partially covered polygon and mask annotations. |
 | Shape comparison (polygons, masks) | Object visibility threshold | The minimum visible area for polygon and mask annotations. |
 | Shape comparison (polygons, masks) | Panoptic comparison | Allows to use only the visible parts of masks and polygons for comparison. |
-| Group comparison | Match groups | Enables annotation-group matching. |
-| Group comparison | Min group match threshold | The minimum share of matched annotations, computed as the IoU of the group members, required for groups to be considered matching. |
-| Attribute comparison | Match unspecified attributes exactly | Matches every attribute without an explicit rule using the Exact comparator. |
-| Attribute comparison | Attribute rules | Configures a comparator for individual attributes. The Levenshtein comparator also has a similarity threshold. |
-
-Cuboid requirements support only the general parameters, the IoU threshold,
-and attribute comparison.
+| Group comparison (except cuboids) | Match groups | Enables annotation-group matching. |
+| Group comparison (except cuboids) | Min group match threshold | The minimum share of matched annotations, computed as the IoU of the group members, required for groups to be considered matching. |
+| Attribute comparison (all requirements) | Match unspecified attributes exactly | Matches every attribute without an explicit rule using the Exact comparator. |
+| Attribute comparison (all requirements) | Attribute rules | Configures a comparator for individual attributes. The Levenshtein comparator also has a similarity threshold. |
 
 Save the settings after editing them. Changes apply when the next quality report is
 calculated; they do not alter existing reports. Open the **Requirements** tab to see the results.

@@ -414,6 +414,26 @@ class TestQualityRequirementSimilarityMetricApi(ApiTestBase):
                 )
                 self.assertIn(error_field, response.json())
 
+    def test_cannot_save_requirement_with_an_incompatible_stored_metric(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4916570518
+        response = self._create_child_requirement("Cuboid quality", "cuboid")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        requirement_id = response.json()["id"]
+        models.QualityRequirement.objects.filter(id=requirement_id).update(
+            similarity_metric=models.ShapeSimilarityMetricType.BOUNDARY_F
+        )
+        url = f"/api/quality/settings/requirements/{requirement_id}"
+
+        response = self._patch_request(url, self.admin, data={"enabled": False})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
+        self.assertIn("similarity_metric", response.json())
+
+        response = self._patch_request(
+            url, self.admin, data={"enabled": False, "similarity_metric": None}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.json()["effective"]["similarity_metric"], "iou")
+
     def test_base_requirement_cannot_inherit_metric(self):
         response = self._patch_request(
             "/api/quality/settings/requirements/"

@@ -3,7 +3,8 @@ import math
 import os
 from collections.abc import Mapping, Sequence
 from functools import partial
-from typing import IO
+from http import HTTPStatus
+from typing import IO, Any
 
 import numpy as np
 import pytest
@@ -19,10 +20,11 @@ from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import ImagesTaskSpec, VideoTaskSpec
 from shared.tasks.utils import parse_frame_step
-from shared.utils.config import SHARE_DIR, make_api_client
+from shared.utils.config import SHARE_DIR, get_method, make_api_client
 from shared.utils.helpers import (
     generate_image_files,
     generate_point_cloud_files,
+    generate_point_clouds,
     generate_video_file,
 )
 
@@ -31,6 +33,53 @@ def read_share_file(path: str) -> io.BytesIO:
     data = io.BytesIO((SHARE_DIR / path).read_bytes())
     data.name = path
     return data
+
+
+def create_point_cloud_validation_task(
+    user: str, validation_mode: str, *, use_cache: bool = True
+) -> dict[str, Any]:
+    validation_params = {
+        "mode": validation_mode,
+        "frame_selection_method": "random_uniform",
+        "frame_count": 2,
+        "random_seed": 42,
+    }
+    if validation_mode == "gt_pool":
+        validation_params["frames_per_job_count"] = 1
+
+    task_id, _ = create_task(
+        user,
+        {
+            "name": f"Point cloud {validation_mode} task",
+            "labels": [{"name": "car", "type": "cuboid"}],
+            "segment_size": 4,
+        },
+        {
+            "image_quality": 100,
+            "client_files": [generate_point_clouds(18, context_images=True)],
+            "sorting_method": "random",
+            "use_cache": use_cache,
+            "chunk_size": 2,
+            "validation_params": validation_params,
+        },
+    )
+
+    response = get_method(user, "jobs", task_id=task_id)
+    assert response.status_code == HTTPStatus.OK
+    jobs = response.json()["results"]
+    response = get_method(user, f"tasks/{task_id}/validation_layout")
+    assert response.status_code == HTTPStatus.OK
+    [label] = get_method(user, "labels", task_id=task_id).json()["results"]
+    return {
+        "id": task_id,
+        "label_id": label["id"],
+        "gt_id": next(j["id"] for j in jobs if j["type"] == "ground_truth"),
+        "jobs": sorted(
+            (j for j in jobs if j["type"] == "annotation"),
+            key=lambda j: j["start_frame"],
+        ),
+        "layout": response.json(),
+    }
 
 
 class TestTasksBase:
@@ -253,8 +302,10 @@ class TestTasksBase:
             request, start_frame=start_frame, step=step
         )
 
-    def _rotate_all_task_honeypots(self, task_spec: ITaskSpec, task_id: int) -> None:
-        "Updates the passed task and task spec inplace"
+    def _rotate_all_task_honeypots(
+        self, task_id: int, *, task_spec: ITaskSpec | None = None
+    ) -> None:
+        """Rotate the task's honeypots and update the task spec if supplied."""
 
         with make_api_client(self._USERNAME) as api_client:
             validation_layout, _ = api_client.tasks_api.retrieve_validation_layout(task_id)
@@ -274,7 +325,7 @@ class TestTasksBase:
                 ),
             )
 
-            # Get the new frame order
+        if task_spec is not None:
             frame_map = dict(zip(validation_layout.honeypot_frames, new_honeypot_real_frames))
 
             _get_frame = task_spec._get_frame
@@ -726,7 +777,7 @@ class TestTasksBase:
             chapters = [
                 {
                     "start": 0,
-                    "stop": 5,
+                    "stop": min(5, frame_count - 1),
                     "metadata": {"title": "Intro"},
                 }
             ]
@@ -901,32 +952,31 @@ class TestTasksBase:
             request, frame_count=4, use_cache=False, chunk_size=4, **validation
         )
         if not create_gt_during_upload:
+            frames = [1, 3]
             with make_api_client(self._USERNAME) as api_client:
                 api_client.jobs_api.create(
                     {
                         "task_id": task_id,
                         "type": "ground_truth",
                         "frame_selection_method": "manual",
-                        "frames": [1, 3],
+                        "frames": frames,
                     }
                 )
+            task_spec.manual_gt_frames = frames
         return task_spec, task_id
 
     @fixture(scope="class")
     def fxt_uploaded_pointcloud_task_with_gt(
         self, request: pytest.FixtureRequest
-    ) -> tuple[int, list[bytes]]:
-        clouds = generate_point_cloud_files(4)
-        contents = [cloud.getvalue() for cloud in clouds]
-        _, task_id = self._image_task_fxt_base(
+    ) -> tuple[ITaskSpec, int]:
+        return self._image_task_fxt_base(
             request,
             frame_count=None,
-            image_files=clouds,
+            image_files=generate_point_cloud_files(4),
             use_cache=False,
             chunk_size=4,
             **self._simple_gt_validation_params(),
         )
-        return task_id, contents
 
     @staticmethod
     def _simple_gt_validation_params() -> dict:
@@ -949,6 +999,8 @@ class TestTasksBase:
     _tasks_with_simple_gt_job_cases = [
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_start_step"),
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_and_consensus"),
+        fixture_ref("fxt_uploaded_pointcloud_task_with_gt"),
+        fixture_ref("fxt_uploaded_video_task_with_gt"),
     ]
 
     _tasks_with_consensus_cases = [
@@ -976,6 +1028,7 @@ class TestTasksBase:
     ]
 
     _3d_task_cases = [
+        fixture_ref("fxt_uploaded_pointcloud_task_with_gt"),
         fixture_ref("fxt_cloud_bin_pointcloud_task"),
         fixture_ref("fxt_cloud_pcd_task_with_related_images"),
         fixture_ref("fxt_share_pcd_task_with_related_images"),

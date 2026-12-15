@@ -7,19 +7,18 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Iterator, Mapping
 from functools import cached_property
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from cvat.apps.dataset_manager import data_model as cdm
 from cvat.apps.dataset_manager.bindings import CommonData
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import DatumaroCuboidAdapter
-from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
 from cvat.apps.quality_control.backends.base import (
     ComparisonSample,
     FrameComparisonSample,
     QualityBackend,
 )
 from cvat.apps.quality_control.backends.cuboid.capabilities import CAPABILITIES
+from cvat.apps.quality_control.backends.datumaro.matching import Comparator
 from cvat.apps.quality_control.geometry.cuboid import CuboidGeometry, cuboid_iou
 from cvat.apps.quality_control.matching import (
     AnnotationMatches,
@@ -48,15 +47,10 @@ class _CuboidView(DatumaroCuboidAdapter):
         # components to 16 entries. The trailing seven values carry no 3D geometry.
         self.points = tuple(source.points[:9] if len(source.points) == 16 else source.points)
         self._source = source
-        self._attributes = dict(provider.get_user_attributes(view.native_annotation))
 
     @property
     def source(self) -> str | None:
         return self._source.source
-
-    @property
-    def attributes(self) -> Mapping[str, Any]:
-        return MappingProxyType(self._attributes)
 
     @property
     def metadata(self) -> Mapping[str, Any]:
@@ -94,7 +88,7 @@ class Cuboid3DBackend(QualityBackend):
 
     @property
     def ignored_attributes(self) -> Collection[str]:
-        return (CVAT_ATTRIBUTE_SPEC_IDS_ATTR,)
+        return Comparator.IGNORED_ATTRIBUTES
 
     @property
     def total_samples(self) -> int:

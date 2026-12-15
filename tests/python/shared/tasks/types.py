@@ -21,6 +21,7 @@ class VideoTaskSpec(TaskSpecBase):
     chapters: list[dict]
 
     _get_video_file: Callable[[], io.IOBase] = attrs.field(kw_only=True)
+    manual_gt_frames: list[int] | None = attrs.field(kw_only=True, default=None)
 
     def read_frame(self, i: int) -> Image.Image:
         with closing(read_video_file(self._get_video_file())) as reader:
@@ -39,5 +40,8 @@ class ImagesTaskSpec(TaskSpecBase):
         kw_only=True, default=None
     )
 
+    def read_frame_bytes(self, i: int) -> bytes:
+        return self._get_frame(i)
+
     def read_frame(self, i: int) -> Image.Image:
-        return Image.open(io.BytesIO(self._get_frame(i)))
+        return Image.open(io.BytesIO(self.read_frame_bytes(i)))
