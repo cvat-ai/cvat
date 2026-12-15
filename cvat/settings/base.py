@@ -735,6 +735,7 @@ SPECTACULAR_SETTINGS = {
     # Required for correct file upload type (bytes)
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
+        "AnnouncementSource": "cvat.apps.growth.types.AnnouncementSource",
         "LabelType": "cvat.apps.engine.models.LabelType",
         "ShapeType": "cvat.apps.engine.models.ShapeType",
         "OperationStatus": "cvat.apps.engine.models.StateChoice",

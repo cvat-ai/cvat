@@ -7,13 +7,17 @@
 from __future__ import annotations
 
 import ctypes
-import platform
-import sys
+from pathlib import Path
 
 import PIL.Image
+import platformdirs
 
 from cvat_sdk.datasets._video_chunks.exceptions import UnsupportedVideoError
-from cvat_sdk.datasets._video_chunks.openh264.bindings import OpenH264Version, SBufferInfo
+from cvat_sdk.datasets._video_chunks.openh264.bindings import (
+    OpenH264Version,
+    SBufferInfo,
+    declare_functions,
+)
 from cvat_sdk.datasets._video_chunks.openh264.consts import (
     SUPPORTED_MAJOR_VERSION,
     videoFormatI420,
@@ -23,18 +27,21 @@ from cvat_sdk.datasets._video_chunks.openh264.exceptions import (
     VideoDecoderUnavailableError,
 )
 from cvat_sdk.datasets._video_chunks.openh264.schemas import VideoFrame
-from cvat_sdk.settings import OPENH264_LIBRARY_ENV_VAR
 
 
-def open_shared_library(library_path: str) -> ctypes.CDLL:
+def get_install_root() -> Path:
+    return platformdirs.user_data_path("cvat-sdk", "CVAT.ai").absolute()
+
+
+def format_version(version: tuple[int, int, int]) -> str:
+    return ".".join(map(str, version))
+
+
+def open_shared_library(library_path: Path) -> ctypes.CDLL:
     try:
-        library = ctypes.CDLL(library_path)
+        library = ctypes.CDLL(str(library_path))
     except OSError as exc:
-        raise VideoDecoderUnavailableError(
-            f"Could not load the OpenH264 library that {OPENH264_LIBRARY_ENV_VAR} points to. "
-            f"The library must be an OpenH264 {SUPPORTED_MAJOR_VERSION}.x build "
-            f"for {sys.platform} {platform.machine()}."
-        ) from exc
+        raise VideoDecoderUnavailableError(str(exc)) from exc
 
     return library
 
@@ -47,11 +54,23 @@ def probe_version(library: ctypes.CDLL) -> tuple[int, int, int]:
 
 def ensure_supported_version(version: tuple[int, int, int]) -> None:
     if version[0] != SUPPORTED_MAJOR_VERSION:
-        reported = ".".join(map(str, version))
         raise DecoderVersionMismatchError(
-            f"The OpenH264 library that {OPENH264_LIBRARY_ENV_VAR} points to "
-            f"reports version {reported}, but only {SUPPORTED_MAJOR_VERSION}.x is supported."
+            f"OpenH264 {format_version(version=version)} is not supported, "
+            f"this SDK needs {SUPPORTED_MAJOR_VERSION}.x"
         )
+
+
+def load_library_from_path(library_path: Path) -> ctypes.CDLL:
+    """
+    Load and version-validate the OpenH264 library at the given path.
+    """
+
+    library = open_shared_library(library_path=library_path)
+    declare_functions(library=library)
+    version = probe_version(library=library)
+    ensure_supported_version(version=version)
+
+    return library
 
 
 def _copy_plane(pointer: int, width: int, height: int, stride: int) -> PIL.Image.Image:

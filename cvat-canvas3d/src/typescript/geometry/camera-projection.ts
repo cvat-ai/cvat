@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 
-import { CUBOID_EDGES, CUBOID_FACES, makeCornerPointsMatrix } from '../cuboid';
+import { CUBOID_EDGES, CUBOID_FACES, cuboidCorners } from '../cuboid';
 import { isFiniteMatrixOfShape, isFiniteVector } from './utils';
 
 export interface CameraCalibration {
@@ -22,6 +22,12 @@ export interface ProjectedCuboid {
 // Keeping the clipped geometry a finite distance from the camera avoids unstable perspective division.
 const CAMERA_NEAR_DEPTH = 0.1;
 const CLIPPING_TOLERANCE = 1e-9;
+
+function lidarToCameraMatrix(extrinsicMatrix: number[][]): THREE.Matrix4 {
+    return new THREE.Matrix4().set(
+        ...([...extrinsicMatrix.flat(), 0, 0, 0, 1] as Parameters<THREE.Matrix4['set']>),
+    );
+}
 
 function clipFaceToNearPlane(face: THREE.Vector3[], nearPlane: THREE.Plane): THREE.Vector3[] {
     const clippedFace: THREE.Vector3[] = [];
@@ -132,6 +138,25 @@ function projectCameraPoint(
     return isFiniteVector(projectedPoint) ? projectedPoint : null;
 }
 
+/**
+ * Projects a LiDAR point onto a calibrated image plane.
+ *
+ * @param calibration - A 3x3 camera intrinsic matrix and a 3x4 LiDAR-to-camera extrinsic matrix.
+ * @param position - Exactly three finite LiDAR coordinates in `[x, y, z]` order.
+ * @returns Unclipped image pixel coordinates `[u, v]`, or `null` for invalid input, a point at or
+ * behind the projection's near plane, or a degenerate projection.
+ */
+export function projectPoint(calibration: CameraCalibration, position: number[]): ProjectedPoint | null {
+    const { intrinsicMatrix, extrinsicMatrix } = calibration;
+    if (position.length !== 3 || !isFiniteVector(position) ||
+        !isFiniteMatrixOfShape(intrinsicMatrix, 3, 3) || !isFiniteMatrixOfShape(extrinsicMatrix, 3, 4)) {
+        return null;
+    }
+
+    const cameraPoint = new THREE.Vector3().fromArray(position).applyMatrix4(lidarToCameraMatrix(extrinsicMatrix));
+    return cameraPoint.z > CAMERA_NEAR_DEPTH ? projectCameraPoint(intrinsicMatrix, cameraPoint) : null;
+}
+
 function projectCuboidGeometry(
     intrinsicMatrix: number[][],
     cameraFaces: THREE.Vector3[][],
@@ -190,10 +215,7 @@ export function cameraRayFromImagePoint(
         return null;
     }
 
-    const lidarToCamera = new THREE.Matrix4().set(
-        ...([...extrinsicMatrix.flat(), 0, 0, 0, 1] as Parameters<THREE.Matrix4['set']>),
-    );
-    const cameraToLidar = lidarToCamera.invert();
+    const cameraToLidar = lidarToCameraMatrix(extrinsicMatrix).invert();
 
     const origin = new THREE.Vector3().applyMatrix4(cameraToLidar);
     const direction = new THREE.Vector3(pixel[0], pixel[1], 1)
@@ -232,17 +254,8 @@ export function projectCuboid(
         return null;
     }
 
-    const [x, y, z, rotationX, rotationY, rotationZ, width, height, depth] = cuboidPoints;
-    const lidarToCamera = new THREE.Matrix4().set(
-        ...([...extrinsicMatrix.flat(), 0, 0, 0, 1] as Parameters<THREE.Matrix4['set']>),
-    );
-    const rotation = new THREE.Euler(rotationX, rotationY, rotationZ);
-    const cameraPoints = makeCornerPointsMatrix(width / 2, height / 2, depth / 2)
-        .map(([cornerX, cornerY, cornerZ]) => new THREE.Vector3(
-            cornerX,
-            cornerY,
-            cornerZ,
-        ).applyEuler(rotation).add(new THREE.Vector3(x, y, z)).applyMatrix4(lidarToCamera));
+    const lidarToCamera = lidarToCameraMatrix(extrinsicMatrix);
+    const cameraPoints = cuboidCorners(cuboidPoints).map((point) => point.applyMatrix4(lidarToCamera));
     const numberOfPointsInFront = cameraPoints.filter((cameraPoint) => cameraPoint.z > CAMERA_NEAR_DEPTH).length;
 
     if (!numberOfPointsInFront) {

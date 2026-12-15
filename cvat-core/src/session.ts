@@ -150,6 +150,10 @@ function buildDuplicatedAPI(prototype): void {
                     return result;
                 },
 
+                async moveStates(states: ObjectState[]): Promise<void> {
+                    await PluginRegistry.apiWrapper.call(this, prototype.annotations.moveStates, states);
+                },
+
                 async merge(objectStates) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
@@ -501,6 +505,7 @@ export class Session {
         }>;
         splitInterval: (state: AudioIntervalState, position: number) => Promise<number | null>;
         saveStates: (states: (ObjectState | AudioIntervalState)[]) => Promise<void>;
+        moveStates: (states: ObjectState[]) => Promise<void>;
         import: (data: SerializedCollection) => Promise<void>;
         export: () => Promise<SerializedCollection>;
         commit: (
@@ -596,6 +601,7 @@ export class Session {
             selectInterval: Object.getPrototypeOf(this).annotations.selectInterval.bind(this),
             splitInterval: Object.getPrototypeOf(this).annotations.splitInterval.bind(this),
             saveStates: Object.getPrototypeOf(this).annotations.saveStates.bind(this),
+            moveStates: Object.getPrototypeOf(this).annotations.moveStates.bind(this),
             import: Object.getPrototypeOf(this).annotations.import.bind(this),
             export: Object.getPrototypeOf(this).annotations.export.bind(this),
             commit: Object.getPrototypeOf(this).annotations.commit.bind(this),
@@ -902,6 +908,14 @@ export class Job extends Session {
     async openIssue(issue: Issue, message: string): Promise<Issue> {
         const result = await PluginRegistry.apiWrapper.call(this, Job.prototype.openIssue, issue, message);
         return result;
+    }
+
+    async moveIssue(issue: Issue, position: number[]): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.moveIssue, issue, position);
+    }
+
+    async deleteIssue(issue: Issue): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.deleteIssue, issue);
     }
 
     async close(): Promise<void> {
