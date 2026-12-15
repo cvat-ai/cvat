@@ -19,7 +19,7 @@ from cvat.apps.quality_control.backends.base import (
 )
 from cvat.apps.quality_control.backends.cuboid.capabilities import CAPABILITIES
 from cvat.apps.quality_control.backends.datumaro.matching import Comparator
-from cvat.apps.quality_control.geometry.cuboid import CuboidGeometry, cuboid_iou
+from cvat.apps.quality_control.geometry.cuboid import IOU_TOLERANCE, CuboidGeometry, cuboid_iou
 from cvat.apps.quality_control.matching import (
     AnnotationMatches,
     AttributeMatchingFunction,
@@ -150,12 +150,14 @@ class Cuboid3DBackend(QualityBackend):
                 )
             return comparisons[key].similarity
 
+        assert isinstance(requirement.iou_threshold, int | float)
         matches = AnnotationMatches(
             *match_segments(
                 sample.gt_annotations,
                 sample.ds_annotations,
                 distance=distance,
-                dist_thresh=requirement.iou_threshold,
+                # Convex hull volume can round an exact match just below the inclusive cutoff.
+                dist_thresh=max(0.0, requirement.iou_threshold - IOU_TOLERANCE),
             ),
             comparisons,
         )

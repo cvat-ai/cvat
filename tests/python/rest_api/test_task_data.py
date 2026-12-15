@@ -1965,8 +1965,9 @@ class TestPostTaskData:
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_class")
 class TestTaskData(TestTasksBase):
-    def test_can_get_original_video_gt_chunk_on_filesystem(
-        self, fxt_uploaded_video_task_with_gt: tuple[ITaskSpec, int]
+    @pytest.mark.parametrize("quality", ["original", "compressed"])
+    def test_can_get_video_gt_chunk_on_filesystem(
+        self, fxt_uploaded_video_task_with_gt: tuple[ITaskSpec, int], quality: str
     ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
         task_spec, task_id = fxt_uploaded_video_task_with_gt
@@ -1978,12 +1979,12 @@ class TestTaskData(TestTasksBase):
             [job] = get_paginated_collection(
                 api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
             )
-            assert job.data_original_chunk_type == "imageset"
+            assert job.data_original_chunk_type == job.data_compressed_chunk_type == "imageset"
             meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
             frames = sorted(meta.included_frames)
             assert len(frames) == 2
             _, response = api_client.jobs_api.retrieve_data(
-                job.id, type="chunk", index=0, quality="original", _parse_response=False
+                job.id, type="chunk", index=0, quality=quality, _parse_response=False
             )
 
         assert response.status == HTTPStatus.OK

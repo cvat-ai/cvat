@@ -21,6 +21,7 @@ from scipy.spatial.transform import Rotation
 _SIGNS = np.array(list(itertools.product((-1, 1), repeat=3)))
 _FACES = ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5))
 _EPS = 64 * np.finfo(float).eps
+IOU_TOLERANCE = float(_EPS)
 # One margin for clipping and one for subsequent floating-point roundoff.
 _VOLUME_TOLERANCE_FACTOR = 2
 
@@ -153,4 +154,4 @@ def cuboid_iou(a: CuboidGeometry, b: CuboidGeometry) -> float:
     intersection = min(intersection, *volumes)
     result = intersection / (sum(volumes) - intersection)
     # Exact overlap is reachable at threshold 1, including symmetric rotations.
-    return 1.0 if abs(1 - result) <= _EPS else float(result)
+    return 1.0 if abs(1 - result) <= IOU_TOLERANCE else float(result)

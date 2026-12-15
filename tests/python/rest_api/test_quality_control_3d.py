@@ -321,10 +321,27 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         self.put_annotations(admin_user, task.gt_id)
         assert self._get_report_conflicts(admin_user, job_report["id"]) == conflicts
 
-    def test_matching_thresholds_labels_duplicates_and_empty_sides(self, admin_user, cloud_task):
+    def test_matching_thresholds_labels_duplicates_and_empty_sides(
+        self, admin_user: str, cloud_task: SimpleNamespace
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557
         task = cloud_task
         car, person = (task.labels[name].id for name in ("car", "person"))
+        outer = cuboid(car, size=(10, 2, 1))
+        inner = cuboid(car, size=(4, 2, 1))
+        angles = (0.31, -0.47, 0.83)
         cases = [
+            # Containment gives an exact volume ratio, even after a common rotation.
+            ([outer], [inner], 0.4, 1, 0),
+            ([outer], [inner], 0.4 - 1e-10, 1, 0),
+            ([outer], [inner], 0.4 + 1e-10, 0, 2),
+            (
+                [cuboid(car, angles=angles)],
+                [cuboid(car, angles=angles, size=(1, 2, 2))],
+                0.5,
+                1,
+                0,
+            ),
             # Labels take precedence over the higher-IoU, wrong-label pair.
             ([cuboid(car), cuboid(person, x=1)], [cuboid(person), cuboid(car, x=1)], 0.3, 1, 0),
             ([cuboid(car), cuboid(person, x=1)], [cuboid(person), cuboid(car, x=1)], 0.5, 0, 2),
@@ -476,7 +493,9 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
             "missing_annotation",
         ]
 
-    def test_requirement_inheritance_and_settings_round_trip(self, admin_user, cloud_task):
+    def test_requirement_inheritance_and_settings_round_trip(
+        self, admin_user: str, cloud_task: SimpleNamespace
+    ) -> None:
         task = cloud_task
         self.enable(admin_user, task, iou_threshold=0.8)
         child, response = self._create_requirement(
@@ -506,8 +525,8 @@ class TestCuboidQuality(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK, response.content
         assert not DeepDiff(
-            restored["requirements"],
-            settings["requirements"],
+            sorted(restored["requirements"], key=lambda r: r["id"]),
+            sorted(settings["requirements"], key=lambda r: r["id"]),
             exclude_regex_paths=[r"root\[\d+\]\['updated_date'\]"],
         )
 

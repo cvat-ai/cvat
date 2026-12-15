@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, NamedTuple, TypeAlias, TypeVar
 from urllib import parse as urlparse
@@ -2536,19 +2537,29 @@ def _create_static_chunks(
 
         original_quality = models.FrameQuality.ORIGINAL
         original_writer = original_chunk_writers[db_segment.get_chunk_type(original_quality)]
-        fs_original = executor.submit(
+        save_original = partial(
             original_writer.save_as_chunk,
             images=chunk_data,
             chunk_path=db_segment.get_static_chunk_path(chunk_idx, original_quality),
         )
         compressed_quality = models.FrameQuality.COMPRESSED
         compressed_writer = compressed_chunk_writers[db_segment.get_chunk_type(compressed_quality)]
-        compressed_writer.save_as_chunk(
+        save_compressed = partial(
+            compressed_writer.save_as_chunk,
             images=chunk_data,
             chunk_path=db_segment.get_static_chunk_path(chunk_idx, compressed_quality),
         )
 
-        fs_original.result()
+        if db_segment.type == models.SegmentType.SPECIFIC_FRAMES and isinstance(
+            media_extractor, VideoReader
+        ):
+            # Both ZIP writers call to_image() on the same PyAV frames, which is not thread-safe.
+            save_original()
+            save_compressed()
+        else:
+            fs_original = executor.submit(save_original)
+            save_compressed()
+            fs_original.result()
 
     assert db_task.media_type in (
         models.MediaType.IMAGE,
