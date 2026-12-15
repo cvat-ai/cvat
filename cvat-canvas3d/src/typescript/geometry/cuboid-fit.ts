@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import * as THREE from 'three';
+import { cuboidToPoints } from '../cuboid';
 
 /**
  * Fit an upright cuboid to world-space points with the given Z-axis rotation.
@@ -15,7 +16,8 @@ import * as THREE from 'three';
  * @returns Fitted cuboid values with zero X and Y rotations, or null if there are no points.
  */
 export function buildFittedCuboid(pointsToFit: readonly THREE.Vector3[], rotationZ: number): number[] | null {
-    const zRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rotationZ));
+    const rotation = new THREE.Euler(0, 0, rotationZ);
+    const zRotation = new THREE.Quaternion().setFromEuler(rotation);
     const inverseZRotation = zRotation.clone().invert();
     const bounds = new THREE.Box3();
     const rotatedPoint = new THREE.Vector3();
@@ -28,6 +30,5 @@ export function buildFittedCuboid(pointsToFit: readonly THREE.Vector3[], rotatio
 
     const fittedCenter = bounds.getCenter(new THREE.Vector3()).applyQuaternion(zRotation);
     const size = bounds.getSize(new THREE.Vector3());
-    return [fittedCenter.x, fittedCenter.y, fittedCenter.z, 0, 0, rotationZ,
-        size.x, size.y, size.z, 0, 0, 0, 0, 0, 0, 0];
+    return cuboidToPoints(fittedCenter, rotation, size);
 }
