@@ -4,22 +4,18 @@
 
 import re
 
+from django.apps.registry import Apps
 from django.db import migrations
 from django.db.backends.base.schema import BaseDatabaseSchemaEditor
-from django.db.migrations.state import StateApps
 from django.db.models import F, Q
 
 
-def fix_gt_validation_frame_indices(
-    apps: StateApps, schema_editor: BaseDatabaseSchemaEditor
-) -> None:
-    job = apps.get_model("engine", "Job")
-    validation_layout = apps.get_model("engine", "ValidationLayout")
-    database = schema_editor.connection.alias
+def fix_gt_validation_frame_indices(apps: Apps, _schema_editor: BaseDatabaseSchemaEditor) -> None:
+    Job = apps.get_model("engine", "Job")
+    ValidationLayout = apps.get_model("engine", "ValidationLayout")
     batch_size = 1000
     layouts = (
-        job.objects.using(database)
-        .filter(
+        Job.objects.filter(
             type="ground_truth",
             segment__type="specific_frames",
             segment__task__data__validation_layout__mode="gt",
@@ -53,13 +49,13 @@ def fix_gt_validation_frame_indices(
         if relative_frames == absolute_frames:
             continue
 
-        pending.append(validation_layout(pk=layout_id, frames=relative_frames))
+        pending.append(ValidationLayout(pk=layout_id, frames=relative_frames))
         if len(pending) == batch_size:
-            validation_layout.objects.using(database).bulk_update(pending, ["frames"])
+            ValidationLayout.objects.bulk_update(pending, ["frames"])
             pending.clear()
 
     if pending:
-        validation_layout.objects.using(database).bulk_update(pending, ["frames"])
+        ValidationLayout.objects.bulk_update(pending, ["frames"])
 
 
 class Migration(migrations.Migration):
