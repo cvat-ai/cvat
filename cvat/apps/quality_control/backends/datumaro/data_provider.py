@@ -26,12 +26,6 @@ from cvat.apps.quality_control.data_providers import JobDataProvider
 
 
 class _Quality3DDataExtractor(CvatDataExtractor):
-    @staticmethod
-    def _load_user_info(meta: dict) -> dict:
-        # QC does not export author metadata; the task owner may have been deleted.
-        # TODO: remove after https://github.com/cvat-ai/cvat/pull/11612 is merged
-        return {}
-
     def _process_one_frame_data(self, frame_data: CommonData.Frame) -> dm.DatasetItem:
         # Frame indices distinguish both repeated PCD basenames and multiple
         # honeypot copies of the same source frame within a job.
