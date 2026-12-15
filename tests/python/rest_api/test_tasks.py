@@ -1170,6 +1170,7 @@ class TestGetTaskDataset:
 
     @pytest.mark.usefixtures("restore_db_per_function")
     def test_can_export_3d_task_dataset_after_owner_removal(self, admin_user, tasks):
+        # https://github.com/cvat-ai/cvat/pull/11612
         task = next(
             t
             for t in tasks
