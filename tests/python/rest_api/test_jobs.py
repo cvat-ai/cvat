@@ -246,6 +246,43 @@ class TestPostJobs:
 
         assert frame_ids == gt_job_meta.included_frames
 
+    @pytest.mark.parametrize("during_upload", [True, False])
+    @pytest.mark.parametrize(
+        "selection, seed, expected",
+        [
+            ({"frames_per_job_count": 2}, 0, None),
+            ({"frames_per_job_share": 0.4}, 42, [2, 4, 5]),
+        ],
+    )
+    def test_random_per_job_with_short_overlapping_segment(
+        self,
+        admin_user: str,
+        during_upload: bool,
+        selection: dict[str, int | float],
+        seed: int,
+        expected: list[int] | None,
+    ) -> None:
+        params = {"frame_selection_method": "random_per_job", "random_seed": seed, **selection}
+        data = {"image_quality": 70, "client_files": generate_image_files(6)}
+        if during_upload:
+            data["validation_params"] = {"mode": "gt", **params}
+
+        task_id, _ = create_task(
+            admin_user, {"name": "Short last job", "segment_size": 5, "overlap": 1}, data
+        )
+        if not during_upload:
+            self._test_create_job_ok(
+                admin_user, {"task_id": task_id, "type": "ground_truth", **params}
+            )
+
+        layout = get_method(admin_user, f"tasks/{task_id}/validation_layout").json()
+        frames = layout["validation_frames"]
+        assert len(frames) == len(set(frames))
+        assert len(set(frames).intersection(range(5))) == selection.get("frames_per_job_count", 2)
+        assert {4, 5}.issubset(frames)
+        if expected is not None:
+            assert frames == expected
+
     @pytest.mark.parametrize("task_mode", ["annotation", "interpolation"])
     def test_can_create_gt_job_with_all_frames(self, admin_user, tasks, jobs, task_mode):
         user = admin_user

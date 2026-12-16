@@ -126,16 +126,35 @@ def select_gt_frames_per_job(
     task: models.Task, *, frame_count: int, rng: np.random.Generator
 ) -> list[int]:
     """Select task-relative GT frames, counting shared frames towards both jobs."""
-    frames: list[int] = []
-    for segment in task.segment_set.order_by("start_frame"):
-        segment_frames = range(segment.start_frame, segment.stop_frame + 1)
-        selected = set(segment_frames).intersection(frames)
-        missing = min(len(segment_frames), frame_count) - len(selected)
-        if missing <= 0:
-            continue
+    segments = [
+        range(start, stop + 1)
+        for start, stop in task.segment_set.order_by("start_frame").values_list(
+            "start_frame", "stop_frame"
+        )
+    ]
 
-        overlap = task.overlap if segment.start_frame else 0
-        candidates = set(segment_frames[overlap:]).difference(selected)
-        frames.extend(rng.choice(tuple(candidates), size=missing, replace=False).tolist())
+    def select(ordered_segments: Iterable[range]) -> list[int] | None:
+        frames: set[int] = set()
+        for index, segment in enumerate(ordered_segments):
+            selected = frames.intersection(segment)
+            missing = min(len(segment), frame_count) - len(selected)
+            if not missing:
+                continue
 
+            # The preceding job already fixed which frames in the overlap are selected.
+            overlap = task.overlap if index else 0
+            candidates = set(segment[overlap:]).difference(selected)
+            if missing > len(candidates):
+                return None
+            frames.update(rng.choice(tuple(candidates), size=missing, replace=False).tolist())
+
+        return sorted(frames)
+
+    # Preserve existing seeded selections whenever possible. A short final job may
+    # need more shared frames than its neighbor chose. Starting there instead leaves
+    # only full-sized jobs, which can always fill the remaining quota.
+    frames = select(segments)
+    if frames is None:
+        frames = select(segment[::-1] for segment in reversed(segments))
+        assert frames is not None
     return frames

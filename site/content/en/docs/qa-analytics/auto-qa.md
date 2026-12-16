@@ -184,6 +184,9 @@ Parameters:
 
 This method selects frames into the validation set randomly from each annotation job in the task.
 
+A selected frame in the overlap counts towards the requested number in both jobs.
+If the final job has fewer frames than requested, all its frames are used.
+
 It solves one of the issues with the simple Random method that some of the jobs can get
 no validation frames, which makes it impossible to estimate quality in such jobs. Note
 that using this method can result in increased total size of the validation set.
