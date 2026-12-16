@@ -8,9 +8,10 @@ from time import sleep, time
 
 import pytest
 from deepdiff import DeepDiff
+from infra.config import RuntimeConfig
 
 from shared.fixtures.data import Container
-from shared.fixtures.init import CVAT_DB_DIR, CVAT_ROOT_DIR, container_exec_cvat
+from shared.fixtures.init import container_exec_cvat
 from shared.utils.config import delete_method, get_method, patch_method, post_method
 from shared.utils.helpers import generate_image_files
 
@@ -38,7 +39,7 @@ pytestmark = [pytest.mark.with_external_services]
 
 def _read_receiver_env():
     env_data = {}
-    with open(CVAT_ROOT_DIR / "tests/python/webhook_receiver/.env", "r") as f:
+    with open(RuntimeConfig.get_cvat_root_dir() / "tests/python/webhook_receiver/.env", "r") as f:
         for line in f:
             name, value = tuple(line.strip().split("="))
             env_data[name] = value
@@ -976,7 +977,7 @@ class TestGetWebhookDeliveries:
     def test_get_old_delivery(self):
         # NOTE: "old" == seeded in the test DB before `changed_fields` and the
         # "before_update" payload key were dropped; such deliveries must keep both.
-        with open(CVAT_DB_DIR / "data.json") as f:
+        with open(RuntimeConfig.get_cvat_db_dir() / "data.json") as f:
             db_records = json.load(f)
 
         old_delivery = next(

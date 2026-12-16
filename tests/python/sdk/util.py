@@ -18,7 +18,7 @@ import requests
 from cvat_sdk.api_client.rest import RESTClientObject
 from cvat_sdk.core.helpers import DeferredTqdmProgressReporter
 
-from shared.utils.config import BASE_URL
+from shared.utils import config
 
 
 def make_pbar(file, **kwargs):
@@ -155,7 +155,12 @@ class _ProxyHttpRequestHandler(http.server.BaseHTTPRequestHandler):
         headers = {k.lower(): v for k, v in self.headers.items()}
         del headers["host"]
 
-        return {"url": BASE_URL + self.path, "headers": headers, "timeout": 60, "stream": True}
+        return {
+            "url": config.BASE_URL + self.path,
+            "headers": headers,
+            "timeout": 60,
+            "stream": True,
+        }
 
     def _translate_response(self, response: requests.Response) -> None:
         self.send_response(response.status_code)

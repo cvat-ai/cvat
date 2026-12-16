@@ -203,7 +203,8 @@ jobs:
         env:
           COVERAGE_PROCESS_START: ".coveragerc"
         run: |
-          pytest tests/python/ -m integrity_check --no-coverage-collection
+          pytest tests/python/ up
+          pytest tests/python/ --no-services -m integrity_check --no-coverage-collection
 
       - name: Run REST API and SDK tests
         id: run_tests
@@ -221,36 +222,12 @@ jobs:
           path: |
             coverage*.json
 
-      - name: Creating a log file from cvat containers
-        if: failure() && (steps.check_test_data.conclusion == 'failure' || steps.run_tests.conclusion == 'failure')
-        env:
-          LOGS_DIR: "${{ github.workspace }}/rest_api_testing"
-        run: |
-            mkdir $LOGS_DIR
-            docker logs test_cvat_server_1 > $LOGS_DIR/cvat_server.log
-            docker logs test_cvat_worker_export_1 > $LOGS_DIR/cvat_worker_export.log
-            docker logs test_cvat_worker_import_1 > $LOGS_DIR/cvat_worker_import.log
-            docker logs test_cvat_worker_annotation_1 > $LOGS_DIR/cvat_worker_annotation.log
-            docker logs test_cvat_opa_1 2> $LOGS_DIR/cvat_opa.log
-            # all remaining workers (any one can fail)
-            docker logs test_cvat_worker_utils_1 > $LOGS_DIR/cvat_worker_utils.log
-            docker logs test_cvat_worker_annotation_1 > $LOGS_DIR/cvat_worker_annotation.log
-            docker logs test_cvat_worker_quality_reports_1 > $LOGS_DIR/cvat_worker_quality_reports.log
-            docker logs test_cvat_worker_consensus_1 > $LOGS_DIR/cvat_worker_consensus.log
-            docker logs test_cvat_worker_webhooks_1 > $LOGS_DIR/cvat_worker_webhooks.log
-            docker logs test_cvat_worker_export_1 > $LOGS_DIR/cvat_worker_export.log
-            docker logs test_cvat_worker_chunks_1 > $LOGS_DIR/cvat_worker_chunks.log
-            docker logs test_cvat_redis_inmem_1 > $LOGS_DIR/cvat_redis_inmem.log
-            docker logs test_cvat_redis_ondisk_1 > $LOGS_DIR/cvat_redis_ondisk.log
-
-
-
-      - name: Creating a log file from cvat containers
+      - name: Upload Python test container logs
         if: failure() && (steps.check_test_data.conclusion == 'failure' || steps.run_tests.conclusion == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: "rest_api_container_logs-${{ matrix.pattern }}"
-          path: "${{ github.workspace }}/rest_api_testing"
+          path: /tmp/cvat_pytest_infra/runs/test-*/container-logs/*.log
 
       - name: Upload allure results
         if: always()
@@ -258,6 +235,10 @@ jobs:
         with:
           name: "allure-results-rest-api-docker-${{ matrix.pattern }}"
           path: tests/python/allure-results
+
+      - name: Stop Python test services
+        if: always() && steps.check_test_data.outcome != 'skipped'
+        run: pytest tests/python down
 
   unit_testing:
     needs: build
