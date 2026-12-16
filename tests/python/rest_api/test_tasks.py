@@ -2666,6 +2666,7 @@ class TestWorkWithHoneypotTasks:
     def test_gt_frame_changes_preserve_unrelated_deletions(
         self, admin_user: str, fxt_task_with_honeypots: tuple[dict, dict, list[dict]], method: str
     ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11622
         task, gt_job, _ = fxt_task_with_honeypots
         task_url = f"tasks/{task['id']}"
         layout = get_method(admin_user, f"{task_url}/validation_layout").json()
