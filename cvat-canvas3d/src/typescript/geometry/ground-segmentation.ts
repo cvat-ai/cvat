@@ -8,7 +8,6 @@ import { cuboidCorners } from '../cuboid';
 const AREA_MARGIN = 1;
 const TILE_SIZE = 0.15;
 const SURFACE_FIT_TOLERANCE = 0.12;
-const FOOTPRINT_GROUND_THRESHOLD = 0.05;
 const OUTSIDE_GROUND_THRESHOLD = 0.15;
 const MAX_GROUND_SLOPE = 0.5;
 const SEED_PERCENTILE = 0.1;
@@ -258,9 +257,10 @@ export function selectNonGroundPointsInCuboid(cloud: THREE.Points, cuboid: numbe
         const tile = groundAt(candidatePoint);
         if (!tile) return true;
 
-        const threshold = isInsideFootprint(candidatePoint, footprint) ?
-            FOOTPRINT_GROUND_THRESHOLD : OUTSIDE_GROUND_THRESHOLD;
-        return Math.abs(candidatePoint.z - groundHeight(tile.plane, candidatePoint.x, candidatePoint.y)) > threshold;
+        const heightAboveGround = candidatePoint.z - groundHeight(tile.plane, candidatePoint.x, candidatePoint.y);
+        if (isInsideFootprint(candidatePoint, footprint)) return heightAboveGround > 0;
+
+        return Math.abs(heightAboveGround) > OUTSIDE_GROUND_THRESHOLD;
     });
 
     return selectedPoints;
