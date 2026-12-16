@@ -52,7 +52,6 @@ context('Resource breadcrumb navigation', () => {
         cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
 
         cy.get(browseButton).should('be.visible').find('.anticon-compass').should('be.visible');
-        cy.get('.cvat-navigation-preview-controls').should('not.exist');
         cy.get(breadcrumb).within(() => {
             cy.get('.ant-breadcrumb-separator').should('have.text', '//');
             cy.contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
@@ -71,9 +70,19 @@ context('Resource breadcrumb navigation', () => {
         });
         cy.location('pathname').should('equal', `/projects/${projectId}`);
         cy.get(breadcrumb).contains('[aria-current="page"]', projectName).should('be.visible');
+        cy.get('.cvat-header-projects-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
         cy.browseWorkspace('Projects');
         cy.location('pathname').should('equal', '/projects');
         cy.get(breadcrumb).should('not.exist');
+    });
+
+    it('shows workspace links beside the breadcrumb for a task without a project', () => {
+        cy.visit(`/tasks/${standaloneTask.taskId}`);
+
+        cy.get(breadcrumb).contains('[aria-current="page"]', standaloneTaskName).should('be.visible');
+        cy.get('.cvat-header-tasks-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
     });
 
     it('shows only compatible recent filters on a task job list', () => {
@@ -156,7 +165,7 @@ context('Resource breadcrumb navigation', () => {
         cy.renameTask(renamedTask, projectTaskName);
         cy.get(breadcrumb).contains('a', projectName).click();
 
-        cy.get(browseButton).should('be.visible');
+        cy.get('.cvat-header-projects-button').should('be.visible');
         cy.contains(pageTitle, projectName).should('be.visible');
         cy.intercept('PATCH', `/api/projects/${projectId}`).as('renameProject');
         const renamedProject = `${projectName} renamed`;
@@ -201,11 +210,13 @@ context('Resource breadcrumb navigation', () => {
 
         cy.browseWorkspace('Tasks');
         cy.location('pathname').should('equal', '/tasks');
-        cy.get(browseButton).click();
-        cy.contains('.cvat-workspace-browse-menu a', /^Jobs$/).should('have.attr', 'href', `/jobs${search}`).click();
+        cy.get(browseButton).should('not.exist');
+        cy.get('.cvat-header-tasks-button').should('have.attr', 'aria-current', 'page');
+        cy.get('.cvat-header-jobs-button').should('have.attr', 'href', `/jobs${search}`).click();
 
         cy.location('pathname').should('equal', '/jobs');
         cy.location('search').should('equal', search);
+        cy.get('.cvat-header-jobs-button').should('have.attr', 'aria-current', 'page');
     });
 
     it('opens the filtered Tasks list from Browse with the keyboard', () => {
@@ -226,7 +237,8 @@ context('Resource breadcrumb navigation', () => {
         cy.location('search').should((value) => {
             expect(new URLSearchParams(value).get('search')).to.equal(projectTaskName);
         });
-        cy.get(browseButton).should('be.visible');
+        cy.get('.cvat-header-tasks-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
     });
 
     it('restores the task job list query through the breadcrumb', () => {

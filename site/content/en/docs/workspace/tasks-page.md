@@ -87,7 +87,8 @@ Task details is a task page that contains a preview, a progress bar,
 the details of the task (specified when the task was created), and the **Jobs** section.
 Use the breadcrumb in the header to open the parent project. On task and job subpages, the header
 breadcrumb links to the parent resources. Hover over a breadcrumb or focus it with the keyboard to see the full name.
-Select the compass icon in the header and choose **Tasks** to return to the task list.
+Select **Tasks** in the header to return to the task list from a task without a project.
+From a task in a project, open the compass menu and choose **Tasks**.
 
 ![Task details page example](/images/task-details-1.png)
 

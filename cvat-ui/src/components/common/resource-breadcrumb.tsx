@@ -50,8 +50,16 @@ export default function ResourceBreadcrumb({
     resource, section, sectionParents = [],
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
     const listUrl = useResourceListUrl();
-    const { breadcrumbTarget } = useHeaderBreadcrumb();
+    const { breadcrumbTarget, setSingleResourceBreadcrumb } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
+    const standaloneResource = resource instanceof Project || (resource instanceof Task && resource.projectId === null);
+    const singleResourceBreadcrumb = standaloneResource && !section && !sectionParents.length;
+
+    useLayoutEffect(() => {
+        if (!singleResourceBreadcrumb) return undefined;
+        setSingleResourceBreadcrumb(true);
+        return () => setSingleResourceBreadcrumb(false);
+    }, [singleResourceBreadcrumb, setSingleResourceBreadcrumb]);
 
     useLayoutEffect(() => {
         const trail = currentRef.current?.closest('nav');

@@ -78,7 +78,7 @@ Once created, the project will appear on the projects page. To open a project, j
 ![Example of a project page with project details and highlighted interface elements](/images/image192_mapillary_vistas.jpg)
 
 The header breadcrumb shows the project name. Hover over it or focus it with the keyboard to see the full name.
-Select the compass icon in the header and choose **Projects** to return to the projects list.
+Select **Projects** in the header to return to the projects list.
 
 Here you can do the following:
 

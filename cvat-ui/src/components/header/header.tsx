@@ -6,7 +6,7 @@
 import './styles.scss';
 import React, { useCallback, useEffect } from 'react';
 import { connect } from 'react-redux';
-import { useHistory } from 'react-router';
+import { useHistory, useLocation } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
 import { MenuProps } from 'antd/lib/menu';
 import {
@@ -207,8 +207,13 @@ function HeaderComponent(props: Props): JSX.Element {
     }, []);
 
     const history = useHistory();
+    const { pathname } = useLocation();
+    const workspacePath = pathname.replace(/\/$/, '');
     const listUrl = useResourceListUrl();
-    const { setBreadcrumbTarget } = useHeaderBreadcrumb();
+    const { setBreadcrumbTarget, singleResourceBreadcrumb } = useHeaderBreadcrumb();
+    const showWorkspaceLinks = singleResourceBreadcrumb || workspaceLists.some(
+        ({ key }) => workspacePath === `/${key}`,
+    );
 
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
         SWITCH_SHORTCUTS: (event: KeyboardEvent | undefined) => {
@@ -440,37 +445,54 @@ function HeaderComponent(props: Props): JSX.Element {
     }
 
     return (
-        <Layout.Header className='cvat-header'>
+        <Layout.Header className={showWorkspaceLinks ? 'cvat-header cvat-header-workspace' : 'cvat-header'}>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
             <div className='cvat-header-brand'>
                 <CVATLogo />
             </div>
             <nav className='cvat-left-header' aria-label='Main navigation'>
-                <Dropdown
-                    autoFocus
-                    trigger={['click']}
-                    menu={{
-                        className: 'cvat-workspace-browse-menu',
-                        onKeyDown: keepBrowseKeys,
-                        items: workspaceLinks.map(({
-                            key, label, href, target, rel,
-                        }) => ({
-                            key,
-                            label: <a href={href} target={target} rel={rel}>{label}</a>,
-                            onClick: ({ domEvent }) => followWorkspaceLink(domEvent, href, target),
-                        })),
-                    }}
-                >
+                {showWorkspaceLinks ? workspaceLinks.map(({
+                    key, label, href, target, rel,
+                }) => (
                     <Button
-                        type='text'
-                        size='large'
-                        icon={<CompassOutlined />}
-                        title='Browse'
-                        aria-label='Browse'
-                        aria-haspopup='menu'
-                        onKeyDown={keepBrowseKeys}
-                    />
-                </Dropdown>
+                        key={key}
+                        type='link'
+                        className={`cvat-header-${key}-button cvat-header-button`}
+                        aria-current={workspacePath === `/${key}` ? 'page' : undefined}
+                        href={href}
+                        target={target}
+                        rel={rel}
+                        onClick={target ? undefined : (event) => followWorkspaceLink(event, href)}
+                    >
+                        {label}
+                    </Button>
+                )) : (
+                    <Dropdown
+                        autoFocus
+                        trigger={['click']}
+                        menu={{
+                            className: 'cvat-workspace-browse-menu',
+                            onKeyDown: keepBrowseKeys,
+                            items: workspaceLinks.map(({
+                                key, label, href, target, rel,
+                            }) => ({
+                                key,
+                                label: <a href={href} target={target} rel={rel}>{label}</a>,
+                                onClick: ({ domEvent }) => followWorkspaceLink(domEvent, href, target),
+                            })),
+                        }}
+                    >
+                        <Button
+                            type='text'
+                            size='large'
+                            icon={<CompassOutlined />}
+                            title='Browse'
+                            aria-label='Browse'
+                            aria-haspopup='menu'
+                            onKeyDown={keepBrowseKeys}
+                        />
+                    </Dropdown>
+                )}
             </nav>
             <div className='cvat-header-location' ref={setBreadcrumbTarget} />
             <div className='cvat-right-header'>

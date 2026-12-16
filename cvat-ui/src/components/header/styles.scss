@@ -15,6 +15,24 @@
     min-height: $header-height;
     height: auto;
     background: $header-color;
+
+    &.cvat-header-workspace {
+        grid-template-columns: auto minmax(0, 1fr) max-content auto;
+
+        .cvat-header-location {
+            max-width: 25vw;
+        }
+
+        .cvat-left-header {
+            flex-wrap: wrap;
+            padding-inline: 0;
+            border-inline-end: 0;
+
+            .cvat-header-button[aria-current='page'] {
+                font-weight: 600;
+            }
+        }
+    }
 }
 
 .cvat-header-brand {

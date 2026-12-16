@@ -1231,8 +1231,17 @@ Cypress.Commands.add(
 );
 
 Cypress.Commands.add('browseWorkspace', (destination) => {
-    cy.get('.cvat-header button[aria-label="Browse"]').click();
-    cy.contains('.cvat-workspace-browse-menu a', fullMatch(destination)).click();
+    const navigation = '.cvat-header nav[aria-label="Main navigation"]';
+    const browseButton = 'button[aria-label="Browse"]';
+
+    cy.get(navigation).then(($navigation) => {
+        if ($navigation.find(browseButton).length) {
+            cy.get(navigation).find(browseButton).click();
+            cy.contains('.cvat-workspace-browse-menu a', fullMatch(destination)).click();
+        } else {
+            cy.contains(`${navigation} a`, fullMatch(destination)).click();
+        }
+    });
 });
 
 Cypress.Commands.add('goToTaskList', () => {
