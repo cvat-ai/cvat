@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Ray } from 'three';
+import type { PointCloud } from 'cvat-core/src/point-cloud';
 
 import { ObjectState } from '.';
 import { MasterImpl } from './master';
@@ -39,7 +40,7 @@ export interface SplitData {
 export interface Image {
     renderWidth: number;
     renderHeight: number;
-    imageData: Blob;
+    imageData: PointCloud;
 }
 
 export interface DrawData {
@@ -123,7 +124,7 @@ export enum Mode {
 export interface Canvas3dDataModel {
     activeElement: ActiveElement;
     canvasSize: Size;
-    image: { imageData: Blob } | null;
+    image: { imageData: PointCloud } | null;
     imageID: number | null;
     imageOffset: number;
     imageSize: Size;
@@ -271,7 +272,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
                 this.data.image = null;
                 this.notify(UpdateReasons.IMAGE_CHANGED);
             })
-            .then((data: { imageData: Blob }): void => {
+            .then((data: { imageData: PointCloud }): void => {
                 this.data.imageSize = {
                     height: frameData.height as number,
                     width: frameData.width as number,
