@@ -17,6 +17,7 @@ import Button from 'antd/lib/button';
 import Checkbox, { CheckboxChangeEvent } from 'antd/lib/checkbox/Checkbox';
 import Menu from 'antd/lib/menu';
 import { useSelector } from 'react-redux';
+import jsonLogic from 'json-logic-js';
 import { CombinedState } from 'reducers';
 import { User } from 'cvat-core-wrapper';
 import { useScopedState } from 'utils/scoped-state';
@@ -46,38 +47,39 @@ const defaultAppliedFilter: AppliedFilter = {
     built: null,
 };
 
-function keepFilterInLocalStorage(filter: string, storageKey: string, capacity: number): void {
-    if (typeof filter !== 'string') {
-        return;
-    }
-
-    let savedItems: string[] = [];
+function readStoredFilters(storageKey: string): string[] {
     try {
-        savedItems = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        if (!Array.isArray(savedItems) || savedItems.some((item: any) => typeof item !== 'string')) {
-            throw new Error('Wrong filters value stored');
-        }
-    } catch (_: any) {
-        // nothing to do
+        const filters: unknown = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        return Array.isArray(filters) ? filters.filter((filter): filter is string => typeof filter === 'string') : [];
+    } catch {
+        return [];
     }
-    savedItems.splice(0, 0, filter);
-    savedItems = Array.from(new Set(savedItems)).slice(0, capacity);
-    localStorage.setItem(storageKey, JSON.stringify(savedItems));
 }
 
-function receiveRecentFilters(storageKey: string): Record<string, string> {
-    let recentFilters: string[] = [];
+function keepFilterInLocalStorage(filter: string, storageKey: string, capacity: number): void {
+    const savedItems = Array.from(new Set([filter, ...readStoredFilters(storageKey)])).slice(0, capacity);
     try {
-        recentFilters = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        if (!Array.isArray(recentFilters) || recentFilters.some((item: any) => typeof item !== 'string')) {
-            throw new Error('Wrong filters value stored');
-        }
-    } catch (_: any) {
-        // nothing to do
+        localStorage.setItem(storageKey, JSON.stringify(savedItems));
+    } catch (error) {
+        console.warn('Could not save recent filters', error);
     }
+}
 
-    return recentFilters
-        .reduce((acc: Record<string, string>, val: string) => ({ ...acc, [val]: val }), {});
+function receiveRecentFilters(storageKey: string, config: Config): { value: string; label: string }[] {
+    return readStoredFilters(storageKey).flatMap((value) => {
+        try {
+            const logic = JSON.parse(value);
+            if (jsonLogic.uses_data(logic).some((field) => !QbUtils.ConfigUtils.getFieldConfig(config, field))) {
+                return [];
+            }
+
+            const tree = QbUtils.loadFromJsonLogic(logic, config);
+            const label = tree && QbUtils.isValidTree(tree, config) ? QbUtils.queryString(tree, config) : undefined;
+            return label ? [{ value, label }] : [];
+        } catch {
+            return [];
+        }
+    });
 }
 
 function isValidTree(tree: ImmutableTree, config: Config): boolean {
@@ -175,7 +177,7 @@ export default function ResourceFilterHOC(
 
         const user = useSelector((state: CombinedState) => state.auth.user);
         const [isMounted, setIsMounted] = useState<boolean>(false);
-        const [recentFilters, setRecentFilters] = useState<Record<string, string>>({});
+        const [recentFilters, setRecentFilters] = useState<ReturnType<typeof receiveRecentFilters>>([]);
         const [appliedFilter, setAppliedFilter] = useScopedState(
             stateKey ? `${stateKey}:applied` : undefined, defaultAppliedFilter,
         );
@@ -186,7 +188,7 @@ export default function ResourceFilterHOC(
         const predefinedFilters = getPredefinedFilters(user, predefinedFilterValues);
 
         useEffect(() => {
-            setRecentFilters(receiveRecentFilters(localStorageRecentKeyword));
+            setRecentFilters(receiveRecentFilters(localStorageRecentKeyword, config));
             setIsMounted(true);
             const restoreDraft = !initialized.current && stateKey && state !== defaultTree && lastValue === value;
             initialized.current = true;
@@ -317,7 +319,7 @@ export default function ResourceFilterHOC(
                     overlayInnerStyle={{ padding: 0 }}
                     content={(
                         <div className='cvat-resource-page-filters-builder'>
-                            { Object.keys(recentFilters).length ? (
+                            { recentFilters.length ? (
                                 <Popover
                                     placement='bottomRight'
                                     open={recentVisible}
@@ -326,31 +328,20 @@ export default function ResourceFilterHOC(
                                     content={(
                                         <div className='cvat-resource-page-recent-filters-list'>
                                             <Menu selectable={false}>
-                                                {Object.keys(recentFilters).map((key: string): JSX.Element | null => {
-                                                    const tree = QbUtils.loadFromJsonLogic(JSON.parse(key), config);
-
-                                                    if (!tree) {
-                                                        return null;
-                                                    }
-
-                                                    return (
-                                                        <Menu.Item
-                                                            key={key}
-                                                            onClick={() => {
-                                                                if (appliedFilter.recent === key) {
-                                                                    setAppliedFilter(defaultAppliedFilter);
-                                                                } else {
-                                                                    setAppliedFilter({
-                                                                        ...defaultAppliedFilter,
-                                                                        recent: key,
-                                                                    });
-                                                                }
-                                                            }}
-                                                        >
-                                                            {QbUtils.queryString(tree, config)}
-                                                        </Menu.Item>
-                                                    );
-                                                })}
+                                                {recentFilters.map(({ value: recent, label }): JSX.Element => (
+                                                    <Menu.Item
+                                                        key={recent}
+                                                        onClick={() => {
+                                                            if (appliedFilter.recent === recent) {
+                                                                setAppliedFilter(defaultAppliedFilter);
+                                                            } else {
+                                                                setAppliedFilter({ ...defaultAppliedFilter, recent });
+                                                            }
+                                                        }}
+                                                    >
+                                                        {label}
+                                                    </Menu.Item>
+                                                ))}
                                             </Menu>
                                         </div>
                                     )}
@@ -399,11 +390,13 @@ export default function ResourceFilterHOC(
                                     type='primary'
                                     onClick={() => {
                                         const filter = QbUtils.jsonLogicFormat(state, config).logic;
-                                        const stringified = JSON.stringify(filter);
-                                        keepFilterInLocalStorage(
-                                            stringified, localStorageRecentKeyword, localStorageRecentCapacity,
-                                        );
-                                        setRecentFilters(receiveRecentFilters(localStorageRecentKeyword));
+                                        const stringified = filter ? JSON.stringify(filter) : null;
+                                        if (stringified) {
+                                            keepFilterInLocalStorage(
+                                                stringified, localStorageRecentKeyword, localStorageRecentCapacity,
+                                            );
+                                            setRecentFilters(receiveRecentFilters(localStorageRecentKeyword, config));
+                                        }
                                         onBuilderVisibleChange(false);
                                         setAppliedFilter({
                                             predefined: null,

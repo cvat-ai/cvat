@@ -76,6 +76,31 @@ context('Resource breadcrumb navigation', () => {
         cy.get(breadcrumb).should('not.exist');
     });
 
+    it('shows only compatible recent filters on a task job list', () => {
+        const compatibleFilter = JSON.stringify({ '==': [{ var: 'state' }, 'new'] });
+        const projectFilter = JSON.stringify({
+            and: [
+                { '==': [{ var: 'project_id' }, projectId] },
+                { '==': [{ var: 'state' }, 'completed'] },
+            ],
+        });
+        cy.visit(`/tasks/${standaloneTask.taskId}`, {
+            onBeforeLoad: (win) => {
+                win.localStorage.setItem('recentlyAppliedJobsFilters', JSON.stringify([
+                    'invalid filter', projectFilter, compatibleFilter,
+                ]));
+            },
+        });
+
+        cy.get('.cvat-jobs-list-filters-wrapper').contains('button', /^Filter$/).click();
+        cy.get('.cvat-resource-page-filters-builder').contains('button', 'Recent').click();
+        cy.get('.cvat-resource-page-recent-filters-list [role="menuitem"]')
+            .should('have.length', 1).and('contain.text', 'new').click();
+        cy.location('search').should((search) => {
+            expect(new URLSearchParams(search).get('filter')).to.equal(compatibleFilter);
+        });
+    });
+
     it('aligns the workspace compass with the breadcrumb when opening a job', () => {
         const { taskId, jobIds: [jobId] } = projectTask;
         cy.visit(`/tasks/${taskId}`);
