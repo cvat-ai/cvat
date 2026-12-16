@@ -4,6 +4,7 @@
 
 import os
 
+import pytest
 from infra.config import RuntimeConfig, RuntimeMode
 
 from .docker import (
@@ -32,10 +33,10 @@ def _running_project_port_config(service_ports: dict) -> dict | None:
 
 
 def configure_runtime_env(
-    project_name: str,
+    run_prefix: str,
     port_config: dict,
 ) -> None:
-    os.environ["CVAT_TEST_RUN_PREFIX"] = project_name
+    os.environ["CVAT_TEST_RUN_PREFIX"] = run_prefix
     os.environ["CVAT_BASE_URL"] = f"http://localhost:{port_config['http_port']}"
     os.environ["CVAT_MOTO_ENDPOINT_URL"] = f"http://localhost:{port_config['moto_port']}"
     # tests/docker-compose.moto.yml uses these compose envs for host bindings.
@@ -53,8 +54,8 @@ def configure_runtime_env(
 def configure_local_runtime_env(config) -> None:
     """Resolve endpoints before test modules import the shared URL constants."""
     request = RuntimeConfig.parse_request(config)
-    project_name = request.run_prefix
-    os.environ["CVAT_TEST_RUN_PREFIX"] = project_name
+    run_prefix = request.run_prefix
+    os.environ["CVAT_TEST_RUN_PREFIX"] = run_prefix
     if (
         request.collect_only
         or request.cleanup
@@ -62,22 +63,28 @@ def configure_local_runtime_env(config) -> None:
     ):
         return
 
-    local_runtime = RuntimeConfig.get_local_runtime_config(project_name)
-    if request.no_services:
-        # Externally managed sessions should work without Docker discovery.
-        ports = local_runtime.load_state()
-        if ports and "http_port" in ports and "moto_port" in ports:
-            configure_runtime_env(project_name, ports)
+    local_runtime = RuntimeConfig.get_local_runtime_config(run_prefix)
+    if request.no_services and run_prefix == RuntimeConfig.get_default_run_prefix():
+        # External CI can supply endpoints without Docker discovery.
         return
 
-    service_ports = project_service_port_map(project_name)
+    project_name = local_runtime.project_name
+    services = project_service_port_map(project_name)
+    ports = _running_project_port_config(services)
+    if request.no_services:
+        if not ports or "cvat_server" not in services:
+            raise pytest.UsageError(
+                f"Cannot discover endpoints for {project_name}. "
+                f"Start it with pytest tests/python up --run-prefix={run_prefix}."
+            )
+        configure_runtime_env(run_prefix, ports)
+        return
+
     port_config = local_runtime.resolve_port_config(
-        default_project_name=RuntimeConfig.get_default_run_prefix(),
         used_ports=used_host_ports(exclude_project_name=project_name),
-        runtime_has_containers=bool(service_ports),
-        running_port_config=_running_project_port_config(service_ports),
+        running_port_config=ports,
     )
-    configure_runtime_env(project_name, port_config)
+    configure_runtime_env(run_prefix, port_config)
     local_runtime.save_state(
         {
             "project_name": project_name,

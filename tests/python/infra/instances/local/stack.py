@@ -2,62 +2,59 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
 import logging
+from pathlib import Path
 
-from infra.config import LocalRuntimeConfig, RuntimeConfig
+import yaml
+from infra.config import LocalRuntimeConfig
+from infra.system_utils import run_command
 
-from .compose import build_local_dc_files, stop_services
-from .docker import project_service_port_map
+from .compose import docker_compose_command, stop_services
+from .docker import OWNER_LABEL, check_project_ownership
 
 logger = logging.getLogger(__name__)
 
 
-class StackCompatibilityError(RuntimeError):
-    pass
+def prepare_project(
+    runtime: LocalRuntimeConfig, compose_files: list[Path], *, keep_data: bool
+) -> bool:
+    # Resolve all overlays so services such as Moto and the webhook receiver
+    # receive the same ownership marker as the base CVAT services.
+    project = runtime.project_name
+    command = docker_compose_command(project, compose_files, runtime.cvat_root_dir)
+    model = json.loads(run_command([*command, "config", "--format", "json"])[0])
+    override = {}
+    for section in ("services", "volumes", "networks"):
+        override[section] = {}
+        for key in model.get(section, {}):
+            override[section][key] = {"labels": {OWNER_LABEL: project}}
+
+    # Compose restarts completed one-shot services on every up. Preserve
+    # existing Moto objects when the caller requested a previously seeded stack.
+    if keep_data:
+        override["services"]["s3-init"]["entrypoint"] = ["true"]
+
+    exists = check_project_ownership(project, model)
+    runtime.ownership_file.write_text(yaml.safe_dump(override), encoding="utf-8")
+    compose_files.append(runtime.ownership_file)
+    return exists
 
 
-def ensure_project_stack_compatible(local_runtime: LocalRuntimeConfig) -> None:
-    project_name = local_runtime.project_name
-    service_ports = project_service_port_map(project_name)
-    expected_ports = {
-        "traefik": {
-            8080: local_runtime.host_http_port,
-            8090: local_runtime.host_logs_port,
-        },
-        "cvat_db": {5432: local_runtime.host_db_port},
-        "cvat_redis_inmem": {6379: local_runtime.host_redis_inmem_port},
-        "cvat_redis_ondisk": {6666: local_runtime.host_redis_ondisk_port},
-        "moto": {
-            9000: local_runtime.host_moto_port,
-        },
-    }
-
-    for service_name, expected_service_ports in expected_ports.items():
-        actual_service_ports = service_ports.get(service_name, {})
-        for container_port, expected_host_port in expected_service_ports.items():
-            actual_host_port = int(actual_service_ports.get(container_port, -1))
-            if actual_host_port != expected_host_port:
-                raise StackCompatibilityError(
-                    f"{service_name}:{container_port} host port mapping is missing "
-                    f"or outdated (expected {expected_host_port}, got {actual_host_port})"
-                )
-
-
-def stop_project_services_best_effort(*, project_name: str) -> None:
-    local_runtime = RuntimeConfig.get_local_runtime_config(project_name)
-    compose_files = build_local_dc_files(local_runtime)
-
+def stop_project_services_best_effort(
+    runtime: LocalRuntimeConfig, compose_files: list[Path]
+) -> None:
     try:
         stop_services(
-            project_name=project_name,
+            project_name=runtime.project_name,
             dc_files=compose_files,
-            project_directory=local_runtime.cvat_root_dir,
+            project_directory=runtime.cvat_root_dir,
         )
     except Exception:
         logger.warning(
             "Failed to stop services for project '%s' during session cleanup",
-            project_name,
+            runtime.project_name,
             exc_info=True,
         )
     else:
-        local_runtime.delete_state()
+        runtime.delete_state()

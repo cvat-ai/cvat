@@ -5,11 +5,13 @@
 import json
 import logging
 
+import pytest
 from infra.config import RuntimeConfig
 from infra.system_utils import run_command
 
 logger = logging.getLogger(__name__)
 
+OWNER_LABEL = "ai.cvat.pytest.project"
 COVERED_CONTAINERS = (
     "cvat_server",
     "cvat_worker_annotation",
@@ -50,6 +52,7 @@ def _docker_list_containers() -> list[dict]:
 
 def _normalize_docker_inspect_container(container: dict) -> dict:
     return {
+        "Owner": (container["Config"].get("Labels") or {}).get(OWNER_LABEL),
         "Project": (container["Config"].get("Labels") or {}).get("com.docker.compose.project"),
         "Service": (container["Config"].get("Labels") or {}).get("com.docker.compose.service"),
         "Ports": _normalize_docker_inspect_ports(
@@ -81,32 +84,42 @@ def running_containers() -> list[str]:
     return run_command(["docker", "ps", "--format", "{{.Names}}"])[0].splitlines()
 
 
-def project_exists(project_name: str) -> bool:
-    label = f"label=com.docker.compose.project={project_name}"
-    # Stopped containers and volumes can belong to an explicitly started stack.
-    return any(
-        run_command(["docker", *args, "--filter", label])[0]
-        for args in (["ps", "-aq"], ["volume", "ls", "-q"])
-    )
+def check_project_ownership(project_name: str, model: dict) -> bool:
+    """Reject unmanaged resources, including orphans and unlabelled volume collisions."""
+    exists = False
+    for section, command, name_field in (
+        ("services", ["ps", "-a"], "Names"),
+        ("volumes", ["volume", "ls"], "Name"),
+        ("networks", ["network", "ls"], "Name"),
+    ):
+        resources = model.get(section, {})
+        expected = set()
+        for key, resource in resources.items():
+            if resource.get("external") or resource.get("container_name"):
+                raise pytest.UsageError(f"Expected a project-scoped test resource: {key}")
+            name = f"{project_name}_{key}"
+            if section == "services":
+                name += "_1"
+            elif resource.get("name", name) != name:
+                raise pytest.UsageError(f"Expected a project-scoped name for {key}")
+            expected.add(name)
 
-
-def project_containers_running(project_name: str) -> bool:
-    REQUIRED_RUNNING_CONTAINERS = COVERED_CONTAINERS + (
-        "cvat_db",
-        "cvat_clickhouse",
-        "cvat_opa",
-        "moto",
-        "webhook_receiver",
-        "cvat_redis_inmem",
-        "cvat_redis_ondisk",
-        "cvat_worker_chunks",
-        "cvat_worker_consensus",
-        "traefik",
-    )
-
-    containers = set(running_containers())
-    expected = {f"{project_name}_{container}_1" for container in REQUIRED_RUNNING_CONTAINERS}
-    return expected.issubset(containers)
+        template = (
+            "{{." + name_field + '}}|{{.Label "com.docker.compose.project"}}|'
+            '{{.Label "' + OWNER_LABEL + '"}}'
+        )
+        output, _ = run_command(["docker", *command, "--format", template])
+        for line in output.splitlines():
+            name, project, owner = line.split("|", 2)
+            if project != project_name and name not in expected:
+                continue
+            if project != project_name or owner != project_name:
+                raise pytest.UsageError(
+                    f"Refusing to manage {project_name}: {name} is not owned by this "
+                    "pytest runtime. Use a different --run-prefix."
+                )
+            exists = True
+    return exists
 
 
 def used_host_ports(*, exclude_project_name: str | None = None) -> set[int]:
@@ -126,6 +139,8 @@ def project_service_port_map(project_name: str) -> dict[str, dict[int, int]]:
     for container in _docker_list_containers():
         if container["Project"] != project_name or not container["Service"]:
             continue
+        if container["Owner"] != project_name:
+            raise pytest.UsageError(f"Project {project_name} contains unmanaged containers")
         port_map = service_ports.setdefault(container["Service"], {})
         for port in container["Ports"]:
             if port["Type"] == "tcp":

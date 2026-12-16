@@ -75,7 +75,7 @@ class RuntimeStateStore:
         try:
             with open(self.state_file) as f:
                 return json.load(f)
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):
             _LOGGER.warning("Ignoring unreadable runtime state file: %s", self.state_file)
             return None
 
@@ -92,17 +92,27 @@ class RuntimeStateStore:
 
 @dataclass(frozen=True)
 class LocalRuntimeConfig:
-    project_name: str
+    run_prefix: str
     cvat_root_dir: Path = _CVAT_ROOT_DIR
     runtime_root_dir: Path = _RUNTIME_ROOT_DIR
 
     @property
+    def project_name(self) -> str:
+        if self.run_prefix == _DEFAULT_RUN_PREFIX:
+            return self.run_prefix
+        return f"cvat-pytest-{self.run_prefix}"
+
+    @property
     def state_store(self) -> RuntimeStateStore:
-        return RuntimeStateStore(name=self.project_name, runtime_root_dir=self.runtime_root_dir)
+        return RuntimeStateStore(name=self.run_prefix, runtime_root_dir=self.runtime_root_dir)
 
     @property
     def runtime_dir(self) -> Path:
         return self.state_store.runtime_dir
+
+    @property
+    def ownership_file(self) -> Path:
+        return self.runtime_dir / "docker-compose.ownership.yml"
 
     @property
     def generated_compose_files(self) -> list[Path]:
@@ -147,32 +157,25 @@ class LocalRuntimeConfig:
     def resolve_port_config(
         self,
         *,
-        default_project_name: str,
         used_ports: set[int],
-        runtime_has_containers: bool = False,
         running_port_config: dict | None = None,
     ) -> dict:
-        state = self.load_state() or {}
-
-        if running_port_config and all(
-            name in running_port_config for name in _DEFAULT_LOCAL_PORT_CONFIG
-        ):
-            port_config = {
-                name: int(running_port_config[name]) for name in _DEFAULT_LOCAL_PORT_CONFIG
-            }
-            return port_config
-
-        if self.project_name == default_project_name:
+        if self.run_prefix == _DEFAULT_RUN_PREFIX:
             return _DEFAULT_LOCAL_PORT_CONFIG.copy()
 
-        state_has_port_config = all(name in state for name in _DEFAULT_LOCAL_PORT_CONFIG)
-        state_port_config_is_available = state_has_port_config and all(
-            _local_port_is_available(int(state[name]), used_ports=used_ports)
-            for name in _DEFAULT_LOCAL_PORT_CONFIG
-        )
-
-        if state_has_port_config and (runtime_has_containers or state_port_config_is_available):
-            return {name: int(state[name]) for name in _DEFAULT_LOCAL_PORT_CONFIG}
+        # Named stacks must leave the default ports free even when started first.
+        used_ports = used_ports.union(_DEFAULT_LOCAL_PORT_CONFIG.values())
+        state = self.load_state() or {}
+        for candidate in (running_port_config, state):
+            if not isinstance(candidate, dict):
+                continue
+            ports = {name: candidate.get(name) for name in _DEFAULT_LOCAL_PORT_CONFIG}
+            if not all(isinstance(p, int) and 0 < p <= 65535 for p in ports.values()):
+                continue
+            if len(set(ports.values())) != len(ports) or used_ports.intersection(ports.values()):
+                continue
+            if candidate is running_port_config or all(_can_bind_port(p) for p in ports.values()):
+                return ports
 
         return _allocate_local_port_config(used_ports=used_ports)
 
@@ -403,7 +406,7 @@ class RuntimeConfig:
             default=cls.get_default_run_prefix(),
             help=(
                 "Prefix used for a test run identity. "
-                "It is used as docker compose project/container prefix and runtime state directory "
+                "Named stacks use the Compose project cvat-pytest-<prefix> "
                 "(default: 'test')."
             ),
         )
@@ -468,11 +471,11 @@ class RuntimeConfig:
 
     @classmethod
     def get_local_runtime_config(
-        cls, project_name_arg: str | None = None, *, cvat_root_dir: Path = _CVAT_ROOT_DIR
+        cls, run_prefix: str | None = None, *, cvat_root_dir: Path = _CVAT_ROOT_DIR
     ) -> LocalRuntimeConfig:
         return LocalRuntimeConfig(
-            project_name=_validate_run_prefix(
-                project_name_arg or os.environ.get("CVAT_TEST_RUN_PREFIX", _DEFAULT_RUN_PREFIX)
+            run_prefix=_validate_run_prefix(
+                run_prefix or os.environ.get("CVAT_TEST_RUN_PREFIX", _DEFAULT_RUN_PREFIX)
             ),
             cvat_root_dir=cvat_root_dir,
         )

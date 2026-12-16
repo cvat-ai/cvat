@@ -20,12 +20,8 @@ from .compose import (
     start_services,
     stop_services,
 )
-from .docker import project_containers_running, project_exists, running_containers
-from .stack import (
-    StackCompatibilityError,
-    ensure_project_stack_compatible,
-    stop_project_services_best_effort,
-)
+from .docker import running_containers
+from .stack import prepare_project, stop_project_services_best_effort
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +45,7 @@ def run_local_runtime_lifecycle(instance) -> None:
         pytest.exit("data.json has been updated", returncode=0)
 
     if request.cleanup:
-        delete_compose_files(generated_compose_files)
+        delete_compose_files([*generated_compose_files, local_runtime.ownership_file])
         pytest.exit("All generated test files have been deleted", returncode=0)
 
     create_compose_files(
@@ -67,32 +63,21 @@ def run_local_runtime_lifecycle(instance) -> None:
         local_runtime.delete_state()
         pytest.exit("All testing containers are stopped", returncode=0)
 
-    project_running = project_containers_running(project_name)
-    if project_running and runtime_mode == RuntimeMode.AUTO:
-        try:
-            ensure_project_stack_compatible(local_runtime)
-        except StackCompatibilityError as exc:
-            logger.warning("Reconfiguring project %s with Docker Compose: %s", project_name, exc)
-            project_running = False
-
-    if (
-        runtime_mode == RuntimeMode.AUTO
-        and not project_running
-        and not project_exists(project_name)
-    ):
+    exists = prepare_project(local_runtime, compose_files, keep_data=request.keep_data)
+    if runtime_mode == RuntimeMode.AUTO and not exists:
         # Session finish is skipped if startup fails. Register cleanup before compose up.
         instance.config.add_cleanup(
-            partial(stop_project_services_best_effort, project_name=project_name)
+            partial(stop_project_services_best_effort, local_runtime, compose_files)
         )
 
-    if runtime_mode == RuntimeMode.UP or not project_running or request.rebuild:
-        start_services(
-            project_name=project_name,
-            default_project_name=RuntimeConfig.get_default_run_prefix(),
-            rebuild=request.rebuild,
-            dc_files=compose_files,
-            project_directory=instance.deps.cvat_root_dir,
-        )
+    # Compose detects changed image IDs and service configuration on existing stacks.
+    start_services(
+        project_name=project_name,
+        default_project_name=RuntimeConfig.get_default_run_prefix(),
+        rebuild=request.rebuild,
+        dc_files=compose_files,
+        project_directory=instance.deps.cvat_root_dir,
+    )
     if request.keep_data:
         infra_health.wait_for_services(instance.deps.waiting_time)
     else:

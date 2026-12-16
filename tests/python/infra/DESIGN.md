@@ -119,16 +119,22 @@ Single local run:
 3. `LocalPytestPlugin` resolves local ports and saves them before collection.
    Fixtures imported earlier read the current endpoints from `shared.utils.config`
    when the fixture runs.
-4. `LocalInstance` writes the named runtime context and starts or attaches to a
-   compatible Docker Compose stack. It restores the initial test state and
-   exposes fixture restore operations through `InfraInstance`.
+4. `LocalInstance` writes the runtime context. The default project is `test`.
+   Named projects use `cvat-pytest-<prefix>` and leave the default host ports free.
+   Before startup or teardown, pytest checks Compose project and pytest ownership
+   labels on containers (including stopped ones), volumes and networks. It also
+   rejects unlabelled resources that would collide with generated names.
+   Managed sessions run `docker compose up -d` to apply image and configuration
+   changes before restoring test data.
 5. In auto mode, pytest registers cleanup before it starts a new project.
    A project with existing containers or volumes stays available after the run.
    Compose can restart missing services without discarding those volumes.
 
-With `--no-services`, pytest reads the named runtime's saved endpoints and
-skips startup, seeding, and teardown. With `--keep-data`, pytest still manages
-the services and waits for readiness. Both modes allow per-test restores.
+With `--no-services`, pytest skips startup, seeding, and teardown. It discovers
+named endpoints from running test containers and exits if discovery fails.
+The default project allows external endpoints without Docker discovery.
+With `--keep-data`, pytest still manages the services and waits for readiness.
+Both modes allow per-test restores.
 CI runs `up` once, runs integrity checks with coverage collection deferred,
 runs the selected tests against the same stack, and calls `down` after reporting.
 

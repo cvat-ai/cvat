@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
 import logging
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import yaml
 from infra.config import LocalRuntimeConfig
 from infra.system_utils import run_command
 
-from .docker import COVERED_CONTAINERS, running_containers
+from .docker import COVERED_CONTAINERS, check_project_ownership, running_containers
 
 logger = logging.getLogger(__name__)
 
@@ -80,9 +81,11 @@ def stop_services(
     dc_files: list[Path],
     project_directory: Path,
 ) -> None:
+    command = docker_compose_command(project_name, dc_files, project_directory)
+    model = json.loads(run_command([*command, "config", "--format", "json"])[0])
+    check_project_ownership(project_name, model)
     run_command(
-        docker_compose_command(project_name, dc_files, project_directory)
-        + ["down", "-v", "--remove-orphans"],
+        command + ["down", "-v", "--remove-orphans"],
         capture_output=False,
         logger=logger,
     )

@@ -77,18 +77,22 @@ Use these commands to manage the local test runtime:
 The explicit `--infra=build`, `--infra=up`, `--infra=down`, and `--infra=dumpdb`
 forms are equivalent to the short commands.
 
-The default `pytest tests/python` command starts missing services, restores runtime
+The default `pytest tests/python` command applies image and Compose changes, restores runtime
 state from test assets, runs tests, and tears down services it started automatically.
 Use `up` when you want to keep the stack running for repeated work and `down` when
 you want to remove it.
 
 Use the same `--run-prefix` for every command that targets a named stack. For example,
-`pytest tests/python up --run-prefix=review` starts a separate Compose project.
+`pytest tests/python up --run-prefix=review` starts the Compose project `cvat-pytest-review`.
+Named stacks leave the default stack's ports available. Pytest refuses to manage
+resources without its ownership labels, including stacks created by older versions.
+Use a fresh prefix if you encounter a conflict.
 Run `pytest tests/python down --run-prefix=review` to remove it and its volumes.
 
 - `--keep-data` skips the initial data reset. Use it with a previously seeded stack.
 - `--no-services` leaves startup, seeding and shutdown to the caller. Per-test
-  fixtures still restore data in the running test containers.
+  fixtures still restore data in the running test containers. For a named stack,
+  pytest discovers the live ports from Docker and stops if they are unavailable.
 - `--no-coverage-collection` skips copying coverage from containers at session end.
   This lets multiple pytest sessions share one coverage run.
 - `--collect-only` lists tests without starting services.
