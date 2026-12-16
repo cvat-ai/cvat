@@ -16,26 +16,35 @@ from cvat.apps.dataset_manager.bindings import (
     CommonData,
     CvatDataExtractor,
     CvatToDmAnnotationConverter,
-    GetCVATDataExtractor,
-    match_dm_item,
 )
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import DatumaroDatasetAdapter
+from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
 from cvat.apps.engine.models import DimensionType
 from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
 from cvat.apps.quality_control.data_providers import JobDataProvider
 
 
-class _Quality3DDataExtractor(CvatDataExtractor):
+class _FrameIndexedDataExtractor(CvatDataExtractor):
+    """Identifies dataset items by frame indices instead of frame names.
+
+    Frame names can repeat in a job: several honeypots can show the same validation frame,
+    and file names can differ only in the extension.
+    """
+
     def _process_one_frame_data(self, frame_data: CommonData.Frame) -> dm.DatasetItem:
-        # Frame indices distinguish both repeated PCD basenames and multiple
-        # honeypot copies of the same source frame within a job.
-        return dm.DatasetItem(
-            id=str(frame_data.idx),
-            subset=frame_data.subset,
-            annotations=partial(self._read_cvat_anno, frame_data, self._instance_meta["labels"]),
-            media=dm.PointCloud.from_file(frame_data.name),
-            attributes={"frame": frame_data.frame},
-        )
+        item_id = str(frame_data.idx)
+        if self._dimension == DimensionType.DIM_3D:
+            return dm.DatasetItem(
+                id=item_id,
+                subset=frame_data.subset,
+                annotations=partial(
+                    self._read_cvat_anno, frame_data, self._instance_meta["labels"]
+                ),
+                media=dm.PointCloud.from_file(frame_data.name),
+                attributes={"frame": frame_data.frame},
+            )
+
+        return super()._process_one_frame_data(frame_data).wrap(id=item_id)
 
 
 class _MemoizingAnnotationConverterFactory:
@@ -135,9 +144,7 @@ class DatumaroJobDataProvider(JobDataProvider):
         self._annotation_memo = _MemoizingAnnotationConverterFactory(
             self._get_attribute_spec_ids_by_label()
         )
-        self._source_frame_ids = (
-            self._get_source_frame_ids() if self.dimension == DimensionType.DIM_3D else {}
-        )
+        self._source_frame_ids = self._get_source_frame_ids()
 
     def _get_attribute_spec_ids_by_label(self) -> dict[str, dict[str, int]]:
         return {
@@ -148,10 +155,26 @@ class DatumaroJobDataProvider(JobDataProvider):
             for db_label in self.job_data._label_mapping.values()
         }
 
+    def _get_source_frame_ids(self) -> dict[int, int]:
+        task_frame_provider = TaskFrameProvider(self.job_data.db_instance.segment.task)
+        job_frames = self.job_data.abs_range
+        return {
+            task_frame_provider.get_rel_frame_number(
+                image.frame
+            ): task_frame_provider.get_rel_frame_number(image.real_frame)
+            for image in self.job_data.db_data.images.all()
+            if image.is_placeholder and image.frame in job_frames
+        }
+
+    def get_source_frame_id(self, frame_id: int) -> int:
+        """Return the validation frame that a honeypot frame shows, or the frame itself."""
+        return self._source_frame_ids.get(frame_id, frame_id)
+
     @cached_property
     def dataset(self) -> DatumaroDatasetAdapter:
+        """The job dataset for quality comparison, with items identified by frame indices."""
         return DatumaroDatasetAdapter(
-            self.dm_dataset,
+            self._make_dm_dataset(_FrameIndexedDataExtractor),
             label_catalog=self._load_label_catalog(),
             reference_getter=self.dm_ann_to_annotation_reference,
             frame_id_getter=self.dm_item_id_to_frame_id,
@@ -159,34 +182,20 @@ class DatumaroJobDataProvider(JobDataProvider):
 
     @cached_property
     def dm_dataset(self) -> dm.Dataset:
+        """The job dataset for consensus merging, with items identified by frame names."""
+        return self._make_dm_dataset(CvatDataExtractor)
+
+    def _make_dm_dataset(self, extractor_class: type[CvatDataExtractor]) -> dm.Dataset:
         from cvat.apps.dataset_manager.formats.registry import dm_env
 
-        extractor_factory = (
-            _Quality3DDataExtractor
-            if self.dimension == DimensionType.DIM_3D
-            else GetCVATDataExtractor
-        )
-        extractor = extractor_factory(
+        extractor = extractor_class(
             self.job_data, dimension=self.dimension, convert_annotations=self._annotation_memo
         )
         return dm.Dataset.from_extractors(extractor, env=dm_env)
 
-    def dm_item_id_to_frame_id(self, item: dm.DatasetItem) -> int:
-        if self.dimension == DimensionType.DIM_3D:
-            return int(item.id)
-        return match_dm_item(item, self.job_data)
-
-    def _get_source_frame_ids(self) -> dict[int, int]:
-        # Honeypot allocation normalizes frame numbers to task indices.
-        return {
-            image.frame: image.real_frame
-            for image in self.job_data.db_data.images.all()
-            if image.is_placeholder
-        }
-
-    def get_source_frame_id(self, frame_id: int) -> int:
-        """Return the task frame index of a honeypot's source or the frame itself."""
-        return self._source_frame_ids.get(frame_id, frame_id)
+    @staticmethod
+    def dm_item_id_to_frame_id(item: dm.DatasetItem) -> int:
+        return int(item.id)
 
     def get_source_annotation(
         self, annotation: dm.Annotation
