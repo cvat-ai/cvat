@@ -5,9 +5,10 @@
 
 import _, { range, sortedIndexOf } from 'lodash';
 import {
-    FrameDecoder, BlockType, DimensionType, ChunkQuality, decodeContextImages, RequestOutdatedError,
+    FrameDecoder, BlockType, DimensionType, ChunkQuality, extractContextImages, RequestOutdatedError,
 } from 'cvat-data';
 import PluginRegistry from './plugins';
+import { PointCloud } from './point-cloud';
 import { MediaType } from './enums';
 import serverProxy, { PREVIEW_DEFAULT, PreviewResponse } from './server-proxy';
 import {
@@ -21,30 +22,77 @@ import { FieldUpdateTrigger } from './common';
 import config from './config';
 import { CamelizedV2 } from './type-utils';
 
+type ContextCacheEntry<T> = { data: T; sizeBytes: number };
+
+const CONTEXT_SOURCES_CACHE_LIMIT = 128 * 1024 * 1024;
+const CONTEXT_BITMAP_CACHE_LIMIT = 512 * 1024 * 1024;
+
+class ContextCache<K, T> {
+    private readonly entries = new Map<K, ContextCacheEntry<T>>();
+
+    constructor(private readonly limitBytes: number) {}
+
+    private up(key: K, entry: ContextCacheEntry<T>): void {
+        // Sets/voves the entry to the end so eviction
+        // removes the least recently used entry first.
+        this.entries.delete(key);
+        this.entries.set(key, entry);
+    }
+
+    get(key: K): ContextCacheEntry<T> | undefined {
+        const entry = this.entries.get(key);
+        if (entry) {
+            this.up(key, entry);
+        }
+        return entry;
+    }
+
+    set(key: K, entry: ContextCacheEntry<T>): void {
+        this.up(key, entry);
+
+        let totalSizeBytes = Array.from(this.entries.values()).reduce((total, item) => total + item.sizeBytes, 0);
+        while (totalSizeBytes > this.limitBytes && this.entries.size) {
+            const oldestKey = this.entries.keys().next().value as K;
+            const oldest = this.entries.get(oldestKey)!;
+
+            // A bitmap may still be in use by a panel, so eviction only drops the cache's reference.
+            this.entries.delete(oldestKey);
+            totalSizeBytes -= oldest.sizeBytes;
+        }
+    }
+
+    values(): IterableIterator<ContextCacheEntry<T>> {
+        return this.entries.values();
+    }
+
+    clear(): void {
+        this.entries.clear();
+    }
+}
+
 // frame storage by job id
-const frameDataCache: Record<string, {
+type FrameDataCache = {
     metaFetchedTimestamp: number;
     chunkSize: number;
+    dimension: DimensionType;
     mode: 'annotation' | 'interpolation';
     jobStartFrame: number;
     decodeForward: boolean;
     forwardStep: number;
     latestFrameDecodeRequest: number | null;
-    latestContextImagesRequest: number | null;
     provider: FrameDecoder;
     prefetchAnalyzer: PrefetchAnalyzer;
     decodedBlocksCacheSize: number;
     activeChunkRequest: Promise<void> | null;
-    activeContextRequest: Promise<Record<number, ImageBitmap>> | null;
     segmentFrameNumbers: number[];
-    contextCache: Record<number, {
-        data: Record<number, ImageBitmap>;
-        timestamp: number;
-        size: number;
-    }>;
+    encodedContextImagesCache: ContextCache<number, Record<string, Blob>>;
+    decodedContextImagesCache: ContextCache<string, ImageBitmap>;
+    encodedContextImagesPending: Map<number, Promise<Record<string, Blob>>>;
+    decodedContextImagesPending: Map<string, Promise<ImageBitmap>>;
     getChunk: (chunkIndex: number, quality: ChunkQuality) => Promise<ArrayBuffer>;
     getMeta: () => Promise<FramesMetaData>;
-}> = {};
+};
+const frameDataCache: Record<string, FrameDataCache> = {};
 
 // frame meta data storage by job id
 const frameMetaCacheSync: Record<string, FramesMetaData> = {};
@@ -360,12 +408,14 @@ export class FrameData {
     public readonly calibratedRelatedImagesMetadata: CalibratedRelatedImageMetadata[];
     public readonly deleted: boolean;
     public readonly jobID: number;
+    public readonly chunksUpdatedDate: string;
 
     constructor({
         width,
         height,
         name,
         jobID,
+        chunksUpdatedDate,
         frameNumber,
         deleted,
         related_files: relatedFiles,
@@ -405,6 +455,10 @@ export class FrameData {
                     value: jobID,
                     writable: false,
                 },
+                chunksUpdatedDate: {
+                    value: chunksUpdatedDate,
+                    writable: false,
+                },
                 number: {
                     value: frameNumber,
                     writable: false,
@@ -428,7 +482,7 @@ export class FrameData {
     async data(onServerRequest = () => {}): Promise<{
         renderWidth: number;
         renderHeight: number;
-        imageData: ImageBitmap | Blob;
+        imageData: ImageBitmap | PointCloud;
     }> {
         const result = await PluginRegistry.apiWrapper.call(this, FrameData.prototype.data, onServerRequest);
         return result;
@@ -492,12 +546,12 @@ class PrefetchAnalyzer {
 Object.defineProperty(FrameData.prototype.data, 'implementation', {
     async value(this: FrameData, onServerRequest) {
         const {
-            provider, prefetchAnalyzer, chunkSize, jobStartFrame,
+            provider, prefetchAnalyzer, chunkSize, jobStartFrame, dimension,
             decodeForward, forwardStep, decodedBlocksCacheSize, segmentFrameNumbers,
         } = frameDataCache[this.jobID];
         const meta = await frameDataCache[this.jobID].getMeta();
 
-        return new Promise<{
+        const rawResult = await new Promise<{
             renderWidth: number;
             renderHeight: number;
             imageData: ImageBitmap | Blob;
@@ -684,6 +738,23 @@ Object.defineProperty(FrameData.prototype.data, 'implementation', {
                 });
             });
         });
+
+        if (dimension === DimensionType.DIMENSION_3D) {
+            if (!(rawResult.imageData instanceof Blob)) {
+                throw new Error('Expected a Blob for a 3D frame');
+            }
+
+            return {
+                ...rawResult,
+                imageData: new PointCloud(rawResult.imageData, this.jobID, this.number, this.chunksUpdatedDate),
+            };
+        }
+
+        if (rawResult.imageData instanceof Blob) {
+            throw new Error(`Expected an ImageBitmap for a ${dimension} frame`);
+        }
+
+        return rawResult;
     },
     writable: false,
 });
@@ -792,6 +863,17 @@ function saveMeta(meta: FramesMetaData, session: 'job' | 'task', id: number): Pr
     return newMeta;
 }
 
+function clearContextCache(cache: FrameDataCache): void {
+    for (const entry of cache.decodedContextImagesCache.values()) {
+        // close images to release memory immediately
+        entry.data.close();
+    }
+    cache.encodedContextImagesCache.clear();
+    cache.decodedContextImagesCache.clear();
+    cache.encodedContextImagesPending.clear();
+    cache.decodedContextImagesPending.clear();
+}
+
 async function refreshJobCacheIfOutdated(jobID: number): Promise<void> {
     const cached = frameDataCache[jobID];
     if (!cached) {
@@ -809,99 +891,114 @@ async function refreshJobCacheIfOutdated(jobID: number): Promise<void> {
             // currently we only re-write meta, remove all cached frames from provider and clear cached context images
             // other parameters (e.g. chunkSize) are not supposed to be changed
             cached.provider.cleanup(Number.MAX_SAFE_INTEGER);
-            for (const frame of Object.keys(cached.contextCache)) {
-                for (const image of Object.values(cached.contextCache[+frame].data)) {
-                    // close images to immediate memory release
-                    image.close();
-                }
-            }
-            cached.contextCache = {};
+            clearContextCache(cached);
         }
 
         cached.metaFetchedTimestamp = Date.now();
     }
 }
 
-export async function getContextImage(
+async function getContextImageSources(
     jobID: number,
     frame: number,
-    getImageContext: (frame: number) => Promise<ArrayBuffer>,
-): Promise<Record<string, ImageBitmap>> {
-    if (!(jobID in frameDataCache)) {
-        throw new Error(
-            'Frame data was not initialized for this job. Try first requesting any frame.',
-        );
+    getFrameContextArchive: (frame: number) => Promise<ArrayBuffer>,
+): Promise<Record<string, Blob>> {
+    const cache = frameDataCache[jobID];
+    if (!cache) {
+        throw new Error('Frame data was not initialized for this job. Try first requesting any frame.');
     }
 
-    const frameData = frameDataCache[jobID];
-    const meta = await frameData.getMeta();
-    const requestId = frame;
-    const { jobStartFrame } = frameData;
-    const dataFrameNumber = meta.getDataFrameNumber(frame - jobStartFrame);
-    const frameIndex = meta.getFrameIndex(dataFrameNumber);
-    const { related_files: relatedFiles } = meta.frames[frameIndex];
-    return new Promise<Record<string, ImageBitmap>>((resolve, reject) => {
-        if (relatedFiles === 0) {
-            resolve({});
-        } else if (frame in frameData.contextCache) {
-            resolve(frameData.contextCache[frame].data);
-        } else {
-            frameData.latestContextImagesRequest = requestId;
-            const executor = (): void => {
-                if (frameData.latestContextImagesRequest !== requestId) {
-                    reject(frame);
-                } else if (frame in frameData.contextCache) {
-                    resolve(frameData.contextCache[frame].data);
-                } else {
-                    frameData.activeContextRequest = getImageContext(frame)
-                        .then((encodedImages) => decodeContextImages(encodedImages, 0, relatedFiles));
-                    frameData.activeContextRequest.then((images) => {
-                        const size = Object.values(images)
-                            .reduce((acc, image) => acc + image.width * image.height * 4, 0);
-                        const totalSize = Object.values(frameData.contextCache)
-                            .reduce((acc, item) => acc + item.size, 0);
-                        if (totalSize > 512 * 1024 * 1024) {
-                            const [leastTimestampFrame] = Object.entries(frameData.contextCache)
-                                .sort(([, item1], [, item2]) => item1.timestamp - item2.timestamp)[0];
-                            delete frameData.contextCache[leastTimestampFrame];
-                        }
+    const entry = cache.encodedContextImagesCache.get(frame);
+    if (entry) {
+        return entry.data;
+    }
 
-                        frameData.contextCache[frame] = {
-                            data: images,
-                            timestamp: Date.now(),
-                            size,
-                        };
+    const existing = cache.encodedContextImagesPending.get(frame);
+    if (existing) {
+        return existing;
+    }
 
-                        if (frameData.latestContextImagesRequest !== requestId) {
-                            reject(frame);
-                        } else {
-                            resolve(images);
-                        }
-                    }).finally(() => {
-                        frameData.activeContextRequest = null;
-                    });
-                }
-            };
+    const pending = (async (): Promise<Record<string, Blob>> => {
+        const meta = await cache.getMeta();
+        const dataFrameNumber = meta.getDataFrameNumber(frame - cache.jobStartFrame);
+        const frameIndex = meta.getFrameIndex(dataFrameNumber);
+        const { related_files: relatedFiles } = meta.frames[frameIndex];
+        if (!relatedFiles) {
+            return {};
+        }
 
-            if (!frameData.activeContextRequest) {
-                executor();
-            } else {
-                const checkAndExecute = (): void => {
-                    if (frameData.activeContextRequest) {
-                        // if we just execute in finally
-                        // it might raise multiple server requests for context images
-                        // if the promise was pending before and several requests came for the same frame
-                        // all these requests will stuck on "finally"
-                        // and when the promise is fulfilled, it will run all the microtasks
-                        // since they all have the same request id, all they will perform in executor()
-                        frameData.activeContextRequest.finally(() => setTimeout(checkAndExecute));
-                    } else {
-                        executor();
-                    }
-                };
+        const archive = await getFrameContextArchive(frame);
+        const sources = await extractContextImages(archive, 0, relatedFiles);
+        if (frameDataCache[jobID] !== cache || cache.encodedContextImagesPending.get(frame) !== pending) {
+            throw new RequestOutdatedError();
+        }
+        cache.encodedContextImagesCache.set(frame, {
+            data: sources,
+            sizeBytes: Object.values(sources).reduce((total, blob) => total + blob.size, 0),
+        });
+        return sources;
+    })();
+    cache.encodedContextImagesPending.set(frame, pending);
+    return pending.finally(() => {
+        if (cache.encodedContextImagesPending.get(frame) === pending) {
+            cache.encodedContextImagesPending.delete(frame);
+        }
+    });
+}
 
-                setTimeout(checkAndExecute);
-            }
+export async function getContextImageNames(
+    jobID: number,
+    frame: number,
+    getFrameContextArchive: (frame: number) => Promise<ArrayBuffer>,
+): Promise<string[]> {
+    const sources = await getContextImageSources(jobID, frame, getFrameContextArchive);
+    return Object.keys(sources).sort();
+}
+
+export async function getContextImageByName(
+    jobID: number,
+    frame: number,
+    name: string,
+    getFrameContextArchive: (frame: number) => Promise<ArrayBuffer>,
+): Promise<ImageBitmap> {
+    const cache = frameDataCache[jobID];
+    if (!cache) {
+        throw new Error('Frame data was not initialized for this job. Try first requesting any frame.');
+    }
+
+    const key = `${frame}:${name}`;
+    const entry = cache.decodedContextImagesCache.get(key);
+    if (entry) {
+        return entry.data;
+    }
+
+    const existing = cache.decodedContextImagesPending.get(key);
+    if (existing) {
+        return existing;
+    }
+
+    const pending = (async (): Promise<ImageBitmap> => {
+        const sources = await getContextImageSources(jobID, frame, getFrameContextArchive);
+        const source = sources[name];
+        if (!source) {
+            throw new Error(`Context image "${name}" was not found in frame ${frame}`);
+        }
+        const bitmap = await createImageBitmap(source);
+        if (frameDataCache[jobID] !== cache || cache.decodedContextImagesPending.get(key) !== pending) {
+            bitmap.close();
+            throw new RequestOutdatedError();
+        }
+        cache.decodedContextImagesCache.set(key, {
+            data: bitmap,
+            // Estimate 4 bytes per pixel; ImageBitmap does not expose its actual memory usage.
+            sizeBytes: bitmap.width * bitmap.height * 4,
+        });
+        return bitmap;
+    })();
+    cache.decodedContextImagesPending.set(key, pending);
+    return pending.finally(() => {
+        if (cache.decodedContextImagesPending.get(key) === pending) {
+            cache.decodedContextImagesPending.delete(key);
         }
     });
 }
@@ -970,6 +1067,7 @@ export async function getFrame(
         frameDataCache[jobID] = {
             metaFetchedTimestamp: Date.now(),
             chunkSize,
+            dimension,
             mode,
             jobStartFrame,
             segmentFrameNumbers: meta.getSegmentFrameNumbers(jobStartFrame),
@@ -986,10 +1084,11 @@ export async function getFrame(
             prefetchAnalyzer: new PrefetchAnalyzer(meta, dataFrameNumberGetter),
             decodedBlocksCacheSize,
             activeChunkRequest: null,
-            activeContextRequest: null,
             latestFrameDecodeRequest: null,
-            latestContextImagesRequest: null,
-            contextCache: {},
+            encodedContextImagesCache: new ContextCache(CONTEXT_SOURCES_CACHE_LIMIT),
+            decodedContextImagesCache: new ContextCache(CONTEXT_BITMAP_CACHE_LIMIT),
+            encodedContextImagesPending: new Map(),
+            decodedContextImagesPending: new Map(),
             getChunk,
             getMeta: () => {
                 const cached = frameMetaCache[jobID];
@@ -1003,7 +1102,7 @@ export async function getFrame(
 
     // basically the following functions may be affected if job cache is outdated
     // - getFrame
-    // - getContextImage
+    // - getContextImageByName
     // - getCachedChunks
     // And from this idea we should call refreshJobCacheIfOutdated from each one
     // However, following from the order, these methods are usually called
@@ -1012,7 +1111,7 @@ export async function getFrame(
     // Usually user first receives frame, then user receives ranges and finally user receives context images
     // In this case (extremely rare, but nevertheless possible) user may get context images related to another frame
     // - if cache gets outdated after getFrame() call
-    // - and before getContextImage() call
+    // - and before getContextImageByName() call
     // - and both calls refer to the same frame that is refreshed honeypot frame and this frame has context images
     // Thus, it is better to only call `refreshJobCacheIfOutdated` from getFrame()
     await refreshJobCacheIfOutdated(jobID);
@@ -1036,6 +1135,7 @@ export async function getFrame(
         frameNumber: frame,
         deleted: frame in meta.deletedFrames,
         jobID,
+        chunksUpdatedDate: meta.chunksUpdatedDate,
     });
 }
 
@@ -1126,11 +1226,7 @@ export async function getJobFrameNumbers(jobID: number): Promise<number[]> {
 export function clear(jobID: number): void {
     if (jobID in frameDataCache) {
         frameDataCache[jobID].provider.close();
-        for (const contextImagesByFrame of Object.values(frameDataCache[jobID].contextCache)) {
-            for (const image of Object.values(contextImagesByFrame.data)) {
-                image.close();
-            }
-        }
+        clearContextCache(frameDataCache[jobID]);
 
         delete frameDataCache[jobID];
     }

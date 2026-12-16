@@ -1195,6 +1195,23 @@ class TestGetTaskDataset:
                     if "size" in related_image:
                         assert tuple(related_image["size"]) > (0, 0)
 
+    @pytest.mark.usefixtures("restore_db_per_function")
+    def test_can_export_3d_task_dataset_after_owner_removal(self, admin_user, tasks):
+        # https://github.com/cvat-ai/cvat/pull/11612
+        task = next(
+            t
+            for t in tasks
+            if t["dimension"] == "3d"
+            and t["size"]
+            and t["owner"]
+            and t["owner"]["username"] != admin_user
+        )
+        with make_api_client(admin_user) as api_client:
+            api_client.users_api.destroy(task["owner"]["id"])
+
+        # "Sly Point Cloud Format 1.0" is the format that writes the owner name
+        self._test_can_export_dataset(admin_user, task["id"], format="Sly Point Cloud Format 1.0")
+
     @pytest.mark.parametrize(
         "get_api,get_id",
         [

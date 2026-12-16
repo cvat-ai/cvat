@@ -1985,8 +1985,10 @@ class CVATDataExtractorMixin:
 
     @staticmethod
     def _load_user_info(meta: dict):
+        # The owner is empty if the user has been deleted
+        owner = meta["owner"]
         return {
-            "name": meta["owner"]["username"],
+            "name": owner["username"] if owner else "",
             "createdAt": meta["created"],
             "updatedAt": meta["updated"],
         }
