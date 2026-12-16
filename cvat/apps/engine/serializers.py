@@ -58,7 +58,7 @@ from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
 from cvat.apps.engine.permissions import ProjectPermission, TaskPermission
 from cvat.apps.engine.rq import RunningBackgroundProcessesError, update_org_related_data_in_rq_jobs
 from cvat.apps.engine.task import create_replica_jobs, ensure_task_is_initialized
-from cvat.apps.engine.task_validation import HoneypotFrameSelector
+from cvat.apps.engine.task_validation import HoneypotFrameSelector, select_gt_frames_per_job
 from cvat.apps.engine.types import ExtendedRequest
 from cvat.apps.engine.utils import (
     CvatChunkTimestampMismatchError,
@@ -1574,29 +1574,7 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
                 # so here we specify it explicitly
                 rng = random.Generator(random.MT19937(seed=seed))
 
-                frames: list[int] = []
-                overlap = task.overlap
-                for segment in task.segment_set.all():
-                    segment_frames = set(
-                        map(task_frame_provider.get_rel_frame_number, segment.frame_set)
-                    )
-                    selected_frames = segment_frames.intersection(frames)
-                    selected_count = len(selected_frames)
-
-                    missing_count = min(len(segment_frames), frame_count) - selected_count
-                    if missing_count <= 0:
-                        continue
-
-                    selectable_segment_frames = set(
-                        sorted(segment_frames)[overlap * (segment.start_frame != 0) :]
-                    ).difference(selected_frames)
-
-                    frames.extend(
-                        rng.choice(
-                            tuple(selectable_segment_frames), size=missing_count, replace=False
-                        ).tolist()
-                    )
-
+                frames = select_gt_frames_per_job(task, frame_count=frame_count, rng=rng)
                 frames = list(map(task_frame_provider.get_abs_frame_number, frames))
             elif frame_selection_method == models.JobFrameSelectionMethod.MANUAL:
                 frames = validated_data.pop("frames")

@@ -10,6 +10,8 @@ from typing import Generic, TypeVar
 import attrs
 import numpy as np
 
+from cvat.apps.engine import models
+
 _K = TypeVar("_K")
 
 
@@ -118,3 +120,22 @@ class HoneypotFrameSelector(Generic[_K]):
         Selects 'count' least used items randomly, without repetition
         """
         return self._counter.select_next_least_used(count)
+
+
+def select_gt_frames_per_job(
+    task: models.Task, *, frame_count: int, rng: np.random.Generator
+) -> list[int]:
+    """Select task-relative GT frames, counting shared frames towards both jobs."""
+    frames: list[int] = []
+    for segment in task.segment_set.order_by("start_frame"):
+        segment_frames = range(segment.start_frame, segment.stop_frame + 1)
+        selected = set(segment_frames).intersection(frames)
+        missing = min(len(segment_frames), frame_count) - len(selected)
+        if missing <= 0:
+            continue
+
+        overlap = task.overlap if segment.start_frame else 0
+        candidates = set(segment_frames[overlap:]).difference(selected)
+        frames.extend(rng.choice(tuple(candidates), size=missing, replace=False).tolist())
+
+    return frames

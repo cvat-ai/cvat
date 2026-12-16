@@ -50,7 +50,7 @@ from cvat.apps.engine.media_extractors import (
 from cvat.apps.engine.media_io.audio_provider import TaskAudioProvider
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
 from cvat.apps.engine.rq import ImportRQMeta
-from cvat.apps.engine.task_validation import HoneypotFrameSelector
+from cvat.apps.engine.task_validation import HoneypotFrameSelector, select_gt_frames_per_job
 from cvat.apps.engine.utils import av_scan_paths, format_list, get_path_size, take_by
 from cvat.utils import django_database as db_utils
 from cvat.utils.http import PROXIES_FOR_UNTRUSTED_URLS, make_requests_session
@@ -1232,26 +1232,9 @@ def _create_validation_jobs(
                     else:
                         raise ValidationError("The number of validation frames is not specified")
 
-                    validation_frames: list[int] = []
-                    overlap = db_task.overlap
-                    for segment in db_task.segment_set.all():
-                        segment_frames = set(map(_to_rel_frame, segment.frame_set))
-                        selected_frames = segment_frames.intersection(validation_frames)
-                        selected_count = len(selected_frames)
-
-                        missing_count = min(len(segment_frames), frame_count) - selected_count
-                        if missing_count <= 0:
-                            continue
-
-                        selectable_segment_frames = set(
-                            sorted(segment_frames)[overlap * (segment.start_frame != 0) :]
-                        ).difference(selected_frames)
-
-                        validation_frames.extend(
-                            rng.choice(
-                                tuple(selectable_segment_frames), size=missing_count, replace=False
-                            ).tolist()
-                        )
+                    validation_frames = select_gt_frames_per_job(
+                        db_task, frame_count=frame_count, rng=rng
+                    )
                 case models.JobFrameSelectionMethod.MANUAL:
                     if not images:
                         raise ValidationError(
