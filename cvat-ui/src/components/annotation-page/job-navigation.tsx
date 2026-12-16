@@ -8,6 +8,7 @@ import Button from 'antd/lib/button';
 import { useHistory, useLocation } from 'react-router';
 
 import { getCore, Job } from 'cvat-core-wrapper';
+import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import { ResourceFilterHOC } from 'components/resource-sorting-filtering';
 import {
     config, localStorageRecentCapacity, localStorageRecentKeyword,
@@ -15,6 +16,7 @@ import {
 
 import './job-navigation.scss';
 
+const core = getCore();
 const JobQueueFilter = ResourceFilterHOC(config, localStorageRecentKeyword, localStorageRecentCapacity);
 
 interface JobNavigationLocationState {
@@ -31,12 +33,12 @@ interface JobQueue {
 async function getJobQueue(jobId: number, filter: string | null): Promise<JobQueue> {
     const rules = filter === null ? [] : [JSON.parse(filter)];
     const [beforeOrAt, after] = await Promise.all([
-        getCore().jobs.get({
+        core.jobs.get({
             pageSize: 2,
             sort: '-id',
             filter: JSON.stringify({ and: [...rules, { '<=': [{ var: 'id' }, jobId] }] }),
         }),
-        getCore().jobs.get({
+        core.jobs.get({
             pageSize: 1,
             sort: 'id',
             filter: JSON.stringify({ and: [...rules, { '>': [{ var: 'id' }, jobId] }] }),
@@ -52,7 +54,7 @@ async function getJobQueue(jobId: number, filter: string | null): Promise<JobQue
         };
     }
 
-    const first = beforeOrAt.count ? await getCore().jobs.get({
+    const first = beforeOrAt.count ? await core.jobs.get({
         pageSize: 1,
         sort: 'id',
         ...(filter === null ? {} : { filter }),
@@ -71,7 +73,9 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const {
         id, taskId, stage, state, assignee,
     } = job;
-    const taskFilter = taskId === null ? null : JSON.stringify({ '==': [{ var: 'task_id' }, taskId] });
+    const taskFilter = taskId === null ? null : JSON.stringify({
+        and: [{ '==': [{ var: 'task_id' }, taskId] }, excludeReplicasRule],
+    });
     const filter = appliedFilter === undefined ? taskFilter : appliedFilter;
 
     useEffect(() => {
