@@ -64,7 +64,6 @@ from cvat.apps.engine.models import (
     CloudStorage,
     Data,
     DimensionType,
-    Image,
     Job,
     Label,
     MediaType,
@@ -602,10 +601,8 @@ class JobDataMetaPartialUpdateAPITestCase(ApiTestBase):
         data.frame_filter = "step=2"
         data.stop_frame = data.start_frame + (data.size - 1) * 2
         data.save()
-        Image.objects.bulk_create(
-            Image(data=data, frame=frame, path=f"frame_{frame}.jpg", width=1, height=1)
-            for frame in range(data.start_frame, data.stop_frame + 1, 2)
-        )
+        for frame in range(data.start_frame, data.stop_frame + 1, 2):
+            data.images.create(frame=frame, path=f"frame_{frame}.jpg", width=1, height=1)
 
         jobs = Job.objects.filter(segment__task=task).order_by("segment__start_frame")
         self.assertEqual(len(jobs), 2)
