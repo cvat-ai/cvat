@@ -3,129 +3,87 @@
 // SPDX-License-Identifier: MIT
 
 import React, {
-    useCallback, useEffect, useMemo, useRef, useState,
+    useCallback, useEffect, useMemo, useRef,
 } from 'react';
 import Empty from 'antd/lib/empty';
-import Dropdown from 'antd/lib/dropdown';
+import classNames from 'classnames';
+import { ActiveControl, ColorBy } from 'reducers';
 import {
-    LockFilled, UnlockOutlined,
-    EyeInvisibleFilled, EyeOutlined,
-    MoreOutlined,
-} from '@ant-design/icons';
-import { AudioRegion, ColorBy } from 'reducers';
-import { Label } from 'cvat-core-wrapper';
-import { toClipboard } from 'utils/to-clipboard';
-import { formatTimeShort } from 'audio/utils/format-audio-time';
+    AudioIntervalState, Label, LabelType, Source,
+} from 'cvat-core-wrapper';
 import { hexToRgbComponents } from 'audio/utils/hex-color';
-import ColorPicker from 'components/annotation-page/standard-workspace/objects-side-bar/color-picker';
 import { getRegionItemColor } from './audio-region-colors';
-import AudioRegionItemMenu from './audio-region-item-menu';
-import AudioRegionsListHeader, { AudioRegionsOrdering } from './audio-regions-list-header';
-import { setPlayOnceRegionId } from './utils/play-once-region';
-
-type RegionPatch =
-    | Partial<AudioRegion>
-    | ((region: AudioRegion, regions: AudioRegion[]) => Partial<AudioRegion>);
-
-function sortRegions(regions: AudioRegion[], ordering: AudioRegionsOrdering, labels: Label[]): AudioRegion[] {
-    const copy = [...regions];
-    switch (ordering) {
-        case AudioRegionsOrdering.START_TIME:
-            return copy.sort((a, b) => a.start - b.start);
-        case AudioRegionsOrdering.LABEL_NAME: {
-            const nameOf = (id: number | null): string => {
-                if (id == null) return '';
-                return labels.find((l) => l.id === id)?.name ?? '';
-            };
-            return copy.sort((a, b) => nameOf(a.labelId).localeCompare(nameOf(b.labelId)));
-        }
-        case AudioRegionsOrdering.INSERTION:
-        default:
-            return copy;
-    }
-}
+import { AudioIntervalActionShortcuts } from './audio-interval-actions';
+import AudioIntervalHeader from './audio-interval-header';
+import AudioRegionsListHeader from './audio-regions-list-header';
+import { AudioRegionsOrdering, intervalID, sortAudioIntervals } from './utils/audio-interval';
 
 interface ItemProps {
-    region: AudioRegion;
-    label: Label | undefined;
+    clientID: number;
+    serverID: number | null;
+    labelID: number | null;
+    labelType: LabelType;
+    start: number;
+    stop: number | null;
+    source: Source;
+    color: string;
+    hidden: boolean;
+    locked: boolean;
+    pinned: boolean;
+    labels: Label[];
     displayIndex: number;
     isActive: boolean;
+    isHovered: boolean;
     itemColor: string;
     colorBy: ColorBy;
-    onSetActiveRegion(regionId: string | null): void;
-    onSetHoveredRegion(regionId: string | null): void;
-    onSwitchPlay(playing: boolean): void;
-    onSetCurrentTime(time: number): void;
-    onToggleRegionLock(regionId: string): void;
-    onToggleRegionHidden(regionId: string): void;
-    onCopyRegion(regionId: string): void;
-    onDeleteRegion(regionId: string): void;
-    onUpdateRegion(regionId: string, patch: RegionPatch): void;
+    activeControlRef: React.MutableRefObject<ActiveControl>;
+    intervalActionShortcuts: AudioIntervalActionShortcuts;
+    onSetActiveInterval(clientID: number | null): void;
+    onSetHoveredInterval(clientID: number | null): void;
+    onPlayIntervalOnce(clientID: number): void;
+    onChangeLabel(clientID: number, labelID: number): void;
 }
 
 function AudioRegionItem(props: ItemProps): JSX.Element {
     const {
-        region, label, displayIndex, isActive, itemColor, colorBy,
-        onSetActiveRegion, onSetHoveredRegion, onSwitchPlay, onSetCurrentTime,
-        onToggleRegionLock, onToggleRegionHidden,
-        onCopyRegion, onDeleteRegion, onUpdateRegion,
+        clientID, serverID, labelID, labelType, start, stop, source, color, hidden, locked, pinned,
+        labels, displayIndex, isActive, isHovered, itemColor, colorBy,
+        activeControlRef, intervalActionShortcuts,
+        onSetActiveInterval, onSetHoveredInterval, onPlayIntervalOnce,
+        onChangeLabel,
     } = props;
 
-    const isHidden = !!region.hidden;
-    const isLocked = !!region.locked;
-    const [colorPickerVisible, setColorPickerVisible] = useState(false);
+    const handleMouseEnter = useCallback(() => onSetHoveredInterval(clientID), [onSetHoveredInterval, clientID]);
+    const handleMouseLeave = useCallback(() => onSetHoveredInterval(null), [onSetHoveredInterval]);
+    const handleClick = useCallback(() => {
+        if (activeControlRef.current !== ActiveControl.CURSOR) return;
 
-    const handleMouseEnter = useCallback(() => onSetHoveredRegion(region.id), [onSetHoveredRegion, region.id]);
-    const handleMouseLeave = useCallback(() => onSetHoveredRegion(null), [onSetHoveredRegion]);
-    const handleClick = useCallback(() => onSetActiveRegion(region.id), [onSetActiveRegion, region.id]);
+        onSetActiveInterval(clientID);
+    }, [activeControlRef, onSetActiveInterval, clientID]);
     const handleDoubleClick = useCallback(() => {
-        setPlayOnceRegionId(region.id);
-        onSetActiveRegion(region.id);
-        onSetCurrentTime(Math.max(0, region.start));
-        onSwitchPlay(true);
-    }, [onSetActiveRegion, onSetCurrentTime, onSwitchPlay, region.id, region.start]);
-    const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-        if (e.key === 'Enter' || e.key === ' ') onSetActiveRegion(region.id);
-    }, [onSetActiveRegion, region.id]);
-    const handleToggleLock = useCallback((e: React.MouseEvent | React.KeyboardEvent) => {
-        e.stopPropagation();
-        onToggleRegionLock(region.id);
-    }, [onToggleRegionLock, region.id]);
-    const handleToggleHidden = useCallback((e: React.MouseEvent | React.KeyboardEvent) => {
-        e.stopPropagation();
-        if (!isLocked) onToggleRegionHidden(region.id);
-    }, [onToggleRegionHidden, region.id, isLocked]);
+        if (activeControlRef.current !== ActiveControl.CURSOR) return;
 
-    const menu = useMemo(() => AudioRegionItemMenu({
-        serverID: region.serverId,
-        locked: isLocked,
-        colorBy,
-        onCreateURL: () => {
-            if (region.serverId) {
-                const { origin, pathname } = window.location;
-                const url = `${origin}${pathname}?type=interval&serverID=${region.serverId}`;
-                toClipboard(url);
-            }
-        },
-        onCopy: () => onCopyRegion(region.id),
-        onChangeColorClick: () => setColorPickerVisible(true),
-        onRemove: () => onDeleteRegion(region.id),
-    }), [
-        region.id, region.serverId,
-        isLocked, colorBy,
-        onCopyRegion, onDeleteRegion,
-    ]);
+        onPlayIntervalOnce(clientID);
+    }, [activeControlRef, onPlayIntervalOnce, clientID]);
+    const handleChangeLabel = useCallback((newLabelID: number) => {
+        onChangeLabel(clientID, newLabelID);
+    }, [clientID, onChangeLabel]);
+    const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+        if (activeControlRef.current !== ActiveControl.CURSOR || e.key !== 'Enter') return;
+
+        onSetActiveInterval(clientID);
+    }, [activeControlRef, onSetActiveInterval, clientID]);
 
     return (
         <div
             role='button'
             tabIndex={0}
-            data-region-id={region.id}
-            className={
-                'cvat-audio-region-item' +
-                `${isActive ? ' cvat-audio-region-item-active' : ''}` +
-                `${isHidden ? ' cvat-audio-region-item-hidden' : ''}`
-            }
+            data-interval-id={clientID}
+            className={classNames('cvat-audio-region-item', {
+                'cvat-audio-region-item-active': isActive,
+                'cvat-audio-region-item-hovered': isHovered,
+                'cvat-audio-region-item-hidden': hidden,
+            })}
             style={{ '--region-item-color': hexToRgbComponents(itemColor) } as React.CSSProperties}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
@@ -133,82 +91,26 @@ function AudioRegionItem(props: ItemProps): JSX.Element {
             onDoubleClick={handleDoubleClick}
             onKeyDown={handleKeyDown}
         >
-            <div className='cvat-audio-region-item-index'>{displayIndex + 1}</div>
-            <div className='cvat-audio-region-item-info'>
-                <div className={
-                    'cvat-audio-region-item-label' +
-                        `${!label ? ' cvat-audio-region-item-label--none' : ''}`
-                }
-                >
-                    {label ? label.name : 'None'}
-                </div>
-                <div className='cvat-audio-region-item-time'>
-                    <span>{formatTimeShort(region.start)}</span>
-                    <span className='cvat-audio-region-item-separator'>&rarr;</span>
-                    <span>{formatTimeShort(region.end)}</span>
-                </div>
-                <div className='cvat-audio-region-item-duration'>
-                    {formatTimeShort(Math.max(0, region.end - region.start))}
-                </div>
-            </div>
-            <div className='cvat-audio-region-item-actions'>
-                <span
-                    role='button'
-                    tabIndex={0}
-                    className='cvat-audio-region-item-action-btn'
-                    onClick={handleToggleLock}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleToggleLock(e); }}
-                >
-                    {isLocked ? <LockFilled /> : <UnlockOutlined />}
-                </span>
-                <span
-                    role='button'
-                    tabIndex={0}
-                    className={
-                        'cvat-audio-region-item-action-btn' +
-                            `${isLocked ? ' cvat-audio-region-item-action-btn-disabled' : ''}`
-                    }
-                    onClick={handleToggleHidden}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleToggleHidden(e); }}
-                >
-                    {isHidden ? <EyeInvisibleFilled /> : <EyeOutlined />}
-                </span>
-                {colorPickerVisible ? (
-                    <ColorPicker
-                        visible
-                        value={region.color ?? ''}
-                        onVisibleChange={setColorPickerVisible}
-                        onChange={(color: string) => onUpdateRegion(region.id, { color })}
-                    >
-                        <span
-                            role='button'
-                            tabIndex={0}
-                            className='cvat-audio-region-item-action-btn'
-                            onClick={(e) => e.stopPropagation()}
-                            onKeyDown={(e) => e.stopPropagation()}
-                        >
-                            <MoreOutlined />
-                        </span>
-                    </ColorPicker>
-                ) : (
-                    <Dropdown
-                        destroyPopupOnHide
-                        placement='bottomRight'
-                        trigger={['click']}
-                        menu={menu}
-                    >
-                        <span
-                            role='button'
-                            tabIndex={0}
-                            className='cvat-audio-region-item-action-btn'
-                            onClick={(e) => e.stopPropagation()}
-                            onKeyDown={(e) => e.stopPropagation()}
-                        >
-                            <MoreOutlined />
-                        </span>
-                    </Dropdown>
-                )}
-            </div>
+            <AudioIntervalHeader
+                clientID={clientID}
+                serverID={serverID}
+                labelID={labelID}
+                labelType={labelType}
+                start={start}
+                stop={stop}
+                source={source}
+                color={color}
+                locked={locked}
+                pinned={pinned}
+                hidden={hidden}
+                intervalIndex={displayIndex}
+                labels={labels}
+                showSource
+                colorBy={colorBy}
+                shortcuts={intervalActionShortcuts}
+                isCompact
+                onChangeLabel={handleChangeLabel}
+            />
         </div>
     );
 }
@@ -216,120 +118,125 @@ function AudioRegionItem(props: ItemProps): JSX.Element {
 const MemoAudioRegionItem = React.memo(AudioRegionItem);
 
 interface Props {
-    regions: AudioRegion[];
-    visibleRegionIds: Set<string>;
-    activeRegionId: string | null;
+    intervals: AudioIntervalState[];
+    filtersActive: boolean;
+    ordering: AudioRegionsOrdering;
+    activeIntervalID: number | null;
+    hoveredIntervalID: number | null;
     labels: Label[];
     colorBy: ColorBy;
+    activeControl: ActiveControl;
+    intervalActionShortcuts: AudioIntervalActionShortcuts;
     switchLockAllShortcut: string;
+    switchPinAllShortcut: string;
     switchHiddenAllShortcut: string;
-    onSetActiveRegion(regionId: string | null): void;
-    onSetHoveredRegion(regionId: string | null): void;
-    onSwitchPlay(playing: boolean): void;
-    onSetCurrentTime(time: number): void;
-    onToggleRegionLock(regionId: string): void;
-    onToggleRegionHidden(regionId: string): void;
-    onSetRegions(regions: AudioRegion[]): void;
-    onCopyRegion(regionId: string): void;
-    onUpdateRegion(regionId: string, patch: RegionPatch): void;
+    onSetActiveInterval(clientID: number | null): void;
+    onSetHoveredInterval(clientID: number | null): void;
+    onChangeOrdering(value: AudioRegionsOrdering): void;
+    onPlayIntervalOnce(clientID: number): void;
+    onToggleIntervalsLock(clientIDs: number[], lock: boolean): void;
+    onToggleIntervalsPinned(clientIDs: number[], pinned: boolean): void;
+    onToggleIntervalsHidden(clientIDs: number[], hidden: boolean): void;
+    onChangeLabel(clientID: number, labelID: number): void;
 }
 
 export default function AudioRegionsList(props: Props): JSX.Element {
     const {
-        regions,
-        visibleRegionIds,
-        activeRegionId,
+        intervals,
+        filtersActive,
+        ordering,
+        activeIntervalID,
+        hoveredIntervalID,
         labels,
         colorBy,
+        activeControl,
+        intervalActionShortcuts,
         switchLockAllShortcut,
+        switchPinAllShortcut,
         switchHiddenAllShortcut,
-        onSetActiveRegion,
-        onSetHoveredRegion,
-        onSwitchPlay,
-        onSetCurrentTime,
-        onToggleRegionLock,
-        onToggleRegionHidden,
-        onSetRegions,
-        onCopyRegion,
-        onUpdateRegion,
+        onSetActiveInterval,
+        onSetHoveredInterval,
+        onChangeOrdering,
+        onPlayIntervalOnce,
+        onToggleIntervalsLock,
+        onToggleIntervalsPinned,
+        onToggleIntervalsHidden,
+        onChangeLabel,
     } = props;
 
-    const [ordering, setOrdering] = useState<AudioRegionsOrdering>(AudioRegionsOrdering.INSERTION);
     const listRef = useRef<HTMLDivElement>(null);
+    const activeControlRef = useRef(activeControl);
+    activeControlRef.current = activeControl;
 
     useEffect(() => {
-        if (!activeRegionId) return;
+        if (activeIntervalID === null) return;
         const container = listRef.current;
         if (!container) return;
-        const item = container.querySelector(`[data-region-id="${CSS.escape(activeRegionId)}"]`);
+        const item = container.querySelector<HTMLElement>(
+            `[data-interval-id="${CSS.escape(String(activeIntervalID))}"]`,
+        );
         if (item) {
-            (item as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
-    }, [activeRegionId]);
+    }, [activeIntervalID]);
 
-    const visibleRegions = useMemo(
-        () => regions.filter((r) => visibleRegionIds.has(r.id)),
-        [regions, visibleRegionIds],
-    );
-
-    const allLocked = visibleRegions.length > 0 && visibleRegions.every((r) => !!r.locked);
-    const allHidden = visibleRegions.length > 0 && visibleRegions.every((r) => !!r.hidden);
-
-    const patchVisible = useCallback((patch: Partial<AudioRegion>): AudioRegion[] => (
-        regions.map((r) => (visibleRegionIds.has(r.id) ? { ...r, ...patch } : r))
-    ), [regions, visibleRegionIds]);
+    const allLocked = intervals.length > 0 && intervals.every((interval) => !!interval.lock);
+    const pinnableIntervals = useMemo(() => intervals.filter((interval) => !interval.lock), [intervals]);
+    const allPinned = pinnableIntervals.length > 0 && pinnableIntervals.every((interval) => !!interval.pinned);
+    const allHidden = intervals.length > 0 && intervals.every((interval) => !!interval.hidden);
+    const visibleIds = useMemo(() => intervals.map((interval) => intervalID(interval)), [intervals]);
+    const pinnableIds = useMemo(() => pinnableIntervals.map((interval) => intervalID(interval)), [pinnableIntervals]);
 
     const onLockAll = useCallback(() => {
-        onSetRegions(patchVisible({ locked: true }));
-    }, [patchVisible, onSetRegions]);
+        onToggleIntervalsLock(visibleIds, true);
+    }, [visibleIds, onToggleIntervalsLock]);
     const onUnlockAll = useCallback(() => {
-        onSetRegions(patchVisible({ locked: false }));
-    }, [patchVisible, onSetRegions]);
+        onToggleIntervalsLock(visibleIds, false);
+    }, [visibleIds, onToggleIntervalsLock]);
+    const onPinAll = useCallback(() => {
+        onToggleIntervalsPinned(pinnableIds, true);
+    }, [pinnableIds, onToggleIntervalsPinned]);
+    const onUnpinAll = useCallback(() => {
+        onToggleIntervalsPinned(pinnableIds, false);
+    }, [pinnableIds, onToggleIntervalsPinned]);
     const onHideAll = useCallback(() => {
-        onSetRegions(patchVisible({ hidden: true }));
-    }, [patchVisible, onSetRegions]);
+        onToggleIntervalsHidden(visibleIds, true);
+    }, [visibleIds, onToggleIntervalsHidden]);
     const onShowAll = useCallback(() => {
-        onSetRegions(patchVisible({ hidden: false }));
-    }, [patchVisible, onSetRegions]);
+        onToggleIntervalsHidden(visibleIds, false);
+    }, [visibleIds, onToggleIntervalsHidden]);
 
-    const onDeleteRegion = useCallback((regionId: string) => {
-        const region = regions.find((r) => r.id === regionId);
-        if (region?.locked) {
-            return;
-        }
-        onSetRegions(regions.filter((r) => r.id !== regionId));
-        if (regionId === activeRegionId) {
-            onSetActiveRegion(null);
-        }
-    }, [regions, activeRegionId, onSetRegions, onSetActiveRegion]);
-
-    const sortedRegions = useMemo(() => sortRegions(visibleRegions, ordering, labels),
-        [visibleRegions, ordering, labels]);
+    const sortedIntervals = useMemo(() => sortAudioIntervals(intervals, ordering),
+        [intervals, ordering, labels]);
 
     const indexById = useMemo(() => {
-        const map = new Map<string, number>();
-        regions.forEach((r, i) => map.set(r.id, i));
+        const map = new Map<number, number>();
+        intervals.forEach((interval, i) => map.set(intervalID(interval), i));
         return map;
-    }, [regions]);
+    }, [intervals]);
 
     const header = (
         <AudioRegionsListHeader
-            count={visibleRegions.length}
+            count={intervals.length}
             ordering={ordering}
             allLocked={allLocked}
+            allPinned={allPinned}
             allHidden={allHidden}
             switchLockAllShortcut={switchLockAllShortcut}
+            switchPinAllShortcut={switchPinAllShortcut}
             switchHiddenAllShortcut={switchHiddenAllShortcut}
-            onChangeOrdering={setOrdering}
+            onChangeOrdering={onChangeOrdering}
             onLockAll={onLockAll}
             onUnlockAll={onUnlockAll}
+            onPinAll={onPinAll}
+            onUnpinAll={onUnpinAll}
             onHideAll={onHideAll}
             onShowAll={onShowAll}
         />
     );
 
-    if (!visibleRegions.length) {
-        const description = regions.length ? 'No intervals match filters' : 'No intervals created';
+    if (!intervals.length) {
+        const description = filtersActive ? 'No intervals match filters' : 'No intervals created';
         return (
             <div className='cvat-audio-regions-list-wrapper'>
                 {header}
@@ -346,26 +253,37 @@ export default function AudioRegionsList(props: Props): JSX.Element {
         <div className='cvat-audio-regions-list-wrapper'>
             {header}
             <div className='cvat-audio-regions-list' ref={listRef}>
-                {sortedRegions.map((region) => (
-                    <MemoAudioRegionItem
-                        key={region.id}
-                        region={region}
-                        label={labels.find((l) => l.id === region.labelId)}
-                        displayIndex={indexById.get(region.id) ?? 0}
-                        isActive={region.id === activeRegionId}
-                        itemColor={getRegionItemColor(region, labels, colorBy)}
-                        colorBy={colorBy}
-                        onSetActiveRegion={onSetActiveRegion}
-                        onSetHoveredRegion={onSetHoveredRegion}
-                        onSwitchPlay={onSwitchPlay}
-                        onSetCurrentTime={onSetCurrentTime}
-                        onToggleRegionLock={onToggleRegionLock}
-                        onToggleRegionHidden={onToggleRegionHidden}
-                        onCopyRegion={onCopyRegion}
-                        onDeleteRegion={onDeleteRegion}
-                        onUpdateRegion={onUpdateRegion}
-                    />
-                ))}
+                {sortedIntervals.map((interval) => {
+                    const id = intervalID(interval);
+                    return (
+                        <MemoAudioRegionItem
+                            key={id}
+                            clientID={id}
+                            serverID={interval.serverID}
+                            labelID={interval.label.id ?? null}
+                            labelType={interval.label.type}
+                            start={interval.start}
+                            stop={interval.stop}
+                            source={interval.source}
+                            color={interval.color}
+                            hidden={interval.hidden}
+                            locked={interval.lock}
+                            pinned={interval.pinned}
+                            labels={labels}
+                            displayIndex={indexById.get(id) ?? 0}
+                            isActive={id === activeIntervalID}
+                            isHovered={id === hoveredIntervalID}
+                            itemColor={getRegionItemColor(interval, labels, colorBy)}
+                            colorBy={colorBy}
+                            activeControlRef={activeControlRef}
+                            intervalActionShortcuts={intervalActionShortcuts}
+                            onSetActiveInterval={onSetActiveInterval}
+                            onSetHoveredInterval={onSetHoveredInterval}
+                            onPlayIntervalOnce={onPlayIntervalOnce}
+                            onChangeLabel={onChangeLabel}
+                        />
+                    );
+                })}
             </div>
         </div>
     );

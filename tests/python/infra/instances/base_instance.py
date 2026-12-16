@@ -18,6 +18,20 @@ class InstanceConfig:
     extra_dc_files: Any  # Optional extra docker-compose override files.
 
 
+def redis_cleanup_command() -> str:
+    keep_keys = (
+        "rq:worker:",
+        "rq:workers",
+        "rq:scheduler_instance:",
+        "rq:scheduler-lock:",
+        "rq:queues:",
+        "cvat:applied_migrations",
+        "cvat:applied_migration:",
+    )
+    patterns = " ".join(f"-e {key}" for key in keep_keys)
+    return f'redis-cli -e --scan --pattern "*" | grep -v {patterns} | xargs -r redis-cli -e del'
+
+
 class InfraPytestPlugin(ABC):
     @classmethod
     def register_options(cls, group) -> None:
@@ -69,6 +83,9 @@ class InfraInstance(ABC):
         raise NotImplementedError
 
     def finish(self) -> None:
+        return None
+
+    def collect_failure_logs(self) -> None:
         return None
 
     def should_collect_failure_logs(self) -> bool:

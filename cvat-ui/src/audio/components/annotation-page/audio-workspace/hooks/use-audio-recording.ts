@@ -2,209 +2,154 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useEffect, useRef } from 'react';
-import type WaveSurfer from 'wavesurfer.js';
-import type RegionsPlugin from 'wavesurfer.js/dist/plugins/regions';
-import type { Region } from 'wavesurfer.js/dist/plugins/regions';
+import {
+    useCallback, useEffect, useRef,
+} from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 
-import { ActiveControl, AudioRegion, ColorBy } from 'reducers';
-import { Attribute, Label } from 'cvat-core-wrapper';
+import { createAudioIntervalAsync } from 'actions/audio-actions';
+import { ActiveControl, CombinedState } from 'reducers';
+import { shallowEqual, ThunkDispatch } from 'utils/redux';
+import { usePrevious } from 'utils/hooks';
+import { MIN_INTERVAL_DURATION, MIN_RECORDING_DURATION } from 'audio/utils/waveform-geometry';
 
-import { getAudioRegionColor } from '../audio-region-colors';
-import { pickInstanceColor } from '../utils/create-audio-region';
+import { getAudioLabelPreviewColor } from '../audio-region-colors';
+import { WaveformPlayback } from './use-waveform-playback';
+import { RegionPreviewHandle, WaveformRegions } from './use-waveform-regions';
 
-const MIN_RECORDING_DURATION = 0.05;
-
-function generatePhantomId(): string {
-    const rand = Math.random().toString(36).slice(2, 8);
-    return `audio-recording-${Date.now()}-${rand}`;
+interface RecordingSession {
+    start: number;
+    labelID: number;
+    preview: RegionPreviewHandle;
 }
 
 interface Params {
-    regionsPluginRef: React.MutableRefObject<RegionsPlugin | null>;
-    wavesurfer: WaveSurfer | null;
-    activeControl: ActiveControl;
-    isPlaying: boolean;
-    regions: AudioRegion[];
-    labels: Label[];
-    activeLabelId: number | null;
-    colorBy: ColorBy;
-    opacity: number;
-    selectedOpacity: number;
-    phantomRegionIdsRef: React.MutableRefObject<Set<string>>;
-    onSetRegions(regions: AudioRegion[]): void;
-    onSetActiveRegion(regionId: string | null): void;
-    onUpdateActiveControl(activeControl: ActiveControl): void;
+    playback: WaveformPlayback;
+    regions: WaveformRegions;
+    ready: boolean;
 }
 
-export function useAudioRecording(params: Params): void {
+/**
+ * Owns the recording preview lifecycle and persists completed recordings as audio intervals.
+ */
+export function useAudioRecording({ playback, regions, ready }: Params): void {
+    const dispatch = useDispatch<ThunkDispatch>();
+    const { getCurrentTime, subscribeTimeUpdates } = playback;
+    const { createPreview } = regions;
     const {
-        regionsPluginRef, wavesurfer, activeControl, isPlaying,
-        regions, labels, activeLabelId, colorBy, opacity, selectedOpacity,
-        phantomRegionIdsRef,
-        onSetRegions, onSetActiveRegion, onUpdateActiveControl,
-    } = params;
+        activeControl, playing, duration, labels, activeLabelID,
+        selectedOpacity,
+    } = useSelector((state: CombinedState) => ({
+        activeControl: state.annotation.canvas.activeControl,
+        playing: state.audio.player.playing,
+        duration: state.audio.player.duration,
+        labels: state.annotation.job.labels,
+        activeLabelID: state.audio.player.activeLabelId,
+        selectedOpacity: state.settings.shapes.selectedOpacity,
+    }), shallowEqual);
+    const latestRef = useRef({
+        duration, labels, activeLabelID, selectedOpacity,
+    });
+    latestRef.current = {
+        duration, labels, activeLabelID, selectedOpacity,
+    };
+    const sessionRef = useRef<RecordingSession | null>(null);
+    const prevPlaying = usePrevious(playing);
 
-    const recordingIdRef = useRef<string | null>(null);
-    const recordingStartRef = useRef<number>(0);
-    const recordingLabelIdRef = useRef<number | null>(null);
-    const cancelledRef = useRef<boolean>(false);
+    const startSession = useCallback((): void => {
+        if (sessionRef.current) return;
 
-    const regionsRef = useRef(regions);
-    const labelsRef = useRef(labels);
-    const activeLabelIdRef = useRef(activeLabelId);
-    const colorByRef = useRef(colorBy);
-    const opacityRef = useRef(opacity);
-    const selectedOpacityRef = useRef(selectedOpacity);
-    const onSetRegionsRef = useRef(onSetRegions);
-    const onSetActiveRegionRef = useRef(onSetActiveRegion);
-    const onUpdateActiveControlRef = useRef(onUpdateActiveControl);
+        const { current: latest } = latestRef;
+        const label = latest.labels.find((item) => item.id === latest.activeLabelID);
+        if (!label || label.id === undefined) return;
 
-    useEffect(() => { regionsRef.current = regions; }, [regions]);
-    useEffect(() => { labelsRef.current = labels; }, [labels]);
-    useEffect(() => { activeLabelIdRef.current = activeLabelId; }, [activeLabelId]);
-    useEffect(() => { colorByRef.current = colorBy; }, [colorBy]);
-    useEffect(() => { opacityRef.current = opacity; }, [opacity]);
-    useEffect(() => { selectedOpacityRef.current = selectedOpacity; }, [selectedOpacity]);
-    useEffect(() => { onSetRegionsRef.current = onSetRegions; }, [onSetRegions]);
-    useEffect(() => { onSetActiveRegionRef.current = onSetActiveRegion; }, [onSetActiveRegion]);
-    useEffect(() => { onUpdateActiveControlRef.current = onUpdateActiveControl; }, [onUpdateActiveControl]);
+        const start = getCurrentTime();
+        const initialEnd = Math.min(latest.duration, start + MIN_INTERVAL_DURATION);
+        const preview = createPreview({
+            range: { start, end: Math.max(start, initialEnd) },
+            color: getAudioLabelPreviewColor(
+                label.id,
+                latest.labels,
+                latest.selectedOpacity,
+            ),
+        });
+        if (!preview) return;
+        sessionRef.current = { start, labelID: label.id, preview };
+    }, []);
 
-    const finalizeRecording = useCallback((): void => {
-        const id = recordingIdRef.current;
-        if (id === null) return;
+    const updateSession = useCallback((time: number): void => {
+        const { current: session } = sessionRef;
+        if (!session || time <= session.start) return;
 
-        const plugin = regionsPluginRef.current;
-        const ws = wavesurfer;
+        session.preview.updateRange({ start: session.start, end: time });
+    }, []);
 
-        let endTime = recordingStartRef.current;
-        if (ws) endTime = ws.getCurrentTime();
+    const finishSession = useCallback((): void => {
+        const { current: session } = sessionRef;
+        if (!session) return;
 
-        const start = recordingStartRef.current;
-        const end = Math.max(start, endTime);
-        const labelId = recordingLabelIdRef.current;
+        const end = Math.max(session.start, getCurrentTime());
+        session.preview.remove();
+        sessionRef.current = null;
+        if (end - session.start < MIN_RECORDING_DURATION) return;
 
-        recordingIdRef.current = null;
-        recordingStartRef.current = 0;
-        recordingLabelIdRef.current = null;
+        dispatch(createAudioIntervalAsync(session.start, end, session.labelID));
+    }, []);
 
-        if (plugin) {
-            const wsRegion = plugin.getRegions().find((r: Region) => r.id === id);
-            if (wsRegion) wsRegion.remove();
-            phantomRegionIdsRef.current.delete(id);
+    const cancelSession = useCallback((): void => {
+        const { current: session } = sessionRef;
+        if (!session) return;
+        session.preview.remove();
+        sessionRef.current = null;
+    }, []);
+
+    // start recording when record mode is selected and finish when mode is changed
+    useEffect(() => {
+        if (!ready) return;
+
+        // effectively only updates when activeControl changes
+        // as ready transitions only once
+        if (activeControl === ActiveControl.AUDIO_REGION_RECORD) {
+            startSession();
+        } else {
+            finishSession();
         }
+    }, [activeControl, ready]);
 
-        if (cancelledRef.current) {
-            cancelledRef.current = false;
-            return;
-        }
+    // apply label color to the preview when active label changes during recording
+    useEffect(() => {
+        if (activeControl !== ActiveControl.AUDIO_REGION_RECORD || activeLabelID === null) return;
 
-        if (end - start < MIN_RECORDING_DURATION) return;
+        const { current: session } = sessionRef;
+        if (!session || session.labelID === activeLabelID) return;
 
-        const currentRegions = regionsRef.current;
-        const currentLabels = labelsRef.current;
-        const label = labelId != null ? currentLabels.find((l) => l.id === labelId) : null;
-        const defaultAttrs: Record<number, string> = {};
-        if (label) {
-            label.attributes.forEach((attr: Attribute) => {
-                if (attr.id !== undefined) defaultAttrs[attr.id] = attr.defaultValue;
-            });
-        }
-        const newRegion: AudioRegion = {
-            id: `audio-region-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            start,
-            end,
-            labelId,
-            attributes: defaultAttrs,
-            source: 'manual',
-            color: pickInstanceColor(currentRegions),
-        };
-        onSetRegionsRef.current([...currentRegions, newRegion]);
-        onSetActiveRegionRef.current(newRegion.id);
-    }, [wavesurfer, regionsPluginRef, phantomRegionIdsRef]);
+        const { current: latest } = latestRef;
+        session.labelID = activeLabelID;
+        session.preview.updateColor(getAudioLabelPreviewColor(
+            activeLabelID,
+            latest.labels,
+            latest.selectedOpacity,
+        ));
+    }, [activeControl, activeLabelID]);
 
     useEffect(() => {
-        const plugin = regionsPluginRef.current;
-        const ws = wavesurfer;
-        if (!plugin || !ws) return;
+        if (activeControl !== ActiveControl.AUDIO_REGION_RECORD) return;
 
-        const isRecord = activeControl === ActiveControl.AUDIO_REGION_RECORD;
-        const wasRecording = recordingIdRef.current !== null;
-
-        if (isRecord && !wasRecording) {
-            cancelledRef.current = false;
-            const start = ws.getCurrentTime();
-            const phantomId = generatePhantomId();
-            phantomRegionIdsRef.current.add(phantomId);
-            recordingIdRef.current = phantomId;
-            recordingStartRef.current = start;
-            recordingLabelIdRef.current = activeLabelIdRef.current;
-
-            const colorRegion: AudioRegion = {
-                id: phantomId,
-                start,
-                end: start,
-                labelId: activeLabelIdRef.current,
-                attributes: {},
-            };
-            const color = getAudioRegionColor(
-                colorRegion,
-                labelsRef.current,
-                colorByRef.current,
-                opacityRef.current,
-                selectedOpacityRef.current,
-                true,
-            );
-            const duration = ws.getDuration() || 0;
-            const initialEnd = duration > 0 ? Math.min(start + 0.001, duration) : start + 0.001;
-
-            plugin.addRegion({
-                id: phantomId,
-                start,
-                end: initialEnd,
-                color,
-                drag: false,
-                resize: false,
-            });
-        } else if (!isRecord && wasRecording) {
-            finalizeRecording();
+        if (prevPlaying && !playing) {
+            finishSession();
         }
-    }, [activeControl, wavesurfer, regionsPluginRef, phantomRegionIdsRef, finalizeRecording]);
+    }, [activeControl, playing, prevPlaying]);
 
-    useEffect(() => {
-        if (!isPlaying && recordingIdRef.current !== null) {
-            onUpdateActiveControlRef.current(ActiveControl.CURSOR);
-        }
-    }, [isPlaying]);
+    // update preview region along with playback time updates
+    useEffect(() => subscribeTimeUpdates(updateSession), []);
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent): void => {
-            if (event.key !== 'Escape') return;
-            if (recordingIdRef.current === null) return;
-            cancelledRef.current = true;
+            if (event.key === 'Escape') cancelSession();
         };
         window.addEventListener('keydown', onKeyDown, true);
         return () => window.removeEventListener('keydown', onKeyDown, true);
     }, []);
 
-    useEffect(() => {
-        if (!wavesurfer) return undefined;
-        const onTimeupdate = (): void => {
-            const id = recordingIdRef.current;
-            if (!id) return;
-            const plugin = regionsPluginRef.current;
-            if (!plugin) return;
-            const wsRegion = plugin.getRegions().find((r: Region) => r.id === id);
-            if (!wsRegion) return;
-            const time = wavesurfer.getCurrentTime();
-            const start = recordingStartRef.current;
-            if (time <= start) return;
-            if (Math.abs(time - wsRegion.end) < 0.001) return;
-            wsRegion.setOptions({ start, end: time });
-        };
-        wavesurfer.on('timeupdate', onTimeupdate);
-        return () => {
-            wavesurfer.un('timeupdate', onTimeupdate);
-        };
-    }, [wavesurfer, regionsPluginRef]);
+    useEffect(() => () => cancelSession(), [ready]);
 }

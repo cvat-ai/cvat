@@ -4,10 +4,8 @@ This package owns the pytest runtime used by the Python REST API, SDK, and CLI
 tests. Its job is to make a CVAT instance available, restore known test state,
 provide fixture-level restore operations, and collect diagnostics.
 
-The current PR implements the local Docker Compose runtime foundation and keeps
-the existing kube path as a legacy compatibility layer. The next PRs are expected
-to move toward the `tests-infra-kube-stable-v3` prototype, where kube and
-parallel execution use the same runtime concepts.
+Docker Compose uses the local runtime. Kubernetes uses the existing
+`kube_legacy` adapter and an externally deployed cluster.
 
 ## Current Concepts
 
@@ -118,13 +116,21 @@ Single local run:
 
 1. pytest options are parsed into `RuntimeRequest`.
 2. `RuntimeContext` creates the run id and artifact directory.
-3. `LocalPytestPlugin` configures local runtime environment values before test
-   collection so import-time constants see the selected ports.
-4. `LocalInstance` writes the named runtime context, persists local runtime
-   state, starts or attaches to a compatible Docker Compose stack, restores test state, and exposes fixture
-   restore operations through `InfraInstance`.
-5. In auto mode, only a stack started by the current session is stopped during
-   session cleanup.
+3. `LocalPytestPlugin` resolves local ports and saves them before collection.
+   Fixtures imported earlier read the current endpoints from `shared.utils.config`
+   when the fixture runs.
+4. `LocalInstance` writes the named runtime context and starts or attaches to a
+   compatible Docker Compose stack. It restores the initial test state and
+   exposes fixture restore operations through `InfraInstance`.
+5. In auto mode, pytest registers cleanup before it starts a new project.
+   A project with existing containers or volumes stays available after the run.
+   Compose can restart missing services without discarding those volumes.
+
+With `--no-services`, pytest reads the named runtime's saved endpoints and
+skips startup, seeding, and teardown. With `--keep-data`, pytest still manages
+the services and waits for readiness. Both modes allow per-test restores.
+CI runs `up` once, runs integrity checks with coverage collection deferred,
+runs the selected tests against the same stack, and calls `down` after reporting.
 
 Current kube run:
 

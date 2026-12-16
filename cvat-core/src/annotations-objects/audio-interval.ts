@@ -9,10 +9,19 @@ import { AudioIntervalState } from './audio-interval-state';
 import type { AnnotationInjection } from './types';
 import { ScoredMixin } from './scored';
 import { serializeAttributes } from './utils';
+import { PinnableMixin } from './pinnable';
 
-export class AudioInterval extends ScoredMixin(AnnotationBase) {
+export class AudioInterval extends ScoredMixin(PinnableMixin(AnnotationBase)) {
     public start: number;
     public stop: number | null;
+
+    public static distance(start: number, stop: number, position: number): number | null {
+        if (position < start || position > stop) {
+            return null;
+        }
+
+        return Math.min(Math.abs(position - start), Math.abs(position - stop));
+    }
 
     constructor(data: SerializedInterval, clientID: number, color: string, injection: AnnotationInjection) {
         super(data, clientID, color, injection);
@@ -83,6 +92,7 @@ export class AudioInterval extends ScoredMixin(AnnotationBase) {
             stop: this.stop,
             color: this.color,
             lock: this.lock,
+            pinned: this.pinned,
             hidden: this.hidden,
             updated: this.updated,
             source: this.source,
@@ -119,6 +129,10 @@ export class AudioInterval extends ScoredMixin(AnnotationBase) {
 
         if (updated.lock) {
             this.saveLock(data.lock, null);
+        }
+
+        if (updated.pinned) {
+            this.savePinned(data.pinned, null);
         }
 
         if (updated.color) {

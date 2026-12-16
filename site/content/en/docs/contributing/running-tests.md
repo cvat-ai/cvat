@@ -14,14 +14,14 @@ description: 'Instructions on how to run all existence tests.'
              -f docker-compose.yml \
              -f docker-compose.dev.yml \
              -f components/serverless/docker-compose.serverless.yml \
-             -f tests/docker-compose.minio.yml \
+             -f tests/docker-compose.moto.yml \
              -f tests/docker-compose.file_share.yml up -d
    ```
 1. Add test user in CVAT:
    ```shell
    docker exec -i cvat_server \
              /bin/bash -c \
-             "echo \"from django.contrib.auth.models import User; User.objects.create_superuser('admin', 'admin@localhost.company', '12qwaszx')\" | python3 ~/manage.py shell"
+             "echo \"from django.contrib.auth import get_user_model; get_user_model().objects.create_superuser('admin', 'admin@localhost.company', '12qwaszx')\" | python3 ~/manage.py shell"
    ```
 1. Install npm dependencies:
    ```bash
@@ -82,9 +82,23 @@ state from test assets, runs tests, and tears down services it started automatic
 Use `up` when you want to keep the stack running for repeated work and `down` when
 you want to remove it.
 
+Use the same `--run-prefix` for every command that targets a named stack. For example,
+`pytest tests/python up --run-prefix=review` starts a separate Compose project.
+Run `pytest tests/python down --run-prefix=review` to remove it and its volumes.
+
+- `--keep-data` skips the initial data reset. Use it with a previously seeded stack.
+- `--no-services` leaves startup, seeding and shutdown to the caller. Per-test
+  fixtures still restore data in the running test containers.
+- `--no-coverage-collection` skips copying coverage from containers at session end.
+  This lets multiple pytest sessions share one coverage run.
+- `--collect-only` lists tests without starting services.
+
+Pytest prints the run directory in its session header. Failed local test runs save
+container logs there before cleanup.
+
 If you want to get a code coverage report, use special option for it:
 ```bash
-pytest tests/python build
+COVERAGE_PROCESS_START=.coveragerc pytest tests/python build
 COVERAGE_PROCESS_START=.coveragerc pytest tests/python --cov --cov-report xml
 ```
 

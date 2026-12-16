@@ -2,31 +2,35 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import Layout from 'antd/lib/layout';
+import { LabelType } from 'cvat-core-wrapper';
 
 import { ActiveControl, CombinedState } from 'reducers';
 import { shallowEqual, ThunkDispatch } from 'utils/redux';
+import { filterApplicableForType } from 'utils/filter-applicable-labels';
 import { updateActiveControl } from 'actions/annotation-actions';
 import {
     audioActions,
-    extendAudioRegionFromLastAsync,
+    extendAudioIntervalFromLastAsync,
 } from 'actions/audio-actions';
 import ControlVisibilityObserver, { ExtraControlsControl } from 'components/annotation-page/standard-workspace/controls-side-bar/control-visibility-observer';
 
 import AudioCursorControl, { Props as CursorControlProps } from './cursor-control';
 import IntervalRegionControl, { Props as IntervalRegionControlProps } from './interval-region-control';
-import EditRegionControl, { Props as EditRegionControlProps } from './edit-region-control';
+import SplitAtPlayheadControl, { Props as SplitAtPlayheadControlProps } from './split-at-playhead-control';
 import LoopControl, { Props as LoopControlProps } from './loop-control';
 import ZoomControl, { Props as ZoomControlProps } from './zoom-control';
 import SpeedControl, { Props as SpeedControlProps } from './speed-control';
 import VolumeControl, { Props as VolumeControlProps } from './volume-control';
-import { computeMaxZoom } from '../utils/zoom-bounds';
 
 const ObservedCursorControl = ControlVisibilityObserver<CursorControlProps>(AudioCursorControl, 'audioCursorControl');
 const ObservedIntervalRegionControl = ControlVisibilityObserver<IntervalRegionControlProps>(IntervalRegionControl, 'audioIntervalRegionControl');
-const ObservedEditRegionControl = ControlVisibilityObserver<EditRegionControlProps>(EditRegionControl, 'audioEditRegionControl');
+const ObservedSplitAtPlayheadControl = ControlVisibilityObserver<SplitAtPlayheadControlProps>(
+    SplitAtPlayheadControl,
+    'audioSplitAtPlayheadControl',
+);
 const ObservedLoopControl = ControlVisibilityObserver<LoopControlProps>(LoopControl, 'audioLoopControl');
 const ObservedZoomControl = ControlVisibilityObserver<ZoomControlProps>(ZoomControl, 'audioZoomControl');
 const ObservedSpeedControl = ControlVisibilityObserver<SpeedControlProps>(SpeedControl, 'audioSpeedControl');
@@ -41,7 +45,6 @@ export default function AudioControlsSideBarComponent(): JSX.Element {
         volume,
         loop,
         playbackRate,
-        duration,
         labels,
         activeLabelId,
     } = useSelector((state: CombinedState) => ({
@@ -51,13 +54,12 @@ export default function AudioControlsSideBarComponent(): JSX.Element {
         volume: state.audio.player.volume,
         loop: state.audio.player.loop,
         playbackRate: state.audio.player.playbackRate,
-        duration: state.audio.player.duration,
         labels: state.annotation.job.labels,
         activeLabelId: state.audio.player.activeLabelId,
     }), shallowEqual);
+    const applicableLabels = filterApplicableForType(LabelType.INTERVAL, labels);
 
-    const maxZoom = useMemo(() => computeMaxZoom(duration), [duration]);
-    const updateAudioActiveControl = useCallback((control: ActiveControl): void => {
+    const onUpdateActiveControl = useCallback((control: ActiveControl): void => {
         dispatch(updateActiveControl(control));
     }, [dispatch]);
     const onZoomChange = useCallback((nextZoom: number): void => {
@@ -76,20 +78,14 @@ export default function AudioControlsSideBarComponent(): JSX.Element {
         dispatch(audioActions.setAudioActiveLabel(labelId));
     }, [dispatch]);
     const onExtendRegion = useCallback((labelId: number): void => {
-        dispatch(extendAudioRegionFromLastAsync(labelId));
+        dispatch(extendAudioIntervalFromLastAsync(labelId));
     }, [dispatch]);
-
     return (
         <Layout.Sider className='cvat-canvas-controls-sidebar' theme='light' width={44}>
             <ObservedCursorControl
                 cursorShortkey={normalizedKeyMap.CANCEL_AUDIO}
                 activeControl={activeControl}
-                updateActiveControl={updateAudioActiveControl}
-            />
-            <ObservedEditRegionControl
-                activeControl={activeControl}
-                editRegionShortkey={normalizedKeyMap.EDIT_AUDIO_REGION}
-                updateActiveControl={updateAudioActiveControl}
+                updateActiveControl={onUpdateActiveControl}
             />
             <hr />
             <ObservedIntervalRegionControl
@@ -97,21 +93,23 @@ export default function AudioControlsSideBarComponent(): JSX.Element {
                 createRegionShortkey={normalizedKeyMap.CREATE_AUDIO_REGION}
                 recordRegionShortkey={normalizedKeyMap.RECORD_AUDIO_REGION}
                 extendRegionShortkey={normalizedKeyMap.EXTEND_AUDIO_REGION_FROM_LAST}
-                labels={labels}
+                labels={applicableLabels}
                 activeLabelId={activeLabelId}
                 onExtendRegion={onExtendRegion}
                 onSetActiveLabel={onSetActiveLabel}
-                updateActiveControl={updateAudioActiveControl}
+                onUpdateActiveControl={onUpdateActiveControl}
             />
+            <hr />
+            <ObservedSplitAtPlayheadControl shortcut={normalizedKeyMap.SPLIT_AUDIO_INTERVAL_AT_PLAYBACK_POSITION} />
             <hr />
             <ObservedLoopControl
                 loop={loop}
+                loopShortcut={normalizedKeyMap.TOGGLE_AUDIO_LOOP}
                 onLoopChange={onLoopChange}
             />
             <hr />
             <ObservedZoomControl
                 zoom={zoom}
-                maxZoom={maxZoom}
                 onZoomChange={onZoomChange}
             />
             <ObservedVolumeControl

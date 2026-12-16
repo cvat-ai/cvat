@@ -28,8 +28,7 @@ _DEFAULT_LOCAL_PORT_CONFIG = {
     "db_port": 15432,
     "redis_inmem_port": 16379,
     "redis_ondisk_port": 16666,
-    "minio_port": 9000,
-    "minio_console_port": 9001,
+    "moto_port": 9000,
 }
 
 
@@ -45,7 +44,7 @@ class RuntimeMode(str, Enum):
 
 
 def _validate_run_prefix(name: str) -> str:
-    if not re.match(r"^[a-z0-9][a-z0-9_-]*$", name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
         raise pytest.UsageError(
             "Invalid run prefix. Use lowercase letters, digits, '_' or '-', and start with a letter or digit."
         )
@@ -138,16 +137,9 @@ class LocalRuntimeConfig:
         return int(state.get("redis_ondisk_port", _DEFAULT_LOCAL_PORT_CONFIG["redis_ondisk_port"]))
 
     @property
-    def host_minio_port(self) -> int:
+    def host_moto_port(self) -> int:
         state = self.load_state() or {}
-        return int(state.get("minio_port", _DEFAULT_LOCAL_PORT_CONFIG["minio_port"]))
-
-    @property
-    def host_minio_console_port(self) -> int:
-        state = self.load_state() or {}
-        return int(
-            state.get("minio_console_port", _DEFAULT_LOCAL_PORT_CONFIG["minio_console_port"])
-        )
+        return int(state.get("moto_port", _DEFAULT_LOCAL_PORT_CONFIG["moto_port"]))
 
     def prefixed_container_name(self, container: str) -> str:
         return f"{self.project_name}_{container}_1"
@@ -157,7 +149,6 @@ class LocalRuntimeConfig:
         *,
         default_project_name: str,
         used_ports: set[int],
-        runtime_running: bool,
         runtime_has_containers: bool = False,
         running_port_config: dict | None = None,
     ) -> dict:
@@ -169,11 +160,10 @@ class LocalRuntimeConfig:
             port_config = {
                 name: int(running_port_config[name]) for name in _DEFAULT_LOCAL_PORT_CONFIG
             }
-            self.save_state({**state, **port_config})
             return port_config
 
         if self.project_name == default_project_name:
-            return {**_DEFAULT_LOCAL_PORT_CONFIG, **state}
+            return _DEFAULT_LOCAL_PORT_CONFIG.copy()
 
         state_has_port_config = all(name in state for name in _DEFAULT_LOCAL_PORT_CONFIG)
         state_port_config_is_available = state_has_port_config and all(
@@ -181,14 +171,10 @@ class LocalRuntimeConfig:
             for name in _DEFAULT_LOCAL_PORT_CONFIG
         )
 
-        if state_has_port_config and (
-            runtime_running or runtime_has_containers or state_port_config_is_available
-        ):
+        if state_has_port_config and (runtime_has_containers or state_port_config_is_available):
             return {name: int(state[name]) for name in _DEFAULT_LOCAL_PORT_CONFIG}
 
-        port_config = _allocate_local_port_config(used_ports=used_ports)
-        self.save_state({**state, **port_config})
-        return port_config
+        return _allocate_local_port_config(used_ports=used_ports)
 
     def load_state(self) -> dict | None:
         return self.state_store.load_state()
@@ -230,8 +216,7 @@ def _allocate_local_port_config(*, used_ports: set[int]) -> dict:
         "db_port": 15432,
         "redis_inmem_port": 16379,
         "redis_ondisk_port": 16666,
-        "minio_port": 19000,
-        "minio_console_port": 19001,
+        "moto_port": 19000,
     }
     reserved_ports: set[int] = set()
     return {
@@ -251,6 +236,10 @@ class RuntimeRequest:
     run_prefix: str
     collect_only: bool
     cleanup: bool
+    no_services: bool
+    rebuild: bool
+    keep_data: bool
+    no_coverage_collection: bool
     deprecation_warnings: tuple[str, ...]
     should_run_runtime_sanity_checks: bool
 
@@ -262,23 +251,10 @@ class RuntimeConfig:
         if request is not None:
             return request
 
-        LIFECYCLE_COMMAND_MODES = (
-            RuntimeMode.UP,
-            RuntimeMode.DOWN,
-            RuntimeMode.BUILD,
-            RuntimeMode.DUMPDB,
-        )
-        TESTLESS_LIFECYCLE_MODES = (
-            RuntimeMode.UP,
-            RuntimeMode.DOWN,
-            RuntimeMode.BUILD,
-            RuntimeMode.DUMPDB,
-        )
-
         runtime_mode = cls.parse_runtime_mode(config.getoption("--infra"))
         explicit_runtime_mode = runtime_mode != RuntimeMode.AUTO
         args = list(getattr(config, "args", ()) or ())
-        lifecycle_commands = tuple(str(mode) for mode in LIFECYCLE_COMMAND_MODES)
+        lifecycle_commands = tuple(str(mode) for mode in RuntimeMode if mode != RuntimeMode.AUTO)
         requested_lifecycle_commands = [arg for arg in args if arg in lifecycle_commands]
 
         if len(requested_lifecycle_commands) > 1:
@@ -324,11 +300,6 @@ class RuntimeConfig:
 
         if start_services and stop_services:
             raise pytest.UsageError("--start-services and --stop-services are incompatible")
-        if no_services:
-            raise pytest.UsageError(
-                "--no-services is deprecated and unsupported by the pytest-managed runtime; "
-                "use pytest tests/python with a managed test stack"
-            )
         if runtime_mode != RuntimeMode.AUTO and any(
             (start_services, stop_services, rebuild, dumpdb)
         ):
@@ -340,47 +311,34 @@ class RuntimeConfig:
             runtime_mode = RuntimeMode.UP
         elif stop_services:
             runtime_mode = RuntimeMode.DOWN
-        elif rebuild:
-            runtime_mode = RuntimeMode.BUILD
         elif dumpdb:
             runtime_mode = RuntimeMode.DUMPDB
 
-        if platform == "kube" and any((start_services, stop_services, rebuild, dumpdb)):
-            raise pytest.UsageError(
-                "--platform=kube does not support deprecated local lifecycle flags"
-            )
-        if platform == "kube" and runtime_mode in {
-            RuntimeMode.UP,
-            RuntimeMode.DOWN,
-            RuntimeMode.BUILD,
-            RuntimeMode.DUMPDB,
-        }:
-            raise pytest.UsageError(
-                "--infra=up/down/build/dumpdb are local-runtime lifecycle modes "
-                "and cannot be used with --platform=kube"
-            )
-        if collect_only and any(
-            (
-                cleanup,
-                runtime_mode
-                in {
-                    RuntimeMode.UP,
-                    RuntimeMode.DOWN,
-                    RuntimeMode.BUILD,
-                    RuntimeMode.DUMPDB,
-                },
-            )
+        if rebuild and (
+            cleanup or collect_only or no_services or platform == "kube" or stop_services or dumpdb
         ):
+            raise pytest.UsageError("--rebuild requires a local test run or --start-services")
+        if cleanup and runtime_mode != RuntimeMode.AUTO:
+            raise pytest.UsageError("--cleanup cannot be combined with lifecycle commands")
+        if platform == "kube" and (runtime_mode != RuntimeMode.AUTO or cleanup):
+            raise pytest.UsageError("Lifecycle commands and --cleanup require --platform=local")
+        if collect_only and (cleanup or runtime_mode != RuntimeMode.AUTO):
             raise pytest.UsageError(
-                "--collect-only is not compatible with --cleanup/--dumpdb/--rebuild/"
-                "--infra=up/down/build/dumpdb"
+                "--collect-only cannot be combined with lifecycle commands or --cleanup"
             )
-        if platform == "kube" and cleanup:
-            raise pytest.UsageError("--platform=kube does not support --cleanup/--dumpdb")
+
+        keep_data = config.getoption("--keep-data")
+        if no_services and (runtime_mode != RuntimeMode.AUTO or cleanup or keep_data):
+            raise pytest.UsageError(
+                "--no-services cannot be combined with lifecycle commands or --keep-data"
+            )
+        if keep_data and (runtime_mode not in (RuntimeMode.AUTO, RuntimeMode.UP) or cleanup):
+            raise pytest.UsageError("--keep-data requires auto or up")
 
         should_run_runtime_sanity_checks = (
-            not collect_only
-            and runtime_mode not in TESTLESS_LIFECYCLE_MODES
+            not no_services
+            and not collect_only
+            and runtime_mode == RuntimeMode.AUTO
             and not cleanup
             and not skip_runtime_sanity_checks
         )
@@ -391,6 +349,10 @@ class RuntimeConfig:
             run_prefix=run_prefix,
             collect_only=collect_only,
             cleanup=cleanup,
+            no_services=no_services,
+            rebuild=rebuild,
+            keep_data=keep_data,
+            no_coverage_collection=config.getoption("--no-coverage-collection"),
             deprecation_warnings=tuple(deprecation_warnings),
             should_run_runtime_sanity_checks=should_run_runtime_sanity_checks,
         )
@@ -404,10 +366,7 @@ class RuntimeConfig:
         group._addoption(
             "--cleanup",
             action="store_true",
-            help=(
-                "Delete files that was create by tests without running tests. "
-                "(default: %(default)s)"
-            ),
+            help=("Delete generated test Compose files and exit. " "(default: %(default)s)"),
         )
 
         group._addoption(
@@ -426,7 +385,17 @@ class RuntimeConfig:
         group._addoption(
             "--no-services",
             action="store_true",
-            help=argparse.SUPPRESS,
+            help="Use externally managed services without starting, seeding or stopping them.",
+        )
+        group._addoption(
+            "--keep-data",
+            action="store_true",
+            help="Skip session-level data restoration.",
+        )
+        group._addoption(
+            "--no-coverage-collection",
+            action="store_true",
+            help="Skip collecting coverage from containers at session end.",
         )
         group._addoption(
             "--run-prefix",
@@ -477,7 +446,7 @@ class RuntimeConfig:
 
     @classmethod
     def get_clickhouse_init_script(cls) -> str:
-        return "components/analytics/clickhouse/init.py"
+        return "/opt/cvat/components/analytics/clickhouse/init.py"
 
     @classmethod
     def parse_runtime_mode(cls, value: str) -> RuntimeMode:

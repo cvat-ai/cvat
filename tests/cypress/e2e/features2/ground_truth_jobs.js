@@ -37,7 +37,7 @@ context('Ground truth jobs', () => {
     const groundTruthRectangles = [
         {
             id: 1,
-            points: 'By 2 Points',
+            points: '2 Points',
             type: 'Shape',
             labelName,
             firstX: 570,
@@ -47,7 +47,7 @@ context('Ground truth jobs', () => {
         },
         {
             id: 2,
-            points: 'By 2 Points',
+            points: '2 Points',
             type: 'Shape',
             labelName,
             firstX: 250,
@@ -57,7 +57,7 @@ context('Ground truth jobs', () => {
         },
         {
             id: 3,
-            points: 'By 2 Points',
+            points: '2 Points',
             type: 'Shape',
             labelName,
             firstX: 350,
@@ -67,7 +67,7 @@ context('Ground truth jobs', () => {
         },
         {
             id: 4,
-            points: 'By 2 Points',
+            points: '2 Points',
             type: 'Shape',
             labelName,
             firstX: 350,
@@ -103,6 +103,14 @@ context('Ground truth jobs', () => {
 
         cy.get(`#cvat-objects-sidebar-state-item-${rectangle.id}`)
             .should('be.visible');
+    }
+
+    function checkCanvasObjectSource(rectangle, source, absentSource = null) {
+        cy.get(`#cvat_canvas_shape_${rectangle.id}`).trigger('mousemove');
+        cy.get('#cvat_canvas_text_content').should('contain.text', `(${source})`);
+        if (absentSource) {
+            cy.get('#cvat_canvas_text_content').should('not.contain.text', `(${absentSource})`);
+        }
     }
 
     function openManagementTab() {
@@ -287,6 +295,11 @@ context('Ground truth jobs', () => {
             cy.contains('.cvat-allocation-summary-excluded', '0').should('exist');
             cy.contains('.cvat-allocation-summary-total', '3').should('exist');
             cy.contains('.cvat-allocation-summary-active', '3').should('exist');
+            cy.get('.cvat-quality-control-gt-job').within(() => {
+                cy.get('.cvat-job-item').should('exist');
+                cy.contains('Ground truth').should('exist');
+                cy.contains(`Job #${groundTruthJobId}`).should('exist');
+            });
 
             cy.get('.cvat-frame-allocation-table').should('exist');
             cy.get('.cvat-allocation-frame-row').should('have.length', 3);
@@ -453,6 +466,7 @@ context('Ground truth jobs', () => {
                     cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
                     cy.get('.cvat-canvas-container').should('exist');
 
+                    cy.get('.cvat-workspace-selector').should('exist').and('be.visible');
                     cy.changeWorkspace('Review');
                     cy.get('.cvat-objects-sidebar-show-ground-truth').click();
                     cy.get('.cvat-objects-sidebar-show-ground-truth').should(
@@ -472,6 +486,67 @@ context('Ground truth jobs', () => {
                         cy.get('.cvat_canvas_shape').should('not.exist');
                         cy.get('.cvat-objects-sidebar-state-item').should('not.exist');
                     });
+                });
+            });
+
+            it('Check GT annotation source in GT job and regular job review overlay', { scrollBehavior: false }, () => {
+                const [frame] = groundTruthFrames;
+                const [rectangle] = groundTruthRectangles;
+
+                cy.headlessCreateJob({
+                    task_id: taskId,
+                    frame_count: 4,
+                    type: 'ground_truth',
+                    frame_selection_method: 'random_uniform',
+                    random_seed: 1,
+                }).then((jobResponse) => {
+                    groundTruthJobId = jobResponse.jobId;
+                    return cy.headlessCreateObjects([{
+                        objectType: 'shape',
+                        labelName,
+                        type: 'rectangle',
+                        occluded: false,
+                        frame,
+                        points: [rectangle.firstX, rectangle.firstY, rectangle.secondX, rectangle.secondY],
+                        source: 'auto',
+                    }], groundTruthJobId);
+                }).then(() => {
+                    cy.visit(`/tasks/${taskId}/jobs/${groundTruthJobId}`);
+                    cy.get('.cvat-canvas-container').should('exist');
+                    cy.goCheckFrameNumber(frame);
+                    checkRectangleAndObjectMenu(rectangle, true);
+                    checkCanvasObjectSource(rectangle, 'auto', 'Ground truth');
+                    cy.get(`#cvat_canvas_shape_${rectangle.id}`)
+                        .trigger('mousedown', { which: 1 });
+                    cy.get('.cvat-canvas-container').trigger(
+                        'mousemove', rectangle.secondX + 20, rectangle.secondY + 20,
+                    );
+                    cy.get('body').trigger('mouseup');
+                    checkCanvasObjectSource(rectangle, 'semi-auto', 'Ground truth');
+
+                    cy.visit(
+                        `/tasks/${taskId}/jobs/${jobId}?defaultWorkspace=REVIEW&frame=${frame}`,
+                    );
+                    cy.get('.cvat-canvas-container').should('exist').and('be.visible');
+                    cy.get('#cvat_canvas_background').should('exist').and('be.visible');
+                    cy.get('.cvat-workspace-selector')
+                        .should('be.visible')
+                        .and('contain.text', 'Review');
+                    cy.checkFrameNum(frame);
+                    cy.get('.cvat-objects-sidebar-show-ground-truth')
+                        .should('be.visible')
+                        .click();
+                    cy.get('.cvat-objects-sidebar-show-ground-truth').should(
+                        'have.class', 'cvat-objects-sidebar-show-ground-truth-active',
+                    );
+                    checkRectangleAndObjectMenu(rectangle);
+                    checkCanvasObjectSource(rectangle, 'Ground truth', 'auto');
+                    cy.get(`#cvat-objects-sidebar-state-item-${rectangle.id}`)
+                        .find('.cvat-object-item-button-lock-enabled')
+                        .click();
+                    cy.get(`#cvat-objects-sidebar-state-item-${rectangle.id}`)
+                        .find('.cvat-object-item-button-lock-enabled')
+                        .should('exist');
                 });
             });
         });

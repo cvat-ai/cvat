@@ -12,19 +12,20 @@ import type { AudioIntervalUpdateFlags } from './types';
 export interface SerializedAudioIntervalState {
     objectType: ObjectType.INTERVAL;
     label: Label;
-    clientID: number;
+    clientID: number | null;
     serverID: number | null;
     start: number;
     stop: number | null;
     color: string;
     lock: boolean;
+    pinned: boolean;
     updated: number;
     source: Source;
     score: number;
     votes: number;
     hidden: boolean;
     attributes: Record<number, string>;
-    __internal: {
+    __internal?: {
         save: (audioIntervalState: AudioIntervalState) => AudioIntervalState;
         delete: (frame: number | null, force: boolean) => boolean;
         export: () => SerializedInterval;
@@ -37,17 +38,20 @@ export class AudioIntervalState {
     public readonly updateFlags: AudioIntervalUpdateFlags;
     public readonly objectType: ObjectType.INTERVAL;
     public readonly source: Source;
-    public readonly clientID: number;
+    public readonly clientID: number | null;
     public readonly serverID: number | null;
     public readonly updated: number;
     public readonly score: number;
     public readonly votes: number;
     public label: Label;
+    /** Start position, frame (ms), including */
     public start: number;
+    /** Stop position, frame (ms), excluding */
     public stop: number | null;
     public color: string;
     public hidden: boolean;
     public lock: boolean;
+    public pinned: boolean;
     public attributes: Record<number, string>;
 
     constructor(serialized: SerializedAudioIntervalState) {
@@ -80,6 +84,7 @@ export class AudioIntervalState {
                 delete this.label;
                 delete this.attributes;
                 delete this.position;
+                delete this.pinned;
                 delete this.lock;
                 delete this.color;
                 delete this.hidden;
@@ -97,6 +102,7 @@ export class AudioIntervalState {
             start: serialized.start,
             stop: serialized.stop,
             lock: serialized.lock,
+            pinned: serialized.pinned,
             color: serialized.color,
             hidden: serialized.hidden,
             source: serialized.source,
@@ -217,6 +223,21 @@ export class AudioIntervalState {
                         data.lock = lock;
                     },
                 },
+                pinned: {
+                    get: () => data.pinned,
+                    set: (pinned) => {
+                        if (typeof pinned !== 'boolean') {
+                            throw new ArgumentError('Pinned is expected to be a boolean.');
+                        }
+
+                        if (pinned === data.pinned) {
+                            return;
+                        }
+
+                        data.updateFlags.pinned = true;
+                        data.pinned = pinned;
+                    },
+                },
                 updated: {
                     get: () => data.updated,
                 },
@@ -246,6 +267,9 @@ export class AudioIntervalState {
         if (typeof serialized.hidden === 'boolean') {
             data.hidden = serialized.hidden;
         }
+        if (typeof serialized.pinned === 'boolean') {
+            data.pinned = serialized.pinned;
+        }
         if (typeof serialized.color === 'string') {
             data.color = serialized.color;
         }
@@ -273,6 +297,35 @@ export class AudioIntervalState {
     async export(): Promise<SerializedInterval> {
         const result = await PluginRegistry.apiWrapper.call(this, AudioIntervalState.prototype.export);
         return result;
+    }
+
+    /**
+     * Creates a new unsaved audio interval state from user input.
+     * The returned state is intended to be passed to AnnotationCollection.put().
+     */
+    static create(body: {
+        label: Label;
+        start: number;
+        stop: number | null;
+        source: Source;
+    }): AudioIntervalState {
+        return new AudioIntervalState({
+            objectType: ObjectType.INTERVAL,
+            clientID: null,
+            serverID: null,
+            label: body.label,
+            start: body.start,
+            stop: body.stop,
+            color: body.label.color!,
+            lock: false,
+            pinned: false,
+            updated: Date.now(),
+            source: body.source,
+            score: 1,
+            votes: 0,
+            hidden: false,
+            attributes: {},
+        });
     }
 }
 

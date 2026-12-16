@@ -9,7 +9,7 @@ import os.path as osp
 import re
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from functools import partial, reduce
 from operator import add
@@ -31,12 +31,12 @@ from django.conf import settings
 from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
-from cvat.apps.dataset_manager.formats.utils import get_label_color
 from cvat.apps.engine import models
 from cvat.apps.engine.cache import MediaCache
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS
+from cvat.apps.engine.label_colors import get_label_color
 from cvat.apps.engine.lazy_list import LazyList
 from cvat.apps.engine.media_io.frame_provider import FrameOutputType, TaskFrameProvider
-from cvat.apps.engine.model_utils import add_prefetch_fields
 from cvat.apps.engine.models import (
     AttributeSpec,
     AttributeType,
@@ -53,6 +53,7 @@ from cvat.apps.engine.models import (
     Task,
 )
 from cvat.apps.engine.rq import ImportRQMeta
+from cvat.utils import django_database as db_utils
 
 from ..engine.log import ServerLogManager
 from .annotation import AnnotationIR, AnnotationManager, TrackManager
@@ -90,7 +91,7 @@ class InstanceLabelData:
     def add_prefetch_info(cls, queryset: QuerySet[Label]) -> QuerySet[Label]:
         assert issubclass(queryset.model, Label)
 
-        return add_prefetch_fields(
+        return db_utils.add_prefetch_fields(
             queryset,
             [
                 "skeleton",
@@ -383,17 +384,31 @@ class CommonData(InstanceLabelData):
     def _get_db_images(self) -> Iterator[models.Image]:
         raise NotImplementedError()
 
-    def abs_frame_id(self, relative_id):
+    def _abs_frame_id(self, relative_id, *, allow_after_range: bool = False):
         # relative_id is frame index in segment for job, so it can start with more than just zero
-        if relative_id not in self.rel_range:
+        if relative_id not in self.rel_range and not (
+            allow_after_range and relative_id == self.rel_range.stop
+        ):
             raise ValueError("Unknown internal frame id %s" % relative_id)
         return relative_id * self._frame_step + self._db_data.start_frame
 
-    def rel_frame_id(self, absolute_id):
+    def abs_frame_id(self, relative_id):
+        return self._abs_frame_id(relative_id)
+
+    def abs_interval_stop(self, relative_id):
+        return self._abs_frame_id(relative_id, allow_after_range=True)
+
+    def _rel_frame_id(self, absolute_id, *, allow_after_range: bool = False):
         d, m = divmod(absolute_id - self._db_data.start_frame, self._frame_step)
-        if m or d not in self.rel_range:
+        if m or (d not in self.rel_range and not (allow_after_range and d == self.rel_range.stop)):
             raise ValueError("Unknown frame %s" % absolute_id)
         return d
+
+    def rel_frame_id(self, absolute_id):
+        return self._rel_frame_id(absolute_id)
+
+    def rel_interval_stop(self, absolute_id):
+        return self._rel_frame_id(absolute_id, allow_after_range=True)
 
     def _init_frame_info(self):
         self._deleted_frames = {k: True for k in self._db_data.deleted_frames}
@@ -557,7 +572,7 @@ class CommonData(InstanceLabelData):
             id=interval["id"],
             start=frame_to_timestamp(self.abs_frame_id(interval["start"])),
             stop=(
-                frame_to_timestamp(self.abs_frame_id(interval["stop"]))
+                frame_to_timestamp(self.abs_interval_stop(interval["stop"]))
                 if interval["stop"] is not None
                 else None
             ),
@@ -763,7 +778,7 @@ class CommonData(InstanceLabelData):
         label_id = self._get_label_id(_interval.pop("label"))
         _interval["start"] = self.rel_frame_id(timestamp_to_frame(_interval["start"]))
         _interval["stop"] = (
-            self.rel_frame_id(timestamp_to_frame(_interval["stop"]))
+            self.rel_interval_stop(timestamp_to_frame(_interval["stop"]))
             if _interval["stop"] is not None
             else None
         )
@@ -898,6 +913,10 @@ class CommonData(InstanceLabelData):
                 return v
 
         return None
+
+    @property
+    def subset(self) -> str:
+        return self._db_subset
 
 
 class JobData(CommonData):
@@ -1185,9 +1204,21 @@ class ProjectData(InstanceLabelData):
         task_id: int = attrib(default=None)
         subset: str = attrib(default=None)
 
+    class LabeledInterval(NamedTuple):
+        start: timedelta
+        stop: timedelta | None
+        label: int
+        attributes: Sequence[CommonData.Attribute]
+        group: int = 0
+        source: str | None = None
+        id: int | None = None
+        score: float = 1.0
+        task_id: int = None
+        subset: str = None
+
     def __init__(
         self,
-        annotation_irs: Mapping[str, AnnotationIR],
+        annotation_irs: Mapping[int, AnnotationIR],
         db_project: Project,
         host: str = "",
         task_annotations: Mapping[int, Any] = None,
@@ -1221,6 +1252,15 @@ class ProjectData(InstanceLabelData):
             + task.data.start_frame
             + self._task_frame_offsets[task_id]
         )
+
+    def abs_interval_frame(self, task_id: int, rel_frame: int) -> int:
+        task = self._db_tasks[task_id]
+
+        task_rel_range = range(0, task.data.size)
+        if rel_frame not in task_rel_range and rel_frame != task_rel_range.stop:
+            raise ValueError(f"Unknown internal frame id {rel_frame}")
+
+        return rel_frame * task.data.get_frame_step() + task.data.start_frame
 
     def rel_frame_id(self, task_id: int, absolute_id: int) -> int:
         task = self._db_tasks[task_id]
@@ -1460,6 +1500,29 @@ class ProjectData(InstanceLabelData):
             ],
         )
 
+    def _export_labeled_interval(
+        self, interval: dict[str, Any], task_id: int, subset: str
+    ) -> LabeledInterval:
+        def frame_to_timestamp(frame: int) -> timedelta:
+            return timedelta(milliseconds=frame)
+
+        return ProjectData.LabeledInterval(
+            id=interval["id"],
+            start=frame_to_timestamp(self.abs_interval_frame(task_id, interval["start"])),
+            stop=(
+                frame_to_timestamp(self.abs_interval_frame(task_id, interval["stop"]))
+                if interval["stop"] is not None
+                else None
+            ),
+            label=self._get_label_name(interval["label_id"]),
+            group=interval.get("group", 0),
+            source=interval["source"],
+            score=interval["score"],
+            attributes=self._export_attributes(interval["attributes"]),
+            task_id=task_id,
+            subset=subset,
+        )
+
     def group_by_frame(
         self, include_empty: bool = False
     ) -> Generator[CommonData.Frame, None, None]:
@@ -1517,6 +1580,14 @@ class ProjectData(InstanceLabelData):
             for tag in self._annotation_irs[task.id].tags:
                 if (task.id, tag["frame"]) not in self._deleted_frames:
                     yield self._export_tag(tag, task.id)
+
+    def iterate_intervals(self) -> Generator[LabeledInterval, None, None]:
+        subsets = {}
+        for task in self._db_tasks.values():
+            subset = subsets.setdefault(task.id, get_defaulted_subset(task.subset, self._subsets))
+
+            for interval in self._annotation_irs[task.id].intervals:
+                yield self._export_labeled_interval(interval, task_id=task.id, subset=subset)
 
     @property
     def meta(self):
@@ -1710,6 +1781,10 @@ class MediaProvider2D(MediaProvider):
 
 
 class MediaProvider3D(MediaProvider):
+    class RelatedImage(NamedTuple):
+        path: str
+        camera_calibration: datumaro.components.media.CameraCalibration | None
+
     class PointCloudFromLazyChunk(datumaro.components.media.PointCloudFromBytes):
         def __init__(
             self,
@@ -1746,8 +1821,8 @@ class MediaProvider3D(MediaProvider):
 
         ThroughModel = models.RelatedFile.images.through
 
-        self._ri_per_source: dict[int, dict[int, list[str]]] = {}
-        "{source_id -> {frame_id -> [ri, ...]}}"
+        self._ri_per_source: dict[int, dict[int, list[MediaProvider3D.RelatedImage]]] = {}
+        "{source_id -> {frame_id -> [related image, ...]}}"
 
         for source_id, source in sources.items():
             source_ris = self._ri_per_source.setdefault(source_id, {})
@@ -1755,10 +1830,27 @@ class MediaProvider3D(MediaProvider):
             db_related_files = (
                 ThroughModel.objects.filter(relatedfile__data=source.db_task.data)
                 .order_by("image__frame", "relatedfile__path")
-                .values_list("image__frame", "relatedfile__path")
+                .values_list(
+                    "image__frame",
+                    "relatedfile__path",
+                    "relatedfile__intrinsic_matrix",
+                    "relatedfile__extrinsic_matrix",
+                )
             )
-            for frame_idx, ri_path in db_related_files:
-                source_ris.setdefault(frame_idx, []).append(ri_path)
+            for frame_idx, ri_path, intrinsic_matrix, extrinsic_matrix in db_related_files:
+                camera_calibration = None
+                if intrinsic_matrix and extrinsic_matrix:
+                    camera_calibration = datumaro.components.media.CameraCalibration(
+                        intrinsic_matrix=tuple(intrinsic_matrix),
+                        extrinsic_matrix=tuple(extrinsic_matrix),
+                    )
+
+                source_ris.setdefault(frame_idx, []).append(
+                    self.RelatedImage(
+                        path=ri_path,
+                        camera_calibration=camera_calibration,
+                    )
+                )
 
     def unload(self) -> None:
         self._unload_source()
@@ -1768,7 +1860,7 @@ class MediaProvider3D(MediaProvider):
 
         point_cloud_path = image_kwargs["path"]
 
-        related_image_paths = self._ri_per_source[source_id].get(frame_id, [])
+        related_images = self._ri_per_source[source_id].get(frame_id, [])
 
         def get_pcd_bytes():
             self._load_source(source_id, source)
@@ -1783,8 +1875,12 @@ class MediaProvider3D(MediaProvider):
             return self._get_ri_chunk(frame_id)[path]
 
         dm_related_images = [
-            self.ImageFromLazyChunk(ri_path, data_getter=partial(get_ri_frame, ri_path))
-            for ri_path in related_image_paths
+            self.ImageFromLazyChunk(
+                related_image.path,
+                data_getter=partial(get_ri_frame, related_image.path),
+                camera_calibration=related_image.camera_calibration,
+            )
+            for related_image in related_images
         ]
 
         return self.PointCloudFromLazyChunk(
@@ -1889,8 +1985,10 @@ class CVATDataExtractorMixin:
 
     @staticmethod
     def _load_user_info(meta: dict):
+        # The owner is empty if the user has been deleted
+        owner = meta["owner"]
         return {
-            "name": meta["owner"]["username"],
+            "name": owner["username"] if owner else "",
             "createdAt": meta["created"],
             "updatedAt": meta["updated"],
         }
@@ -2117,7 +2215,7 @@ def mangle_image_name(name: str, subset: str, names: defaultdict[tuple[str, str]
     raise Exception("Cannot mangle image name")
 
 
-def get_defaulted_subset(subset: str, subsets: list[str]) -> str:
+def get_defaulted_subset(subset: str, subsets: Collection[str]) -> str:
     if subset:
         return subset
     else:
@@ -2255,7 +2353,8 @@ class CvatToDmAnnotationConverter:
                 anno_id = getattr(shape, "track_id", None)
                 if anno_id is None:
                     anno_id = self.num_of_tracks + index
-                position, rotation, scale = dm_points[0:3], dm_points[3:6], dm_points[6:9]
+                position, rotation = dm_points[0:3], dm_points[3:6]
+                scale = dm_points[CUBOID_3D_DIMENSIONS]
                 anno = dm.Cuboid3d(
                     id=anno_id,
                     position=position,
@@ -2761,31 +2860,47 @@ def load_dataset_data(
 
         subset_dataset = subset.as_dataset()
 
-        dataset_files = {
-            "media": [],
-            "data_root": dataset.data_path + osp.sep,
-        }
-
+        dataset_root = dataset.data_path + osp.sep
         root_paths = set()
+
+        media_paths = []
+
+        def add_media_path(media_path: str, item_id: str | None = None) -> None:
+            media_path = osp.abspath(media_path)
+            if not media_path.startswith(dataset_root):
+                raise CvatImportError(f"Media file {media_path!r} is outside of the dataset root")
+
+            media_paths.append(media_path)
+
+            if item_id is not None:
+                match media_path.rsplit(item_id, 1):
+                    case [root, _] if root.startswith(dataset_root):
+                        root_paths.add(root)
+
         for dataset_item in subset_dataset:
             if isinstance(dataset_item.media, dm.Image) and dataset_item.media.has_data:
-                dataset_files["media"].append(dataset_item.media.path)
-                data_root = dataset_item.media.path.rsplit(dataset_item.id, 1)
-                if len(data_root) == 2:
-                    root_paths.add(data_root[0])
+                add_media_path(dataset_item.media.path, dataset_item.id)
             elif isinstance(dataset_item.media, dm.PointCloud):
-                dataset_files["media"].append(dataset_item.media.path)
-                data_root = dataset_item.media.path.rsplit(dataset_item.id, 1)
-                if len(data_root) == 2:
-                    root_paths.add(data_root[0])
+                add_media_path(dataset_item.media.path, dataset_item.id)
 
                 if isinstance(dataset_item.media.extra_images, list):
-                    dataset_files["media"] += [ri.path for ri in dataset_item.media.extra_images]
+                    for ri in dataset_item.media.extra_images:
+                        if isinstance(ri, dm.Image):
+                            add_media_path(ri.path, osp.basename(ri.path))
+                            for af in ri.auxiliary_files:
+                                add_media_path(af, osp.basename(af))
 
         if len(root_paths):
-            dataset_files["data_root"] = osp.commonpath(root_paths) + osp.sep
+            dataset_root = osp.commonpath(root_paths) + osp.sep
 
-        project_annotation.add_task(task_fields, dataset_files, project_data)
+        project_annotation.add_task(
+            task_fields,
+            {
+                "media": media_paths,
+                "data_root": dataset_root,
+            },
+            project_data,
+        )
 
 
 class NoMediaInAnnotationFileError(CvatImportError):

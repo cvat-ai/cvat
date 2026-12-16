@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 ARG BASE_IMAGE=ubuntu:24.04
 
 FROM ${BASE_IMAGE} AS build-image-base
@@ -13,9 +15,6 @@ RUN apt-get update && \
         libldap2-dev \
         libmp3lame-dev \
         libsasl2-dev \
-        libxml2-dev \
-        libxmlsec1-dev \
-        libxmlsec1-openssl \
         make \
         nasm \
         pkg-config \
@@ -40,13 +39,19 @@ ENV FFMPEG_VERSION=8.0 \
     OPENH264_VERSION=2.6.0
 
 WORKDIR /tmp/openh264
-RUN curl -sL https://github.com/cisco/openh264/archive/v${OPENH264_VERSION}.tar.gz --output - | \
-    tar -zx --strip-components=1 && \
+RUN curl --fail --location --retry 5 --retry-all-errors --show-error --silent \
+        https://github.com/cisco/openh264/archive/v${OPENH264_VERSION}.tar.gz \
+        --output /tmp/openh264.tar.gz && \
+    tar -zxf /tmp/openh264.tar.gz --strip-components=1 && \
+    rm /tmp/openh264.tar.gz && \
     make -j5 && make install-shared PREFIX=${PREFIX} && make clean
 
 WORKDIR /tmp/ffmpeg
-RUN curl -sL https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz --output - | \
-    tar -zx --strip-components=1 && \
+RUN curl --fail --location --retry 5 --retry-all-errors --show-error --silent \
+        https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz \
+        --output /tmp/ffmpeg.tar.gz && \
+    tar -zxf /tmp/ffmpeg.tar.gz --strip-components=1 && \
+    rm /tmp/ffmpeg.tar.gz && \
     ./configure --disable-nonfree --disable-gpl --enable-libopenh264 --enable-libmp3lame \
         --enable-shared --disable-static --disable-doc --disable-programs --prefix="${PREFIX}" && \
     make -j5 && make install && make clean
@@ -76,17 +81,16 @@ RUN sed -i '/^av==/d' /tmp/utils/dataset_manifest/requirements.txt
 
 ARG CVAT_CONFIGURATION="production"
 
-# https://github.com/SAML-Toolkits/python3-saml#note
-# Building from source is recommended for lxml and xmlsec to avoid libxml2 version conflicts
+# The lxml and xmlsec wheels must bundle compatible libxml2 versions.
 RUN --mount=type=cache,target=/root/.cache/pip/http-v2 \
-    DATUMARO_HEADLESS=1 python3 -m pip wheel --no-deps --no-binary lxml,xmlsec \
+    DATUMARO_HEADLESS=1 python3 -m pip wheel --no-deps --only-binary lxml,xmlsec \
     -r /tmp/cvat/requirements/${CVAT_CONFIGURATION}.txt \
     -w /tmp/wheelhouse
 
-FROM golang:1.26.3 AS build-smokescreen
+FROM ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8 AS build-smokescreen
 
-RUN git clone --filter=blob:none --no-checkout https://github.com/stripe/smokescreen.git
-RUN cd smokescreen && git checkout eb1ac09 && go build -o /tmp/smokescreen
+# This build stage only exists as a workaround for <https://github.com/dependabot/dependabot-core/issues/5103>.
+# If that bug gets fixed, it should be replaced with a `COPY --from` command.
 
 FROM ${BASE_IMAGE}
 
@@ -123,9 +127,6 @@ RUN apt-get update && \
         libmp3lame0 \
         libpython3.12t64 \
         libsasl2-2 \
-        libxml2 \
-        libxmlsec1 \
-        libxmlsec1-openssl \
         nginx \
         p7zip-full \
         poppler-utils \
@@ -140,13 +141,13 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # Install smokescreen
-COPY --from=build-smokescreen /tmp/smokescreen /usr/local/bin/smokescreen
+COPY --from=build-smokescreen /smokescreen /usr/local/bin/smokescreen
 
 # Add a non-root user
 ENV USER=${USER}
-ENV HOME /home/${USER}
 RUN deluser --remove-home ubuntu && \
     adduser --uid=1000 --shell /bin/bash --disabled-password --gecos "" ${USER}
+ENV CVAT_BASE_DIR=/home/${USER}
 
 ARG CLAM_AV="no"
 RUN if [ "$CLAM_AV" = "yes" ]; then \
@@ -186,12 +187,21 @@ RUN python -m pip uninstall -y pip
 
 # Install and initialize CVAT, copy all necessary files
 COPY cvat/nginx.conf /etc/nginx/nginx.conf
-COPY --chown=${USER} supervisord/ ${HOME}/supervisord
-COPY --chown=${USER} backend_entrypoint.d/ ${HOME}/backend_entrypoint.d
-COPY --chown=${USER} manage.py rqscheduler.py backend_entrypoint.sh wait_for_deps.sh ${HOME}/
-COPY --chown=${USER} utils/ ${HOME}/utils
-COPY --chown=${USER} cvat/ ${HOME}/cvat
-COPY --chown=${USER} components/analytics/clickhouse/init.py ${HOME}/components/analytics/clickhouse/init.py
+COPY --parents \
+    backend_entrypoint.d cvat supervisord utils \
+    backend_entrypoint.sh \
+    components/analytics/clickhouse/init.py \
+    manage.py \
+    rqscheduler.py \
+    wait_for_deps.sh \
+    /opt/cvat/
+
+RUN python -m compileall -q /opt/cvat
+
+# Link manage.py to the home directory for backwards compatibility.
+RUN ln -s /opt/cvat/manage.py ${CVAT_BASE_DIR}/manage.py
+
+RUN echo "/opt/cvat" > /opt/venv/lib/python3.12/site-packages/cvat.pth
 
 ARG COVERAGE_PROCESS_START
 RUN if [ "${COVERAGE_PROCESS_START}" ]; then \
@@ -201,9 +211,9 @@ RUN if [ "${COVERAGE_PROCESS_START}" ]; then \
 # RUN all commands below as 'django' user.
 # Use numeric UID/GID so that the image is compatible with the Kubernetes runAsNonRoot setting.
 USER 1000:1000
-WORKDIR ${HOME}
+WORKDIR ${CVAT_BASE_DIR}
 
 RUN mkdir -p data share keys logs /tmp/supervisord /tmp/cvat static
 
 EXPOSE 8080
-ENTRYPOINT ["./backend_entrypoint.sh"]
+ENTRYPOINT ["/opt/cvat/backend_entrypoint.sh"]

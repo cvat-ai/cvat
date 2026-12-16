@@ -15,8 +15,9 @@ from PIL import Image
 from pytest_cases import fixture_ref, parametrize
 
 from shared.fixtures.data import CloudStorageAssets
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
 
@@ -75,6 +76,15 @@ class TestJobUsecases(TestDatasetExport):
 
         assert len(task_job_ids) != 0
         assert task_job_ids.issubset(j.id for j in jobs)
+        assert self.stdout.getvalue() == ""
+
+    def test_can_list_jobs_with_task_filter(self, fxt_new_task: Task):
+        task_job_ids = {j.id for j in fxt_new_task.get_jobs()}
+
+        jobs = self.client.jobs.list(task_id=fxt_new_task.id)
+
+        assert task_job_ids
+        assert {j.id for j in jobs} == task_job_ids
         assert self.stdout.getvalue() == ""
 
     def test_can_update_job_field_directly(self, fxt_new_task: Task):
@@ -221,6 +231,46 @@ class TestJobUsecases(TestDatasetExport):
         assert "100%" in pbar_out.getvalue().strip("\r").split("\r")[-1]
         assert self.stdout.getvalue() == ""
 
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_from_cloud_storage(
+        self,
+        fxt_new_task: Task,
+        fxt_coco_file: Path,
+        fxt_uploaded_s3_file,
+        cloud_storages: CloudStorageAssets,
+    ):
+        job = fxt_new_task.get_jobs()[0]
+        key = f"sdk_cloud_import/job_{job.id}/coco.json"
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages), path=key, data=fxt_coco_file.read_bytes()
+        )
+
+        job.import_annotations(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+        )
+
+        assert len(job.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_locally_into_job_of_task_with_cloud_source_storage(
+        self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
+    ):
+        # A local import must not read the file
+        # from the task's cloud source storage
+        assert (
+            fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
+        )
+        job = fxt_new_task_with_source_storage.get_jobs()[0]
+
+        job.import_annotations("COCO 1.0", fxt_coco_file)
+
+        assert len(job.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
     def test_can_get_meta(self, fxt_new_task: Task):
         meta = fxt_new_task.get_jobs()[0].get_meta()
 
@@ -353,3 +403,19 @@ class TestJobUsecases(TestDatasetExport):
         assert len(anns.tracks) == 1
         assert len(anns.tags) == 1
         assert self.stdout.getvalue() == ""
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+def test_org_maintainer_can_get_job_resources_without_explicit_org_context(
+    fxt_org_resource_hierarchy,
+):
+    resources = fxt_org_resource_hierarchy(include_issue=True)
+
+    with make_sdk_client(resources.maintainer_username) as maintainer_client:
+        job = maintainer_client.jobs.retrieve(resources.job_id)
+        labels = job.get_labels()
+        issues = job.get_issues()
+
+        assert maintainer_client.organization_slug is None
+        assert {label.name for label in labels} == {"car"}
+        assert [issue.id for issue in issues] == [resources.issue_id]

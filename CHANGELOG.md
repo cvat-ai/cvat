@@ -16,6 +16,1236 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-2.86.0'></a>
+## \[2.86.0\] - 2026-12-14
+
+### Added
+
+- Review workflow for 3D tasks with current-frame point and cuboid issues, comments,
+  issue navigation, editable issue geometry, saved Perspective views, and projections
+  on calibrated camera images.
+  (<https://github.com/cvat-ai/cvat/pull/11534>)
+
+### Fixed
+
+- Improved validation and error messages for JSON Logic filters in list endpoints. The endpoints
+  produced a 500 error or wrong results for invalid filters instead of clear error messages.
+  (<https://github.com/cvat-ai/cvat/pull/11543>)
+- Different interpretation of the `{"var": "<name>"}` term in JSON Logic filters, between
+  a standalone term and an argument of `in` and comparison operators.
+  (<https://github.com/cvat-ai/cvat/pull/11543>)
+
+- Importing a YOLO dataset could fail with `'NoneType' object has no attribute 'astype'` error
+  when the archive had an image that could not be decoded. The error now names that file
+  (<https://github.com/cvat-ai/cvat/pull/11582>)
+
+- Review mode shows conflict markers for unmatched skeleton keypoints.
+  Hovering a marker or its Issues entry highlights the affected keypoint.
+  (<https://github.com/cvat-ai/cvat/pull/11577>)
+
+- Double-clicking an annotation cuboid or a cuboid issue on a related image
+  focuses the 3D camera. If the image is expanded, the grid is restored.
+  Double-clicking a cuboid in the Objects sidebar also restores the grid when
+  an expanded view hides Perspective.
+  (<https://github.com/cvat-ai/cvat/pull/11589>)
+
+- Detector functions can mark shapes and skeleton points as occluded.
+  The lambda manager no longer drops the `occluded` flag from the function's response.
+  (<https://github.com/cvat-ai/cvat/pull/11599>)
+
+### Security
+
+- Removed vulnerable orjson dependency
+  (<https://github.com/cvat-ai/cvat/pull/11597>)
+
+<a id='changelog-2.85.0'></a>
+## \[2.85.0\] - 2026-12-09
+
+### Added
+
+- What's New popup, documentation history, and API for release notes and announcements
+  (<https://github.com/cvat-ai/cvat/pull/11436>)
+
+- \[SDK\] `TaskDataset.iter_samples`, and with it auto-annotation and AI agents,
+  can read frames of video tasks. This requires the OpenH264 2.x library
+  (<https://github.com/cvat-ai/cvat/pull/11421>)
+
+- Zooming and moving capabilities for related images in the 3D annotation workspace.
+  (<https://github.com/cvat-ai/cvat/pull/11527>)
+
+- Organization owners can transfer ownership to an active maintainer with
+  the new **Transfer ownership** action on the organization page
+  (<https://github.com/cvat-ai/cvat/pull/11529>)
+- \[Server API\] `GET /api/memberships` can filter memberships by `is_active`
+  (<https://github.com/cvat-ai/cvat/pull/11529>)
+
+- Advanced browser caching for frames, previews, and context images
+  (<https://github.com/cvat-ai/cvat/pull/11533>)
+
+- \[SDK\] `Task.import_annotations()`, `Job.import_annotations()` and `Project.import_dataset()`
+  can import a file from a cloud storage with the `location` and `cloud_storage_id` arguments
+  (<https://github.com/cvat-ai/cvat/pull/11542>)
+
+- `cvat-cli function create-native` accepts `--preview-file` for a custom preview and `--description-file` for a
+  Markdown description.
+  (<https://github.com/cvat-ai/cvat/pull/11568>)
+
+- \[CLI\] `cvat-cli openh264 install`, `remove [<major> | all]` and `status` download
+  Cisco's OpenH264 library, delete downloaded copies, or list the libraries found and show
+  which one is used to read video tasks
+  (<https://github.com/cvat-ai/cvat/pull/11550>)
+
+- A page-size selector for key points in the area-dependent IoU threshold editor
+  (<https://github.com/cvat-ai/cvat/pull/11554>)
+
+- Added a customizable shortcut (Shift+V by default) to expand the hovered view or restore the grid layout
+  when a task is displayed in a grid layout in the 2D or 3D annotation workspace
+  (<https://github.com/cvat-ai/cvat/pull/11553>)
+
+### Changed
+
+- Camera rays are now created with a dedicated tool in the 3D annotation workspace, rather than by clicking
+  calibrated related images directly.
+  (<https://github.com/cvat-ai/cvat/pull/11527>)
+
+- `PATCH /api/organizations/{id}` rejects unknown fields with 403
+  instead of ignoring them
+  (<https://github.com/cvat-ai/cvat/pull/11529>)
+
+- Video chunk quality is now mapped evenly from the 1..100 range to
+  the H.264 quantizer range 51..1
+  (<https://github.com/cvat-ai/cvat/pull/11559>)
+
+- Analytics records interactive Nuclio function calls before execution.
+  (<https://github.com/cvat-ai/cvat/pull/11581>)
+
+### Fixed
+
+- Database connections leaking when annotation guide assets and other files
+  served through nginx were downloaded
+  (<https://github.com/cvat-ai/cvat/pull/11373>)
+
+- Fixed occasional black initial scenes and improved default camera framing in the 3D annotation workspace.
+  (<https://github.com/cvat-ai/cvat/pull/11501>)
+
+- \[Server API\] Declining an organization invitation that was already accepted
+  no longer removes the membership; the request now returns 400
+  (<https://github.com/cvat-ai/cvat/pull/11516>)
+
+- Fixed 3D camera control shortcuts in the annotation workspace to respect user-configured bindings
+  and refreshed the camera control buttons to better reflect their actions.
+  (<https://github.com/cvat-ai/cvat/pull/11530>)
+
+- \[SDK\] Importing a local annotation file into a task, job or project with a cloud source storage
+  no longer fails
+  (<https://github.com/cvat-ai/cvat/pull/11542>)
+
+- The Frames table and pagination now stay inside the Quality Control Management panel.
+  The summary cards no longer cause an extra horizontal scrollbar.
+  (<https://github.com/cvat-ai/cvat/pull/11554>)
+
+- Fixed cases where **Remove underlying pixels** left overlapping pixels after editing or redrawing an existing mask.
+  (<https://github.com/cvat-ai/cvat/pull/11558>)
+
+### Security
+
+- Fixed an XSS vulnerability involving bug tracker URLs
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-7prg-qh7g-45jp>)
+
+<a id='changelog-2.84.0'></a>
+## \[2.84.0\] - 2026-11-24
+
+### Added
+
+- An option to upload camera calibration data for related images of 3D point clouds at
+  task creation. A custom CVAT format and Supervisely JSON sidecars are supported.
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+- Camera ray visualization in the 3D annotation workspace, enabling users to create
+  a ray by selecting a point in a calibrated related image
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+
+- Built-in model previews, consistent resource-card layouts and ID overlays, local model search, sorting and
+  filtering, and a model details dialog
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Open project and job cards in a new browser tab with the middle mouse button
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Project cuboid annotations from a 3D point cloud onto calibrated related 2D images.
+  (<https://github.com/cvat-ai/cvat/pull/11498>)
+
+### Changed
+
+- \[SDK\] The minimum required urllib3 version is now 2.3.0
+  (<https://github.com/cvat-ai/cvat/pull/11495>)
+
+- Updated the illustration in the GitHub star prompt.
+  (<https://github.com/cvat-ai/cvat/pull/11494>)
+
+- \[Compose, Helm\] The default Redis version is updated to 7.2.17
+  (<https://github.com/cvat-ai/cvat/pull/11514>)
+
+### Fixed
+
+- Leaving a job without saving now warns about unsaved deleted/restored frames,
+  not only unsaved annotations
+  (<https://github.com/cvat-ai/cvat/pull/11334>)
+
+- Task creation uses only the currently selected data source when files are selected in multiple tabs
+  (<https://github.com/cvat-ai/cvat/pull/11351>)
+
+- The YOLOv7 ONNX serverless function no longer returns inverted rectangles for
+  detections that fall outside the image
+  (<https://github.com/cvat-ai/cvat/pull/11374>)
+
+- Import of a 3d project with related images ending with an exception
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+- Missing related images if 3d task is created from a cloud storage by manifest
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+- Backup-restore 3d task originally created from an archive created on MacOS
+  ending with an exception
+  (<https://github.com/cvat-ai/cvat/pull/11428>)
+
+- Model preview dragging and stale model selections
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Model action-menu visibility and bulk selection excluding non-actionable system models
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Inconsistent project card preview heights when the project owner is missing
+  (<https://github.com/cvat-ai/cvat/pull/11458>)
+
+- Slow quality report list requests with many quality reports in the database
+  (<https://github.com/cvat-ai/cvat/pull/11490>)
+
+- Restored dragging the selection bounding box while the Select objects tool is active.
+  (<https://github.com/cvat-ai/cvat/pull/11491>)
+
+- \[CLI\] Fixed a possible hang during agent shutdown
+  (<https://github.com/cvat-ai/cvat/pull/11495>)
+
+- Reduced delays when drawing and editing polygons with many vertices.
+  (<https://github.com/cvat-ai/cvat/pull/11497>)
+
+<a id='changelog-2.83.0'></a>
+## \[2.83.0\] - 2026-11-12
+
+### Added
+
+- Page-scoped state retention for tables and filter builders, preserving filters,
+  search, sorting, column visibility, and pagination across remounts.
+  Enabled for the validation frame table on the quality control page.
+  (<https://github.com/cvat-ai/cvat/pull/11392>)
+
+- Requirement names in annotation quality conflict cards.
+  Names can also be shown in conflict tooltips by enabling
+  `Settings` → `Workspace` → `Show requirements in conflict tooltips` (turned off by default)
+  (<https://github.com/cvat-ai/cvat/pull/11423>)
+
+### Fixed
+
+- Unhandled Django exceptions are now included in server exception events
+  (<https://github.com/cvat-ai/cvat/pull/11384>)
+
+<a id='changelog-2.82.0'></a>
+## \[2.82.0\] - 2026-11-05
+
+### Added
+
+- An option to configure a variable IoU threshold that depends on the GT annotation area
+  in annotation quality checks.
+  (<https://github.com/cvat-ai/cvat/pull/11308>)
+
+- Added an option to check object boundaries using the Boundary F1 metric in quality checks.
+  Available for bounding boxes, ellipses, polygons, masks, and polylines.
+  (<https://github.com/cvat-ai/cvat/pull/11366>)
+
+### Changed
+
+- \[Server API\] Quality requirements now allow to select the object similarity metric used.
+  OKS and IoU use different configuration options for the similarity metric threshold:
+  IoU - `iou_threshold`; OKS - `oks_threshold`. The existing IoU thresholds for points are moved.
+  (<https://github.com/cvat-ai/cvat/pull/11366>)
+
+### Fixed
+
+- The image is no longer darkened when a conflict is highlighted with the grid enabled
+  (<https://github.com/cvat-ai/cvat/pull/11368>)
+
+- Skeletons are now compared in the image space when the _Point size base_ quality setting
+  is set to _Image size_, which allows matching skeletons whose bounding boxes don't overlap,
+  e.g. skeletons with a single visible point
+  (<https://github.com/cvat-ai/cvat/pull/11415>)
+
+### Security
+
+- Fixed a permission problem that could allow users who were removed from
+  an organization to still perform auto-annotation on tasks and jobs in
+  that organization
+  (<https://github.com/cvat-ai/cvat/pull/11389>)
+
+- Prevented users with global worker role that were removed from
+  an organization from accessing jobs in that organization to which
+  they were previously assigned
+  (<https://github.com/cvat-ai/cvat/pull/11414>)
+
+<a id='changelog-2.81.0'></a>
+## \[2.81.0\] - 2026-10-28
+
+### Added
+
+- \[Server API\] Replica jobs can be deleted (`DELETE /api/jobs/{id}`)
+  (<https://github.com/cvat-ai/cvat/pull/11321>)
+
+- \[Server API\] Replica jobs can be created (`POST /api/jobs`)
+  (<https://github.com/cvat-ai/cvat/pull/11328>)
+- The "Add replicas" job action, which adds the specified number of replica jobs
+  to each selected annotation job
+  (<https://github.com/cvat-ai/cvat/pull/11328>)
+
+- Hold Ctrl while using intelligent scissors to draw straight segments
+  (<https://github.com/cvat-ai/cvat/pull/11362>)
+
+### Changed
+
+- Made moving and pasting many selected objects smoother in the 2D annotation workspace
+  (<https://github.com/cvat-ai/cvat/pull/11295>)
+
+- \[SDK\] The `python-dateutil` package is no longer a dependency
+  (<https://github.com/cvat-ai/cvat/pull/11337>)
+
+- \[Server API\] Frames can no longer be deleted or restored in replica jobs
+  (`PATCH /api/jobs/{id}/data/meta`)
+  (<https://github.com/cvat-ai/cvat/pull/11344>)
+
+- Reformatted canvas hints with headings, tips, action lists, and highlighted controls
+  (<https://github.com/cvat-ai/cvat/pull/11362>)
+
+### Removed
+
+- Removed the Block button, its shortcut, and the option to postpone AI and OpenCV interaction algorithms
+  (<https://github.com/cvat-ai/cvat/pull/11362>)
+
+### Fixed
+
+- Fixed the brush cursor disappearing when restarting editing of the same mask
+  (<https://github.com/cvat-ai/cvat/pull/11298>)
+
+- Prevented context menus from opening when right-clicking resize or rotation handles
+  in the 2D annotation workspace, including when using Ctrl-click on macOS
+  (<https://github.com/cvat-ai/cvat/pull/11350>)
+
+- Internal links in Markdown notifications can now be opened in a new tab or copied using browser link actions
+  (<https://github.com/cvat-ai/cvat/pull/11363>)
+
+- Quality settings and requirement copies with attribute rules for deleted attributes
+  could not be saved, such rules are now highlighted in the requirement form
+  (<https://github.com/cvat-ai/cvat/pull/11369>)
+
+- Improved display in the UI for server validation errors (displayed as `[object Object]`)
+  (<https://github.com/cvat-ai/cvat/pull/11369>)
+
+- Kept single-object and selection context menus fully opaque and highlighted while dropdowns are open.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Made the selection box visible in bitmap mode.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Preserved selected objects in the sidebar when hiding them and restored the selection box when showing them again.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Entered Select objects mode when selecting objects with Ctrl/Cmd-click.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Made plain canvas clicks clear selection and dragging draw a new selection box in Select objects mode.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+- Kept context menu details accessible when expanded near the bottom of the viewport.
+  (<https://github.com/cvat-ai/cvat/pull/11376>)
+
+- \[Helm\] Pull PostgreSQL, ClickHouse, and Redis images from Docker Hub to prevent
+  Helm CI failures caused by ECR Public anonymous download limits.
+  (<https://github.com/cvat-ai/cvat/pull/11378>)
+
+<a id='changelog-2.80.0'></a>
+## \[2.80.0\] - 2026-10-21
+
+### Added
+
+- \[Server API\] The `initial_replicas` parameter of the task creation request
+  (`POST /api/tasks`) sets the number of replica jobs created for each
+  annotation job. The value is returned in the task responses (`GET /api/tasks`)
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+- Add a link to AI agent setup documentation in model selectors, including when no models are available
+  (<https://github.com/cvat-ai/cvat/pull/11304>)
+
+### Changed
+
+- \[Server API\] The `consensus_replica` job type is renamed to `replica`
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- The "Consensus Replicas" field of the task creation form is renamed to
+  "Initial replicas"
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- \[Server API\] An annotation job in the annotation stage of a 2D task can be
+  merged (`POST /api/consensus/merges`) when it has one or several started
+  replica jobs
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- \[Server API\] The number of replica jobs per annotation job is no longer
+  limited at task creation, and 1 is accepted. Instead, merging rejects an
+  annotation job with more started replica jobs than the
+  `CVAT_MAX_CONSENSUS_REPLICAS` server setting allows (11 by default)
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- The "Consensus management" and "Merge consensus jobs" actions are available
+  for every task, the "Merge consensus job" action is available for every
+  annotation job that has replica jobs
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+- \[SDK\] The `typing_extensions` package is no longer a dependency
+  (<https://github.com/cvat-ai/cvat/pull/11327>)
+
+### Deprecated
+
+- \[Server API\] The `consensus_replicas` parameter of the task creation request
+  (`POST /api/tasks`) is deprecated, use `initial_replicas` instead
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+- \[Server API\] The `consensus_replica` job type is still accepted as an alias of
+  `replica` in the `type` and `filter` parameters of `GET /api/jobs`
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+### Removed
+
+- \[SDK, CLI\] Removed Python 3.10 support
+  (<https://github.com/cvat-ai/cvat/pull/11290>)
+
+- \[Server API\] The `consensus_enabled` field of tasks and the deprecated
+  `consensus_replicas` field of jobs are removed from the REST API responses
+  (<https://github.com/cvat-ai/cvat/pull/11305>)
+
+### Fixed
+
+- Missing shell line continuations in the CLI README's task creation example (<https://github.com/cvat-ai/cvat/pull/11320>)
+
+- Added a workaround for the API documentation page failing to render
+  (<https://github.com/cvat-ai/cvat/pull/11324>)
+
+- Restored resizing and rotating annotation objects while holding Ctrl, without triggering multi-object selection.
+  (<https://github.com/cvat-ai/cvat/pull/11331>)
+
+- HTTP 500 when confirming an email address in the same browser session used to register
+  with mandatory email verification.
+  (<https://github.com/cvat-ai/cvat/pull/11342>)
+
+### Security
+
+- Updated root CA certificates to mitigate the eMudhra CA security incident
+  (<https://github.com/cvat-ai/cvat/pull/11345>)
+
+- Fixed a user information disclosure vulnerability
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-7w7g-2854-hxx5>)
+
+- Fixed a bug allowing organization maintainers to grant other members
+  owner/maintainer roles
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-92cv-2cwp-4gxh>)
+
+<a id='changelog-2.79.0'></a>
+## \[2.79.0\] - 2026-10-15
+
+### Added
+
+- Added registration survey fields to user profiles and made the primary role
+  editable on the profile page
+  (<https://github.com/cvat-ai/cvat/pull/11216>)
+
+### Changed
+
+- Multi-selection now uses fixed Shift-drag and Ctrl/Cmd-click modifiers instead of configurable shortcuts,
+  eliminating false conflict warnings involving these modifiers
+  (<https://github.com/cvat-ai/cvat/pull/11281>)
+
+- Improved annotation workspace performance for jobs with many objects
+  (<https://github.com/cvat-ai/cvat/pull/11220>)
+
+### Fixed
+
+- Improve performance while using the brush tool for larger segments
+  (<https://github.com/cvat-ai/cvat/pull/11119>)
+
+- Model loading now waits for organization initialization, preventing functions from switching organization context
+  between pages.
+  (<https://github.com/cvat-ai/cvat/pull/11266>)
+
+- Copying and pasting skeleton tracks with attributes could fail or lose keypoint attribute values
+  (<https://github.com/cvat-ai/cvat/pull/11279>)
+
+- Keyboard shortcuts preventing selected text from being copied and interfering with text editing.
+  (<https://github.com/cvat-ai/cvat/pull/11280>)
+
+- Fixed intermittent generic errors when retrieving chunks so the API reliably reports the underlying failure
+  (<https://github.com/cvat-ai/cvat/pull/11282>)
+
+- Links in quality control card tooltips could be difficult to click because the tooltip closed too quickly
+  (<https://github.com/cvat-ai/cvat/pull/11284>)
+
+### Security
+
+- Fixed disclosure of user/task names and IDs via the browsable API
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-pv9q-68mq-qwpm>)
+
+- Fixed multiple path traversal vulnerabilities
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-qpmj-jxq7-67fg>)
+
+<a id='changelog-2.78.0'></a>
+## \[2.78.0\] - 2026-10-06
+
+### Added
+
+- Added multi-object selection and batch operations to the 2D annotation workspace,
+  with canvas and sidebar selection methods and undo and redo support
+  (<https://github.com/cvat-ai/cvat/pull/11084>)
+
+- Annotations from audio projects now can be exported
+  (<https://github.com/cvat-ai/cvat/pull/11238>)
+
+### Changed
+
+- Show icons and colors for job stages and states on the Jobs page
+  and in stage/state selectors on the task job list
+  (<https://github.com/cvat-ai/cvat/pull/10981>)
+
+### Fixed
+
+- Invalid handling of the `stop_frame` option in task creation from PDF.
+  It was producing 1 less frame than specified.
+  (<https://github.com/cvat-ai/cvat/issues/11175>)
+
+- Made audio interval Tab navigation deterministic by following the selected right bar ordering.
+  (<https://github.com/cvat-ai/cvat/pull/11236>)
+
+- Kept the layout toolbar attached to the top edge of the 3D canvas frame
+  (<https://github.com/cvat-ai/cvat/pull/11244>)
+
+- Restored the missing overlap threshold setting in point-based quality requirements.
+  Improved documentation on the point and skeleton matching.
+  (<https://github.com/cvat-ai/cvat/pull/11259>)
+
+- Task quality settings now display the inherited project settings and requirements as read-only
+  when "Use project settings" is enabled.
+  (<https://github.com/cvat-ai/cvat/pull/11256>)
+
+### Security
+
+- Prevented arbitrary file reads via imported dataset media paths
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-8p5p-rh49-4qc9>)
+
+- Prevented arbitrary file reads via symlinks in task data
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-rvw4-fjrw-pqf4>)
+
+<a id='changelog-2.77.0'></a>
+## \[2.77.0\] - 2026-09-28
+
+### Added
+
+- Export and import background jobs (dataset, annotations, backup) are now
+  retried automatically on failure; the number of retries and the delay
+  between them can be configured via the `CVAT_EXPORT_JOB_RETRY_INTERVALS`
+  and `CVAT_IMPORT_JOB_RETRY_INTERVALS` environment variables
+  (<https://github.com/cvat-ai/cvat/pull/11154>)
+
+- Added the `1D` value to dimension filters for task and job lists.
+  (<https://github.com/cvat-ai/cvat/pull/11209>)
+- Added an option to create an audio task from a project's page when its dimension permits it.
+  (<https://github.com/cvat-ai/cvat/pull/11209>)
+
+### Changed
+
+- Eligible video tasks are now automatically moved to the default backing
+  cloud storage upon creation (if the storage is configured and is S3-like)
+  (<https://github.com/cvat-ai/cvat/pull/11169>)
+
+- Improved waveform controls placement when the Objects sidebar is collapsed.
+  (<https://github.com/cvat-ai/cvat/pull/11209>)
+
+- In the audio workspace, selecting a label with a shortcut now sets
+  it as the default label when no interval is active.
+  (<https://github.com/cvat-ai/cvat/pull/11213>)
+
+- \[CLI\] The CLI now uses a distinct `User-Agent` header value when making
+  requests
+  (<https://github.com/cvat-ai/cvat/pull/11237>)
+
+### Removed
+
+- The `CVAT_EXPORT_LOCKED_RETRY_INTERVAL` environment variable (and its
+  deprecated alias `CVAT_DATASET_EXPORT_LOCKED_RETRY_INTERVAL`) no longer
+  have any effect
+  (<https://github.com/cvat-ai/cvat/pull/11154>)
+
+### Fixed
+
+- Fixed undo and redo for hide/show-all and lock/unlock-all operations so all
+  affected objects are restored in one action
+  (<https://github.com/cvat-ai/cvat/pull/11103>)
+
+- Fixed audio interval playback range when playback rate is different than 1x
+  (<https://github.com/cvat-ai/cvat/pull/11189>)
+
+- Preserved compatible attribute values when changing an annotation's label
+  (<https://github.com/cvat-ai/cvat/pull/11198>)
+
+- Fixed final audio playback position when the track is played until the end
+  (<https://github.com/cvat-ai/cvat/pull/11199>)
+
+- Fixed cloud storage browsing when an object key contains an empty path segment
+  (<https://github.com/cvat-ai/cvat/pull/11201>)
+
+- Fixed Jump to end restarting audio from the beginning during playback.
+  (<https://github.com/cvat-ai/cvat/pull/11209>)
+
+- Fixed audio task creation after changing Advanced configuration.
+  (<https://github.com/cvat-ai/cvat/pull/11219>)
+
+- Fixed validation mode settings being hidden after using Submit & Continue when creating a task
+  (<https://github.com/cvat-ai/cvat/pull/11176>)
+
+- Fixed incorrect forward/backward navigation step duration in the audio workspace for long audio files.
+  (<https://github.com/cvat-ai/cvat/pull/11221>)
+
+<a id='changelog-2.76.0'></a>
+## \[2.76.0\] - 2026-09-16
+
+### Added
+
+- Added server-type webhooks with `create:user`, `update:user`,
+  `delete:user`, `create:organization`, and `delete:organization` events.
+  (<https://github.com/cvat-ai/cvat/pull/11106>)
+
+- \[Server API\] Added an `email_verified` field to `GET /api/users`
+  response
+  (<https://github.com/cvat-ai/cvat/pull/11106>)
+
+- Added a Django admin panel for managing webhooks
+  (<https://github.com/cvat-ai/cvat/pull/11106>)
+
+- The visible area overlay in the audio minimap can now be dragged to scroll the waveform.
+  (<https://github.com/cvat-ai/cvat/pull/11158>)
+
+- Added "snap" function when drawing/resizing an audio interval
+  (<https://github.com/cvat-ai/cvat/pull/11161>)
+
+- Added the `interval` label type for audio annotation. New audio intervals can only use
+  `interval` and `any` labels.
+  (<https://github.com/cvat-ai/cvat/pull/11172>)
+
+- Added "snap" function when moving an audio interval
+  (<https://github.com/cvat-ai/cvat/pull/11173>)
+
+- Added redis migration to cloudpirates (<https://docs.cvat.ai/docs/administration/community/advanced/upgrade_guide/>)
+  (<https://github.com/cvat-ai/cvat/pull/11160>)
+
+### Changed
+
+- \[Server API\] Webhook payloads for `completed:request[...]` events now
+  include a `sender` field.
+  (<https://github.com/cvat-ai/cvat/pull/11106>)
+
+- Set default "speaker" label color to teal instead of gray
+  (<https://github.com/cvat-ai/cvat/pull/11166>)
+
+### Fixed
+
+- Incomplete annotation chunk downloads when an intermediary proxy closes or restarts a response
+  (<https://github.com/cvat-ai/cvat/pull/11122>)
+
+- Improved audio waveform zoom performance for long audio files.
+  (<https://github.com/cvat-ai/cvat/pull/11164>)
+
+<a id='changelog-2.75.0'></a>
+## \[2.75.0\] - 2026-09-10
+
+### Added
+
+- \[Server API\] Documentation for organization filtering parameters (`org`, `org_id`,
+  and the `X-Organization` header) for endpoints that return object lists and others
+  (<https://github.com/cvat-ai/cvat/issues/10776>)
+
+- Annotations can now be filtered by source (auto / semi-auto / manual / file /
+  consensus) in the annotations Filters panel
+  (<https://github.com/cvat-ai/cvat/pull/10960>)
+
+- \[Server API\] Added Jaccard Index and Dice Coefficient target metrics and
+  micro, macro, and worst-label aggregation modes for Accuracy, Precision,
+  Recall, Jaccard Index, and Dice Coefficient.
+  (<https://github.com/cvat-ai/cvat/pull/10436>)
+
+- Added a `Rotated` drawing method for drawing rotated rectangles and
+  ellipses by placing points.
+  (<https://github.com/cvat-ai/cvat/pull/11058>)
+
+- Added new "Split audio interval at playback position" control
+  (<https://github.com/cvat-ai/cvat/pull/11097>)
+
+- \[Server API\] Added a read-only `created_via` field to user responses
+  (<https://github.com/cvat-ai/cvat/pull/11105>)
+
+- Added ID, end time, and duration ordering options to the audio regions list.
+  (<https://github.com/cvat-ai/cvat/pull/11133>)
+
+- The audio waveform can now be vertically resized to make peaks easier to inspect.
+  (<https://github.com/cvat-ai/cvat/pull/11157>)
+
+### Changed
+
+- Audio interval label selector now supports searching labels.
+  (<https://github.com/cvat-ai/cvat/pull/11116>)
+
+- Improved the audio interval Draw mode with a text cursor and contrast hover guide.
+  (<https://github.com/cvat-ai/cvat/pull/11136>)
+
+- Updated the default save, undo, redo, copy, and paste shortcuts to work with the standard OS modifier:
+  Ctrl on Windows and Linux, or Command on macOS.
+  (<https://github.com/cvat-ai/cvat/pull/11155>)
+
+### Deprecated
+
+- \[Server API\] The `changed_fields` field of webhook delivery responses is
+  deprecated. It is kept for historical deliveries and is always empty for
+  new ones
+  (<https://github.com/cvat-ai/cvat/pull/11104>)
+
+### Removed
+
+- \[Server API\] Webhook payloads for `update:<resource>` events no longer
+  contain the `before_update` and `changes` keys.
+  (<https://github.com/cvat-ai/cvat/pull/11104>)
+
+### Fixed
+
+- Fixed audio interval playback automatic stop position
+  (<https://github.com/cvat-ai/cvat/pull/11080>)
+
+- Removed unsupported "Save images" and "Convert masks to polygons" options
+  from import and export annotation dialogs for 1D
+  (<https://github.com/cvat-ai/cvat/pull/11081>)
+
+- Fixed audio control tooltips to show actual shortcuts.
+  (<https://github.com/cvat-ai/cvat/pull/11082>)
+
+- Fixed dragging of overlapping audio intervals being blocked by later-created intervals.
+  (<https://github.com/cvat-ai/cvat/pull/11090>)
+
+- Annotation images failing to load when a server or proxy ignores a chunk range request
+  (<https://github.com/cvat-ai/cvat/pull/11121>)
+
+- \[Server API\] Improved performance when filtering quality reports by task or
+  project and report target. The `target` parameter is now required when filtering
+  by `task_id` or `project_id`
+  (<https://github.com/cvat-ai/cvat/pull/11120>)
+
+- Calls to the `POST /api/lambda/requests` endpoint with an invalid
+  function ID no longer crash
+  (<https://github.com/cvat-ai/cvat/pull/11118>)
+
+- \[Server API\] Improved performance when filtering nested quality reports by
+  parent and report target. The `target` parameter is now required with `parent_id`,
+  and incompatible parent and requested report targets are rejected.
+
+- Fixed toolbar undo and redo behavior while drawing masks
+  (<https://github.com/cvat-ai/cvat/pull/11142>)
+
+- Mask position is restored when it is moved completely outside the image
+  (<https://github.com/cvat-ai/cvat/pull/11145>)
+
+- The **Remove underlying pixels** option affecting masks when they are dragged
+  (<https://github.com/cvat-ai/cvat/pull/11152>)
+
+- Canceling shape or mask redraw not restoring the original object on the canvas
+  (<https://github.com/cvat-ai/cvat/pull/11146>)
+
+- The slice tool could create an empty mask when slicing between disconnected mask regions
+  (<https://github.com/cvat-ai/cvat/pull/11153>)
+
+<a id='changelog-2.74.1'></a>
+## \[2.74.1\] - 2026-09-01
+
+### Fixed
+
+- Annotation images failing to load when a server or proxy ignores a chunk range request
+  (<https://github.com/cvat-ai/cvat/pull/11121>)
+
+- \[Server API\] Improved performance when filtering quality reports by task or
+  project and report target. The `target` parameter is now required when filtering
+  by `task_id` or `project_id`
+  (<https://github.com/cvat-ai/cvat/pull/11120>)
+
+- \[Server API\] Improved performance when filtering nested quality reports by
+  parent and report target. The `target` parameter is now required with `parent_id`,
+  and incompatible parent and requested report targets are rejected.
+
+<a id='changelog-2.74.0'></a>
+## \[2.74.0\] - 2026-08-26
+
+### Added
+
+- GitHub star banner that will be shown occasionally to support the CVAT repository
+  (<https://github.com/cvat-ai/cvat/pull/10959>)
+
+- Added Shift-assisted bulk boundary editing for audio regions.
+  (<https://github.com/cvat-ai/cvat/pull/11024>)
+
+- Added "Pin" function to audio intervals.
+  (<https://github.com/cvat-ai/cvat/pull/11031>)
+
+- \[Server API\] Added configurable, hierarchical quality requirements for tasks
+  and projects. Requirements can select annotation subsets with filters, inherit
+  comparison settings, and define metric thresholds and attribute comparison
+  rules. Quality reports now include per-requirement results and downloadable
+  confusion matrices.
+  (<https://github.com/cvat-ai/cvat/pull/10436>)
+
+- SDK: New CVAT SDK usage examples under `cvat-sdk/examples/`.
+  (<https://github.com/cvat-ai/cvat/pull/11049>)
+
+- Added UI for configuring hierarchical quality requirements
+  (<https://github.com/cvat-ai/cvat/pull/10704>)
+
+- Added new "Set playback to interval start/end", "Fit Interval" audio interval actions
+  (<https://github.com/cvat-ai/cvat/pull/11076>)
+
+- S3-like cloud storages can now be used as backing cloud storage for
+  video tasks
+  (<https://github.com/cvat-ai/cvat/pull/11087>)
+
+### Changed
+
+- Replaced active-layer filtering with per-layer visibility controls. All layers
+  are visible by default, and Shift-clicking a layer visibility button toggles
+  that layer and layers with lower z-orders.
+  (<https://github.com/cvat-ai/cvat/pull/10989>)
+
+- CVAT now uses its own user model instead of Django's default one.
+  Existing users, permissions, and data are unchanged
+  (<https://github.com/cvat-ai/cvat/pull/11023>)
+
+- \[Server API\] Restricted maximum attribute name length in label mapping
+  for lambda function calls
+  (<https://github.com/cvat-ai/cvat/pull/11033>)
+
+- Merged the audio workspace’s Edit and Cursor modes into one Cursor mode.
+  (<https://github.com/cvat-ai/cvat/pull/11031>)
+
+- \[Server API\] Quality comparison parameters now belong to individual
+  requirements instead of the quality settings object, and quality report
+  summaries and data use the new requirement-based format.
+  (<https://github.com/cvat-ai/cvat/pull/10436>)
+
+### Fixed
+
+- Fixed Switch label shortcut customizations being reset to defaults on page reload
+  (<https://github.com/cvat-ai/cvat/pull/10556>)
+
+- Fixed cursor position jumping after moving/resizing an audio region
+  (<https://github.com/cvat-ai/cvat/pull/11002>)
+
+- Slightly improved error messages on failed dataset imports
+  (<https://github.com/cvat-ai/cvat/pull/11029>)
+
+- Fixed the label mapping list height in the model runner dialog, allowing long lists to be scrolled
+  (<https://github.com/cvat-ai/cvat/pull/11045>)
+
+- Numerical attributes are no longer rejected by the raw label editor when their
+  minimum, maximum and step are not all distinct
+  (<https://github.com/cvat-ai/cvat/pull/11047>)
+
+- Fixed resource list pagination resetting when returning via browser navigation with a predefined filter applied
+  (<https://github.com/cvat-ai/cvat/pull/11061>)
+
+- Fixed undo and redo for outside state changes on skeleton points so they no
+  longer modify the occluded state
+  (<https://github.com/cvat-ai/cvat/pull/11063>)
+
+- Excessive memory usage when deleting projects with many tasks backed by cloud storage
+  (<https://github.com/cvat-ai/cvat/pull/11078>)
+
+- Fixed waveform minimap playback cursor position after playing and pausing audio track
+  (<https://github.com/cvat-ai/cvat/pull/11079>)
+
+- Fixed corrupted annotation chunks after interrupted or resumed downloads
+  (<https://github.com/cvat-ai/cvat/pull/11083>)
+
+<a id='changelog-2.73.0'></a>
+## \[2.73.0\] - 2026-08-12
+
+### Added
+
+- \[CLI\] New `--file` option on `cvat-cli profile create` that reads the
+  PAT from a plain-text file or from the JSON envelope
+  (<https://github.com/cvat-ai/cvat/pull/10896>)
+
+- Added webhooks for async requests
+  (<https://github.com/cvat-ai/cvat/pull/10897>)
+
+- \[Server API\] Added a `changes` field to update webhook payloads
+  (<https://github.com/cvat-ai/cvat/pull/10897>)
+
+- \[Server API\] `GET /api/webhooks/events` now returns objects with `key` and
+  `group.display_name` instead of plain event key strings
+  (<https://github.com/cvat-ai/cvat/pull/10897>)
+
+- Added a new button on the Waveform to quickly navigate to the current playback position.
+  (<https://github.com/cvat-ai/cvat/pull/10965>)
+
+- Added outlines to interactor mask previews to make mask boundaries easier to distinguish.
+  (<https://github.com/cvat-ai/cvat/pull/10966>)
+
+- Added local undo and redo for brush, eraser, and polygon actions while drawing
+  or editing masks.
+  (<https://github.com/cvat-ai/cvat/pull/10984>)
+
+- Added timeline to the audio canvas waveform minimap
+  (<https://github.com/cvat-ai/cvat/pull/11010>)
+
+### Changed
+
+- Dataset and annotation import error messages now include the underlying
+  reason (e.g. the missing file or the invalid annotation value) instead of
+  only a generic "Failed to import dataset" text
+  (<https://github.com/cvat-ai/cvat/pull/10946>)
+
+- Updated the audio interval creation UX to always switch to "Cursor" mode and
+  automatically make the newly added interval active
+  (<https://github.com/cvat-ai/cvat/pull/11013>)
+
+### Removed
+
+- \[Server API\] Removed the unusable `delete:organization` webhook event
+  (<https://github.com/cvat-ai/cvat/pull/10897>)
+
+- \[Server API\] The `create:export` and `create:backup` webhook events
+  were renamed to `completed:request[export:{dataset,annotations,backup}]`.
+  The existing clients must be updated for compatibility.
+  (<https://github.com/cvat-ai/cvat/pull/10897>)
+
+### Fixed
+
+- Task creation from a cloud storage video with a manifest failed with
+  `InvalidManifestError` when a directory was selected or `filename_pattern`
+  was used, because the video manifest was parsed as an image manifest
+  (<https://github.com/cvat-ai/cvat/pull/10916>)
+
+- Fixed raw label editor action states and prevented label values from briefly
+  reverting while changes are saved or reset. Also made the label type dropdown
+  wide enough to display complete option names.
+  (<https://github.com/cvat-ai/cvat/pull/10952>)
+
+- Help link on the task creation page ("Connected file share" tab) now opens in a
+  new tab, preventing loss of in-progress form data
+  (<https://github.com/cvat-ai/cvat/pull/10969>)
+
+- Fixed audio playback and waveform synchronization in the audio annotation workspace
+  (<https://github.com/cvat-ai/cvat/pull/10980>)
+
+- Fixed saving annotations after expanding/moving an interval to the end of the track
+  (<https://github.com/cvat-ai/cvat/pull/10948>)
+
+- Removed audio annotation option from workspace selector for non-audio jobs
+  (<https://github.com/cvat-ai/cvat/pull/10965>)
+
+- Fixed scroll jumping to waveform playback cursor when resizing the window
+  (<https://github.com/cvat-ai/cvat/pull/10995>)
+
+- Fixed duplicate accounts from mixed-case invitation emails.
+  (<https://github.com/cvat-ai/cvat/pull/10997>)
+
+- Unexpected task creation failures with the message
+  `Task.DoesNotExist: Task matching query does not exist`
+  (<https://github.com/cvat-ai/cvat/pull/11003>)
+
+- Persistent `429 Too Many Requests` API errors on chunk retrieval for jobs
+  with honeypots after partial honeypot updates
+  (<https://github.com/cvat-ai/cvat/pull/11007>)
+
+<a id='changelog-2.72.0'></a>
+## \[2.72.0\] - 2026-07-29
+
+### Added
+
+- \[CLI\] New `cvat-cli profile` commands to list, create, set the default,
+  and delete saved Personal Access Token profiles.
+  (<https://github.com/cvat-ai/cvat/pull/10875>)
+
+### Changed
+
+- In the backend server image, CVAT source files are now installed in
+  `/opt/cvat` rather than `/home/django`, and owned by root
+  (<https://github.com/cvat-ai/cvat/pull/10575>)
+
+### Removed
+
+- Backend processes no longer write their logs to `logs/cvat_server.log`
+  (<https://github.com/cvat-ai/cvat/pull/10939>)
+
+### Fixed
+
+- Fixed mask bounding box not shrinking after removing underlying pixels
+  when another mask overlaps it with the "Remove underlying pixels" option enabled
+  (<https://github.com/cvat-ai/cvat/pull/10873>)
+
+- Fixed save annotations failure due to “spec_id is invalid” error
+  (<https://github.com/cvat-ai/cvat/pull/10936>)
+
+- Improved audio waveform timeline detail at larger zoom levels
+  (<https://github.com/cvat-ai/cvat/pull/10947>)
+
+- Fixed the caret jumping to the end while editing audio interval text attributes. (<https://github.com/cvat-ai/cvat/pull/10950>)
+- Fixed standard undo/redo shortcuts in the editor of audio interval text attributes.  (<https://github.com/cvat-ai/cvat/pull/10950>)
+
+- Fixed misaligned resize handles for selected audio intervals.
+  (<https://github.com/cvat-ai/cvat/pull/10951>)
+
+- \[Helm\] Fixed backup/export workers using ephemeral storage for backup
+  temporary files.
+  (<https://github.com/cvat-ai/cvat/pull/10958>)
+
+### Security
+
+- Fixed overly lax authorization rules for lambda function requests;
+  viewing a request now requires access to its target task or job,
+  while cancelling a request requires being the user who initiated it
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-m7p7-6w4m-886p>)
+
+- Prevented users from blocking automatic annotation for inaccessible tasks
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-7xhx-3q27-xvcx>)
+
+<a id='changelog-2.71.0'></a>
+## \[2.71.0\] - 2026-07-22
+
+### Added
+
+- \[CLI\] New `--profile NAME` option selects a saved server/credential profile.
+  Replaces `--server-host`/`--server-port`/`--auth` (<https://github.com/cvat-ai/cvat/pull/10845>)
+
+- \[CLI\] New `cvat-cli config default-server` command prints, sets, or clears the default server URL.
+  (<https://github.com/cvat-ai/cvat/pull/10845>)
+
+- \[SDK, CLI\] Added an interface and agent support for interaction
+  auto-annotation functions
+  (<https://github.com/cvat-ai/cvat/pull/10874>)
+
+### Changed
+
+- CVAT will now refuse to start if `keys/secret_key.py` contains arbitrary
+  code
+  (<https://github.com/cvat-ai/cvat/pull/10670>)
+
+- \[CLI\] `--auth` no longer defaults to the OS user; absent auth/profile/token, it uses profile credentials or prompts.
+  `--server-host` falls back to profile/default server/`http://localhost` (<https://github.com/cvat-ai/cvat/pull/10845>)
+
+- Change skeleton control points display to be visually distinguishable from the annotation points
+  (<https://github.com/cvat-ai/cvat/pull/10879>)
+
+### Fixed
+
+- \[SDK, CLI\] Changed the default server URL from `http://localhost:8080` to
+  `http://localhost`, fixed server URL construction when `--server-port` is used
+  with the default server, and report a clear error if a server URL already
+  contains a port
+  (<https://github.com/cvat-ai/cvat/pull/10895>)
+
+- \[Server API\] Prevented `/api/requests` from failing while cleaning up
+  abandoned jobs
+  (<https://github.com/cvat-ai/cvat/pull/10904>)
+
+- Reduced misleading event log entries for webhook delivery failures by recording
+  an exception only after all retries are exhausted, and shortened the connection
+  timeout for unreachable webhook consumers
+  (<https://github.com/cvat-ai/cvat/pull/10921>)
+
+<a id='changelog-2.70.0'></a>
+## \[2.70.0\] - 2026-07-13
+
+### Added
+
+- Added region of interest support for automatic annotation detector and interactor functions
+  (<https://github.com/cvat-ai/cvat/pull/10794>)
+
+- \[SDK\] `list()` methods on high-level proxy classes now accept filter parameters
+  via a composable `F` field DSL and keyword lookups,
+  which are compiled into the server-side `filter` query parameter automatically
+  (<https://github.com/cvat-ai/cvat/pull/10778>)
+
+- \[SDK\] Persistent authentication support with saved profiles:
+  `make_client_from_profile`, `make_client_from_cli`, and
+  `resolve_server_host` helpers let SDK users save server + credential profiles
+  to disk and instantiate a `Client` from a profile name without re-entering
+  credentials
+  (<https://github.com/cvat-ai/cvat/pull/10824>)
+
+- Added confirmation dialog when leaving annotation guide editor with unsaved changes
+  (<https://github.com/cvat-ai/cvat/pull/10884>)
+
+### Removed
+
+- \[SDK, CLI\] Removed server schema autodetection, previously deprecated
+  in v2.36.0
+  (<https://github.com/cvat-ai/cvat/pull/10673>)
+
+- Removed the unused `PATCH /api/invitations/{key}` Server API operation.
+  (<https://github.com/cvat-ai/cvat/pull/10850>)
+
+### Fixed
+
+- Requests API no longer returns a `null` status when a job's status cannot be
+  read from Redis (e.g. the job expired) (<https://github.com/cvat-ai/cvat/pull/10849>)
+
+- Fix snap to contour crashes when drawing stops (drawCircles of undefined / array of null)
+  (<https://github.com/cvat-ai/cvat/pull/10848>)
+
+- Fixed task creation from images hosted on Azure Blob Storage when
+  at least one image's header doesn't fit into 2047 bytes
+  (<https://github.com/cvat-ai/cvat/pull/10851>)
+
+- Requesting task metadata (`GET /api/tasks/<id>/data/meta`) before any
+  data was uploaded to the task now returns 400 with a clear message.
+  (<https://github.com/cvat-ai/cvat/pull/10855>)
+
+- Client error `Cannot read properties of undefined (reading 'occluded')` while copying masks
+  (<https://github.com/cvat-ai/cvat/pull/10853>)
+
+- \[Server API\] Added missing input validation for the `source` field of annotations
+  in the `/api/tasks/<id>/annotations` and `/api/jobs/<id>/annotations` endpoints.
+  The existing invalid values are returned unmodified in the server responses.
+  (<https://github.com/cvat-ai/cvat/pull/10521>)
+
+- Fixed AI tools tracking when starting tracking from multiple drawn rectangles
+  (<https://github.com/cvat-ai/cvat/pull/10860>)
+
+- Client error thrown
+  when listing lambda functions failed (e.g. network
+  error or timeout) (<https://github.com/cvat-ai/cvat/pull/10857>)
+
+- Fix pagination being reset when refreshing or going "back" to a resources page
+  (<https://github.com/cvat-ai/cvat/pull/10858>)
+
+- Make loading previews on project/job cards clickable to allow opening the resource regardless of the preview state
+  (<https://github.com/cvat-ai/cvat/pull/10859>)
+
+- Prevent requests cards content overflow
+  (<https://github.com/cvat-ai/cvat/pull/10862>)
+
+- Improved performance of annotation responses.
+  (<https://github.com/cvat-ai/cvat/pull/10867>)
+
+- Made duration display consistent across the audio annotation editor. (<https://github.com/cvat-ai/cvat/pull/10871>)
+- Right-clicking an audio interval opens the custom context menu instead of the standard browser context menu. (<https://github.com/cvat-ai/cvat/pull/10871>)
+
+- The 500 error (`EnumType.__call__() missing 1 required positional argument: 'value'`)
+  when opening an RQ job details in the `/django-rq/` admin panel
+  (<https://github.com/cvat-ai/cvat/pull/10890>)
+
+### Security
+
+- Fixed an XSS vulnerability related to annotation guides in audio tasks
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-chxx-45vm-qhc9>)
+
+<a id='changelog-2.69.0'></a>
+## \[2.69.0\] - 2026-06-22
+
+### Added
+
+- \[SDK\] `TrackingFunction` is now exported from `cvat_sdk.auto_annotation`
+  (<https://github.com/cvat-ai/cvat/pull/10739>)
+
+- Added configurable startup arguments and process counts for backend
+  workers, including support for running webhook workers through `rqworker-pool`
+  with a configurable number of processes (numWorkers)
+- numProcs is now passed as value, should not use additionalEnv anymore.
+  NUMPROCS from values override additionalEnv value.
+  (<https://github.com/cvat-ai/cvat/pull/10783>)
+
+### Changed
+
+- SSRF mitigations are no longer applied to backing cloud storage requests
+  (<https://github.com/cvat-ai/cvat/pull/10653>)
+
+- \[SDK\] The `x_organization` parameter passed to individual API calls
+  now takes precedence over the client-level `organization_slug`. Previously,
+  `organization_slug` would silently override it, causing those calls to
+  operate in the wrong organization context
+  (<https://github.com/cvat-ai/cvat/pull/10665>)
+
+- Updated backend worker liveness probes. Now it validates the expected
+  worker count from chart values, so both regular workers and webhook worker that uses `rqworker-pool`
+  can be checked correctly.
+  (<https://github.com/cvat-ai/cvat/pull/10783>)
+
+- Updated nuclio subchart version + dashboard version
+  (<https://github.com/cvat-ai/cvat/pull/10792>)
+
+- \[Server API\] Export and backup webhook payloads now report successful
+  requests with the `succeeded` status instead of `completed`
+  (<https://github.com/cvat-ai/cvat/pull/10734>)
+
+- Allowed importing COCO and COCO Keypoints annotations without the `iscrowd` field.
+  (<https://github.com/cvat-ai/datumaro/pull/138>)
+
+### Fixed
+
+- \[SDK\] Fixed `Project.get_tasks()`, `Project.get_labels()`, `Task.get_jobs()`,
+  `Task.get_labels()`, `Job.get_issues()`, `Job.get_labels()`, and `Issue.get_comments()`
+  methods returning an empty list when called on organization resources without
+  an explicit organization context set on the client, or with a different
+  organization context set
+  (<https://github.com/cvat-ai/cvat/pull/10665>)
+
+- Fixed incorrect responses being returned from the `GET
+  /api/quality/reports` endpoint when the `parent_id` parameter
+  refers to a report inaccessible by the current user
+  (<https://github.com/cvat-ai/cvat/pull/10807>)
+
+### Security
+
+- Fixed a bug allowing a user to determine whether an inaccessible
+  quality report is located in an organization they are not a member of
+  or elsewhere
+  (<https://github.com/cvat-ai/cvat/pull/10807>)
+
+<a id='changelog-2.68.0'></a>
+## \[2.68.0\] - 2026-06-10
+
+### Added
+
+- It's now possible to change the minimum user role needed to create
+  organizations by setting the `CVAT_ORGANIZATIONS_MIN_ROLE_TO_CREATE`
+  environment variable
+  (<https://github.com/cvat-ai/cvat/pull/10688>)
+
+- Added `attempt` and `request_duration` fields to webhook deliveries
+  (<https://github.com/cvat-ai/cvat/pull/10693>)
+
+- Added an audio annotation workspace with waveform controls, interval regions, and audio task creation
+  (<https://github.com/cvat-ai/cvat/pull/10708>)
+
+### Changed
+
+- \[CLI\] Simplified native function agent task cache limiting to keep the last 10 task caches
+  after task annotation stopped persisting shared chunk caches.
+  (<https://github.com/cvat-ai/cvat/pull/10714>)
+
+- \[CLI\] Native function agents now download and process task image chunks incrementally
+  for task annotation requests, reducing temporary disk usage and allowing progress
+  updates to start sooner.
+  (<https://github.com/cvat-ai/cvat/pull/10675>)
+
+### Fixed
+
+- Preserve annotation source in GT jobs during edit/undo/redo so annotations in GT jobs no longer displayed as GT.
+  (<https://github.com/cvat-ai/cvat/pull/10659>)
+
+- Restricted organization workers assigned to resources from exporting datasets, annotations, or backups
+  unless they own the resource or relevant parent resource
+  (<https://github.com/cvat-ai/cvat/pull/10685>)
+
+- Bug which retained organization name in the list even when its deleted (<https://github.com/cvat-ai/cvat/pull/10690>)
+
+- Fixed stale unsaved-change prompts after saving audio interval annotations
+  (<https://github.com/cvat-ai/cvat/pull/10708>)
+
 <a id='changelog-2.67.0'></a>
 ## \[2.67.0\] - 2026-06-02
 

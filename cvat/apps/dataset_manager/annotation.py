@@ -19,6 +19,7 @@ from cvat.apps.dataset_manager.util import (
     faster_deepcopy,
     make_getter_by_frame_for_annotation_stream,
 )
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS
 from cvat.apps.engine.models import DimensionType, ShapeType
 from cvat.apps.engine.serializers import LabeledDataSerializer
 
@@ -175,10 +176,12 @@ class AnnotationIR:
 
     @staticmethod
     def is_interval_inside(interval: dict[str, Any], start: int, stop: int) -> bool:
+        # Task ranges are inclusive, while an interval stop is exclusive.
+        # So an interval may stop immediately after the last frame in the range.
         return (
             interval["start"] >= start
             and interval["start"] <= stop
-            and (interval["stop"] is None or interval["stop"] <= stop)
+            and (interval["stop"] is None or interval["stop"] <= stop + 1)
         )
 
     def slice(self, start, stop):
@@ -584,8 +587,8 @@ class ShapeManager(ObjectManager):
                 [x_c0, y_c0, z_c0] = obj0["points"][0:3]
                 [x_c1, y_c1, z_c1] = obj1["points"][0:3]
 
-                [x_len0, y_len0, z_len0] = obj0["points"][6:9]
-                [x_len1, y_len1, z_len1] = obj1["points"][6:9]
+                [x_len0, y_len0, z_len0] = obj0["points"][CUBOID_3D_DIMENSIONS]
+                [x_len1, y_len1, z_len1] = obj1["points"][CUBOID_3D_DIMENSIONS]
 
                 top_view_0 = [
                     x_c0 - x_len0 / 2,

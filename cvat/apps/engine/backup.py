@@ -4,14 +4,14 @@
 # SPDX-License-Identifier: MIT
 
 import io
+import itertools
 import mimetypes
 import os
 import re
 import shutil
-import tempfile
-import traceback
+import stat
 from abc import ABCMeta, abstractmethod
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Collection, Iterable
 from contextlib import closing
 from copy import deepcopy
@@ -43,22 +43,18 @@ from cvat.apps.dataset_manager.util import (
 from cvat.apps.dataset_manager.views import (
     EXPORT_CACHE_LOCK_ACQUISITION_TIMEOUT,
     EXPORT_CACHE_LOCK_TTL,
-    EXPORT_LOCKED_RETRY_INTERVAL,
-    LockNotAvailableError,
-    log_exception,
-    retry_current_rq_job,
 )
 from cvat.apps.engine import models
-from cvat.apps.engine.backup_signals import BackupStatus, backup_finished
 from cvat.apps.engine.cache import MediaCache
 from cvat.apps.engine.log import ServerLogManager
+from cvat.apps.engine.media_extractors import should_ignore_path
 from cvat.apps.engine.models import DataChoice, StorageChoice, TaskMode
 from cvat.apps.engine.serializers import (
     AnnotationGuideWriteSerializer,
     AssetWriteSerializer,
     AttributeSerializer,
     DataSerializer,
-    JobWriteSerializer,
+    GroundTruthJobCreateSerializer,
     LabeledDataSerializer,
     LabeledShapeSerializer,
     LabelSerializer,
@@ -68,15 +64,17 @@ from cvat.apps.engine.serializers import (
     TaskReadSerializer,
     ValidationParamsSerializer,
 )
-from cvat.apps.engine.task import JobFileMapping
-from cvat.apps.engine.task import create_thread as create_task
-from cvat.apps.engine.utils import (
-    av_scan_paths,
-    parse_exception_message,
-    transaction_with_repeatable_read,
+from cvat.apps.engine.task import (
+    JobFileMapping,
+    create_replica_jobs,
+    get_manifest_auxiliary_files,
+    initialize_task,
 )
+from cvat.apps.engine.utils import av_scan_paths
+from cvat.utils import django_database as db_utils
 from cvat.utils.paths import join_untrusted_path, problem_with_untrusted_path
-from utils.dataset_manifest import ImageManifestManager
+from utils.dataset_manifest import MANIFEST_INDEX_FILENAME, ImageManifestManager
+from utils.dataset_manifest.utils import RELATED_IMAGES_MANIFEST_KEY
 
 slogger = ServerLogManager(__name__)
 
@@ -131,7 +129,7 @@ def _read_annotation_guide(zip_object, guide_filename, assets_dirname):
         assets = [(x, zip_object.read(x)) for x in assets]
 
         if len(assets) > settings.ASSET_MAX_COUNT_PER_GUIDE:
-            raise ValidationError(f"Maximum number of assets per guide reached")
+            raise ValidationError("Maximum number of assets per guide reached")
         for asset in assets:
             if len(asset[1]) / (1024 * 1024) > settings.ASSET_MAX_SIZE_MB:
                 raise ValidationError(f"Maximum size of asset is {settings.ASSET_MAX_SIZE_MB} MB")
@@ -225,7 +223,7 @@ class _BackupBase:
 class _TaskBackupBase(_BackupBase):
     MANIFEST_FILENAME = "task.json"
     MEDIA_MANIFEST_FILENAME = "manifest.jsonl"
-    MEDIA_MANIFEST_INDEX_FILENAME = "index.json"
+    MEDIA_MANIFEST_INDEX_FILENAME = MANIFEST_INDEX_FILENAME
     ANNOTATIONS_FILENAME = "annotations.json"
     DATA_DIRNAME = "data"
 
@@ -236,6 +234,7 @@ class _TaskBackupBase(_BackupBase):
             "status",
             "subset",
             "labels",
+            "initial_replicas",
         }
 
         return self._prepare_meta(allowed_fields, task)
@@ -396,18 +395,31 @@ class _ExporterBase(metaclass=ABCMeta):
     @staticmethod
     def _write_files(source_dir, zip_object, files, target_dir):
         for filename in files:
-            arcname = os.path.normpath(
-                os.path.join(
-                    target_dir,
-                    os.path.relpath(filename, source_dir),
+            # Normally, there should not be any any irregular files in CVAT's data directory,
+            # but it's possible that some were uploaded to the instance before we started filtering
+            # them out in ArchiveReader. Attempting to write such files to the backup can cause
+            # adverse effects, for example:
+            #
+            # * If the file is a symlink, ZipFile.write will dereference it, which can lead to files
+            #   outside of the task to be included in the backup.
+            # * If it's a named pipe, ZipFile.write will block indefinitely.
+            #
+            # To avoid such problems, skip over irregular files.
+
+            if stat.S_ISREG(os.lstat(filename).st_mode):
+                arcname = os.path.normpath(
+                    os.path.join(
+                        target_dir,
+                        os.path.relpath(filename, source_dir),
+                    )
                 )
-            )
-            zip_object.write(filename=filename, arcname=arcname)
+                zip_object.write(filename=filename, arcname=arcname)
 
     def _write_directory(
         self, source_dir, zip_object, target_dir, recursive=True, exclude_files=None
     ):
         for root, dirs, files in os.walk(source_dir, topdown=True):
+            dirs[:] = [directory for directory in dirs if not should_ignore_path(directory)]
             if not recursive:
                 dirs.clear()
 
@@ -418,7 +430,8 @@ class _ExporterBase(metaclass=ABCMeta):
                     files=(
                         os.path.join(root, f)
                         for f in files
-                        if not exclude_files or f not in exclude_files
+                        if not should_ignore_path(f)
+                        and (not exclude_files or f not in exclude_files)
                     ),
                     target_dir=target_dir,
                 )
@@ -473,7 +486,9 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
             target_dir=target_dir,
         )
 
-    def _write_filtered_media_manifest(self, zip_object: ZipFile, target_dir: str) -> None:
+    def _write_filtered_media_manifest(
+        self, zip_object: ZipFile, target_dir: str
+    ) -> list[PurePath]:
         # When making a heavyweight backup of a task with images, we only include those frames
         # that match the task's frame range. This function filters the manifest so that it also
         # includes only those frames. That way, we don't have a manifest referencing nonexistent
@@ -483,7 +498,7 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
 
         match (self._db_task.media_type, self._db_task.mode):
             case (models.MediaType.AUDIO, models.TaskMode.INTERPOLATION):
-                return  # there are no audio manifests
+                return []  # there are no audio manifests
             case (models.MediaType.IMAGE, models.TaskMode.INTERPOLATION):
                 # No filtering necessary; just use the original manifest.
                 self._write_files(
@@ -492,7 +507,7 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                     files=[self._db_data.get_manifest_path()],
                     target_dir=target_data_dir,
                 )
-                return
+                return []
             case (
                 models.MediaType.IMAGE | models.MediaType.POINT_CLOUD,
                 models.TaskMode.ANNOTATION,
@@ -506,17 +521,27 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                 # so that start_frame and other fields are adjusted properly later.
                 if imm_original.exists:
                     present_frame_nums = {im.frame for im in self._db_data.images.all()}
+                    auxiliary_files: dict[PurePath, None] = {}
 
-                    with tempfile.TemporaryDirectory() as tmp_dir:
+                    def filter_manifest_entries():
+                        for frame_num, entry in imm_original:
+                            if frame_num not in present_frame_nums:
+                                continue
+
+                            metadata = entry.get("meta", {})
+                            auxiliary_files.update(
+                                (auxiliary_file, None)
+                                for auxiliary_file in get_manifest_auxiliary_files(metadata)
+                            )
+
+                            yield entry
+
+                    with TmpDirManager.get_tmp_directory() as tmp_dir:
                         filtered_manifest_path = Path(tmp_dir, self.MEDIA_MANIFEST_FILENAME)
                         imm_filtered = ImageManifestManager(
                             filtered_manifest_path, create_index=False
                         )
-                        imm_filtered.create(
-                            entry
-                            for frame_num, entry in imm_original
-                            if frame_num in present_frame_nums
-                        )
+                        imm_filtered.create(filter_manifest_entries())
 
                         self._write_files(
                             source_dir=tmp_dir,
@@ -524,30 +549,43 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                             files=[filtered_manifest_path],
                             target_dir=target_data_dir,
                         )
+                else:
+                    auxiliary_files = {}
 
                 self._manifest_was_filtered = True
+                return list(auxiliary_files)
             case (media_type, mode):
                 assert False, f"Unknown media type '{media_type}' with mode '{mode}'"
 
     def _write_data_from_cloud_storage(self, zip_object: ZipFile, target_dir: str) -> None:
-        assert not hasattr(self._db_data, "video"), "Only images can be stored in cloud storage"
-
         target_data_dir = os.path.join(target_dir, self.DATA_DIRNAME)
         data_dir = self._db_data.get_upload_dirname()
 
-        self._write_filtered_media_manifest(zip_object=zip_object, target_dir=target_dir)
-
+        auxiliary_files = self._write_filtered_media_manifest(
+            zip_object=zip_object,
+            target_dir=target_dir,
+        )
         files_for_local_copy = []
 
-        media_files_to_download: list[PurePath] = []
-        for media_file in self._db_data.related_files.all():
+        files_to_download: list[PurePath] = []
+        for media_file in itertools.chain(
+            self._db_data.related_files.all(),
+            [self._db_data.video] if hasattr(self._db_data, "video") else [],
+        ):
             media_path = PurePath(media_file.path)
 
             local_path = os.path.join(data_dir, media_path)
             if os.path.exists(local_path):
                 files_for_local_copy.append(local_path)
             else:
-                media_files_to_download.append(media_path)
+                files_to_download.append(media_path)
+
+        for auxiliary_path in auxiliary_files:
+            local_path = os.path.join(data_dir, auxiliary_path)
+            if os.path.exists(local_path):
+                files_for_local_copy.append(local_path)
+            else:
+                files_to_download.append(auxiliary_path)
 
         frame_ids_to_download = []
         frame_names_to_download = []
@@ -561,17 +599,17 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                 frame_ids_to_download.append(media_file.frame)
                 frame_names_to_download.append(media_file.path)
 
-        if media_files_to_download:
-            storage_client = self._db_data.get_cloud_storage_instance()
-            with tempfile.TemporaryDirectory() as tmp_dir:
+        if files_to_download:
+            storage_client = self._db_data.get_cloud_storage_client()
+            with TmpDirManager.get_tmp_directory() as tmp_dir:
                 storage_client.bulk_download_to_dir(
-                    files=media_files_to_download, upload_dir=Path(tmp_dir)
+                    files=files_to_download, upload_dir=Path(tmp_dir)
                 )
 
                 self._write_files(
                     source_dir=tmp_dir,
                     zip_object=zip_object,
-                    files=[os.path.join(tmp_dir, file) for file in media_files_to_download],
+                    files=[os.path.join(tmp_dir, file) for file in files_to_download],
                     target_dir=target_data_dir,
                 )
 
@@ -804,7 +842,7 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
             db_jobs = self._get_db_jobs()
             db_job_ids = (j.id for j in db_jobs)
             for db_job_id in db_job_ids:
-                with transaction_with_repeatable_read():
+                with db_utils.transaction_with_repeatable_read():
                     annotations = dm.task.get_job_data(db_job_id, streaming=True)
                     assert not isinstance(annotations["shapes"], list)
                     # Django many=True fields can only handle the list type
@@ -944,6 +982,23 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
 
         raise ValueError("Unsupported type of file argument")
 
+    @staticmethod
+    def _fix_annotation_source(annotation: dict[str, Any]) -> None:
+        # Workaround for the DB records that could have been introduced by the UI before
+        # https://github.com/cvat-ai/cvat/issues/8874 was fixed. Backups can contain
+        # invalid "source" field values. This fix only covers the known "Ground truth" value
+        # errors that we know about, so the value validation keeps working for invalid inputs.
+        # We silently replace them with the default value here, as the id-based workaround
+        # in the serializer will miss the 'id' field in annotations from backups.
+        if annotation.get("source") == "Ground truth":
+            annotation["source"] = str(models.SourceType.MANUAL)
+
+        for shape in annotation.get("shapes", []):
+            TaskImporter._fix_annotation_source(shape)
+
+        for element in annotation.get("elements", []):
+            TaskImporter._fix_annotation_source(element)
+
     def _create_annotations(self, db_job, annotations):
         for annotation_type in ("tags", "shapes", "tracks", "intervals"):
             annotations.setdefault(annotation_type, [])
@@ -953,6 +1008,10 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
         for annotation_type in ("tags", "shapes", "tracks", "intervals"):
             assert not isinstance(annotations[annotation_type], list)
             annotations[annotation_type] = list(annotations[annotation_type])
+
+            # backward compatibility
+            for annotation in annotations[annotation_type]:
+                self._fix_annotation_source(annotation)
 
         serializer = LabeledDataSerializer(data=annotations)
         serializer.is_valid(raise_exception=True)
@@ -1018,7 +1077,7 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
             if excluded_filenames and file_name in excluded_filenames:
                 continue
 
-            if file_name.startswith(input_data_dirname + "/"):
+            if file_name.startswith(input_data_dirname + "/") and not should_ignore_path(file_name):
                 # It should be impossible for file_name to enable a path traversal attack
                 # because it's the result of relpath(), which puts any ".." components in the front,
                 # and the if condition will be false for any path that starts with "..".
@@ -1105,7 +1164,10 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
             # DataSerializer checks for this, but we don't need it for tasks with a GT pool
             data["job_file_mapping"] = job_file_mapping
 
-        self._manifest["consensus_replicas"] = self._determine_replica_counts(jobs)
+        if "initial_replicas" not in self._manifest:
+            # NOTE @sosov consensus_replica -> replica backward compatibility: backups created
+            # before initial_replicas was stored, derive it from the job list
+            self._manifest["initial_replicas"] = min(self._collect_replica_counts(jobs))
 
         self._db_task = models.Task.objects.create(**self._manifest, organization_id=self._org_id)
 
@@ -1148,22 +1210,37 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
             data["server_files"] = []
             for _, manifest_entry in manifest:
                 data["server_files"].append(manifest_entry.full_name)
-                data["server_files"].extend(
-                    manifest_entry.get("meta", {}).get("related_images", [])
-                )
+                metadata = manifest_entry.get("meta", {})
+                if isinstance(metadata, dict):
+                    data["server_files"].extend(metadata.get(RELATED_IMAGES_MANIFEST_KEY, []))
+                    # Do not try to restore auxiliary files for lightweight backups as files themselves
+                    # are not available during restore.
 
             for server_file in data["server_files"]:
                 if problem := problem_with_untrusted_path(server_file):
                     raise ValidationError(f"Unsafe file path in manifest: {problem}")
         else:
             if data_serializer.initial_data["storage"] != StorageChoice.LOCAL:
-                raise ValidationError(f"Unexpected storage type in the backup files")
+                raise ValidationError("Unexpected storage type in the backup files")
 
             db_data.storage = StorageChoice.LOCAL
 
         db_data.save(update_fields=["storage"])
 
-        create_task(self._db_task.pk, data.copy(), is_backup_restore=True)
+        # NOTE @sosov: replicas can be added and removed after the task creation, so their count can
+        # differ between the annotation jobs of a backed up task. initialize_task() creates the
+        # same number of replicas for each annotation job, so it must not create any,
+        # the replicas are created from the backup job list instead
+        initial_replicas = self._db_task.initial_replicas
+        self._db_task.initial_replicas = 0
+        self._db_task.save(update_fields=["initial_replicas"])
+
+        initialize_task(db_task=self._db_task.pk, data=data.copy(), is_backup_restore=True)
+        self._import_replica_jobs(jobs)
+
+        self._db_task.initial_replicas = initial_replicas
+        self._db_task.save(update_fields=["initial_replicas"])
+
         self._db_task.refresh_from_db()
         db_data.refresh_from_db()
 
@@ -1184,43 +1261,52 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
         try:
             # The type field will be missing in backups created before the GT jobs were introduced
             raw_job_type = job.get("type", models.JobType.ANNOTATION.value)
+            # NOTE @sosov consensus_replica -> replica backward compatibility: backups created
+            # before the rename have the legacy job type
+            if raw_job_type == "consensus_replica":
+                raw_job_type = models.JobType.REPLICA.value
             job_type = models.JobType(raw_job_type)
         except ValueError:
             raise ValidationError(f"Unexpected job type {raw_job_type}")
         return job_type
 
-    def _collect_replica_counts(self, jobs: dict) -> dict[models.JobType, list[int]]:
+    def _collect_replica_counts(self, jobs: list[dict]) -> list[int]:
+        "Returns the replica count of each annotation job, in the order of the annotation jobs"
+
         replica_counts = []
+        last_primary_type: models.JobType | None = None
         for job in jobs:
             job_type = self._get_job_type(job)
 
-            if job_type != models.JobType.CONSENSUS_REPLICA:
-                replica_counts.append([job_type, 0])
+            if job_type != models.JobType.REPLICA:
+                last_primary_type = job_type
+                if job_type == models.JobType.ANNOTATION:
+                    replica_counts.append(0)
+            elif last_primary_type == models.JobType.ANNOTATION:
+                replica_counts[-1] += 1
             else:
-                if not replica_counts:
-                    raise ValidationError(
-                        f"Invalid job order, jobs of type '{job_type}' "
-                        "must follow their parent jobs."
-                    )
+                raise ValidationError(
+                    f"Invalid job order, jobs of type '{job_type}' "
+                    "must follow their parent annotation jobs."
+                )
 
-                replica_counts[-1][1] += 1
+        return replica_counts
 
-        replica_counts_map = defaultdict(list)
-        for primary_type, count in replica_counts:
-            replica_counts_map[primary_type].append(count)
-
-        return replica_counts_map
-
-    def _determine_replica_counts(self, jobs: dict) -> int:
-        replica_counts = self._collect_replica_counts(jobs)
-        return min(replica_counts.get(models.JobType.ANNOTATION, [0]))
+    def _import_replica_jobs(self, jobs: list[dict]) -> None:
+        db_annotation_jobs = [
+            db_job for db_job in self._get_db_jobs() if db_job.type == models.JobType.ANNOTATION
+        ]
+        for db_job, replica_count in zip(
+            db_annotation_jobs, self._collect_replica_counts(jobs), strict=True
+        ):
+            create_replica_jobs(parent_job=db_job, count=replica_count)
 
     def _import_gt_jobs(self, jobs):
         for job in jobs:
             job_type = self._get_job_type(job)
 
             if job_type == models.JobType.GROUND_TRUTH:
-                job_serializer = JobWriteSerializer(
+                job_serializer = GroundTruthJobCreateSerializer(
                     data={
                         "task_id": self._db_task.id,
                         "type": job_type.value,
@@ -1238,7 +1324,7 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
                 )
                 job_serializer.is_valid(raise_exception=True)
                 job_serializer.save()
-            elif job_type in [models.JobType.ANNOTATION, models.JobType.CONSENSUS_REPLICA]:
+            elif job_type in [models.JobType.ANNOTATION, models.JobType.REPLICA]:
                 continue
             else:
                 assert False
@@ -1454,16 +1540,31 @@ def create_backup(
 ):
     db_instance = Exporter.get_object(instance_id)
 
-    try:
-        instance_type = db_instance.__class__.__name__
-        instance_timestamp = timezone.localtime(db_instance.updated_date).timestamp()
+    instance_type = db_instance.__class__.__name__
+    instance_timestamp = timezone.localtime(db_instance.updated_date).timestamp()
 
-        output_path = ExportCacheManager.make_backup_file_path(
-            instance_id=db_instance.id,
-            instance_type=instance_type,
-            instance_timestamp=instance_timestamp,
-            lightweight=lightweight,
-        )
+    output_path = ExportCacheManager.make_backup_file_path(
+        instance_id=db_instance.id,
+        instance_type=instance_type,
+        instance_timestamp=instance_timestamp,
+        lightweight=lightweight,
+    )
+
+    with get_export_cache_lock(
+        output_path,
+        block=True,
+        acquire_timeout=EXPORT_CACHE_LOCK_ACQUISITION_TIMEOUT,
+        ttl=EXPORT_CACHE_LOCK_TTL,
+    ):
+        # output_path includes timestamp of the last update
+        if os.path.exists(output_path):
+            extend_export_file_lifetime(output_path)
+            return output_path
+
+    with TmpDirManager.get_tmp_directory_for_export(instance_type=instance_type) as tmp_dir:
+        temp_file = os.path.join(tmp_dir, "dump")
+        exporter = Exporter(db_instance.id, lightweight=lightweight)
+        exporter.export_to(temp_file)
 
         with get_export_cache_lock(
             output_path,
@@ -1471,62 +1572,13 @@ def create_backup(
             acquire_timeout=EXPORT_CACHE_LOCK_ACQUISITION_TIMEOUT,
             ttl=EXPORT_CACHE_LOCK_TTL,
         ):
-            # output_path includes timestamp of the last update
-            if os.path.exists(output_path):
-                extend_export_file_lifetime(output_path)
-                backup_finished.send(
-                    sender=create_backup,
-                    target=db_instance,
-                    lightweight=lightweight,
-                    status=BackupStatus.COMPLETED,
-                )
-                return output_path
+            shutil.move(temp_file, output_path)
 
-        with TmpDirManager.get_tmp_directory_for_export(instance_type=instance_type) as tmp_dir:
-            temp_file = os.path.join(tmp_dir, "dump")
-            exporter = Exporter(db_instance.id, lightweight=lightweight)
-            exporter.export_to(temp_file)
-
-            with get_export_cache_lock(
-                output_path,
-                block=True,
-                acquire_timeout=EXPORT_CACHE_LOCK_ACQUISITION_TIMEOUT,
-                ttl=EXPORT_CACHE_LOCK_TTL,
-            ):
-                shutil.move(temp_file, output_path)
-
-            logger.info(
-                f"The {db_instance.__class__.__name__.lower()} '{db_instance.id}' is backed up at {output_path!r} "
-                f"and available for downloading for the next {cache_ttl}."
-            )
-    except LockNotAvailableError:
-        # Need to retry later if the lock was not available
-        retry_current_rq_job(EXPORT_LOCKED_RETRY_INTERVAL)
         logger.info(
-            "Failed to acquire export cache lock. Retrying in {}".format(
-                EXPORT_LOCKED_RETRY_INTERVAL
-            )
+            f"The {db_instance.__class__.__name__.lower()} '{db_instance.id}' is backed up at {output_path!r} "
+            f"and available for downloading for the next {cache_ttl}."
         )
-        raise
-    except Exception as exc:
-        backup_finished.send(
-            sender=create_backup,
-            target=db_instance,
-            lightweight=lightweight,
-            status=BackupStatus.FAILED,
-            message=parse_exception_message(
-                "".join(traceback.format_exception_only(type(exc), exc))
-            ),
-        )
-        log_exception(logger)
-        raise
 
-    backup_finished.send(
-        sender=create_backup,
-        target=db_instance,
-        lightweight=lightweight,
-        status=BackupStatus.COMPLETED,
-    )
     return output_path
 
 

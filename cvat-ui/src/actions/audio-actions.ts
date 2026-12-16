@@ -6,48 +6,71 @@ import {
     ActionUnion, createAction, ThunkAction, ThunkDispatch,
 } from 'utils/redux';
 import {
-    Job, FramesMetaData, fetchAndAssembleAudio, Source, JobState,
+    AudioIntervalState, FramesMetaData, Job, Source, fetchAndAssembleAudio,
 } from 'cvat-core-wrapper';
-import type { SerializedInterval } from 'cvat-core-wrapper';
-import serverProxy from 'cvat-core/src/server-proxy';
-import { AudioRegion } from 'reducers';
-import { pickInstanceColor } from 'audio/components/annotation-page/audio-workspace/utils/create-audio-region';
-import { updateJobAsync } from './jobs-actions';
+import { ActiveControl } from 'reducers';
+import { clamp } from 'utils/math';
+import {
+    cacheAudioData, removeCachedAudioData,
+} from 'audio/utils/audio-data-cache';
+import {
+    isAudioIntervalSplittableAtPlaybackPosition,
+    isAudioIntervalWithinSplitRange,
+} from 'audio/utils/audio-interval';
+import {
+    AudioRegionsOrdering, type AudioPlaybackRange,
+} from 'audio/components/annotation-page/audio-workspace/utils/audio-interval';
+
+import { updateActiveControl } from './annotation-actions';
 
 export enum AudioActionTypes {
-    SWITCH_AUDIO_PLAY = 'SWITCH_AUDIO_PLAY',
-    SET_AUDIO_CURRENT_TIME = 'SET_AUDIO_CURRENT_TIME',
+    PAUSE_AUDIO = 'PAUSE_AUDIO',
+    PLAY_FULL_AUDIO = 'PLAY_FULL_AUDIO',
+    PLAY_AUDIO_RANGE = 'PLAY_AUDIO_RANGE',
+    RESUME_AUDIO_RANGE = 'RESUME_AUDIO_RANGE',
+    REPORT_AUDIO_CURRENT_TIME = 'REPORT_AUDIO_CURRENT_TIME',
+    SEEK_AUDIO = 'SEEK_AUDIO',
+    COMPLETE_AUDIO_SEEK = 'COMPLETE_AUDIO_SEEK',
     SET_AUDIO_DURATION = 'SET_AUDIO_DURATION',
     SET_AUDIO_PLAYBACK_RATE = 'SET_AUDIO_PLAYBACK_RATE',
     SET_AUDIO_ZOOM = 'SET_AUDIO_ZOOM',
     SET_AUDIO_VOLUME = 'SET_AUDIO_VOLUME',
     SET_AUDIO_LOOP = 'SET_AUDIO_LOOP',
-    SET_AUDIO_REGIONS = 'SET_AUDIO_REGIONS',
-    SET_AUDIO_ACTIVE_REGION = 'SET_AUDIO_ACTIVE_REGION',
-    SET_AUDIO_HOVERED_REGION = 'SET_AUDIO_HOVERED_REGION',
+    UPDATE_AUDIO_PLAYBACK_RANGE = 'UPDATE_AUDIO_PLAYBACK_RANGE',
+    CLEAR_AUDIO_PLAYBACK_RANGE = 'CLEAR_AUDIO_PLAYBACK_RANGE',
+    SET_AUDIO_INTERVAL_PLAYBACK_SOURCE = 'SET_AUDIO_INTERVAL_PLAYBACK_SOURCE',
+    CLEAR_AUDIO_INTERVAL_PLAYBACK_SOURCE = 'CLEAR_AUDIO_INTERVAL_PLAYBACK_SOURCE',
+    FIT_AUDIO_INTERVAL = 'FIT_AUDIO_INTERVAL',
+    COMPLETE_FIT_AUDIO_INTERVAL = 'COMPLETE_FIT_AUDIO_INTERVAL',
+    SET_AUDIO_ACTIVE_INTERVAL = 'SET_AUDIO_ACTIVE_INTERVAL',
+    SET_AUDIO_HOVERED_INTERVAL = 'SET_AUDIO_HOVERED_INTERVAL',
+    SET_AUDIO_INTERACTING_INTERVAL = 'SET_AUDIO_INTERACTING_INTERVAL',
+    SET_AUDIO_INTERVALS_ORDERING = 'SET_AUDIO_INTERVALS_ORDERING',
+    UPDATE_AUDIO_CONTEXT_MENU = 'UPDATE_AUDIO_CONTEXT_MENU',
     LOAD_AUDIO_DATA = 'LOAD_AUDIO_DATA',
     LOAD_AUDIO_DATA_SUCCESS = 'LOAD_AUDIO_DATA_SUCCESS',
     LOAD_AUDIO_DATA_FAILED = 'LOAD_AUDIO_DATA_FAILED',
     SET_WAVEFORM_READY = 'SET_WAVEFORM_READY',
     SET_AUDIO_ACTIVE_LABEL = 'SET_AUDIO_ACTIVE_LABEL',
-    LOAD_AUDIO_ANNOTATIONS_SUCCESS = 'LOAD_AUDIO_ANNOTATIONS_SUCCESS',
-    UPDATE_AUDIO_REGION_ATTRIBUTE = 'UPDATE_AUDIO_REGION_ATTRIBUTE',
-    TOGGLE_AUDIO_REGION_LOCK = 'TOGGLE_AUDIO_REGION_LOCK',
-    TOGGLE_AUDIO_REGION_HIDDEN = 'TOGGLE_AUDIO_REGION_HIDDEN',
-    SAVE_AUDIO_ANNOTATIONS = 'SAVE_AUDIO_ANNOTATIONS',
-    SAVE_AUDIO_ANNOTATIONS_SUCCESS = 'SAVE_AUDIO_ANNOTATIONS_SUCCESS',
-    SAVE_AUDIO_ANNOTATIONS_FAILED = 'SAVE_AUDIO_ANNOTATIONS_FAILED',
-    LOAD_AUDIO_ANNOTATIONS_FAILED = 'LOAD_AUDIO_ANNOTATIONS_FAILED',
     AUDIO_UNDO = 'AUDIO_UNDO',
     AUDIO_REDO = 'AUDIO_REDO',
 }
 
 export const audioActions = {
-    switchAudioPlay: (playing: boolean) => (
-        createAction(AudioActionTypes.SWITCH_AUDIO_PLAY, { playing })
+    pauseAudio: () => createAction(AudioActionTypes.PAUSE_AUDIO),
+    playFullAudio: () => createAction(AudioActionTypes.PLAY_FULL_AUDIO),
+    playAudioRange: (range: AudioPlaybackRange) => (
+        createAction(AudioActionTypes.PLAY_AUDIO_RANGE, { range })
     ),
-    setAudioCurrentTime: (time: number) => (
-        createAction(AudioActionTypes.SET_AUDIO_CURRENT_TIME, { time })
+    resumeAudioRange: () => createAction(AudioActionTypes.RESUME_AUDIO_RANGE),
+    reportAudioCurrentTime: (time: number) => (
+        createAction(AudioActionTypes.REPORT_AUDIO_CURRENT_TIME, { time })
+    ),
+    seekAudio: (request: AudioSeekRequest) => (
+        createAction(AudioActionTypes.SEEK_AUDIO, { request })
+    ),
+    completeAudioSeek: (request: AudioSeekRequest) => (
+        createAction(AudioActionTypes.COMPLETE_AUDIO_SEEK, { request })
     ),
     setAudioDuration: (duration: number) => (
         createAction(AudioActionTypes.SET_AUDIO_DURATION, { duration })
@@ -61,56 +84,58 @@ export const audioActions = {
     setAudioLoop: (loop: boolean) => (
         createAction(AudioActionTypes.SET_AUDIO_LOOP, { loop })
     ),
+    updateAudioPlaybackRange: (range: AudioPlaybackRange) => (
+        createAction(AudioActionTypes.UPDATE_AUDIO_PLAYBACK_RANGE, { range })
+    ),
+    clearAudioPlaybackRange: (id: object | null = null) => (
+        createAction(AudioActionTypes.CLEAR_AUDIO_PLAYBACK_RANGE, { id })
+    ),
+    setAudioIntervalPlaybackSource: (rangeID: object, intervalID: number) => (
+        createAction(AudioActionTypes.SET_AUDIO_INTERVAL_PLAYBACK_SOURCE, { rangeID, intervalID })
+    ),
+    clearAudioIntervalPlaybackSource: (rangeID: object) => (
+        createAction(AudioActionTypes.CLEAR_AUDIO_INTERVAL_PLAYBACK_SOURCE, { rangeID })
+    ),
+    fitAudioInterval: (clientID: number) => (
+        createAction(AudioActionTypes.FIT_AUDIO_INTERVAL, { request: { clientID } })
+    ),
+    completeFitAudioInterval: (request: { clientID: number }) => (
+        createAction(AudioActionTypes.COMPLETE_FIT_AUDIO_INTERVAL, { request })
+    ),
     setAudioVolume: (volume: number) => (
         createAction(AudioActionTypes.SET_AUDIO_VOLUME, { volume })
     ),
-    setAudioRegions: (regions: AudioRegion[]) => (
-        createAction(AudioActionTypes.SET_AUDIO_REGIONS, { regions })
+    setAudioActiveInterval: (clientID: number | null) => (
+        createAction(AudioActionTypes.SET_AUDIO_ACTIVE_INTERVAL, { clientID })
     ),
-    updateAudioRegionAttribute: (regionId: string, attrID: number, value: string) => (
-        createAction(AudioActionTypes.UPDATE_AUDIO_REGION_ATTRIBUTE, { regionId, attrID, value })
+    setAudioHoveredInterval: (clientID: number | null) => (
+        createAction(AudioActionTypes.SET_AUDIO_HOVERED_INTERVAL, { clientID })
     ),
-    toggleAudioRegionLock: (regionId: string) => (
-        createAction(AudioActionTypes.TOGGLE_AUDIO_REGION_LOCK, { regionId })
+    setAudioInteractingInterval: (clientID: number | null) => (
+        createAction(AudioActionTypes.SET_AUDIO_INTERACTING_INTERVAL, { clientID })
     ),
-    toggleAudioRegionHidden: (regionId: string) => (
-        createAction(AudioActionTypes.TOGGLE_AUDIO_REGION_HIDDEN, { regionId })
+    setAudioIntervalsOrdering: (ordering: AudioRegionsOrdering) => (
+        createAction(AudioActionTypes.SET_AUDIO_INTERVALS_ORDERING, { ordering })
     ),
-    setAudioActiveRegion: (regionId: string | null) => (
-        createAction(AudioActionTypes.SET_AUDIO_ACTIVE_REGION, { regionId })
+    updateAudioContextMenu: (left: number, top: number, clientID: number | null = null) => (
+        createAction(AudioActionTypes.UPDATE_AUDIO_CONTEXT_MENU, {
+            left, top, clientID,
+        })
     ),
-    setAudioHoveredRegion: (regionId: string | null) => (
-        createAction(AudioActionTypes.SET_AUDIO_HOVERED_REGION, { regionId })
+    loadAudioData: (request: object) => (
+        createAction(AudioActionTypes.LOAD_AUDIO_DATA, { request })
     ),
-    loadAudioData: () => (
-        createAction(AudioActionTypes.LOAD_AUDIO_DATA)
+    loadAudioDataSuccess: (request: object, audioDataToken: string) => (
+        createAction(AudioActionTypes.LOAD_AUDIO_DATA_SUCCESS, { request, audioDataToken })
     ),
-    loadAudioDataSuccess: (audioUrl: string) => (
-        createAction(AudioActionTypes.LOAD_AUDIO_DATA_SUCCESS, { audioUrl })
+    loadAudioDataFailed: (request: object, error: string) => (
+        createAction(AudioActionTypes.LOAD_AUDIO_DATA_FAILED, { request, error })
     ),
-    loadAudioDataFailed: (error: string) => (
-        createAction(AudioActionTypes.LOAD_AUDIO_DATA_FAILED, { error })
-    ),
-    setWaveformReady: (ready: boolean) => (
-        createAction(AudioActionTypes.SET_WAVEFORM_READY, { ready })
+    setWaveformReady: (sourceToken: string, ready: boolean) => (
+        createAction(AudioActionTypes.SET_WAVEFORM_READY, { sourceToken, ready })
     ),
     setAudioActiveLabel: (labelId: number | null) => (
         createAction(AudioActionTypes.SET_AUDIO_ACTIVE_LABEL, { labelId })
-    ),
-    loadAudioAnnotationsSuccess: (regions: AudioRegion[]) => (
-        createAction(AudioActionTypes.LOAD_AUDIO_ANNOTATIONS_SUCCESS, { regions })
-    ),
-    loadAudioAnnotationsFailed: (error: any) => (
-        createAction(AudioActionTypes.LOAD_AUDIO_ANNOTATIONS_FAILED, { error })
-    ),
-    saveAudioAnnotations: () => (
-        createAction(AudioActionTypes.SAVE_AUDIO_ANNOTATIONS)
-    ),
-    saveAudioAnnotationsSuccess: () => (
-        createAction(AudioActionTypes.SAVE_AUDIO_ANNOTATIONS_SUCCESS)
-    ),
-    saveAudioAnnotationsFailed: (error: any) => (
-        createAction(AudioActionTypes.SAVE_AUDIO_ANNOTATIONS_FAILED, { error })
     ),
     audioUndo: () => createAction(AudioActionTypes.AUDIO_UNDO),
     audioRedo: () => createAction(AudioActionTypes.AUDIO_REDO),
@@ -118,186 +143,348 @@ export const audioActions = {
 
 export type AudioActions = ActionUnion<typeof audioActions>;
 
+export function toggleAudioPlayback(): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { playing, playbackRange } = getState().audio.player;
+        if (playing) {
+            dispatch(audioActions.pauseAudio());
+        } else if (playbackRange) {
+            dispatch(audioActions.resumeAudioRange());
+        } else {
+            dispatch(audioActions.playFullAudio());
+        }
+    };
+}
+
+export type AudioSeekRequest =
+    | number
+    | { kind: 'boundary'; boundary: 'start' | 'end' }
+    | { kind: 'visible-range-offset'; fraction: number };
+
+type AudioIntervalPatch = Partial<Pick<
+    AudioIntervalState,
+    'start' | 'stop' | 'label' | 'attributes' | 'lock' | 'pinned' | 'hidden' | 'color'
+>>;
+
+export interface AudioIntervalBoundary {
+    state: AudioIntervalState;
+    side: 'start' | 'end';
+}
+
+function applyIntervalPatch(interval: AudioIntervalState, patch: AudioIntervalPatch): void {
+    const target = interval;
+    if (typeof patch.start === 'number') target.start = patch.start;
+    if (Object.hasOwn(patch, 'stop')) target.stop = patch.stop as number | null;
+    if (patch.label) target.label = patch.label;
+    if (patch.attributes) target.attributes = patch.attributes;
+    if (typeof patch.lock === 'boolean') target.lock = patch.lock;
+    if (typeof patch.pinned === 'boolean') target.pinned = patch.pinned;
+    if (typeof patch.hidden === 'boolean') target.hidden = patch.hidden;
+    if (typeof patch.color === 'string') target.color = patch.color;
+}
+
+async function dispatchFetchAnnotations(dispatch: ThunkDispatch): Promise<void> {
+    const { fetchAnnotationsAsync } = await import('./annotation-actions');
+    await dispatch(fetchAnnotationsAsync());
+}
+
 export function loadAudioDataAsync(job: Job, jobMeta: FramesMetaData): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const prevAudioUrl = getState().audio.player.audioUrl;
-        if (prevAudioUrl) {
-            URL.revokeObjectURL(prevAudioUrl);
+        const previousToken = getState().audio.player.audioDataToken;
+        if (previousToken) {
+            removeCachedAudioData(previousToken);
         }
 
-        dispatch(audioActions.loadAudioData());
+        // use request object as request identity to prevent applying stale responses
+        const request = {};
+        dispatch(audioActions.loadAudioData(request));
 
         try {
             const totalFrames = jobMeta.size;
             const { chunkSize } = jobMeta;
-            const blob = await fetchAndAssembleAudio(job.id, totalFrames, chunkSize);
-            const audioUrl = URL.createObjectURL(blob);
+            const audioData = await fetchAndAssembleAudio(job.id, totalFrames, chunkSize);
+            // Keep decoded PCM and waveform peaks out of Redux and pass their
+            // opaque token to the canvas.
+            const audioDataToken = cacheAudioData(audioData);
 
-            dispatch(audioActions.loadAudioDataSuccess(audioUrl));
-        } catch (error) {
-            dispatch(audioActions.loadAudioDataFailed(error instanceof Error ? error.message : String(error)));
-        }
-    };
-}
-
-export function loadAudioAnnotationsAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const { job: { instance: jobInstance } } = getState().annotation;
-        if (!jobInstance) {
-            return;
-        }
-
-        try {
-            const intervals = await jobInstance.annotations.intervals();
-
-            const regions: AudioRegion[] = intervals.reduce<AudioRegion[]>((acc, interval) => {
-                const startSec = interval.start / 1000;
-                const stopMs = interval.stop ?? interval.start;
-                const endSec = stopMs / 1000;
-                if (!(endSec > startSec)) {
-                    return acc;
-                }
-                acc.push({
-                    id: `server-${interval.clientID}`,
-                    start: startSec,
-                    end: endSec,
-                    labelId: interval.label.id!,
-                    attributes: interval.attributes,
-                    serverId: interval.serverID ?? undefined,
-                    source: String(interval.source),
-                    color: interval.color,
-                    locked: interval.lock,
-                    hidden: interval.hidden,
-                });
-                return acc;
-            }, []);
-
-            dispatch(audioActions.loadAudioAnnotationsSuccess(regions));
-        } catch (error) {
-            dispatch(audioActions.loadAudioAnnotationsFailed(error));
-        }
-    };
-}
-
-export function saveAudioAnnotationsAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const state = getState();
-        const { job: { instance: jobInstance } } = state.annotation;
-        const { regions } = state.audio.player;
-        if (!jobInstance) return;
-
-        const hasNoneLabels = regions.some((r: AudioRegion) => r.labelId === null);
-        if (hasNoneLabels) return;
-
-        dispatch(audioActions.saveAudioAnnotations());
-
-        try {
-            const intervals: SerializedInterval[] = regions.reduce<SerializedInterval[]>((acc, region: AudioRegion) => {
-                const startMs = Math.max(jobInstance.startFrame, Math.round(region.start * 1000));
-                const stopMs = Math.min(jobInstance.stopFrame, Math.round(region.end * 1000));
-                if (stopMs <= startMs) {
-                    return acc;
-                }
-                acc.push({
-                    label_id: region.labelId as number,
-                    start: startMs,
-                    stop: stopMs,
-                    group: 0,
-                    source: (region.source || 'manual') as Source,
-                    attributes: Object.entries(region.attributes || {}).map(([specId, value]) => ({
-                        spec_id: Number(specId),
-                        value: String(value),
-                    })),
-                });
-                return acc;
-            }, []);
-
-            await serverProxy.annotations.updateAnnotations(
-                'job',
-                jobInstance.id,
-                {
-                    shapes: [], tracks: [], tags: [], intervals,
-                },
-                'put',
-            );
-
-            if (jobInstance.state === JobState.NEW) {
-                await dispatch(updateJobAsync(jobInstance, { state: JobState.IN_PROGRESS }));
+            // clean up and exit right away if stale
+            if (getState().audio.player.audioLoadRequest !== request) {
+                removeCachedAudioData(audioDataToken);
+                return;
             }
 
-            dispatch(audioActions.saveAudioAnnotationsSuccess());
+            dispatch(audioActions.loadAudioDataSuccess(request, audioDataToken));
         } catch (error) {
-            dispatch(audioActions.saveAudioAnnotationsFailed(error));
-            throw error;
+            if (getState().audio.player.audioLoadRequest === request) {
+                dispatch(audioActions.loadAudioDataFailed(
+                    request,
+                    error instanceof Error ? error.message : String(error),
+                ));
+            }
         }
     };
 }
 
-export function updateAudioRegionAsync(
-    regionId: string,
-    patch: Partial<AudioRegion> | ((region: AudioRegion, regions: AudioRegion[]) => Partial<AudioRegion>),
+export function releaseAudioDataAsync(audioDataToken: string): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        removeCachedAudioData(audioDataToken);
+        dispatch(audioActions.setWaveformReady(audioDataToken, false));
+    };
+}
+
+export function requestPlayAudioIntervalOnce(clientID: number): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const interval = getState().audio.player.intervals.find((item) => item.clientID === clientID);
+        if (!interval) return;
+
+        const { duration } = getState().audio.player;
+
+        const range = {
+            id: {},
+            start: interval.start / 1000,
+            end: interval.stop ? interval.stop / 1000 : duration,
+        };
+        if (range.end <= range.start) return;
+
+        dispatch(audioActions.setAudioActiveInterval(clientID));
+        dispatch(audioActions.playAudioRange(range));
+        dispatch(audioActions.setAudioIntervalPlaybackSource(range.id, clientID));
+    };
+}
+
+export function findAudioIntervalBoundariesAsync(
+    positionMs: number, deltaMs: number,
+): ThunkAction<Promise<AudioIntervalBoundary[]>> {
+    return async (_dispatch, getState): Promise<AudioIntervalBoundary[]> => {
+        const { intervals } = getState().audio.player;
+        const { instance: job } = getState().annotation.job;
+        if (!job) return [];
+
+        const boundaries: AudioIntervalBoundary[] = [];
+        for (const state of intervals) {
+            if (state.hidden) continue;
+
+            if (Math.abs(positionMs - state.start) <= deltaMs) {
+                boundaries.push({ state, side: 'start' });
+            }
+            if (Math.abs(positionMs - (state.stop ?? job.stopFrame + 1)) <= deltaMs) {
+                boundaries.push({ state, side: 'end' });
+            }
+        }
+
+        return boundaries;
+    };
+}
+
+export function requestSetAudioPlaybackToIntervalBoundary(clientID: number, boundary: 'start' | 'end'): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { intervals, duration } = getState().audio.player;
+        const interval = intervals.find((_interval) => _interval.clientID === clientID);
+        if (!interval) return;
+
+        let time: number;
+        if (boundary === 'start') {
+            time = interval.start / 1000;
+        } else {
+            time = interval.stop ? interval.stop / 1000 : duration;
+        }
+
+        dispatch(audioActions.seekAudio(time));
+    };
+}
+
+export function createAudioIntervalAsync(start: number, stop: number, labelID: number | null): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { labels } = getState().annotation.job;
+        const label = labelID !== null ? labels.find((_label) => _label.id === labelID) : null;
+        if (!label) return;
+
+        const state = AudioIntervalState.create({
+            label,
+            start: Math.round(start * 1000),
+            stop: Math.round(stop * 1000),
+            source: Source.MANUAL,
+        });
+
+        const { createAnnotationsAsync } = await import('./annotation-actions');
+        const [clientID] = await dispatch(createAnnotationsAsync([state]));
+
+        dispatch(updateActiveControl(ActiveControl.CURSOR));
+        dispatch(audioActions.setAudioActiveInterval(clientID));
+    };
+}
+
+export function updateAudioIntervalAsync(
+    clientID: number,
+    patcher: AudioIntervalPatch | ((interval: AudioIntervalState) => AudioIntervalPatch),
 ): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const { regions } = getState().audio.player;
-        const target = regions.find((r) => r.id === regionId);
-        if (!target) return;
-        const resolved = typeof patch === 'function' ? patch(target, regions) : patch;
-        dispatch(audioActions.setAudioRegions(regions.map((r) => (r.id === regionId ? { ...r, ...resolved } : r))));
+        const { intervals } = getState().audio.player;
+        const interval = intervals.find((_interval) => _interval.clientID === clientID);
+        if (!interval) return;
+
+        const patch = typeof patcher === 'function' ? patcher(interval) : patcher;
+        applyIntervalPatch(interval, patch);
+        await interval.save();
+        await dispatchFetchAnnotations(dispatch);
     };
 }
 
-export function copyAudioRegionAsync(regionId: string): ThunkAction {
+export function changeAudioIntervalLabelAsync(clientID: number, labelID: number): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const { regions } = getState().audio.player;
-        const source = regions.find((r) => r.id === regionId);
+        const { intervals } = getState().audio.player;
+        const { labels } = getState().annotation.job;
+        const interval = intervals.find((_interval) => _interval.clientID === clientID);
+        const label = labels.find((_label) => _label.id === labelID);
+        if (!interval || !label || interval.label.id === labelID) return;
+
+        await dispatch(updateAudioIntervalAsync(clientID, { label }));
+    };
+}
+
+export function updateAudioIntervalsAsync(
+    clientIDs: number[],
+    patcher: AudioIntervalPatch | ((interval: AudioIntervalState) => AudioIntervalPatch),
+): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { intervals } = getState().audio.player;
+        const targets = intervals.filter((_interval) => (
+            _interval.clientID !== null && clientIDs.includes(_interval.clientID)
+        ));
+        if (!targets.length) return;
+
+        for (const interval of targets) {
+            const patch = typeof patcher === 'function' ? patcher(interval) : patcher;
+            applyIntervalPatch(interval, patch);
+        }
+        const job = getState().annotation.job.instance;
+        if (!job) return;
+        await job.annotations.saveStates(targets);
+        await dispatchFetchAnnotations(dispatch);
+    };
+}
+
+export function removeAudioIntervalAsync(clientID: number, force = false): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { intervals } = getState().audio.player;
+        const interval = intervals.find((_interval) => _interval.clientID === clientID);
+        if (!interval) return;
+
+        await interval.delete(force);
+        dispatch(audioActions.setAudioActiveInterval(null));
+        await dispatchFetchAnnotations(dispatch);
+    };
+}
+
+export function copyAudioIntervalAsync(clientID: number): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { intervals } = getState().audio.player;
+        const source = intervals.find((_interval) => _interval.clientID === clientID);
         if (!source) return;
 
-        const rand = Math.random().toString(36).slice(2);
-        const newId = `copy-${Date.now()}-${rand}`;
-        const copied: AudioRegion = {
-            ...source,
-            id: newId,
-            serverId: undefined,
-        };
+        const state = AudioIntervalState.create({
+            label: source.label,
+            start: source.start,
+            stop: source.stop,
+            source: Source.MANUAL,
+        });
+        state.attributes = { ...source.attributes };
 
-        dispatch(audioActions.setAudioRegions([...regions, copied]));
-        dispatch(audioActions.setAudioActiveRegion(newId));
+        const { createAnnotationsAsync } = await import('./annotation-actions');
+        await dispatch(createAnnotationsAsync([state]));
     };
 }
 
-export function extendAudioRegionFromLastAsync(labelId: number | null): ThunkAction {
+export function extendAudioIntervalFromLastAsync(labelID: number | null): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const { regions, currentTime, duration } = getState().audio.player;
+        const { intervals, currentTime, duration } = getState().audio.player;
         const { labels } = getState().annotation.job;
+        const label = labelID !== null ? labels.find((_label) => _label.id === labelID) : null;
+        if (!label) return;
 
         const end = Math.min(currentTime, duration || currentTime);
-        const leftRegions = regions.filter((r) => r.end <= end);
-        const nearestLeft = leftRegions.length > 0 ?
-            leftRegions.reduce((best, r) => (r.end > best.end ? r : best)) : null;
-        const start = nearestLeft ? nearestLeft.end : 0;
+        const leftIntervals = intervals.filter((interval) => ((interval.stop ?? interval.start) / 1000) <= end);
+        const nearestLeft = leftIntervals.length > 0 ?
+            leftIntervals.reduce((best, interval) => (
+                (interval.stop ?? interval.start) > (best.stop ?? best.start) ? interval : best
+            )) : null;
+        const start = nearestLeft ? (nearestLeft.stop ?? nearestLeft.start) / 1000 : 0;
         if (end - start <= 0.001) return;
 
-        const matchingLabel = labelId !== null ? labels.find((l) => l.id === labelId) : null;
-        const defaultAttrs: Record<number, string> = {};
-        if (matchingLabel) {
-            matchingLabel.attributes.forEach((attr) => {
-                defaultAttrs[attr.id!] = attr.defaultValue;
-            });
-        }
+        await dispatch(createAudioIntervalAsync(start, end, label.id ?? null));
+    };
+}
 
-        const rand = Math.random().toString(36).slice(2);
-        const newId = `extend-${Date.now()}-${rand}`;
-        const newRegion: AudioRegion = {
-            id: newId,
-            start,
-            end,
-            labelId,
-            attributes: defaultAttrs,
-            source: 'manual',
-            color: pickInstanceColor(regions),
+export interface AudioSplitContext {
+    playbackPosition: number;
+    duration: number;
+    candidates: AudioIntervalState[];
+}
+
+export function getAudioSplitContextAtPlaybackPosition(): ThunkAction<AudioSplitContext | null> {
+    return (_dispatch, getState): AudioSplitContext | null => {
+        const {
+            intervals, currentTime, duration, activeIntervalID,
+        } = getState().audio.player;
+        if (duration <= 0) return null;
+
+        const playbackPosition = Math.round(clamp(currentTime, 0, duration) * 1000);
+        const candidates = intervals.filter((interval) => (
+            !interval.hidden && interval.clientID !== null &&
+            isAudioIntervalWithinSplitRange(interval, duration, playbackPosition)
+        ));
+        if (!candidates.length) return null;
+
+        const activeCandidate = candidates.find((interval) => interval.clientID === activeIntervalID);
+        return {
+            playbackPosition,
+            duration,
+            candidates: activeCandidate ? [activeCandidate] : candidates,
         };
+    };
+}
 
-        dispatch(audioActions.setAudioRegions([...regions, newRegion]));
-        dispatch(audioActions.setAudioActiveRegion(newId));
+export function splitAudioIntervalAtPlaybackPositionAsync(
+    intervalClientID: number,
+    playbackPosition: number,
+): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { intervals, duration } = getState().audio.player;
+        const { instance: job } = getState().annotation.job;
+        if (!job || duration <= 0) return;
+
+        const interval = intervals.find((candidate) => candidate.clientID === intervalClientID);
+        const position = Math.round(clamp(playbackPosition, 0, duration * 1000));
+        if (!interval || !isAudioIntervalSplittableAtPlaybackPosition(interval, duration, position)) return;
+
+        const nextClientID = await job.annotations.splitInterval(interval, position);
+        if (nextClientID === null) return;
+
+        await dispatchFetchAnnotations(dispatch);
+        dispatch(audioActions.setAudioActiveInterval(nextClientID));
+    };
+}
+
+export function audioUndoAsync(): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { instance: jobInstance } = getState().annotation.job;
+        const [undo] = getState().annotation.annotations.history.undo.slice(-1);
+        if (!jobInstance || !undo) return;
+
+        await jobInstance.actions.undo();
+        await dispatchFetchAnnotations(dispatch);
+        dispatch(audioActions.audioUndo());
+    };
+}
+
+export function audioRedoAsync(): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { instance: jobInstance } = getState().annotation.job;
+        const [redo] = getState().annotation.annotations.history.redo.slice(-1);
+        if (!jobInstance || !redo) return;
+
+        await jobInstance.actions.redo();
+        await dispatchFetchAnnotations(dispatch);
+        dispatch(audioActions.audioRedo());
     };
 }

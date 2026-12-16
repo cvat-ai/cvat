@@ -61,8 +61,8 @@ class S3Client:
 
 def make_client(*, bucket: str | None = None) -> S3Client:
     return S3Client(
-        endpoint_url=config.MINIO_ENDPOINT_URL,
-        access_key=config.MINIO_KEY,
-        secret_key=config.MINIO_SECRET_KEY,
+        endpoint_url=config.MOTO_ENDPOINT_URL,
+        access_key=config.MOTO_KEY,
+        secret_key=config.MOTO_SECRET_KEY,
         bucket=bucket,
     )

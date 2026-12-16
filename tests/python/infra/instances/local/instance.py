@@ -2,21 +2,18 @@
 #
 # SPDX-License-Identifier: MIT
 
-import json
 import logging
 import os
 from pathlib import Path
-from subprocess import CalledProcessError
 from time import sleep
 
 from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
-from infra.instances.base_instance import InfraInstance, InfraPytestPlugin
+from infra.instances.base_instance import InfraInstance, InfraPytestPlugin, redis_cleanup_command
 from infra.system_utils import docker_cp, run_command
 
 from .docker import COVERED_CONTAINERS, exec_container_as_root, running_containers
 from .environment import configure_local_runtime_env
 from .lifecycle import run_local_runtime_lifecycle
-from .stack import cleanup_after_session
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +61,7 @@ class LocalInstance(InfraInstance):
                 continue
 
             # find processes with code coverage
-            pids = exec_container_as_root(container, ["pidof", "python3", "-o", "1"]).split()
+            pids = exec_container_as_root(container, ["pidof", "python", "-o", "1"]).split()
 
             # stop processes with code coverage
             exec_container_as_root(container, ["kill", "-15", *pids])
@@ -93,23 +90,13 @@ class LocalInstance(InfraInstance):
 
     def start(self) -> None:
         request = RuntimeConfig.parse_request(self.config)
-        runtime_mode = request.runtime_mode
-        project_name = request.run_prefix
-
-        if request.collect_only:
+        if request.collect_only or request.no_services:
             return
 
-        if runtime_mode == RuntimeMode.DOWN:
-            os.environ["CVAT_TEST_RUN_PREFIX"] = project_name
-        else:
-            RuntimeContext.write_runtime_context(project_name)
-            configure_local_runtime_env(self.config, persist_state=True)
+        if request.runtime_mode in (RuntimeMode.AUTO, RuntimeMode.UP) and not request.cleanup:
+            RuntimeContext.write_runtime_context(request.run_prefix)
 
-        run_local_runtime_lifecycle(
-            self,
-            runtime_mode=runtime_mode,
-            cleanup=request.cleanup,
-        )
+        run_local_runtime_lifecycle(self)
 
     def finish(self) -> None:
         request = RuntimeConfig.parse_request(self.config)
@@ -122,56 +109,37 @@ class LocalInstance(InfraInstance):
         if self.should_collect_failure_logs():
             self.collect_failure_logs()
 
-        if os.environ.get("COVERAGE_PROCESS_START"):
+        if os.environ.get("COVERAGE_PROCESS_START") and not request.no_coverage_collection:
             self.collect_code_coverage_from_containers()
 
-        cleanup_after_session(
-            runtime_mode=request.runtime_mode,
-            run_prefix=request.run_prefix,
-        )
-
     def collect_failure_logs(self) -> None:
-        FAILURE_LOG_CONTAINERS = COVERED_CONTAINERS + ("cvat_opa", "traefik")
+        local_runtime = RuntimeConfig.get_local_runtime_config()
+        try:
+            logs_dir = self.failure_logs_dir()
+            names, _ = run_command(
+                [
+                    "docker",
+                    "ps",
+                    "-a",
+                    "--filter",
+                    f"label=com.docker.compose.project={local_runtime.project_name}",
+                    "--format",
+                    "{{.Names}}",
+                ]
+            )
+        except Exception:
+            logger.warning("Failed to list containers for diagnostics", exc_info=True)
+            return
 
-        request = RuntimeConfig.parse_request(self.config)
-        local_runtime = RuntimeConfig.get_local_runtime_config(request.run_prefix)
-        running = set(running_containers())
-        logs_dir = self.failure_logs_dir()
-        for container in FAILURE_LOG_CONTAINERS:
-            prefixed_name = local_runtime.prefixed_container_name(container)
-            if prefixed_name not in running:
-                continue
-
-            inspect_text = ""
-            restart_count = 0
+        for name in names.splitlines():
             try:
-                inspect_stdout, _ = run_command(["docker", "inspect", prefixed_name], logger=logger)
-                inspect_text = inspect_stdout
-                inspect_payload = json.loads(inspect_stdout)
-                restart_count = int(inspect_payload[0]["RestartCount"])
-                with open(logs_dir / f"{prefixed_name}.inspect.json", "w") as f:
-                    f.write(inspect_stdout)
+                stdout, stderr = run_command(["docker", "logs", name])
+                (logs_dir / f"{name}.log").write_text(f"{stdout}\n{stderr}", encoding="utf-8")
+                # Restrict inspect output to runtime status. The full configuration includes credentials.
+                status, _ = run_command(["docker", "inspect", "--format", "{{json .State}}", name])
+                (logs_dir / f"{name}.state.json").write_text(status, encoding="utf-8")
             except Exception:
-                logger.debug("Failed to inspect %s", prefixed_name, exc_info=True)
-
-            try:
-                stdout, stderr = run_command(["docker", "logs", prefixed_name], logger=logger)
-                log_text = (stdout or "") + (f"\n{stderr}" if stderr else "")
-            except CalledProcessError as ex:
-                log_text = ((ex.stdout or "") + f"\n{ex.stderr or ''}").strip()
-            with open(logs_dir / f"{prefixed_name}.log", "w") as f:
-                f.write(log_text)
-
-            # Docker does not expose a Kubernetes-style previous-container log stream.
-            # Preserve restart evidence so failures can be correlated with restarts.
-            if restart_count:
-                summary = {
-                    "container": prefixed_name,
-                    "restart_count": restart_count,
-                    "inspect_available": bool(inspect_text),
-                }
-                with open(logs_dir / f"{prefixed_name}.restart-summary.json", "w") as f:
-                    f.write(json.dumps(summary, indent=2, sort_keys=True))
+                logger.warning("Failed to collect diagnostics for %s", name, exc_info=True)
 
     def restore_db(self) -> None:
         run_command(
@@ -204,26 +172,7 @@ class LocalInstance(InfraInstance):
         )
 
     def restore_redis_inmem(self) -> None:
-        keep_keys = (
-            "rq:worker:",
-            "rq:workers",
-            "rq:scheduler_instance:",
-            "rq:queues:",
-            "cvat:applied_migrations",
-            "cvat:applied_migration:",
-        )
-        patterns = " ".join(f"-e {key}" for key in keep_keys)
-        self.exec_redis_inmem(
-            [
-                "sh",
-                "-c",
-                (
-                    "redis-cli -n 0 --raw keys '*' | grep -v "
-                    f"{patterns} | xargs --no-run-if-empty redis-cli -n 0 del "
-                    "&& redis-cli -n 1 flushdb"
-                ),
-            ]
-        )
+        self.exec_redis_inmem(["sh", "-c", redis_cleanup_command()])
 
     def restore_redis_ondisk(self) -> None:
         run_command(
@@ -234,6 +183,7 @@ class LocalInstance(InfraInstance):
                     "cvat_redis_ondisk"
                 ),
                 "redis-cli",
+                "-e",
                 "-p",
                 "6666",
                 "flushall",
@@ -245,7 +195,7 @@ class LocalInstance(InfraInstance):
 class LocalPytestPlugin(InfraPytestPlugin):
     @classmethod
     def configure(cls, config) -> None:
-        configure_local_runtime_env(config, persist_state=False)
+        configure_local_runtime_env(config)
 
 
 LocalInstance.plugin_class = LocalPytestPlugin

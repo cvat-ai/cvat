@@ -13,7 +13,6 @@ import { TasksActionTypes } from 'actions/tasks-actions';
 import { ProjectsActionTypes } from 'actions/projects-actions';
 import { AboutActionTypes } from 'actions/about-actions';
 import { AnnotationActionTypes } from 'actions/annotation-actions';
-import { AudioActionTypes } from 'actions/audio-actions';
 import { NotificationsActionType } from 'actions/notification-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
 import { UserAgreementsActionTypes } from 'actions/useragreements-actions';
@@ -156,6 +155,8 @@ const defaultState: NotificationsState = {
         review: {
             commentingIssue: null,
             finishingIssue: null,
+            movingIssue: null,
+            savingIssueView: null,
             reopeningIssue: null,
             resolvingIssue: null,
             submittingReview: null,
@@ -188,6 +189,7 @@ const defaultState: NotificationsState = {
             updatingMembership: null,
             removingMembership: null,
             deletingInvitation: null,
+            transferringOwnership: null,
         },
         webhooks: {
             fetching: null,
@@ -1117,8 +1119,7 @@ export default function (state = defaultState, action: AnyAction): Notifications
                 },
             };
         }
-        case AnnotationActionTypes.SAVE_ANNOTATIONS_FAILED:
-        case AudioActionTypes.SAVE_AUDIO_ANNOTATIONS_FAILED: {
+        case AnnotationActionTypes.SAVE_ANNOTATIONS_FAILED: {
             return {
                 ...state,
                 errors: {
@@ -1337,7 +1338,6 @@ export default function (state = defaultState, action: AnyAction): Notifications
                 },
             };
         }
-        case AudioActionTypes.LOAD_AUDIO_ANNOTATIONS_FAILED:
         case AnnotationActionTypes.FETCH_ANNOTATIONS_FAILED: {
             return {
                 ...state,
@@ -1459,6 +1459,38 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.review,
                         finishingIssue: {
                             message: 'Could not open a new issue',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                        },
+                    },
+                },
+            };
+        }
+        case ReviewActionTypes.MOVE_ISSUE_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    review: {
+                        ...state.errors.review,
+                        movingIssue: {
+                            message: 'Could not move the issue',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                        },
+                    },
+                },
+            };
+        }
+        case ReviewActionTypes.SAVE_ISSUE_VIEW_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    review: {
+                        ...state.errors.review,
+                        savingIssueView: {
+                            message: 'Could not save the review view',
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },
@@ -1830,6 +1862,24 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-organization-failed',
+                        },
+                    },
+                },
+            };
+        }
+        case OrganizationActionsTypes.TRANSFER_ORGANIZATION_OWNERSHIP_FAILED: {
+            const { slug } = action.payload;
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    organizations: {
+                        ...state.errors.organizations,
+                        transferringOwnership: {
+                            message: `Could not transfer ownership of organization "${slug}"`,
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                            className: 'cvat-notification-notice-transfer-organization-ownership-failed',
                         },
                     },
                 },

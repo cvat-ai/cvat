@@ -30,7 +30,7 @@ import ObjectState from './object-state';
 import { JobValidationLayout, TaskValidationLayout } from './validation-layout';
 import { UpdateStatusData } from './core-types';
 
-function buildDuplicatedAPI(prototype) {
+function buildDuplicatedAPI(prototype): void {
     Object.defineProperties(prototype, {
         annotations: Object.freeze({
             value: {
@@ -90,10 +90,11 @@ function buildDuplicatedAPI(prototype) {
                     return result;
                 },
 
-                async intervals() {
+                async intervals(filters = []) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
                         prototype.annotations.intervals,
+                        filters,
                     );
                     return result;
                 },
@@ -118,6 +119,39 @@ function buildDuplicatedAPI(prototype) {
                         y,
                     );
                     return result;
+                },
+
+                async selectInterval(intervalStates, position) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.annotations.selectInterval,
+                        intervalStates,
+                        position,
+                    );
+                    return result;
+                },
+
+                async splitInterval(state, position) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.annotations.splitInterval,
+                        state,
+                        position,
+                    );
+                    return result;
+                },
+
+                async saveStates(states) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.annotations.saveStates,
+                        states,
+                    );
+                    return result;
+                },
+
+                async moveStates(states: ObjectState[]): Promise<void> {
+                    await PluginRegistry.apiWrapper.call(this, prototype.annotations.moveStates, states);
                 },
 
                 async merge(objectStates) {
@@ -185,6 +219,16 @@ function buildDuplicatedAPI(prototype) {
                         this,
                         prototype.annotations.compactLayers,
                         frame,
+                    );
+                    return result;
+                },
+
+                async removeBatch(objectStates, force = false) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.annotations.removeBatch,
+                        objectStates,
+                        force,
                     );
                     return result;
                 },
@@ -316,6 +360,10 @@ function buildDuplicatedAPI(prototype) {
                     );
                     return result;
                 },
+                hasUnsavedChanges() {
+                    const result = prototype.frames.hasUnsavedChanges.implementation.call(this);
+                    return result;
+                },
             },
             writable: true,
         }),
@@ -361,6 +409,17 @@ function buildDuplicatedAPI(prototype) {
                     const result = await PluginRegistry.apiWrapper.call(this, prototype.actions.redo, count);
                     return result;
                 },
+                async recordSelection(previousClientIDs, nextClientIDs, frame, mergeWithPrevious = false) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.actions.recordSelection,
+                        previousClientIDs,
+                        nextClientIDs,
+                        frame,
+                        mergeWithPrevious,
+                    );
+                    return result;
+                },
                 async freeze(frozen) {
                     const result = await PluginRegistry.apiWrapper.call(this, prototype.actions.freeze, frozen);
                     return result;
@@ -382,8 +441,8 @@ function buildDuplicatedAPI(prototype) {
 export class Session {
     public annotations: {
         get: (frame: number, allTracks: boolean, filters: object[]) => Promise<ObjectState[]>;
-        intervals: () => Promise<AudioIntervalState[]>;
-        put: (objectStates: ObjectState[]) => Promise<number[]>;
+        intervals: (filters?: object[]) => Promise<AudioIntervalState[]>;
+        put: (objectStates: (ObjectState | AudioIntervalState)[]) => Promise<number[]>;
         merge: (objectStates: ObjectState[]) => Promise<void>;
         split: (objectState: ObjectState, frame: number) => Promise<void>;
         group: (objectStates: ObjectState[], reset: boolean) => Promise<number>;
@@ -395,10 +454,11 @@ export class Session {
             objectStates: ObjectState[],
         ) => Promise<ObjectState[]>;
         compactLayers: (frame: number) => Promise<ObjectState[]>;
+        removeBatch: (objectStates: ObjectState[], force?: boolean) => Promise<number[]>;
         clear: (options?: {
             reload?: boolean;
-            startFrame?: number;
-            stopFrame?: number;
+            from?: number;
+            to?: number;
             delTrackKeyframesOnly?: boolean;
         }) => Promise<void>;
         save: (
@@ -430,12 +490,19 @@ export class Session {
             state: ObjectState,
             distance: number | null,
         }>;
+        selectInterval: (intervalStates: AudioIntervalState[], position: number) => Promise<{
+            state: AudioIntervalState | null,
+            distance: number | null,
+        }>;
+        splitInterval: (state: AudioIntervalState, position: number) => Promise<number | null>;
+        saveStates: (states: (ObjectState | AudioIntervalState)[]) => Promise<void>;
+        moveStates: (states: ObjectState[]) => Promise<void>;
         import: (data: SerializedCollection) => Promise<void>;
-        export: () => Promise<Pick<SerializedCollection, 'shapes' | 'tags' | 'tracks'>>;
+        export: () => Promise<SerializedCollection>;
         commit: (
-            added: Pick<SerializedCollection, 'shapes' | 'tags' | 'tracks'>,
-            removed: Pick<SerializedCollection, 'shapes' | 'tags' | 'tracks'>,
-            frame: number,
+            added: Partial<SerializedCollection>,
+            removed: Partial<SerializedCollection>,
+            frame: number | null,
         ) => Promise<void>;
         statistics: () => Promise<Statistics>;
         hasUnsavedChanges: () => boolean;
@@ -451,6 +518,12 @@ export class Session {
     public actions: {
         undo: (count?: number) => Promise<number[]>;
         redo: (count?: number) => Promise<number[]>;
+        recordSelection: (
+            previousClientIDs: number[],
+            nextClientIDs: number[],
+            frame: number,
+            mergeWithPrevious?: boolean,
+        ) => Promise<void>;
         freeze: (frozen: boolean) => Promise<void>;
         clear: () => Promise<void>;
         get: () => Promise<{
@@ -479,6 +552,7 @@ export class Session {
             frameTo: number,
         ) => Promise<number | null>;
         chunk: (chunk: number, quality: ChunkQuality) => Promise<ArrayBuffer>;
+        hasUnsavedChanges: () => boolean;
     };
 
     public logger: {
@@ -509,10 +583,15 @@ export class Session {
             slice: Object.getPrototypeOf(this).annotations.slice.bind(this),
             updateLayer: Object.getPrototypeOf(this).annotations.updateLayer.bind(this),
             compactLayers: Object.getPrototypeOf(this).annotations.compactLayers.bind(this),
+            removeBatch: Object.getPrototypeOf(this).annotations.removeBatch.bind(this),
             clear: Object.getPrototypeOf(this).annotations.clear.bind(this),
             search: Object.getPrototypeOf(this).annotations.search.bind(this),
             upload: Object.getPrototypeOf(this).annotations.upload.bind(this),
             select: Object.getPrototypeOf(this).annotations.select.bind(this),
+            selectInterval: Object.getPrototypeOf(this).annotations.selectInterval.bind(this),
+            splitInterval: Object.getPrototypeOf(this).annotations.splitInterval.bind(this),
+            saveStates: Object.getPrototypeOf(this).annotations.saveStates.bind(this),
+            moveStates: Object.getPrototypeOf(this).annotations.moveStates.bind(this),
             import: Object.getPrototypeOf(this).annotations.import.bind(this),
             export: Object.getPrototypeOf(this).annotations.export.bind(this),
             commit: Object.getPrototypeOf(this).annotations.commit.bind(this),
@@ -524,6 +603,7 @@ export class Session {
         this.actions = {
             undo: Object.getPrototypeOf(this).actions.undo.bind(this),
             redo: Object.getPrototypeOf(this).actions.redo.bind(this),
+            recordSelection: Object.getPrototypeOf(this).actions.recordSelection.bind(this),
             freeze: Object.getPrototypeOf(this).actions.freeze.bind(this),
             clear: Object.getPrototypeOf(this).actions.clear.bind(this),
             get: Object.getPrototypeOf(this).actions.get.bind(this),
@@ -541,6 +621,7 @@ export class Session {
             contextImage: Object.getPrototypeOf(this).frames.contextImage.bind(this),
             contextImageData: Object.getPrototypeOf(this).frames.contextImageData.bind(this),
             chunk: Object.getPrototypeOf(this).frames.chunk.bind(this),
+            hasUnsavedChanges: Object.getPrototypeOf(this).frames.hasUnsavedChanges.bind(this),
         };
 
         this.logger = {
@@ -818,6 +899,14 @@ export class Job extends Session {
         return result;
     }
 
+    async moveIssue(issue: Issue, position: number[]): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.moveIssue, issue, position);
+    }
+
+    async deleteIssue(issue: Issue): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.deleteIssue, issue);
+    }
+
     async close(): Promise<void> {
         const result = await PluginRegistry.apiWrapper.call(this, Job.prototype.close);
         return result;
@@ -867,7 +956,6 @@ export class Task extends Session {
         annotationJobs: number,
     };
     public readonly jobs: Job[];
-    public readonly consensusEnabled: boolean;
 
     public readonly startFrame: number;
     public readonly stopFrame: number;
@@ -934,7 +1022,6 @@ export class Task extends Session {
             use_cache: undefined,
             copy_data: undefined,
             sorting_method: undefined,
-            consensus_enabled: undefined,
 
             validation_mode: null,
         };
@@ -1120,9 +1207,6 @@ export class Task extends Session {
                 },
                 copyData: {
                     get: () => data.copy_data,
-                },
-                consensusEnabled: {
-                    get: () => data.consensus_enabled,
                 },
                 labels: {
                     get: () => [...data.labels],

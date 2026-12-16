@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +21,11 @@ def build_local_dc_files(
     local_runtime: LocalRuntimeConfig, extra_dc_files: Any = None
 ) -> list[Path]:
     LOCAL_DC_FILES = (
+        "tests/docker-compose.static_cache.yml",
         "tests/docker-compose.file_share.yml",
-        "tests/docker-compose.minio.yml",
+        "tests/docker-compose.moto.yml",
         "tests/docker-compose.pat_settings.yml",
-        "tests/docker-compose.test_servers.yml",
+        "tests/docker-compose.webhook_receiver.yml",
     )
 
     dc_files = local_runtime.generated_compose_files + [
@@ -52,20 +54,21 @@ def start_services(
     *,
     project_name: str,
     default_project_name: str,
+    rebuild: bool,
     dc_files: list[Path],
     project_directory: Path,
 ) -> None:
     running = running_containers()
-    if project_name == default_project_name and any(
-        [cn in ["cvat_server", "cvat_db"] for cn in running]
-    ):
+    if project_name == default_project_name and {"cvat_server", "cvat_db"}.intersection(running):
         pytest.exit(
-            "It's looks like you already have running cvat containers. Stop them and try again. "
-            f"List of running containers: {', '.join(running)}"
+            "CVAT containers are already running. Stop them or use a separate --run-prefix."
         )
 
+    command = docker_compose_command(project_name, dc_files, project_directory) + ["up", "-d"]
+    if rebuild:
+        command.append("--build")
     run_command(
-        docker_compose_command(project_name, dc_files, project_directory) + ["up", "-d"],
+        command,
         capture_output=False,
         logger=logger,
     )
@@ -83,19 +86,6 @@ def stop_services(
         capture_output=False,
         logger=logger,
     )
-    container_ids, _ = run_command(
-        [
-            "docker",
-            "ps",
-            "-aq",
-            "--filter",
-            f"label=com.docker.compose.project={project_name}",
-        ],
-        logger=logger,
-    )
-    stale_ids = [container_id for container_id in container_ids.splitlines() if container_id]
-    if stale_ids:
-        run_command(["docker", "rm", "-f", *stale_ids], capture_output=False, logger=logger)
 
 
 def namespace_traefik_labels(service_config: dict, *, project_name: str) -> None:
@@ -158,7 +148,12 @@ def create_compose_files(
 
             for service_name, service_config in dc_config["services"].items():
                 service_config.pop("container_name", None)
-                if is_dev_compose:
+                debug_service = service_name == "cvat_server" or service_name.startswith(
+                    "cvat_worker_"
+                )
+                if is_dev_compose and not (
+                    debug_service and os.getenv("CVAT_DEBUG_ENABLED") == "yes"
+                ):
                     service_config.pop("ports", None)
 
                 if not is_dev_compose and service_name in ("cvat_server", "cvat_worker_utils"):
@@ -173,8 +168,8 @@ def create_compose_files(
                     )
                 if service_name == "traefik":
                     service_config["ports"] = [
-                        f"{local_runtime.host_http_port}:8080",
-                        f"{local_runtime.host_logs_port}:8090",
+                        f"127.0.0.1:{local_runtime.host_http_port}:8080",
+                        f"127.0.0.1:{local_runtime.host_logs_port}:8090",
                     ]
                     service_env = service_config["environment"]
                     service_env["TRAEFIK_PROVIDERS_DOCKER_NETWORK"] = (
@@ -183,17 +178,17 @@ def create_compose_files(
                     service_env["TRAEFIK_PROVIDERS_DOCKER_CONSTRAINTS"] = (
                         f"Label(`com.docker.compose.project`,`{local_runtime.project_name}`)"
                     )
-                if service_name == "cvat_db":
+                if not is_dev_compose and service_name == "cvat_db":
                     service_config["ports"] = [
-                        f"{local_runtime.host_db_port}:5432",
+                        f"127.0.0.1:{local_runtime.host_db_port}:5432",
                     ]
-                if service_name == "cvat_redis_inmem":
+                if not is_dev_compose and service_name == "cvat_redis_inmem":
                     service_config["ports"] = [
-                        f"{local_runtime.host_redis_inmem_port}:6379",
+                        f"127.0.0.1:{local_runtime.host_redis_inmem_port}:6379",
                     ]
-                if service_name == "cvat_redis_ondisk":
+                if not is_dev_compose and service_name == "cvat_redis_ondisk":
                     service_config["ports"] = [
-                        f"{local_runtime.host_redis_ondisk_port}:6666",
+                        f"127.0.0.1:{local_runtime.host_redis_ondisk_port}:6666",
                     ]
 
                 namespace_traefik_labels(

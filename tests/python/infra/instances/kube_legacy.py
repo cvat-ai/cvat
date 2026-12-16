@@ -9,6 +9,8 @@ from infra import health as infra_health
 from infra.config import RuntimeConfig
 from infra.system_utils import run_command
 
+from .base_instance import redis_cleanup_command
+
 logger = logging.getLogger(__name__)
 
 
@@ -111,24 +113,8 @@ def restore_clickhouse_db() -> None:
 
 
 def restore_redis_inmem() -> None:
-    REDIS_INMEM_KEYS_TO_KEEP = (
-        "rq:worker:",
-        "rq:workers",
-        "rq:scheduler_instance:",
-        "rq:queues:",
-        "cvat:applied_migrations",
-        "cvat:applied_migration:",
-    )
-
     exec_redis_inmem(
-        [
-            "sh",
-            "-c",
-            'export REDISCLI_AUTH="${REDIS_PASSWORD}" && '
-            'redis-cli -e --scan --pattern "*" | '
-            'grep -v "' + r"\|".join(REDIS_INMEM_KEYS_TO_KEEP) + '" | '
-            "xargs -r redis-cli -e del",
-        ]
+        ["sh", "-c", 'export REDISCLI_AUTH="${REDIS_PASSWORD}" && ' + redis_cleanup_command()]
     )
 
 
@@ -174,6 +160,9 @@ def start(cvat_db_dir: Path | None = None) -> None:
 
 def session_start(session) -> None:
     request = RuntimeConfig.parse_request(session.config)
-    if request.collect_only:
+    if request.collect_only or request.no_services:
+        return
+    if request.keep_data:
+        infra_health.wait_for_services()
         return
     start()

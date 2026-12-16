@@ -8,12 +8,12 @@ import fnmatch
 import itertools
 import os
 import shutil
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePath, PurePosixPath
-from typing import Any, NamedTuple, TypeAlias
+from typing import Any, NamedTuple, TypeAlias, TypeVar
 from urllib import parse as urlparse
 from urllib import request as urlrequest
 
@@ -30,6 +30,7 @@ from cvat.apps.engine import field_validation, models
 from cvat.apps.engine.log import ServerLogManager
 from cvat.apps.engine.media_extractors import (
     MEDIA_TYPES,
+    METADATA_TYPES,
     AudioReader,
     CachingMediaIterator,
     ImageListReader,
@@ -41,27 +42,45 @@ from cvat.apps.engine.media_extractors import (
     VideoReader,
     ZipChunkWriter,
     ZipCompressedChunkWriter,
+    get_metadata_type,
     get_mime,
     load_image,
     sort,
 )
 from cvat.apps.engine.media_io.audio_provider import TaskAudioProvider
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
-from cvat.apps.engine.model_utils import bulk_create
 from cvat.apps.engine.rq import ImportRQMeta
 from cvat.apps.engine.task_validation import HoneypotFrameSelector
 from cvat.apps.engine.utils import av_scan_paths, format_list, get_path_size, take_by
+from cvat.utils import django_database as db_utils
 from cvat.utils.http import PROXIES_FOR_UNTRUSTED_URLS, make_requests_session
 from cvat.utils.paths import join_untrusted_path, problem_with_untrusted_path
 from utils.dataset_manifest import (
+    MANIFEST_INDEX_FILENAME,
     ImageManifestManager,
     VideoManifestManager,
     is_manifest,
 )
-from utils.dataset_manifest.core import VideoManifestValidator, is_dataset_manifest
-from utils.dataset_manifest.utils import find_related_images
+from utils.dataset_manifest.core import (
+    VideoManifestValidator,
+    is_dataset_manifest,
+    is_video_manifest,
+)
+from utils.dataset_manifest.errors import InvalidRelatedImageMetadataError
+from utils.dataset_manifest.utils import (
+    AUXILIARY_FILES_MANIFEST_KEY,
+    RELATED_IMAGE_METADATA_MANIFEST_KEY,
+    RELATED_IMAGES_MANIFEST_KEY,
+    OpenableGetter,
+    RelatedImageMetadata,
+    RelatedImageMetadataLoader,
+    build_related_images_manifest_meta,
+    find_related_images,
+    parse_related_image_metadata_from_manifest,
+    serialize_related_image_metadata,
+)
 
-from .cloud_provider import HeaderFirstMediaDownloader, db_storage_to_storage_instance
+from .cloud_provider import HeaderFirstMediaDownloader
 
 slogger = ServerLogManager(__name__)
 
@@ -82,6 +101,13 @@ class SegmentsParams(NamedTuple):
     segment_size: int
     overlap: int
     segments_count: int
+
+
+def _is_path_excluded(path: PurePath | str, excluded_paths: Collection[str]) -> bool:
+    path = PurePath(path)
+    return os.fspath(path) in excluded_paths or any(
+        f"{parent}/" in excluded_paths for parent in path.parents
+    )
 
 
 def _copy_data_from_share_point(
@@ -108,8 +134,7 @@ def _copy_data_from_share_point(
 
         filtered_server_files = list(
             filter(
-                lambda x: x not in server_files_exclude
-                and all([f"{i}/" not in server_files_exclude for i in Path(x).parents]),
+                lambda x: not _is_path_excluded(x, server_files_exclude),
                 filtered_server_files,
             )
         )
@@ -198,6 +223,21 @@ def _generate_segment_params(
     return SegmentsParams(segments, segment_size, overlap, segments_count)
 
 
+def create_replica_jobs(parent_job: models.Job, count: int) -> list[models.Job]:
+    replica_jobs = []
+    for _ in range(count):
+        # replica jobs use the same segment as the parent job,
+        # thus data not duplicated in backups, exports
+        replica_job = models.Job(
+            segment=parent_job.segment, parent_job=parent_job, type=models.JobType.REPLICA
+        )
+        replica_job.save()
+        replica_job.make_dirs()
+        replica_jobs.append(replica_job)
+
+    return replica_jobs
+
+
 def _create_segments_and_jobs(
     db_task: models.Task,
     *,
@@ -213,7 +253,7 @@ def _create_segments_and_jobs(
     db_task.segment_size = segment_size
     db_task.overlap = overlap
 
-    job_count_total = segments_count * (db_task.consensus_replicas + 1)
+    job_count_total = segments_count * (db_task.initial_replicas + 1)
     if job_count_total > settings.MAX_JOBS_PER_TASK:
         raise ValueError(
             "Too many jobs would be created for the task. "
@@ -236,19 +276,13 @@ def _create_segments_and_jobs(
         db_job.save()
         db_job.make_dirs()
 
-        # consensus jobs use the same `db_segment` as the regular job, thus data not duplicated in backups, exports
-        for _ in range(db_task.consensus_replicas):
-            consensus_db_job = models.Job(
-                segment=db_segment, parent_job_id=db_job.id, type=models.JobType.CONSENSUS_REPLICA
-            )
-            consensus_db_job.save()
-            consensus_db_job.make_dirs()
+        create_replica_jobs(parent_job=db_job, count=db_task.initial_replicas)
 
     db_task.data.save()
     db_task.save()
 
 
-def _count_files(data: dict[str, Any]) -> dict[str, list[str]]:
+def _count_files(data: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     share_root = settings.SHARE_ROOT
     server_files = [f.rstrip("/") for f in data["server_files"]]
 
@@ -267,11 +301,13 @@ def _count_files(data: dict[str, Any]) -> dict[str, list[str]]:
     # we need to keep the original sequence of files
     data["server_files"] = [f for f in server_files if f in without_extra_dirs]
 
-    def count_files(file_mapping, counter):
+    def count_files(file_mapping, counter, metadata):
         for rel_path, full_path in file_mapping.items():
             mime = get_mime(full_path)
             if mime in counter:
                 counter[mime].append(rel_path)
+            elif (metadata_type := get_metadata_type(full_path)) in metadata:
+                metadata[metadata_type].append(rel_path)
             elif rel_path.endswith(".jsonl"):
                 continue
             else:
@@ -281,18 +317,21 @@ def _count_files(data: dict[str, Any]) -> dict[str, list[str]]:
                 )
 
     counter = {media_type: [] for media_type in MEDIA_TYPES.keys()}
+    metadata = {metadata_type: [] for metadata_type in METADATA_TYPES}
 
     count_files(
         file_mapping={f: f for f in data["remote_files"] or data["client_files"]},
         counter=counter,
+        metadata=metadata,
     )
 
     count_files(
         file_mapping={f: join_untrusted_path(share_root, f) for f in data["server_files"]},
         counter=counter,
+        metadata=metadata,
     )
 
-    return counter
+    return counter, metadata
 
 
 def _find_manifest_files(data):
@@ -425,6 +464,37 @@ def _validate_validation_params(
     return params
 
 
+def get_manifest_auxiliary_files(metadata: Any) -> list[PurePosixPath]:
+    if not isinstance(metadata, dict):
+        return []
+
+    auxiliary_files = metadata.get(AUXILIARY_FILES_MANIFEST_KEY)
+    if auxiliary_files is None:
+        return []
+    if not isinstance(auxiliary_files, list):
+        raise ValidationError("Invalid auxiliary files in manifest: expected a list")
+
+    validated_auxiliary_files = []
+    for auxiliary_file in auxiliary_files:
+        if not isinstance(auxiliary_file, str):
+            raise ValidationError("Invalid auxiliary file in manifest: expected a path string")
+        if problem := problem_with_untrusted_path(auxiliary_file):
+            raise ValidationError(f"Unsafe auxiliary file path in manifest: {problem}")
+        if get_metadata_type(auxiliary_file) not in METADATA_TYPES:
+            raise ValidationError(
+                f"Unsupported auxiliary file type in manifest: '{auxiliary_file}'"
+            )
+
+        auxiliary_file_path = PurePosixPath(auxiliary_file)
+        # The manifest index is generated by CVAT beside the manifest and isn't source metadata.
+        if auxiliary_file_path.name == MANIFEST_INDEX_FILENAME:
+            continue
+
+        validated_auxiliary_files.append(auxiliary_file_path)
+
+    return validated_auxiliary_files
+
+
 def _validate_manifest(
     manifests: list[str],
     root_dir: Path,
@@ -442,13 +512,13 @@ def _validate_manifest(
     full_manifest_path = join_untrusted_path(root_dir, manifest_file)
 
     if is_in_cloud and not is_backup_restore:
-        cloud_storage_instance = db_storage_to_storage_instance(db_cloud_storage)
+        storage_client = db_cloud_storage.get_client()
         # check that cloud storage manifest file exists and is up to date
         if not full_manifest_path.exists() or (
             datetime.fromtimestamp(full_manifest_path.stat().st_mtime, tz=timezone.utc)
-            < cloud_storage_instance.get_file_last_modified(manifest_file)
+            < storage_client.get_file_last_modified(manifest_file)
         ):
-            cloud_storage_instance.download_file(manifest_file, full_manifest_path)
+            storage_client.download_file(manifest_file, full_manifest_path)
 
     if not is_manifest(full_manifest_path):
         raise ValidationError("Invalid manifest was uploaded")
@@ -527,15 +597,6 @@ def _download_data(
     return list(local_files.keys())
 
 
-def _download_data_from_cloud_storage(
-    db_storage: models.CloudStorage,
-    files: Sequence[PurePath],
-    upload_dir: Path,
-):
-    cloud_storage_instance = db_storage_to_storage_instance(db_storage)
-    cloud_storage_instance.bulk_download_to_dir(files, upload_dir)
-
-
 def _read_dataset_manifest(path: Path, *, create_index: bool = False) -> ImageManifestManager:
     """
     Reads an upload manifest file
@@ -597,8 +658,36 @@ def _create_task_manifest_based_on_cloud_storage_manifest(
         )
 
         def _add_prefix(properties):
-            file_name = properties["name"]
-            properties["name"] = os.path.join(cloud_storage_manifest_prefix, file_name)
+            properties = dict(properties)
+            properties["name"] = os.path.join(cloud_storage_manifest_prefix, properties["name"])
+
+            metadata = properties.get("meta")
+            if not isinstance(metadata, dict):
+                return properties
+
+            metadata = dict(metadata)
+            related_images = metadata.get(RELATED_IMAGES_MANIFEST_KEY)
+            if isinstance(related_images, list):
+                metadata[RELATED_IMAGES_MANIFEST_KEY] = [
+                    os.path.join(cloud_storage_manifest_prefix, related_image_path)
+                    for related_image_path in related_images
+                ]
+
+            auxiliary_files = get_manifest_auxiliary_files(metadata)
+            if auxiliary_files:
+                metadata[AUXILIARY_FILES_MANIFEST_KEY] = [
+                    os.path.join(cloud_storage_manifest_prefix, auxiliary_file)
+                    for auxiliary_file in auxiliary_files
+                ]
+
+            related_image_metadata = metadata.get(RELATED_IMAGE_METADATA_MANIFEST_KEY)
+            if isinstance(related_image_metadata, dict):
+                metadata[RELATED_IMAGE_METADATA_MANIFEST_KEY] = {
+                    os.path.join(cloud_storage_manifest_prefix, related_image_path): metadata_entry
+                    for related_image_path, metadata_entry in related_image_metadata.items()
+                }
+
+            properties["meta"] = metadata
             return properties
 
         content = list(map(_add_prefix, raw_content))
@@ -615,21 +704,74 @@ def _create_task_manifest_based_on_cloud_storage_manifest(
     manifest.create(sorted_content)
 
 
+_RelatedImagePath = TypeVar("_RelatedImagePath", str, PurePath)
+
+
+def _load_related_image_metadata(
+    related_image_metadata_loaders: Mapping[_RelatedImagePath, RelatedImageMetadataLoader],
+    openable_getter: OpenableGetter,
+) -> dict[_RelatedImagePath, RelatedImageMetadata]:
+    related_image_metadata: dict[_RelatedImagePath, RelatedImageMetadata] = {}
+    for related_image_path, metadata_loader in related_image_metadata_loaders.items():
+        try:
+            metadata = metadata_loader(openable_getter)
+        except InvalidRelatedImageMetadataError as exc:
+            raise ValidationError(
+                "Invalid camera calibration sidecar for related image "
+                f"'{os.fspath(related_image_path)}': {exc.message}"
+            ) from exc
+
+        if metadata is not None:
+            related_image_metadata[related_image_path] = metadata
+
+    return related_image_metadata
+
+
 def _create_task_manifest_from_cloud_data(
     db_storage: models.CloudStorage,
     sorted_media: Sequence[PurePath],
+    selected_paths: set[str],
     manifest: ImageManifestManager,
 ) -> None:
     dimension = ValidateDimension().detect_dimension_for_paths(sorted_media)
 
-    regular_images, related_images = find_related_images(
+    (
+        regular_images,
+        related_images,
+        related_image_metadata_loaders,
+        related_image_auxiliary_files,
+    ) = find_related_images(
         sorted_media,
         # backward compatibility, deprecated in https://github.com/cvat-ai/cvat/pull/9757
         is_scene_path=(lambda p: not "related_images" in p.parts),
     )
     sorted_media = [f for f in sorted_media if f in regular_images]
 
-    storage_client = db_storage_to_storage_instance(db_storage)
+    storage_client = db_storage.get_client()
+
+    def get_cloud_storage_openable(path: PurePath):
+        cloud_path = os.fspath(path)
+        if cloud_path not in selected_paths:
+            return None
+
+        return storage_client.get_openable(cloud_path)
+
+    source_related_image_metadata = _load_related_image_metadata(
+        related_image_metadata_loaders,
+        get_cloud_storage_openable,
+    )
+    auxiliary_files = {
+        scene_path: selected_auxiliary_files
+        for scene_path, candidate_auxiliary_files in related_image_auxiliary_files.items()
+        if (
+            selected_auxiliary_files := [
+                auxiliary_file
+                for auxiliary_file in candidate_auxiliary_files
+                if os.fspath(auxiliary_file) in selected_paths
+            ]
+        )
+    }
+
     content_generator = storage_client.bulk_download_to_memory(
         list(map(os.fspath, sorted_media)),
         object_downloader=HeaderFirstMediaDownloader.create(
@@ -639,10 +781,11 @@ def _create_task_manifest_from_cloud_data(
 
     manifest.link(
         sources=content_generator,
-        meta={
-            os.fspath(k): {"related_images": [ri.as_posix() for ri in related_images[k]]}
-            for k in related_images
-        },
+        meta=build_related_images_manifest_meta(
+            related_images,
+            source_related_image_metadata,
+            auxiliary_files,
+        ),
         DIM_3D=(dimension == models.DimensionType.DIM_3D),
         stop=len(sorted_media) - 1,
         data_dir=".",
@@ -651,9 +794,20 @@ def _create_task_manifest_from_cloud_data(
 
 
 def _find_and_filter_related_images(
-    extractor: ImageListReader, *, upload_dir: str
-) -> dict[str, list[str]]:
-    regular_images, related_images = find_related_images(
+    extractor: ImageListReader,
+    *,
+    upload_dir: Path,
+) -> tuple[
+    dict[str, list[str]],
+    dict[str, RelatedImageMetadataLoader],
+    dict[str, list[str]],
+]:
+    (
+        regular_images,
+        related_images,
+        related_image_metadata_loaders,
+        related_image_auxiliary_files,
+    ) = find_related_images(
         extractor.absolute_source_paths,
         # backward compatibility
         is_scene_path=(lambda p: "related_images" not in p.parts),
@@ -663,10 +817,114 @@ def _find_and_filter_related_images(
     extractor.filter(lambda p: p in regular_images)
 
     # manifest requires relative files as they would be in the task data, so update the paths
-    return {
-        os.path.relpath(k, upload_dir): [os.path.relpath(ri, upload_dir) for ri in k_ris]
-        for k, k_ris in related_images.items()
-    }
+    return (
+        {
+            os.path.relpath(k, upload_dir): [os.path.relpath(ri, upload_dir) for ri in k_ris]
+            for k, k_ris in related_images.items()
+        },
+        {
+            os.path.relpath(image_path, upload_dir): metadata_loader
+            for image_path, metadata_loader in related_image_metadata_loaders.items()
+        },
+        {
+            os.path.relpath(scene_path, upload_dir): [
+                os.path.relpath(auxiliary_file, upload_dir) for auxiliary_file in auxiliary_files
+            ]
+            for scene_path, auxiliary_files in related_image_auxiliary_files.items()
+        },
+    )
+
+
+def _load_related_image_metadata_from_manifest(
+    manifest: ImageManifestManager,
+    *,
+    related_images: Mapping[str, Sequence[str]],
+    source_related_image_paths: set[str],
+) -> dict[str, RelatedImageMetadata]:
+    manifest_related_image_metadata: dict[str, RelatedImageMetadata] = {}
+    for _, manifest_entry in manifest:
+        related_image_paths = set(related_images.get(manifest_entry.full_name, []))
+        fallback_paths = related_image_paths - source_related_image_paths
+        if not fallback_paths:
+            continue
+
+        manifest_metadata = manifest_entry.get("meta", {})
+        if not isinstance(manifest_metadata, dict):
+            raise ValidationError("Invalid metadata in manifest: expected an object")
+
+        related_image_metadata = manifest_metadata.get(RELATED_IMAGE_METADATA_MANIFEST_KEY)
+        if related_image_metadata is None:
+            continue
+        if not isinstance(related_image_metadata, dict):
+            raise ValidationError("Invalid related image metadata in manifest: expected an object")
+
+        for related_image_path in fallback_paths:
+            if related_image_path not in related_image_metadata:
+                continue
+
+            try:
+                manifest_related_image_metadata[related_image_path] = (
+                    parse_related_image_metadata_from_manifest(
+                        related_image_metadata[related_image_path],
+                        manifest_path=manifest.manifest.path,
+                    )
+                )
+            except InvalidRelatedImageMetadataError as exc:
+                raise ValidationError(
+                    "Invalid related image metadata in manifest for related image "
+                    f"'{related_image_path}': {exc.message}"
+                ) from exc
+
+    return manifest_related_image_metadata
+
+
+def _persist_related_image_metadata_in_manifest(
+    manifest: ImageManifestManager,
+    *,
+    related_images: Mapping[str, Sequence[str]],
+    source_related_image_metadata: Mapping[str, RelatedImageMetadata],
+) -> None:
+    if not source_related_image_metadata:
+        return
+
+    manifest_entries = []
+    is_manifest_updated = False
+    for _, manifest_entry in manifest:
+        entry = dict(manifest_entry)
+        source_metadata = {
+            related_image_path: serialize_related_image_metadata(
+                source_related_image_metadata[related_image_path]
+            )
+            for related_image_path in related_images.get(manifest_entry.full_name, [])
+            if related_image_path in source_related_image_metadata
+        }
+        if not source_metadata:
+            manifest_entries.append(entry)
+            continue
+
+        metadata = entry.get("meta", {})
+        if not isinstance(metadata, dict):
+            manifest_entries.append(entry)
+            continue
+
+        existing_metadata = metadata.get(RELATED_IMAGE_METADATA_MANIFEST_KEY, {})
+        if not isinstance(existing_metadata, dict):
+            existing_metadata = {}
+
+        merged_metadata = {
+            **existing_metadata,
+            **source_metadata,
+        }
+        if existing_metadata != merged_metadata:
+            metadata = dict(metadata)
+            metadata[RELATED_IMAGE_METADATA_MANIFEST_KEY] = merged_metadata
+            entry["meta"] = metadata
+            is_manifest_updated = True
+
+        manifest_entries.append(entry)
+
+    if is_manifest_updated:
+        manifest.create(manifest_entries)
 
 
 def _allocate_honeypots(
@@ -1067,15 +1325,41 @@ def _create_validation_jobs(
         db_gt_job.make_dirs()
 
 
+def _get_dataset_files_from_manifest(
+    manifest: ImageManifestManager | VideoManifestManager,
+) -> list[str]:
+    match manifest:
+        case VideoManifestManager():
+            return [manifest.video_name]
+        case ImageManifestManager():
+            dataset_files = []
+            for _, image in manifest:
+                dataset_files.append(image.full_name)
+                metadata = image.get("meta", {})
+                if isinstance(metadata, dict):
+                    related_images = metadata.get(RELATED_IMAGES_MANIFEST_KEY, [])
+                    if isinstance(related_images, list):
+                        dataset_files.extend(related_images)
+
+                    dataset_files.extend(
+                        os.fspath(auxiliary_file)
+                        for auxiliary_file in get_manifest_auxiliary_files(metadata)
+                    )
+
+            return list(dict.fromkeys(dataset_files))
+        case _:
+            raise AssertionError(f"Unexpected manifest type '{type(manifest)}'")
+
+
 def _filter_cloud_storage_files(
     cloud_storage: models.CloudStorage,
     data: dict[str, Any],
     *,
     job_file_mapping: JobFileMapping | None,
     cloud_storage_manifest_prefix: str | None,
-    cloud_storage_manifest: ImageManifestManager | None,
+    cloud_storage_manifest: ImageManifestManager | VideoManifestManager | None,
 ) -> None:
-    cloud_storage_instance = db_storage_to_storage_instance(cloud_storage)
+    storage_client = cloud_storage.get_client()
 
     if cloud_storage_manifest and not data["server_files"] and not data["filename_pattern"]:
         # only manifest file was specified in server files by the user
@@ -1087,6 +1371,7 @@ def _filter_cloud_storage_files(
         copy_of_dirs = dirs.copy()
         additional_files = []
         if cloud_storage_manifest:
+            manifest_files = _get_dataset_files_from_manifest(cloud_storage_manifest)
             for directory in dirs:
                 if cloud_storage_manifest_prefix:
                     # cloud_storage_manifest_prefix is a dirname of manifest,
@@ -1094,15 +1379,9 @@ def _filter_cloud_storage_files(
                     directory = directory[len(cloud_storage_manifest_prefix) + 1 :]
 
                 additional_files.extend(
-                    [
-                        x[1].full_name
-                        for x in filter(
-                            lambda x: x[1].full_name.startswith(directory),
-                            cloud_storage_manifest,
-                        )
-                    ]
+                    [f for f in manifest_files if f.startswith(directory)]
                     if directory
-                    else [x[1].full_name for x in cloud_storage_manifest]
+                    else manifest_files
                 )
 
             if cloud_storage_manifest_prefix:
@@ -1112,9 +1391,7 @@ def _filter_cloud_storage_files(
         else:
             while len(dirs):
                 directory = dirs.pop()
-                for f in cloud_storage_instance.list_files(
-                    prefix=directory, _use_flat_listing=True
-                ):
+                for f in storage_client.list_files(prefix=directory, _use_flat_listing=True):
                     if f["type"] == "REG":
                         if problem_with_untrusted_path(f["name"]):
                             continue
@@ -1137,8 +1414,7 @@ def _filter_cloud_storage_files(
     if server_files_exclude := data.get("server_files_exclude"):
         data["server_files"] = list(
             filter(
-                lambda x: x not in server_files_exclude
-                and all([f"{i}/" not in server_files_exclude for i in Path(x).parents]),
+                lambda x: not _is_path_excluded(x, server_files_exclude),
                 data["server_files"],
             )
         )
@@ -1154,7 +1430,7 @@ def _filter_cloud_storage_files(
             prefix = ""
 
             while True:
-                for f in cloud_storage_instance.list_files(prefix=prefix, _use_flat_listing=True):
+                for f in storage_client.list_files(prefix=prefix, _use_flat_listing=True):
                     if f["type"] == "REG":
                         if problem_with_untrusted_path(f["name"]):
                             continue
@@ -1169,24 +1445,37 @@ def _filter_cloud_storage_files(
             if not data["filename_pattern"] == "*":
                 additional_files = fnmatch.filter(additional_files, data["filename_pattern"])
         else:
-            additional_files = (
-                list(cloud_storage_manifest.data)
-                if not cloud_storage_manifest_prefix
-                else [
-                    os.path.join(cloud_storage_manifest_prefix, f)
-                    for f in cloud_storage_manifest.data
+            additional_files = _get_dataset_files_from_manifest(cloud_storage_manifest)
+            if cloud_storage_manifest_prefix:
+                additional_files = [
+                    os.path.join(cloud_storage_manifest_prefix, f) for f in additional_files
                 ]
-            )
             if not data["filename_pattern"] == "*":
                 additional_files = fnmatch.filter(additional_files, data["filename_pattern"])
 
         data["server_files"].extend(additional_files)
 
-    if cloud_storage_instance.prefix:
+    if storage_client.prefix:
         # filter server_files based on default prefix
         data["server_files"] = list(
-            filter(lambda x: x.startswith(cloud_storage_instance.prefix), data["server_files"])
+            filter(lambda x: x.startswith(storage_client.prefix), data["server_files"])
         )
+
+    if isinstance(cloud_storage_manifest, ImageManifestManager):
+        auxiliary_files = {
+            (
+                os.path.join(cloud_storage_manifest_prefix, os.fspath(auxiliary_file))
+                if cloud_storage_manifest_prefix
+                else os.fspath(auxiliary_file)
+            )
+            for _, manifest_entry in cloud_storage_manifest
+            for auxiliary_file in get_manifest_auxiliary_files(manifest_entry.get("meta"))
+        }
+        data["server_files"] = [
+            path
+            for path in data["server_files"]
+            if get_metadata_type(path) not in METADATA_TYPES or path in auxiliary_files
+        ]
 
     if job_file_mapping is not None:
         # We only need to process the files specified in job_file_mapping
@@ -1400,9 +1689,12 @@ def _collect_image_dataset_descriptors(
     upload_dir: Path,
     is_data_in_cloud: bool,
     related_images: dict[str, list[str]],
-) -> tuple[list[models.Image], ImageManifestManager]:
+    source_related_image_metadata: dict[str, RelatedImageMetadata],
+    auxiliary_files: dict[str, list[str]],
+) -> tuple[list[models.Image], ImageManifestManager, dict[str, RelatedImageMetadata]]:
     db_data = db_task.require_data()
 
+    # Source metadata is read from task input and takes precedence over metadata in the manifest.
     manifest = ImageManifestManager(db_data.get_manifest_path())
     if not manifest.exists:
         # TODO: Try to avoid adding manifest entries for images that are not in
@@ -1411,13 +1703,34 @@ def _collect_image_dataset_descriptors(
         # or copying them from the attached share (when using copy_data).
         manifest.link(
             sources=extractor.absolute_source_paths,
-            meta={k: {"related_images": related_images[k]} for k in related_images},
+            meta=build_related_images_manifest_meta(
+                related_images,
+                source_related_image_metadata,
+                auxiliary_files,
+            ),
             data_dir=upload_dir,
             DIM_3D=(db_task.dimension == models.DimensionType.DIM_3D),
         )
         manifest.create()
+        effective_related_image_metadata = source_related_image_metadata
     else:
         manifest.init_index()
+        manifest_related_image_metadata = _load_related_image_metadata_from_manifest(
+            manifest,
+            related_images=related_images,
+            source_related_image_paths=set(source_related_image_metadata),
+        )
+        effective_related_image_metadata = {
+            **manifest_related_image_metadata,
+            **source_related_image_metadata,
+        }
+        # Lightweight backups contain the task manifest but omit auxiliary files.
+        # Persist the source metadata used for the task as the manifest fallback.
+        _persist_related_image_metadata_in_manifest(
+            manifest,
+            related_images=related_images,
+            source_related_image_metadata=source_related_image_metadata,
+        )
 
     images: list[models.Image] = []
     for frame_id in extractor.frame_range:
@@ -1456,7 +1769,7 @@ def _collect_image_dataset_descriptors(
             )
         )
 
-    return images, manifest
+    return images, manifest, effective_related_image_metadata
 
 
 def _create_image_task_media_descriptors(
@@ -1467,14 +1780,83 @@ def _create_image_task_media_descriptors(
     upload_dir: Path,
     is_data_in_cloud: bool,
     extractor: IMediaReader,
-    related_images: dict[str, Sequence[dict[str, Any]]],
+    related_images: dict[str, Sequence[str]],
+    related_image_metadata_loaders: dict[str, RelatedImageMetadataLoader],
+    auxiliary_files: dict[str, list[str]],
+    server_files: Collection[str],
+    server_files_exclude: Collection[str],
     job_file_mapping: JobFileMapping | None,
 ) -> tuple[list[models.Image], ImageManifestManager, JobFileMapping | None]:
     db_data = db_task.require_data()
+    selected_cloud_files: set[str] = set()
+    selected_share_paths: set[PurePath] = set()
+    selected_share_directories: set[PurePath] = set()
 
-    images, manifest = _collect_image_dataset_descriptors(
+    if is_data_in_cloud:
+        # Cloud storage expands directory and pattern selections into individual files.
+        selected_cloud_files = set(server_files)
+    elif db_data.storage == models.StorageChoice.SHARE:
+        # Shared storage retains the user's file and directory selections.
+        selected_share_paths = set(map(PurePath, server_files))
+        selected_share_directories = {
+            path for path in selected_share_paths if (upload_dir / path).is_dir()
+        }
+
+    def is_source_file_available(path: PurePath) -> bool:
+        source_path = Path(path)
+
+        if is_data_in_cloud:
+            if is_backup_restore:
+                # This is a lightweight cloud backup. It has no source files
+                # or cloud storage connection to open at the moment of restore.
+                return False
+
+            relative_path = source_path.relative_to(upload_dir).as_posix()
+            return relative_path in selected_cloud_files
+
+        if db_data.storage == models.StorageChoice.SHARE:
+            relative_path = source_path.relative_to(upload_dir)
+            is_selected = relative_path in selected_share_paths or any(
+                parent in selected_share_directories for parent in relative_path.parents
+            )
+
+            if not is_selected or _is_path_excluded(relative_path, server_files_exclude):
+                return False
+
+        return source_path.is_file()
+
+    def get_source_openable(path: PurePath):
+        source_path = Path(path)
+        if not is_source_file_available(source_path):
+            return None
+
+        if is_data_in_cloud:
+            relative_path = source_path.relative_to(upload_dir).as_posix()
+            return db_data.get_openable(relative_path)
+
+        return source_path
+
+    source_related_image_metadata = _load_related_image_metadata(
+        related_image_metadata_loaders,
+        get_source_openable,
+    )
+    auxiliary_files = {
+        scene_path: available_auxiliary_files
+        for scene_path, candidate_auxiliary_files in auxiliary_files.items()
+        if (
+            available_auxiliary_files := [
+                auxiliary_file
+                for auxiliary_file in candidate_auxiliary_files
+                if is_source_file_available(upload_dir / auxiliary_file)
+            ]
+        )
+    }
+
+    images, manifest, effective_related_image_metadata = _collect_image_dataset_descriptors(
         extractor=extractor,
         related_images=related_images,
+        source_related_image_metadata=source_related_image_metadata,
+        auxiliary_files=auxiliary_files,
         upload_dir=upload_dir,
         db_task=db_task,
         is_data_in_cloud=is_data_in_cloud,
@@ -1490,21 +1872,27 @@ def _create_image_task_media_descriptors(
         is_backup_restore=is_backup_restore,
     )
 
-    images = bulk_create(models.Image, images)
+    images = db_utils.bulk_create(models.Image, images)
 
-    db_related_files = [
-        models.RelatedFile(
-            data=db_data,
-            path=related_file_path,
-        )
-        for related_file_path in set(itertools.chain.from_iterable(related_images.values()))
-    ]
+    db_related_files = []
+    for related_file_path in set(itertools.chain.from_iterable(related_images.values())):
+        related_file_kwargs = {
+            "data": db_data,
+            "path": related_file_path,
+        }
+        if metadata := effective_related_image_metadata.get(related_file_path):
+            related_file_kwargs.update(
+                intrinsic_matrix=metadata.intrinsic_matrix,
+                extrinsic_matrix=metadata.extrinsic_matrix,
+            )
 
-    db_related_files = bulk_create(models.RelatedFile, db_related_files)
+        db_related_files.append(models.RelatedFile(**related_file_kwargs))
+
+    db_related_files = db_utils.bulk_create(models.RelatedFile, db_related_files)
     db_related_files_by_path = {rf.path: rf for rf in db_related_files}
 
     ThroughModel = models.RelatedFile.images.through
-    bulk_create(
+    db_utils.bulk_create(
         ThroughModel,
         (
             ThroughModel(
@@ -1554,8 +1942,13 @@ def _create_audio_task_media_descriptors(
     return audio
 
 
+def ensure_task_is_initialized(task: models.Task) -> None:
+    if not task.is_initialized:
+        raise ValidationError("This task data has not been initialized yet")
+
+
 @transaction.atomic
-def create_thread(
+def initialize_task(
     db_task: int | models.Task,
     data: dict[str, Any],
     *,
@@ -1564,7 +1957,26 @@ def create_thread(
     if isinstance(db_task, int):
         db_task = models.Task.objects.select_for_update().get(pk=db_task)
 
-    slogger.glob.info("create task #{}".format(db_task.id))
+    slogger.task[db_task.id].info("creating task")
+
+    if db_task.is_initialized:
+        # initialize_task() is supposed to initialize task data layout.
+        # Currently, a task data layout can only be set up once per the lifetime.
+        raise ValidationError("Task data is already initialized")
+
+    # In some cases, e.g. single request data uploading, the task creation function
+    # can be scheduled before the transaction that creates the Data object is committed.
+    # Thus, we should avoid trying to lock the task together with data in a single SELECT query.
+    if not db_task.data_id:
+        raise ValidationError("Task has no source media info")
+    db_data = models.Data.objects.select_for_update(nowait=True).get(pk=db_task.data_id)
+    db_task.data = db_data
+
+    if db_task.data.cloud_storage_id is not None:
+        db_task.data.cloud_storage = db_utils.get_object_by_id_for_share(
+            model=models.CloudStorage,
+            object_id=db_task.data.cloud_storage_id,
+        )
 
     job = rq.get_current_job()
     rq_job_meta = ImportRQMeta.for_job(job)
@@ -1579,7 +1991,6 @@ def create_thread(
         db_task, data, is_backup_restore=is_backup_restore
     )
 
-    db_data = db_task.require_data()
     upload_dir = (
         db_data.get_upload_dirname()
         if db_data.storage != models.StorageChoice.SHARE
@@ -1621,13 +2032,21 @@ def create_thread(
     )
 
     if is_data_in_cloud and not is_backup_restore:
-        cloud_storage_manifest: ImageManifestManager | None = None
+        cloud_storage_manifest: ImageManifestManager | VideoManifestManager | None = None
         cloud_storage_manifest_prefix: str | None = None
         if manifest_file:
-            cloud_storage_manifest = ImageManifestManager(
-                db_data.cloud_storage.get_storage_dirname() / manifest_file,
-                db_data.cloud_storage.get_storage_dirname(),
+            cloud_storage_manifest_path = (
+                db_data.cloud_storage.get_storage_dirname() / manifest_file
             )
+            if is_video_manifest(cloud_storage_manifest_path):
+                cloud_storage_manifest = VideoManifestManager(cloud_storage_manifest_path)
+            elif is_dataset_manifest(cloud_storage_manifest_path):
+                cloud_storage_manifest = ImageManifestManager(
+                    cloud_storage_manifest_path,
+                    db_data.cloud_storage.get_storage_dirname(),
+                )
+            else:
+                raise ValidationError(f"Can't recognize type of the manifest at '{manifest_file}'")
             cloud_storage_manifest.set_index()
             cloud_storage_manifest_prefix = os.path.dirname(manifest_file)
 
@@ -1640,7 +2059,7 @@ def create_thread(
         )
 
     # count and validate uploaded files
-    media = _count_files(data)
+    media, metadata = _count_files(data)
     media, detected_mode = _validate_data(media, manifest_files=manifest_files)
     is_media_sorted = False
 
@@ -1666,8 +2085,37 @@ def create_thread(
         db_data.storage_method = models.StorageMethodChoice.CACHE
 
     manifest = None
+    sorted_media = []
     if is_data_in_cloud:
         is_packed_media = any(v for k, v in media.items() if k != "image")
+        if not is_packed_media:
+            if job_file_mapping is not None:
+                sorted_media = list(itertools.chain.from_iterable(job_file_mapping))
+            else:
+                sorted_media = sort(media["image"], data["sorting_method"])
+                media["image"] = sorted_media
+
+            sorted_media = [PurePosixPath(path) for path in sorted_media]
+            is_media_sorted = True
+
+            # Create a task manifest for cached cloud data and for static data whose manifest is
+            # in a subdirectory, so manifest paths include the cloud source prefix.
+            if (
+                manifest_file
+                and not is_backup_restore
+                and (
+                    db_data.storage_method != models.StorageMethodChoice.FILE_SYSTEM
+                    or cloud_storage_manifest_prefix
+                )
+            ):
+                manifest = ImageManifestManager(db_data.get_manifest_path())
+                _create_task_manifest_based_on_cloud_storage_manifest(
+                    sorted_media=sorted_media,
+                    cloud_storage_manifest_prefix=cloud_storage_manifest_prefix,
+                    cloud_storage_manifest=cloud_storage_manifest,
+                    manifest=manifest,
+                )
+
         if (
             # Download remote data if local storage is requested
             # TODO: maybe move into cache building to fail faster on invalid task configurations
@@ -1677,16 +2125,16 @@ def create_thread(
         ):
             update_status("Downloading input media")
 
-            _download_data_from_cloud_storage(
-                db_storage=db_data.cloud_storage,
-                files=list(map(PurePosixPath, itertools.chain.from_iterable(media.values()))),
-                upload_dir=upload_dir,
-            )
+            download_paths = [
+                PurePosixPath(path) for path in itertools.chain(*media.values(), *metadata.values())
+            ]
+
+            db_data.cloud_storage.get_client().bulk_download_to_dir(download_paths, upload_dir)
 
             is_data_in_cloud = False
             if is_packed_media:
                 db_data.storage = models.StorageChoice.LOCAL
-        else:
+        elif manifest is None:
             manifest = ImageManifestManager(db_data.get_manifest_path())
 
     if data["server_files"]:
@@ -1701,30 +2149,12 @@ def create_thread(
             )
             manifest_root = upload_dir
         elif is_data_in_cloud:
-            # we should sort media before sorting in the extractor because the manifest structure should match to the sorted media
-            if job_file_mapping is not None:
-                sorted_media = list(itertools.chain.from_iterable(job_file_mapping))
-            else:
-                sorted_media = sort(media["image"], data["sorting_method"])
-                media["image"] = sorted_media
-
-            sorted_media = [PurePosixPath(f) for f in sorted_media]
-            is_media_sorted = True
-
-            if manifest_file:
-                if not is_backup_restore:
-                    # Define task manifest content based on cloud storage manifest content and uploaded files
-                    _create_task_manifest_based_on_cloud_storage_manifest(
-                        sorted_media=sorted_media,
-                        cloud_storage_manifest_prefix=cloud_storage_manifest_prefix,
-                        cloud_storage_manifest=cloud_storage_manifest,
-                        manifest=manifest,
-                    )
-            else:  # without manifest file but with use_cache option
+            if not manifest_file:  # without manifest file but with use_cache option
                 # Define task manifest content based on list with uploaded files
                 _create_task_manifest_from_cloud_data(
                     db_storage=db_data.cloud_storage,
                     sorted_media=sorted_media,
+                    selected_paths=set(data["server_files"]),
                     manifest=manifest,
                 )
 
@@ -1812,22 +2242,22 @@ def create_thread(
     if extractor is None:
         raise ValidationError("Can't create a task without data")
 
+    server_files = data["server_files"]
+    server_files_exclude = data.get("server_files_exclude", [])
+
     # filter server_files from server_files_exclude when share point is used and files are not copied to CVAT.
     # here we exclude the case when the files are copied to CVAT because files are already filtered out.
     if (
-        (server_files_exclude := data.get("server_files_exclude"))
-        and data["server_files"]
+        server_files_exclude
+        and server_files
         and not is_data_in_cloud
         and not data["copy_data"]
         and isinstance(extractor, MEDIA_TYPES["image"]["extractor"])
     ):
         extractor.filter(
-            lambda x: os.path.relpath(x, upload_dir) not in server_files_exclude
-            and all(
-                [
-                    f"{i}/" not in server_files_exclude
-                    for i in Path(x).relative_to(upload_dir).parents
-                ]
+            lambda x: not _is_path_excluded(
+                os.path.relpath(x, upload_dir),
+                server_files_exclude,
             )
         )
 
@@ -1860,8 +2290,17 @@ def create_thread(
         )
 
     related_images = {}
+    related_image_metadata_loaders = {}
+    auxiliary_files = {}
     if isinstance(extractor, MEDIA_TYPES["image"]["extractor"]):
-        related_images = _find_and_filter_related_images(extractor, upload_dir=upload_dir)
+        (
+            related_images,
+            related_image_metadata_loaders,
+            auxiliary_files,
+        ) = _find_and_filter_related_images(
+            extractor,
+            upload_dir=upload_dir,
+        )
 
     if job_file_mapping or (
         (
@@ -1918,7 +2357,7 @@ def create_thread(
 
         # validate the sorting
         for file_path in sorted_media_files:
-            if not file_path in extractor:
+            if file_path not in extractor:
                 raise ValidationError(f"Can't find file '{file_path.name}' in the input files")
 
         media_files = sorted_media_files.copy()
@@ -1988,6 +2427,10 @@ def create_thread(
                 db_task,
                 extractor=extractor,
                 related_images=related_images,
+                related_image_metadata_loaders=related_image_metadata_loaders,
+                auxiliary_files=auxiliary_files,
+                server_files=server_files,
+                server_files_exclude=server_files_exclude,
                 validation_params=validation_params,
                 job_file_mapping=job_file_mapping,
                 upload_dir=upload_dir,
@@ -2126,10 +2569,10 @@ def _create_static_chunks(
     if db_data.original_chunk_type == models.DataChoice.VIDEO:
         original_chunk_writer_class = Mpeg4ChunkWriter
 
-        # Let's use QP=17 (that is 67 for 0-100 range) for the original chunks,
+        # Let's use QP=17 (that is 68 for 1-100 range) for the original chunks,
         # which should be visually lossless or nearly so.
         # A lower value will significantly increase the chunk size with a slight increase of quality.
-        original_quality = 67  # TODO: fix discrepancy in values in different parts of code
+        original_quality = 68  # TODO: fix discrepancy in values in different parts of code
     else:
         original_chunk_writer_class = ZipChunkWriter
         original_quality = 100
@@ -2210,9 +2653,9 @@ def _create_static_chunks(
                 progress_updater.update_progress(segment_idx / len(db_segments))
 
 
-def _move_to_backing_cs_if_configured(db_data):
+def _move_to_backing_cs_if_configured(db_data: models.Data) -> None:
     backing_cs_id = settings.DEFAULT_BACKING_CS_ID
-    if backing_cs_id is not None and db_data.supports_backing_cs():
+    if backing_cs_id is not None:
         try:
             backing_cs = models.CloudStorage.objects.get(pk=backing_cs_id)
         except models.CloudStorage.DoesNotExist:
@@ -2220,4 +2663,5 @@ def _move_to_backing_cs_if_configured(db_data):
                 f"Cloud storage #{backing_cs_id} (configured as default backing CS) does not exist"
             )
         else:
-            db_data.move_to_backing_cs(backing_cs)
+            if db_data.supports_backing_cs(backing_cs):
+                db_data.move_to_backing_cs(backing_cs)

@@ -7,7 +7,6 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from copy import deepcopy
 from pathlib import Path
 
 import requests
@@ -25,10 +24,10 @@ BASE_URL = "http://localhost:8080"
 API_URL = BASE_URL + "/api/"
 _DEFAULT_BASE_URL = BASE_URL
 
-# MiniIO settings
-MINIO_KEY = "minio_access_key"
-MINIO_SECRET_KEY = "minio_secret_key"  # nosec
-MINIO_ENDPOINT_URL = "http://localhost:9000"
+# Moto settings
+MOTO_KEY = "moto_access_key"
+MOTO_SECRET_KEY = "moto_secret_key"  # nosec
+MOTO_ENDPOINT_URL = "http://localhost:9000"
 IMPORT_EXPORT_BUCKET_ID = 3
 
 
@@ -45,7 +44,6 @@ def get_api_url(endpoint, **kwargs):
 
 
 def normalize_asset_urls(data):
-    data = deepcopy(data)
     if BASE_URL == _DEFAULT_BASE_URL:
         return data
 
@@ -64,6 +62,23 @@ def _replace_base_url(value):
 
 def get_method(username, endpoint, **kwargs):
     return requests.get(get_api_url(endpoint, **kwargs), auth=(username, USER_PASS))
+
+
+def get_paginated_collection(username, endpoint, **kwargs) -> list[dict]:
+    """Follows the `next` link and returns the merged `results` of every page."""
+    kwargs.setdefault("page_size", 500)
+    response = get_method(username, endpoint, **kwargs)
+    response.raise_for_status()
+    data = response.json()
+    results = list(data["results"])
+
+    while data["next"]:
+        response = requests.get(data["next"], auth=(username, USER_PASS))
+        response.raise_for_status()
+        data = response.json()
+        results.extend(data["results"])
+
+    return results
 
 
 def options_method(username, endpoint, **kwargs):

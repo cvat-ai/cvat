@@ -17,6 +17,7 @@ import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import AudioSaveAnnotationsButton from './audio-save-annotations-button';
+import AudioRemoveAnnotationsConfirm from './audio-remove-annotations-confirm';
 
 interface Props {
     saving: boolean;
@@ -33,13 +34,13 @@ const componentShortcuts = {
     AUDIO_UNDO: {
         name: 'Undo audio action',
         description: 'Cancel the latest action related to audio regions',
-        sequences: ['ctrl+z'],
+        sequences: ['ctrl+z', 'command+z'],
         scope: ShortcutScope.AUDIO_WORKSPACE_CONTROLS,
     },
     AUDIO_REDO: {
         name: 'Redo audio action',
         description: 'Cancel undo of audio action',
-        sequences: ['ctrl+shift+z', 'ctrl+y'],
+        sequences: ['ctrl+shift+z', 'command+shift+z', 'ctrl+y'],
         scope: ShortcutScope.AUDIO_WORKSPACE_CONTROLS,
     },
 };
@@ -89,7 +90,7 @@ function AudioLeftGroup(props: Props): JSX.Element {
                 </Modal>
             )}
             <Col className='cvat-annotation-header-left-group'>
-                <AnnotationMenuComponent />
+                <AnnotationMenuComponent removeAnnotationsConfirmComponent={AudioRemoveAnnotationsConfirm} />
                 <AudioSaveAnnotationsButton />
                 <CVATTooltip overlay={`Undo: ${undoAction} ${undoShortcut}`}>
                     <Button

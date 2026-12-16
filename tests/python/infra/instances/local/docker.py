@@ -50,7 +50,8 @@ def _docker_list_containers() -> list[dict]:
 
 def _normalize_docker_inspect_container(container: dict) -> dict:
     return {
-        "Names": [str(container.get("Name", "")).lstrip("/")],
+        "Project": (container["Config"].get("Labels") or {}).get("com.docker.compose.project"),
+        "Service": (container["Config"].get("Labels") or {}).get("com.docker.compose.service"),
         "Ports": _normalize_docker_inspect_ports(
             container.get("NetworkSettings", {}).get("Ports") or {}
         ),
@@ -77,18 +78,25 @@ def _normalize_docker_inspect_ports(ports: dict) -> list[dict]:
 
 
 def running_containers() -> list[str]:
-    containers = []
-    for container in _docker_list_containers():
-        names = container.get("Names") or []
-        for name in names:
-            containers.append(name.lstrip("/"))
-    return containers
+    return run_command(["docker", "ps", "--format", "{{.Names}}"])[0].splitlines()
+
+
+def project_exists(project_name: str) -> bool:
+    label = f"label=com.docker.compose.project={project_name}"
+    # Stopped containers and volumes can belong to an explicitly started stack.
+    return any(
+        run_command(["docker", *args, "--filter", label])[0]
+        for args in (["ps", "-aq"], ["volume", "ls", "-q"])
+    )
 
 
 def project_containers_running(project_name: str) -> bool:
     REQUIRED_RUNNING_CONTAINERS = COVERED_CONTAINERS + (
         "cvat_db",
         "cvat_clickhouse",
+        "cvat_opa",
+        "moto",
+        "webhook_receiver",
         "cvat_redis_inmem",
         "cvat_redis_ondisk",
         "cvat_worker_chunks",
@@ -101,15 +109,10 @@ def project_containers_running(project_name: str) -> bool:
     return expected.issubset(containers)
 
 
-def _container_belongs_to_project(container: dict, project_name: str) -> bool:
-    names = [name.lstrip("/") for name in container.get("Names") or []]
-    return any(name.startswith(f"{project_name}_") for name in names)
-
-
 def used_host_ports(*, exclude_project_name: str | None = None) -> set[int]:
     ports: set[int] = set()
     for container in _docker_list_containers():
-        if exclude_project_name and _container_belongs_to_project(container, exclude_project_name):
+        if exclude_project_name and container["Project"] == exclude_project_name:
             continue
         for port in container.get("Ports") or []:
             public_port = port.get("PublicPort")
@@ -121,19 +124,10 @@ def used_host_ports(*, exclude_project_name: str | None = None) -> set[int]:
 def project_service_port_map(project_name: str) -> dict[str, dict[int, int]]:
     service_ports: dict[str, dict[int, int]] = {}
     for container in _docker_list_containers():
-        names = [name.lstrip("/") for name in container.get("Names") or []]
-        container_name = next((name for name in names if name.startswith(f"{project_name}_")), None)
-        if not container_name:
+        if container["Project"] != project_name or not container["Service"]:
             continue
-        prefix = f"{project_name}_"
-        suffix = "_1"
-        if not (container_name.startswith(prefix) and container_name.endswith(suffix)):
-            continue
-        service = container_name[len(prefix) : -len(suffix)]
-        port_map = service_ports.setdefault(service, {})
-        for port in container.get("Ports") or []:
-            public_port = port.get("PublicPort")
-            private_port = port.get("PrivatePort")
-            if public_port is not None and private_port is not None and port.get("Type") == "tcp":
-                port_map[int(private_port)] = int(public_port)
+        port_map = service_ports.setdefault(container["Service"], {})
+        for port in container["Ports"]:
+            if port["Type"] == "tcp":
+                port_map[port["PrivatePort"]] = port["PublicPort"]
     return service_ports

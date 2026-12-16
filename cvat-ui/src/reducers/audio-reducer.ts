@@ -2,118 +2,17 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { AnyAction } from 'redux';
 import { AnnotationActionTypes } from 'actions/annotation-actions';
-import { AudioActionTypes } from 'actions/audio-actions';
+import { AudioActions, AudioActionTypes } from 'actions/audio-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
+import { AudioRegionsOrdering } from 'audio/components/annotation-page/audio-workspace/utils/audio-interval';
+import { limitZoom } from 'audio/utils/waveform-geometry';
 import {
-    AudioHistoryEntry, AudioRegion, AudioRegionDiff, AudioState,
-} from '.';
+    DimensionType, LabelType,
+} from 'cvat-core-wrapper';
+import { filterApplicableForType } from 'utils/filter-applicable-labels';
 
-const MAX_AUDIO_HISTORY = 32;
-
-function cloneRegion(region: AudioRegion): AudioRegion {
-    return { ...region, attributes: { ...region.attributes } };
-}
-
-function regionsEqual(a: AudioRegion, b: AudioRegion): boolean {
-    if (
-        a.start !== b.start || a.end !== b.end ||
-        a.labelId !== b.labelId ||
-        a.locked !== b.locked || a.hidden !== b.hidden ||
-        a.color !== b.color ||
-        a.source !== b.source || a.serverId !== b.serverId
-    ) return false;
-    const aKeys = Object.keys(a.attributes);
-    const bKeys = Object.keys(b.attributes);
-    if (aKeys.length !== bKeys.length) return false;
-    return aKeys.every((k) => a.attributes[Number(k)] === b.attributes[Number(k)]);
-}
-
-function regionListsEqual(a: AudioRegion[], b: AudioRegion[]): boolean {
-    if (a.length !== b.length) return false;
-    const bById = new Map(b.map((r) => [r.id, r]));
-    return a.every((r) => {
-        const other = bById.get(r.id);
-        return other !== undefined && regionsEqual(r, other);
-    });
-}
-
-function diffRegions(oldRegions: AudioRegion[], newRegions: AudioRegion[]): AudioRegionDiff[] {
-    const diffs: AudioRegionDiff[] = [];
-    const oldById = new Map(oldRegions.map((r) => [r.id, r]));
-    const newById = new Map(newRegions.map((r) => [r.id, r]));
-
-    newById.forEach((region, id) => {
-        const before = oldById.get(id);
-        if (!before) {
-            diffs.push({ kind: 'added', region: cloneRegion(region) });
-        } else if (!regionsEqual(before, region)) {
-            diffs.push({ kind: 'updated', before: cloneRegion(before), after: cloneRegion(region) });
-        }
-    });
-    oldById.forEach((region, id) => {
-        if (!newById.has(id)) diffs.push({ kind: 'removed', region: cloneRegion(region) });
-    });
-    return diffs;
-}
-
-function applyReverseDiffs(regions: AudioRegion[], diffs: AudioRegionDiff[]): AudioRegion[] {
-    let result = regions;
-    diffs.forEach((diff) => {
-        if (diff.kind === 'added') {
-            result = result.filter((r) => r.id !== diff.region.id);
-        } else if (diff.kind === 'removed') {
-            result = [...result, cloneRegion(diff.region)];
-        } else {
-            result = result.map((r) => (r.id === diff.after.id ? cloneRegion(diff.before) : r));
-        }
-    });
-    return result;
-}
-
-function applyForwardDiffs(regions: AudioRegion[], diffs: AudioRegionDiff[]): AudioRegion[] {
-    let result = regions;
-    diffs.forEach((diff) => {
-        if (diff.kind === 'added') {
-            result = [...result, cloneRegion(diff.region)];
-        } else if (diff.kind === 'removed') {
-            result = result.filter((r) => r.id !== diff.region.id);
-        } else {
-            result = result.map((r) => (r.id === diff.before.id ? cloneRegion(diff.after) : r));
-        }
-    });
-    return result;
-}
-
-function describeDiffs(diffs: AudioRegionDiff[]): string {
-    const added = diffs.filter((d) => d.kind === 'added').length;
-    const removed = diffs.filter((d) => d.kind === 'removed').length;
-    const updated = diffs.filter((d) => d.kind === 'updated').length;
-    if (added && !removed && !updated) return added === 1 ? 'Created region' : 'Created regions';
-    if (removed && !added && !updated) return removed === 1 ? 'Deleted region' : 'Deleted regions';
-    if (updated && !added && !removed) return updated === 1 ? 'Updated region' : 'Updated regions';
-    return 'Edited regions';
-}
-
-function pushAudioUndo(
-    state: AudioState,
-    actionName: string,
-    diffs: AudioRegionDiff[],
-    activeRegionIdAfter: string | null,
-): AudioState['history'] {
-    if (diffs.length === 0 && state.player.activeRegionId === activeRegionIdAfter) {
-        return state.history;
-    }
-    const entry: AudioHistoryEntry = {
-        actionName,
-        diffs,
-        activeRegionIdBefore: state.player.activeRegionId,
-        activeRegionIdAfter,
-    };
-    const undo = [...state.history.undo, entry].slice(-MAX_AUDIO_HISTORY);
-    return { undo, redo: [] };
-}
+import { ActiveControl, AudioState } from '.';
 
 const defaultState: AudioState = {
     player: {
@@ -124,51 +23,123 @@ const defaultState: AudioState = {
         zoom: 1,
         volume: 1,
         loop: false,
-        regions: [],
-        activeRegionId: null,
-        hoveredRegionId: null,
-        audioUrl: null,
+        playbackRange: null,
+        playbackRangeSource: null,
+        fitIntervalRequest: null,
+        intervals: [],
+        intervalsOrdering: AudioRegionsOrdering.ID_ASCENT,
+        activeIntervalID: null,
+        hoveredIntervalID: null,
+        interactingIntervalID: null,
+        contextMenu: {
+            top: 0,
+            left: 0,
+            clientID: null,
+        },
+        audioDataToken: null,
         audioLoading: false,
         audioError: null,
         waveformReady: false,
+        audioLoadRequest: null,
+        seekRequest: null,
         activeLabelId: null,
-        hasUnsavedChanges: false,
-        savedRegions: [],
-    },
-    history: {
-        undo: [],
-        redo: [],
     },
 };
 
-export default function audioReducer(state: AudioState = defaultState, action: AnyAction): AudioState {
+type AudioReducerAction =
+    | AudioActions
+    | {
+        type:
+            | BoundariesActionTypes.RESET_AFTER_ERROR
+            | AnnotationActionTypes.GET_JOB_SUCCESS
+            | AnnotationActionTypes.UPDATE_ACTIVE_CONTROL
+            | AnnotationActionTypes.FETCH_ANNOTATIONS_SUCCESS;
+        payload: any;
+    };
+
+export default function audioReducer(state: AudioState = defaultState, action: AudioReducerAction): AudioState {
     switch (action.type) {
         case BoundariesActionTypes.RESET_AFTER_ERROR:
         case AnnotationActionTypes.GET_JOB_SUCCESS: {
             const { job } = action.payload;
+            const labels = job.dimension === DimensionType.DIMENSION_1D ?
+                filterApplicableForType(LabelType.INTERVAL, job.labels) :
+                job.labels;
             return {
                 ...defaultState,
                 player: {
                     ...defaultState.player,
-                    activeLabelId: job.labels.length ? job.labels[0].id : null,
+                    activeLabelId: (labels.length ? labels[0].id : null) ?? null,
                 },
             };
         }
-        case AudioActionTypes.SWITCH_AUDIO_PLAY: {
+        case AudioActionTypes.PAUSE_AUDIO: {
             return {
                 ...state,
                 player: {
                     ...state.player,
-                    playing: action.payload.playing,
+                    playing: false,
                 },
             };
         }
-        case AudioActionTypes.SET_AUDIO_CURRENT_TIME: {
+        case AudioActionTypes.PLAY_FULL_AUDIO: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    playing: true,
+                    playbackRange: null,
+                    playbackRangeSource: null,
+                },
+            };
+        }
+        case AudioActionTypes.PLAY_AUDIO_RANGE: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    playing: true,
+                    playbackRange: action.payload.range,
+                    playbackRangeSource: null,
+                },
+            };
+        }
+        case AudioActionTypes.RESUME_AUDIO_RANGE: {
+            if (!state.player.playbackRange) return state;
+
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    playing: true,
+                },
+            };
+        }
+        case AudioActionTypes.REPORT_AUDIO_CURRENT_TIME: {
             return {
                 ...state,
                 player: {
                     ...state.player,
                     currentTime: action.payload.time,
+                },
+            };
+        }
+        case AudioActionTypes.SEEK_AUDIO: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    seekRequest: action.payload.request,
+                },
+            };
+        }
+        case AudioActionTypes.COMPLETE_AUDIO_SEEK: {
+            if (state.player.seekRequest !== action.payload.request) return state;
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    seekRequest: null,
                 },
             };
         }
@@ -195,7 +166,7 @@ export default function audioReducer(state: AudioState = defaultState, action: A
                 ...state,
                 player: {
                     ...state.player,
-                    zoom: action.payload.zoom,
+                    zoom: limitZoom(action.payload.zoom),
                 },
             };
         }
@@ -217,60 +188,131 @@ export default function audioReducer(state: AudioState = defaultState, action: A
                 },
             };
         }
-        case AudioActionTypes.SET_AUDIO_REGIONS: {
-            const diffs = diffRegions(state.player.regions, action.payload.regions);
-            if (diffs.length === 0) {
+        case AudioActionTypes.UPDATE_AUDIO_PLAYBACK_RANGE: {
+            if (state.player.playbackRange?.id !== action.payload.range.id) {
                 return state;
             }
+
             return {
                 ...state,
-                history: pushAudioUndo(
-                    state,
-                    describeDiffs(diffs),
-                    diffs,
-                    state.player.activeRegionId,
-                ),
                 player: {
                     ...state.player,
-                    regions: action.payload.regions,
-                    hasUnsavedChanges: true,
+                    playbackRange: action.payload.range,
                 },
             };
         }
-        case AudioActionTypes.UPDATE_AUDIO_REGION_ATTRIBUTE: {
-            const { regionId, attrID, value } = action.payload;
-            const before = state.player.regions.find((r) => r.id === regionId);
-            if (!before) return state;
-            const after: AudioRegion = {
-                ...before,
-                attributes: { ...before.attributes, [attrID]: value },
-            };
-            const diffs: AudioRegionDiff[] = [{ kind: 'updated', before: cloneRegion(before), after: cloneRegion(after) }];
+        case AudioActionTypes.CLEAR_AUDIO_PLAYBACK_RANGE: {
+            if (action.payload.id && state.player.playbackRange?.id !== action.payload.id) {
+                return state;
+            }
+
             return {
                 ...state,
-                history: pushAudioUndo(state, 'Changed attribute', diffs, state.player.activeRegionId),
                 player: {
                     ...state.player,
-                    regions: state.player.regions.map((r) => (r.id === regionId ? after : r)),
-                    hasUnsavedChanges: true,
+                    playing: false,
+                    playbackRange: null,
+                    playbackRangeSource: null,
                 },
             };
         }
-        case AudioActionTypes.SET_AUDIO_ACTIVE_REGION: {
+        case AudioActionTypes.SET_AUDIO_INTERVAL_PLAYBACK_SOURCE: {
+            if (state.player.playbackRange?.id !== action.payload.rangeID) {
+                return state;
+            }
+
             return {
                 ...state,
                 player: {
                     ...state.player,
-                    activeRegionId: action.payload.regionId,
+                    playbackRangeSource: {
+                        rangeID: action.payload.rangeID,
+                        intervalID: action.payload.intervalID,
+                    },
                 },
             };
         }
-        case AudioActionTypes.SET_AUDIO_HOVERED_REGION: {
+        case AudioActionTypes.CLEAR_AUDIO_INTERVAL_PLAYBACK_SOURCE: {
+            if (state.player.playbackRangeSource?.rangeID !== action.payload.rangeID) return state;
+
             return {
                 ...state,
                 player: {
                     ...state.player,
-                    hoveredRegionId: action.payload.regionId,
+                    playbackRangeSource: null,
+                },
+            };
+        }
+        case AudioActionTypes.FIT_AUDIO_INTERVAL: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    fitIntervalRequest: action.payload.request,
+                },
+            };
+        }
+        case AudioActionTypes.COMPLETE_FIT_AUDIO_INTERVAL: {
+            if (state.player.fitIntervalRequest !== action.payload.request) return state;
+
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    fitIntervalRequest: null,
+                },
+            };
+        }
+        case AudioActionTypes.SET_AUDIO_ACTIVE_INTERVAL: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    activeIntervalID: action.payload.clientID,
+                },
+            };
+        }
+        case AudioActionTypes.SET_AUDIO_HOVERED_INTERVAL: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    hoveredIntervalID: action.payload.clientID,
+                },
+            };
+        }
+        case AudioActionTypes.SET_AUDIO_INTERACTING_INTERVAL: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    interactingIntervalID: action.payload.clientID,
+                },
+            };
+        }
+        case AudioActionTypes.SET_AUDIO_INTERVALS_ORDERING: {
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    intervalsOrdering: action.payload.ordering,
+                },
+            };
+        }
+        case AudioActionTypes.UPDATE_AUDIO_CONTEXT_MENU: {
+            const {
+                left, top, clientID,
+            } = action.payload;
+
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    contextMenu: {
+                        left,
+                        top,
+                        clientID,
+                    },
                 },
             };
         }
@@ -282,37 +324,56 @@ export default function audioReducer(state: AudioState = defaultState, action: A
                     audioLoading: true,
                     audioError: null,
                     waveformReady: false,
-                    audioUrl: null,
+                    audioDataToken: null,
+                    audioLoadRequest: action.payload.request,
+                    seekRequest: null,
+                    playing: false,
+                    playbackRange: null,
+                    playbackRangeSource: null,
+                    contextMenu: defaultState.player.contextMenu,
                 },
             };
         }
         case AudioActionTypes.LOAD_AUDIO_DATA_SUCCESS: {
+            if (state.player.audioLoadRequest !== action.payload.request) return state;
             return {
                 ...state,
                 player: {
                     ...state.player,
-                    audioUrl: action.payload.audioUrl,
+                    audioDataToken: action.payload.audioDataToken,
+                    audioLoadRequest: null,
                     audioLoading: false,
                     audioError: null,
                 },
             };
         }
         case AudioActionTypes.LOAD_AUDIO_DATA_FAILED: {
+            if (state.player.audioLoadRequest !== action.payload.request) return state;
             return {
                 ...state,
                 player: {
                     ...state.player,
                     audioLoading: false,
                     audioError: action.payload.error,
+                    audioLoadRequest: null,
                 },
             };
         }
         case AudioActionTypes.SET_WAVEFORM_READY: {
+            if (state.player.audioDataToken !== action.payload.sourceToken) return state;
             return {
                 ...state,
                 player: {
                     ...state.player,
                     waveformReady: action.payload.ready,
+                    ...(action.payload.ready ? {} : {
+                        audioDataToken: null,
+                        playing: false,
+                        playbackRange: null,
+                        playbackRangeSource: null,
+                        currentTime: 0,
+                        duration: 0,
+                    }),
                 },
             };
         }
@@ -325,99 +386,65 @@ export default function audioReducer(state: AudioState = defaultState, action: A
                 },
             };
         }
-        case AudioActionTypes.TOGGLE_AUDIO_REGION_LOCK: {
-            const { regionId } = action.payload;
-            const before = state.player.regions.find((r) => r.id === regionId);
-            if (!before) return state;
-            const after: AudioRegion = { ...before, locked: !before.locked };
-            const diffs: AudioRegionDiff[] = [{ kind: 'updated', before: cloneRegion(before), after: cloneRegion(after) }];
-            return {
-                ...state,
-                history: pushAudioUndo(state, 'Toggled lock', diffs, state.player.activeRegionId),
-                player: {
-                    ...state.player,
-                    regions: state.player.regions.map((r) => (r.id === regionId ? after : r)),
-                    hasUnsavedChanges: true,
-                },
-            };
-        }
-        case AudioActionTypes.TOGGLE_AUDIO_REGION_HIDDEN: {
-            const { regionId } = action.payload;
-            const before = state.player.regions.find((r) => r.id === regionId);
-            if (!before) return state;
-            const after: AudioRegion = { ...before, hidden: !before.hidden };
-            const diffs: AudioRegionDiff[] = [{ kind: 'updated', before: cloneRegion(before), after: cloneRegion(after) }];
-            return {
-                ...state,
-                history: pushAudioUndo(state, 'Toggled visibility', diffs, state.player.activeRegionId),
-                player: {
-                    ...state.player,
-                    regions: state.player.regions.map((r) => (r.id === regionId ? after : r)),
-                    hasUnsavedChanges: true,
-                },
-            };
-        }
-        case AudioActionTypes.LOAD_AUDIO_ANNOTATIONS_SUCCESS: {
-            return {
-                ...state,
-                player: {
-                    ...state.player,
-                    regions: action.payload.regions,
-                    savedRegions: action.payload.regions,
-                    hasUnsavedChanges: false,
-                },
-                history: { undo: [], redo: [] },
-            };
-        }
-        case AudioActionTypes.SAVE_AUDIO_ANNOTATIONS_SUCCESS: {
-            return {
-                ...state,
-                player: {
-                    ...state.player,
-                    savedRegions: state.player.regions,
-                    hasUnsavedChanges: false,
-                },
-            };
-        }
-        case AudioActionTypes.AUDIO_UNDO: {
-            const undoStack = [...state.history.undo];
-            const entry = undoStack.pop();
-            if (!entry) return state;
+        case AnnotationActionTypes.UPDATE_ACTIVE_CONTROL: {
+            const { activeControl } = action.payload;
+            if (
+                activeControl !== ActiveControl.AUDIO_REGION_CREATE &&
+                activeControl !== ActiveControl.AUDIO_REGION_RECORD
+            ) {
+                return state;
+            }
 
-            const regions = applyReverseDiffs(state.player.regions, entry.diffs);
             return {
                 ...state,
-                history: {
-                    undo: undoStack,
-                    redo: [...state.history.redo, entry].slice(-MAX_AUDIO_HISTORY),
-                },
                 player: {
                     ...state.player,
-                    regions,
-                    activeRegionId: entry.activeRegionIdBefore,
-                    hasUnsavedChanges: !regionListsEqual(regions, state.player.savedRegions),
+                    activeIntervalID: null,
+                    hoveredIntervalID: null,
+                    interactingIntervalID: null,
+                    // A range cannot remain valid when entering create/record mode,
+                    // but full-track playback can continue while drawing.
+                    playing: state.player.playbackRange ? false : state.player.playing,
+                    playbackRange: null,
+                    playbackRangeSource: null,
+                    contextMenu: defaultState.player.contextMenu,
                 },
             };
         }
+        case AnnotationActionTypes.FETCH_ANNOTATIONS_SUCCESS: {
+            const intervals = action.payload.intervals ?? [];
+            const activeIntervalID = intervals.some((interval) => interval.clientID === state.player.activeIntervalID) ?
+                state.player.activeIntervalID : null;
+            const hoveredIntervalID = intervals.some(
+                (interval) => interval.clientID === state.player.hoveredIntervalID,
+            ) ?
+                state.player.hoveredIntervalID : null;
+            const interactingIntervalID = intervals.some(
+                (interval) => interval.clientID === state.player.interactingIntervalID,
+            ) ?
+                state.player.interactingIntervalID : null;
+            const contextMenuClientID = intervals.some(
+                (interval) => interval.clientID === state.player.contextMenu.clientID,
+            ) ?
+                state.player.contextMenu.clientID : null;
+            return {
+                ...state,
+                player: {
+                    ...state.player,
+                    intervals,
+                    activeIntervalID,
+                    hoveredIntervalID,
+                    interactingIntervalID,
+                    contextMenu: {
+                        ...state.player.contextMenu,
+                        clientID: contextMenuClientID,
+                    },
+                },
+            };
+        }
+        case AudioActionTypes.AUDIO_UNDO:
         case AudioActionTypes.AUDIO_REDO: {
-            const redoStack = [...state.history.redo];
-            const entry = redoStack.pop();
-            if (!entry) return state;
-
-            const regions = applyForwardDiffs(state.player.regions, entry.diffs);
-            return {
-                ...state,
-                history: {
-                    undo: [...state.history.undo, entry].slice(-MAX_AUDIO_HISTORY),
-                    redo: redoStack,
-                },
-                player: {
-                    ...state.player,
-                    regions,
-                    activeRegionId: entry.activeRegionIdAfter,
-                    hasUnsavedChanges: !regionListsEqual(regions, state.player.savedRegions),
-                },
-            };
+            return state;
         }
         default:
             return state;

@@ -16,8 +16,8 @@ from functools import cached_property
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from dirtyfields import DirtyFieldsMixin
 from django.conf import settings
-from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.db import IntegrityError, models, transaction
@@ -28,16 +28,18 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
+from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from cvat.apps.engine.exceptions import CloudStorageMissingError
 from cvat.apps.engine.lazy_list import LazyList
-from cvat.apps.engine.model_utils import MaybeUndefined
 from cvat.apps.engine.utils import parse_specific_attributes, take_by
 from cvat.apps.events.utils import cache_deleted
+from cvat.utils import django_database as db_utils
 
 if TYPE_CHECKING:
-    from cvat.apps.engine.cloud_provider import AbstractCloudStorage
+    from cvat.apps.engine.cloud_provider import CloudStorageClient
     from cvat.apps.organizations.models import Organization
+    from utils.dataset_manifest.utils import NamedOpenable
 
 
 class SafeCharField(models.CharField):
@@ -187,7 +189,7 @@ class SortingMethod(str, Enum):
 class JobType(str, Enum):
     ANNOTATION = "annotation"
     GROUND_TRUTH = "ground_truth"
-    CONSENSUS_REPLICA = "consensus_replica"
+    REPLICA = "replica"
 
     @classmethod
     def choices(cls):
@@ -305,7 +307,7 @@ class CloudStorage(TimestampedModel):
     resource = models.CharField(max_length=222)
     display_name = models.CharField(max_length=63)
     owner = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -346,6 +348,17 @@ class CloudStorage(TimestampedModel):
     @property
     def has_at_least_one_manifest(self) -> bool:
         return self.manifests.exists()
+
+    def get_client(self, *, is_trusted: bool = False) -> CloudStorageClient:
+        from .cloud_provider import Credentials, get_cloud_storage_client
+
+        return get_cloud_storage_client(
+            cloud_provider=self.provider_type,
+            is_trusted=is_trusted,
+            resource=self.resource,
+            credentials=Credentials.from_db(self.credentials_type, self.credentials),
+            specific_attributes=self.get_specific_attributes(),
+        )
 
 
 class Location(str, Enum):
@@ -460,12 +473,12 @@ class Data(models.Model):
     stop_frame = models.PositiveIntegerField(default=0)
     frame_filter = models.CharField(max_length=256, default="", blank=True)
     deleted_frames = IntArrayField(store_sorted=True, unique_values=True)
-    validation_layout: MaybeUndefined[ValidationLayout]
+    validation_layout: db_utils.MaybeUndefined[ValidationLayout]
 
     # Media descriptors
     images: models.manager.RelatedManager[Image]
-    video: MaybeUndefined[Video]
-    audio: MaybeUndefined[Audio]
+    video: db_utils.MaybeUndefined[Video]
+    audio: db_utils.MaybeUndefined[Audio]
     related_files: models.manager.RelatedManager[RelatedFile]
 
     # Cache descriptors
@@ -502,7 +515,7 @@ class Data(models.Model):
     client_files: models.manager.RelatedManager[ClientFile]
     server_files: models.manager.RelatedManager[ServerFile]
     remote_files: models.manager.RelatedManager[RemoteFile]
-    validation_params: MaybeUndefined[ValidationParams]
+    validation_params: db_utils.MaybeUndefined[ValidationParams]
     """
     Represents user-requested validation params before task is created.
     After the task creation, 'validation_layout' is used instead.
@@ -533,6 +546,12 @@ class Data(models.Model):
 
     def get_static_cache_dirname(self, quality: FrameQuality) -> Path:
         return self.get_data_dirname() / quality.name.lower()
+
+    def get_openable(self, rel_path: str) -> NamedOpenable:
+        if storage_client := self.get_cloud_storage_client():
+            return storage_client.get_openable(rel_path)
+
+        return self.get_raw_data_dirname() / rel_path
 
     def get_chunk_type(self, quality: FrameQuality) -> DataChoice:
         if quality == FrameQuality.ORIGINAL:
@@ -598,43 +617,59 @@ class Data(models.Model):
                 PurePath(f.path) for f in self.related_files.all()
             ]
 
-    def get_cloud_storage_instance(self) -> AbstractCloudStorage | None:
-        from .cloud_provider import SubdirectoryCloudStorage, db_storage_to_storage_instance
+    def get_cloud_storage_client(self) -> CloudStorageClient | None:
+        from .cloud_provider import SubdirectoryCloudStorageClient
 
         if self.storage == StorageChoice.CLOUD_STORAGE:
-            if self.cloud_storage_id is None:
+            if self.cloud_storage is None:
                 raise CloudStorageMissingError("Task is not connected to cloud storage")
 
-            return db_storage_to_storage_instance(self.cloud_storage)
+            return self.cloud_storage.get_client()
 
         if self.storage == StorageChoice.LOCAL and self.local_storage_backing_cs:
-            return SubdirectoryCloudStorage(
-                db_storage_to_storage_instance(self.local_storage_backing_cs), f"data/{self.id}/raw"
+            return SubdirectoryCloudStorageClient(
+                # We can trust backing cloud storage, since only an admin can set it.
+                self.local_storage_backing_cs.get_client(is_trusted=True),
+                f"data/{self.id}/raw",
             )
 
         return None
 
-    def supports_backing_cs(self) -> bool:
-        return (
-            self.storage == StorageChoice.LOCAL
-            and self.storage_method == StorageMethodChoice.CACHE
-            and self.images.exists()
-        )
+    def supports_backing_cs(self, db_storage: CloudStorage) -> bool:
+        if not (
+            self.storage == StorageChoice.LOCAL and self.storage_method == StorageMethodChoice.CACHE
+        ):
+            return False
+
+        if self.images.exists():
+            return True
+
+        # Video tasks without manifests technically work with backing CS too,
+        # but reading the video from the beginning each time is too slow in practice,
+        # so we disallow it.
+        if (
+            hasattr(self, "video")
+            and db_storage.get_client().supports_streaming
+            and self.get_manifest_path().exists()
+        ):
+            return True
+
+        return False
 
     def move_to_backing_cs(self, backing_cs: CloudStorage) -> None:
-        assert self.supports_backing_cs()
+        assert self.supports_backing_cs(backing_cs)
         assert not self.local_storage_backing_cs_id
 
         self.local_storage_backing_cs = backing_cs
 
-        cloud_storage_instance = self.get_cloud_storage_instance()
-        assert cloud_storage_instance
+        storage_client = self.get_cloud_storage_client()
+        assert storage_client
 
         upload_dir = self.get_upload_dirname()
 
         rel_paths_to_move = self.get_all_media_rel_paths()
 
-        cloud_storage_instance.bulk_upload_from_dir(rel_paths_to_move, upload_dir)
+        storage_client.bulk_upload_from_dir(rel_paths_to_move, upload_dir)
 
         self.save(update_fields=["local_storage_backing_cs"])
 
@@ -659,20 +694,20 @@ class Data(models.Model):
     def move_from_backing_cs(self) -> None:
         assert self.local_storage_backing_cs_id
 
-        cloud_storage_instance = self.get_cloud_storage_instance()
-        assert cloud_storage_instance
+        storage_client = self.get_cloud_storage_client()
+        assert storage_client
 
         upload_dir = self.get_upload_dirname()
 
         rel_paths_to_move = self.get_all_media_rel_paths()
 
-        cloud_storage_instance.bulk_download_to_dir(rel_paths_to_move, upload_dir)
+        storage_client.bulk_download_to_dir(rel_paths_to_move, upload_dir)
 
         self.local_storage_backing_cs = None
         self.save(update_fields=["local_storage_backing_cs"])
 
         def clear_original_files() -> None:
-            cloud_storage_instance.bulk_delete([p.as_posix() for p in rel_paths_to_move])
+            storage_client.bulk_delete([p.as_posix() for p in rel_paths_to_move])
 
         transaction.on_commit(clear_original_files, robust=True)
 
@@ -712,7 +747,7 @@ class Image(models.Model):
 
 class AssignableModel(models.Model):
     assignee = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -798,10 +833,10 @@ def clear_annotations_on_frames_in_honeypot_task(db_task: Task, frames: Sequence
         ).delete()
 
 
-class Project(TimestampedModel, AssignableModel, FileSystemRelatedModel):
+class Project(DirtyFieldsMixin, TimestampedModel, AssignableModel, FileSystemRelatedModel):
     name = SafeCharField(max_length=256)
     owner = models.ForeignKey(
-        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
 
     bug_tracker = models.CharField(max_length=2000, blank=True, default="")
@@ -913,7 +948,7 @@ class MediaType(TextChoices):
     AUDIO = "audio"
 
 
-class Task(TimestampedModel, AssignableModel, FileSystemRelatedModel):
+class Task(DirtyFieldsMixin, TimestampedModel, AssignableModel, FileSystemRelatedModel):
     objects = TaskQuerySet.as_manager()
 
     project = models.ForeignKey(
@@ -926,7 +961,7 @@ class Task(TimestampedModel, AssignableModel, FileSystemRelatedModel):
     )
     name = SafeCharField(max_length=256)
     owner = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -970,12 +1005,12 @@ class Task(TimestampedModel, AssignableModel, FileSystemRelatedModel):
     target_storage = models.ForeignKey(
         Storage, null=True, default=None, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    consensus_replicas = models.IntegerField(default=0)
-    "Per job consensus replica count"
+    initial_replicas = models.PositiveIntegerField(default=0)
+    "The number of replica jobs created for each annotation job at task creation"
 
     segment_set: models.manager.RelatedManager[Segment]
 
-    user_can_view_task: MaybeUndefined[bool]
+    user_can_view_task: db_utils.MaybeUndefined[bool]
     "Can be defined by the fetching queryset to avoid extra IAM checks, e.g. in a list serializer"
 
     # Extend default permission model
@@ -1057,6 +1092,10 @@ class Task(TimestampedModel, AssignableModel, FileSystemRelatedModel):
         return self.segment_set.aggregate(chunks_updated_date=models.Max("chunks_updated_date"))[
             "chunks_updated_date"
         ]
+
+    @property
+    def is_initialized(self) -> bool:
+        return bool(self.media_type)
 
 
 # Redefined a couple of operation for FileSystemStorage to avoid renaming
@@ -1148,6 +1187,8 @@ class RelatedFile(models.Model):
         null=True,
     )
     path = models.CharField(max_length=1024)
+    intrinsic_matrix = FloatArrayField(blank=True)
+    extrinsic_matrix = FloatArrayField(blank=True)
     images = models.ManyToManyField(
         Image, related_name="related_files", related_query_name="related_file"
     )
@@ -1325,13 +1366,13 @@ class Job(TimestampedModel, AssignableModel, FileSystemRelatedModel):
     labeledinterval_set: models.manager.RelatedManager[LabeledInterval]
     labeledintervalattributeval_set: models.manager.RelatedManager[LabeledIntervalAttributeVal]
 
-    user_can_view_task: MaybeUndefined[bool]
+    user_can_view_task: db_utils.MaybeUndefined[bool]
     "Can be defined by the fetching queryset to avoid extra IAM checks, e.g. in a list serializer"
 
-    issue__count: MaybeUndefined[int]
+    issue__count: db_utils.MaybeUndefined[int]
     "Can be defined by the fetching queryset"
 
-    child_jobs__count: MaybeUndefined[int]
+    child_jobs__count: db_utils.MaybeUndefined[int]
     "Can be defined by the fetching queryset"
 
     def get_target_storage(self) -> Storage | None:
@@ -1387,11 +1428,27 @@ class Job(TimestampedModel, AssignableModel, FileSystemRelatedModel):
     @cache_deleted
     @transaction.atomic(savepoint=False)
     def delete(self, using=None, keep_parents=False):
-        clear_annotations_in_jobs([self.id])
-        segment = self.segment
-        super().delete(using, keep_parents)
-        if segment:
-            segment.delete()
+        match self.type:
+            case JobType.GROUND_TRUTH:
+                validation_layout = getattr(self.segment.task.data, "validation_layout", None)
+                if validation_layout and validation_layout.mode == ValidationMode.GT_POOL:
+                    raise DRFValidationError(
+                        "GT jobs cannot be removed when task validation mode is "
+                        f'"{ValidationMode.GT_POOL}"'
+                    )
+
+                clear_annotations_in_jobs([self.id])
+
+                super().delete(using, keep_parents)
+                self.segment.delete()
+
+                if validation_layout:
+                    validation_layout.delete()
+            case JobType.REPLICA:
+                clear_annotations_in_jobs([self.id])
+                super().delete(using, keep_parents)
+            case _:
+                raise DRFValidationError("Only ground truth and replica jobs can be removed")
 
     def make_dirs(self):
         job_path = self.get_dirname()
@@ -1664,7 +1721,9 @@ class TrackedShapeAttributeVal(AttributeVal):
 
 class LabeledInterval(Annotation, ScoredAnnotationMixin):
     start = models.PositiveIntegerField()
+    "Must be within the task frame bounds."
     stop = models.PositiveIntegerField(null=True)
+    "Exclusive interval end. May be one greater than the task stop frame."
 
 
 class LabeledIntervalAttributeVal(AttributeVal):
@@ -1677,7 +1736,7 @@ class LabeledIntervalAttributeVal(AttributeVal):
 
 
 class Profile(models.Model):
-    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     rating = models.FloatField(default=0.0)
     last_activity_date = models.DateTimeField(null=True, blank=True, default=None)
     has_analytics_access = models.BooleanField(
@@ -1685,16 +1744,22 @@ class Profile(models.Model):
         default=False,
         help_text=_("Designates whether the user can access analytics."),
     )
+    cvat_usage_reason = models.CharField(max_length=255, blank=True, default="")
+    primary_role = models.CharField(max_length=255, blank=True, default="")
+    planned_activities = models.JSONField(default=list, blank=True)
+    data_types = models.JSONField(default=list, blank=True)
+    discovery_source = models.CharField(max_length=255, blank=True, default="")
 
 
 class Issue(TimestampedModel, AssignableModel):
     frame = models.PositiveIntegerField()
     position = FloatArrayField()
+    metadata = models.JSONField(null=True, blank=True)
     job = models.ForeignKey(
         Job, related_name="issues", related_query_name="issue", on_delete=models.CASCADE
     )
     owner = models.ForeignKey(
-        User, null=True, blank=True, related_name="+", on_delete=models.SET_NULL
+        settings.AUTH_USER_MODEL, null=True, blank=True, related_name="+", on_delete=models.SET_NULL
     )
     resolved = models.BooleanField(default=False)
 
@@ -1719,7 +1784,9 @@ class Comment(TimestampedModel):
     issue = models.ForeignKey(
         Issue, related_name="comments", related_query_name="comment", on_delete=models.CASCADE
     )
-    owner = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
     message = models.TextField(default="")
 
     def get_project_id(self):
@@ -1761,7 +1828,6 @@ class AnnotationGuide(TimestampedModel):
         Project, null=True, blank=True, on_delete=models.CASCADE, related_name="annotation_guide"
     )
     markdown = models.TextField(blank=True, default="")
-    is_public = models.BooleanField(default=False)
 
     @property
     def target(self) -> Task | Project:
@@ -1784,7 +1850,7 @@ class Asset(models.Model):
     filename = models.CharField(max_length=1024)
     created_date = models.DateTimeField(auto_now_add=True)
     owner = models.ForeignKey(
-        User,
+        settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,

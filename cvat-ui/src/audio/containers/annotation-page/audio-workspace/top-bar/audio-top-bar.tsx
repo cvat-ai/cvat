@@ -9,18 +9,22 @@ import { RouteComponentProps } from 'react-router-dom';
 
 import {
     changeWorkspaceAsync,
+    collectStatisticsAsync,
     saveAnnotationsAsync,
     setForceExitAnnotationFlag as setForceExitAnnotationFlagAction,
     showFilters as showFiltersAction,
     showStatistics as showStatisticsAction,
 } from 'actions/annotation-actions';
-import { audioActions } from 'actions/audio-actions';
+import {
+    audioActions, audioRedoAsync, audioUndoAsync, toggleAudioPlayback,
+} from 'actions/audio-actions';
+import type { AudioSeekRequest } from 'actions/audio-actions';
 import AudioTopBarComponent from 'audio/components/annotation-page/audio-workspace/top-bar/audio-top-bar';
 import { Job } from 'cvat-core-wrapper';
 import { CombinedState, Workspace } from 'reducers';
 import { KeyMap } from 'utils/mousetrap-react';
 import { writeLatestFrame } from 'utils/remember-latest-frame';
-import { getCVATStore } from 'cvat-store';
+import { jobHasUnsavedChanges } from 'utils/annotation';
 
 interface StateToProps {
     jobInstance: Job;
@@ -37,21 +41,19 @@ interface StateToProps {
     forceExit: boolean;
     annotationFilters: object[];
     initialOpenGuide: boolean;
-    audioCurrentTime: number;
     audioDuration: number;
-    audioHasUnsavedChanges: boolean;
 }
 
 interface DispatchToProps {
     onSaveAnnotation(): void;
-    showStatistics(): void;
+    showStatistics(sessionInstance: Job): void;
     showFilters(): void;
     audioUndo(): void;
     audioRedo(): void;
     setForceExitAnnotationFlag(forceExit: boolean): void;
     changeWorkspace(workspace: Workspace): void;
     onAudioPlayPause(): void;
-    onAudioSeek(time: number): void;
+    onAudioSeek(request: AudioSeekRequest): void;
 }
 
 function mapStateToProps(state: CombinedState): StateToProps {
@@ -63,6 +65,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
             annotations: {
                 saving: { uploading: saving, forceExit },
                 filters: annotationFilters,
+                history: annotationsHistory,
             },
             job: { instance: jobInstance, queryParameters: { initialOpenGuide } },
             workspace,
@@ -70,11 +73,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
         audio: {
             player: {
                 playing,
-                currentTime: audioCurrentTime,
                 duration: audioDuration,
-                hasUnsavedChanges: audioHasUnsavedChanges,
             },
-            history: audioHistory,
         },
         settings: {
             workspace: { autoSave, autoSaveInterval },
@@ -87,10 +87,10 @@ function mapStateToProps(state: CombinedState): StateToProps {
         frameNumber,
         playing,
         saving,
-        undoAction: audioHistory.undo.length ?
-            audioHistory.undo[audioHistory.undo.length - 1].actionName : undefined,
-        redoAction: audioHistory.redo.length ?
-            audioHistory.redo[audioHistory.redo.length - 1].actionName : undefined,
+        undoAction: annotationsHistory.undo.length ?
+            annotationsHistory.undo[annotationsHistory.undo.length - 1][0] : undefined,
+        redoAction: annotationsHistory.redo.length ?
+            annotationsHistory.redo[annotationsHistory.redo.length - 1][0] : undefined,
         autoSave,
         autoSaveInterval,
         workspace,
@@ -99,9 +99,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         forceExit,
         annotationFilters,
         initialOpenGuide,
-        audioCurrentTime,
         audioDuration,
-        audioHasUnsavedChanges,
     };
 }
 
@@ -110,17 +108,18 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         onSaveAnnotation(): void {
             dispatch(saveAnnotationsAsync());
         },
-        showStatistics(): void {
+        showStatistics(sessionInstance: Job): void {
+            dispatch(collectStatisticsAsync(sessionInstance));
             dispatch(showStatisticsAction(true));
         },
         showFilters(): void {
             dispatch(showFiltersAction(true));
         },
         audioUndo(): void {
-            dispatch(audioActions.audioUndo());
+            dispatch(audioUndoAsync());
         },
         audioRedo(): void {
-            dispatch(audioActions.audioRedo());
+            dispatch(audioRedoAsync());
         },
         changeWorkspace(workspace: Workspace): void {
             dispatch(changeWorkspaceAsync(workspace));
@@ -129,12 +128,10 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
             dispatch(setForceExitAnnotationFlagAction(forceExit));
         },
         onAudioPlayPause(): void {
-            const store = getCVATStore();
-            const { player } = store.getState().audio;
-            dispatch(audioActions.switchAudioPlay(!player.playing));
+            dispatch(toggleAudioPlayback());
         },
-        onAudioSeek(time: number): void {
-            dispatch(audioActions.setAudioCurrentTime(time));
+        onAudioSeek(request: AudioSeekRequest): void {
+            dispatch(audioActions.seekAudio(request));
         },
     };
 }
@@ -154,12 +151,12 @@ class AudioTopBarContainer extends React.PureComponent<Props> {
         // eslint-disable-next-line @typescript-eslint/no-this-alias
         const self = this;
         this.unblock = history.block((location: any) => {
-            const { forceExit, frameNumber, audioHasUnsavedChanges } = self.props;
+            const { forceExit, frameNumber } = self.props;
             const { id: jobID, taskId: taskID } = jobInstance;
             writeLatestFrame(jobInstance.id, frameNumber);
 
             if (
-                (jobInstance.annotations.hasUnsavedChanges() || audioHasUnsavedChanges) &&
+                jobHasUnsavedChanges(jobInstance) &&
                 location.pathname !== `/tasks/${taskID}/jobs/${jobID}` &&
                 !forceExit
             ) {
@@ -211,11 +208,11 @@ class AudioTopBarContainer extends React.PureComponent<Props> {
 
     private beforeUnloadCallback = (event: BeforeUnloadEvent): string | undefined => {
         const {
-            jobInstance, forceExit, setForceExitAnnotationFlag, audioHasUnsavedChanges, frameNumber,
+            jobInstance, forceExit, setForceExitAnnotationFlag, frameNumber,
         } = this.props;
 
         writeLatestFrame(jobInstance.id, frameNumber);
-        if ((jobInstance.annotations.hasUnsavedChanges() || audioHasUnsavedChanges) && !forceExit) {
+        if (jobHasUnsavedChanges(jobInstance) && !forceExit) {
             const confirmationMessage = 'You have unsaved changes, please confirm leaving this page.';
             // eslint-disable-next-line no-param-reassign
             event.returnValue = confirmationMessage;
@@ -248,7 +245,6 @@ class AudioTopBarContainer extends React.PureComponent<Props> {
             normalizedKeyMap,
             annotationFilters,
             initialOpenGuide,
-            audioCurrentTime,
             audioDuration,
             onAudioPlayPause,
             onAudioSeek,
@@ -265,15 +261,19 @@ class AudioTopBarContainer extends React.PureComponent<Props> {
                 keyMap={keyMap}
                 undoAction={undoAction}
                 redoAction={redoAction}
-                undoShortcut={normalizedKeyMap.AUDIO_UNDO ?? normalizedKeyMap.UNDO ?? ''}
-                redoShortcut={normalizedKeyMap.AUDIO_REDO ?? normalizedKeyMap.REDO ?? ''}
-                audioCurrentTime={audioCurrentTime ?? 0}
+                undoShortcut={normalizedKeyMap.AUDIO_UNDO ?? normalizedKeyMap.UNDO}
+                redoShortcut={normalizedKeyMap.AUDIO_REDO ?? normalizedKeyMap.REDO}
+                playPauseShortcut={normalizedKeyMap.PLAY_PAUSE_AUDIO}
+                backwardShortcut={normalizedKeyMap.AUDIO_BACKWARD}
+                forwardShortcut={normalizedKeyMap.AUDIO_FORWARD}
+                fastBackwardShortcut={normalizedKeyMap.AUDIO_FAST_BACKWARD}
+                fastForwardShortcut={normalizedKeyMap.AUDIO_FAST_FORWARD}
                 audioDuration={audioDuration ?? 0}
                 annotationFilters={annotationFilters}
                 initialOpenGuide={initialOpenGuide}
                 changeWorkspace={this.changeWorkspace}
                 showFilters={showFilters}
-                showStatistics={showStatistics}
+                showStatistics={() => showStatistics(jobInstance)}
                 onUndoClick={this.undo}
                 onRedoClick={this.redo}
                 onAudioPlayPause={onAudioPlayPause}

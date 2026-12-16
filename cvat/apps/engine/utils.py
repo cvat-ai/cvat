@@ -3,6 +3,8 @@
 #
 # SPDX-License-Identifier: MIT
 
+from __future__ import annotations
+
 import ast
 import hashlib
 import importlib
@@ -13,15 +15,16 @@ import re
 import stat
 import subprocess
 import sys
+import sysconfig
 import traceback
 import urllib.parse
 from collections import defaultdict, namedtuple
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import nullcontext
 from itertools import islice
 from multiprocessing import cpu_count
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import cv2 as cv
 from attr.converters import to_bool
@@ -29,7 +32,7 @@ from av import VideoFrame
 from datumaro.util.os_util import walk
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import connection, transaction
+from django.db.models import Model
 from django_rq.queues import DjangoRQ
 from django_sendfile import sendfile as _sendfile
 from PIL import Image
@@ -38,7 +41,24 @@ from rq.job import Job as RQJob
 
 from cvat.apps.engine.types import ExtendedRequest
 
+if TYPE_CHECKING:
+    from _typeshed import StrPath
+
+    from cvat.apps.engine.models import RequestTarget
+
 Import = namedtuple("Import", ["module", "name", "alias"])
+log = logging.getLogger(__name__)
+
+
+def get_request_target_django_model_by_enum(target: "RequestTarget") -> type[Model]:
+    from cvat.apps.engine.models import Job, Project, RequestTarget, Task
+
+    request_target_to_model: dict[RequestTarget, type[Model]] = {
+        RequestTarget.PROJECT: Project,
+        RequestTarget.TASK: Task,
+        RequestTarget.JOB: Job,
+    }
+    return request_target_to_model[target]
 
 
 def parse_imports(source_code: str):
@@ -215,20 +235,6 @@ def get_list_view_name(model):
     return "%(model_name)s-list" % {"model_name": model._meta.object_name.lower()}
 
 
-def import_resource_with_clean_up_after(
-    func: Callable[[str, int, int], int] | Callable[[str, int, str, bool], None],
-    filename: str,
-    *args,
-    **kwargs,
-) -> Any:
-    try:
-        result = func(filename, *args, **kwargs)
-    finally:
-        with suppress(FileNotFoundError):
-            os.remove(filename)
-    return result
-
-
 def get_cpu_number() -> int:
     cpu_number = None
     try:
@@ -314,7 +320,10 @@ def sendfile(
     if attachment_filename:
         attachment_filename = make_attachment_file_name(attachment_filename)
 
-    return _sendfile(request, filename, attachment, attachment_filename, mimetype, encoding)
+    response = _sendfile(request, filename, attachment, attachment_filename, mimetype, encoding)
+    if response.has_header("X-Accel-Redirect"):
+        del response["Content-Length"]
+    return response
 
 
 def build_backup_file_name(
@@ -413,6 +422,8 @@ Controls maximum rendered list items. The remainder is appended as ' (and X more
 def format_list(
     items: Sequence[str], *, max_items: int | None = None, separator: str = ", "
 ) -> str:
+    "Returns a string like '1, 2, 3 (and 50 more)'"
+
     if max_items is None:
         max_items = FORMATTED_LIST_DISPLAY_THRESHOLD
 
@@ -421,6 +432,21 @@ def format_list(
         separator.join(items[:max_items]),
         f" (and {remainder_count} more)" if 0 < remainder_count else "",
     )
+
+
+def format_short_list(items: Sequence[str]) -> str:
+    "Returns a string like '1, 2, 3 or 4'"
+
+    if not items:
+        return ""
+
+    head = items[:-1]
+    last = items[-1]
+    formatted = ", ".join(head or [last])
+    if 1 < len(items):
+        formatted = " or ".join([formatted, last])
+
+    return formatted
 
 
 _K = TypeVar("_K")
@@ -458,10 +484,22 @@ def defaultdict_to_regular(d):
     return d
 
 
-@contextmanager
-def transaction_with_repeatable_read():
-    with transaction.atomic():
-        if connection.vendor != "sqlite":
-            connection.cursor().execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;")
-            connection.cursor().execute("SET TRANSACTION READ ONLY;")
-        yield
+def extract_with_patool(archive_path: StrPath, out_dir: StrPath) -> None:
+    try:
+        subprocess.run(  # nosec: B603
+            [
+                os.path.join(sysconfig.get_path("scripts"), "patool"),
+                "--non-interactive",
+                "extract",
+                f"--outdir={out_dir}",
+                "--",
+                archive_path,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        )
+    except subprocess.CalledProcessError as ex:
+        raise RuntimeError("unable to extract archive:\n" + ex.stderr) from ex
