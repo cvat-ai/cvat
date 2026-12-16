@@ -230,6 +230,7 @@ class TrackManagerTest(TestCase):
         ]
         self.assertTracksEqual(expected_shapes, interpolated_shapes)
 
+    # https://github.com/cvat-ai/cvat/pull/11620
     def test_2d_rotation_interpolation(self) -> None:
         for shape_type in (ShapeType.RECTANGLE, ShapeType.ELLIPSE):
             for start, end, expected in [(0, 180, 90), (180, 0, 270), (350, 10, 0)]:
