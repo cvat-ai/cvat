@@ -263,6 +263,7 @@ class TestPostJobs:
         seed: int,
         expected: list[int] | None,
     ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11623
         params = {"frame_selection_method": "random_per_job", "random_seed": seed, **selection}
         data = {"image_quality": 70, "client_files": generate_image_files(6)}
         if during_upload:
