@@ -89,16 +89,13 @@ def run_local_runtime_lifecycle(instance) -> None:
 
 def restore_runtime_state_from_assets(instance, local_runtime) -> None:
     prefixed_name = local_runtime.prefixed_container_name
+    infra_health.wait_for_services(instance.deps.waiting_time)
+    instance.restorer.drain_jobs()
     instance.restore_cvat_data()
-    docker_cp(
-        instance.deps.cvat_db_dir / "restore.sql",
-        f"{prefixed_name('cvat_db')}:/tmp/restore.sql",
-    )
     docker_cp(
         instance.prepare_runtime_db_fixture(),
         f"{prefixed_name('cvat_server')}:/tmp/data.json",
     )
-    infra_health.wait_for_services(instance.deps.waiting_time)
     instance.exec_cvat(
         [
             "sh",
@@ -106,25 +103,7 @@ def restore_runtime_state_from_assets(instance, local_runtime) -> None:
             "./manage.py flush --no-input && ./manage.py loaddata_sorted /tmp/data.json",
         ]
     )
-    run_command(
-        [
-            "docker",
-            "exec",
-            prefixed_name("cvat_db"),
-            "psql",
-            "-U",
-            "root",
-            "-d",
-            "postgres",
-            "-v",
-            "from=cvat",
-            "-v",
-            "to=test_db",
-            "-f",
-            "/tmp/restore.sql",
-        ],
-        logger=logger,
-    )
+    instance.restorer.create_baseline()
     instance.restore_clickhouse_db()
     instance.restore_redis_inmem()
     instance.restore_redis_ondisk()

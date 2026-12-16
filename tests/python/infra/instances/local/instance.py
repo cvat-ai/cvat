@@ -4,16 +4,18 @@
 
 import logging
 import os
+from functools import cached_property
 from pathlib import Path
 from time import sleep
 
 from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
-from infra.instances.base_instance import InfraInstance, InfraPytestPlugin, redis_cleanup_command
+from infra.instances.base_instance import InfraInstance, InfraPytestPlugin
 from infra.system_utils import docker_cp, run_command
 
 from .docker import COVERED_CONTAINERS, exec_container_as_root, running_containers
 from .environment import configure_local_runtime_env
 from .lifecycle import run_local_runtime_lifecycle
+from .restore import LocalRestorer
 
 logger = logging.getLogger(__name__)
 
@@ -141,26 +143,14 @@ class LocalInstance(InfraInstance):
             except Exception:
                 logger.warning("Failed to collect diagnostics for %s", name, exc_info=True)
 
+    @cached_property
+    def restorer(self) -> LocalRestorer:
+        restorer = LocalRestorer()
+        self.config.add_cleanup(restorer.close)
+        return restorer
+
     def restore_db(self) -> None:
-        run_command(
-            [
-                "docker",
-                "exec",
-                RuntimeConfig.get_local_runtime_config().prefixed_container_name("cvat_db"),
-                "psql",
-                "-U",
-                "root",
-                "-d",
-                "postgres",
-                "-v",
-                "from=test_db",
-                "-v",
-                "to=cvat",
-                "-f",
-                "/tmp/restore.sql",
-            ],
-            logger=logger,
-        )
+        self.restorer.restore_db()
 
     def restore_clickhouse_db(self) -> None:
         self.exec_cvat(
@@ -172,24 +162,10 @@ class LocalInstance(InfraInstance):
         )
 
     def restore_redis_inmem(self) -> None:
-        self.exec_redis_inmem(["sh", "-c", redis_cleanup_command()])
+        self.restorer.restore_redis_inmem()
 
     def restore_redis_ondisk(self) -> None:
-        run_command(
-            [
-                "docker",
-                "exec",
-                RuntimeConfig.get_local_runtime_config().prefixed_container_name(
-                    "cvat_redis_ondisk"
-                ),
-                "redis-cli",
-                "-e",
-                "-p",
-                "6666",
-                "flushall",
-            ],
-            logger=logger,
-        )
+        self.restorer.restore_redis_ondisk()
 
 
 class LocalPytestPlugin(InfraPytestPlugin):
