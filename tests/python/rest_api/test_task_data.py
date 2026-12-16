@@ -1964,6 +1964,7 @@ class TestTaskData(TestTasksBase):
     def test_can_get_context_images_for_filtered_frames(
         self, use_cache: bool, start_frame: int, step: int
     ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11621
         pcd = read_share_file("pcd_with_related/pointcloud/000001.pcd")
         archive = io.BytesIO()
         archive.name = "clouds.zip"
