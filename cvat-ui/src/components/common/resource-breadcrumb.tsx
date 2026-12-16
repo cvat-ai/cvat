@@ -12,6 +12,7 @@ import {
 } from 'cvat-core-wrapper';
 import { formatTimeShort } from 'audio/utils/format-audio-time';
 import { useResourceListUrl } from 'utils/hooks';
+import { keepNavigationKeys } from 'utils/mousetrap-react';
 import CVATTooltip from './cvat-tooltip';
 import { useHeaderBreadcrumb } from './header-breadcrumb-context';
 import './resource-breadcrumb.scss';
@@ -118,7 +119,11 @@ export default function ResourceBreadcrumb({
         title, href, truncate, details: parentDetails,
     }) => {
         const label = resourceLabel(title, truncate);
-        const link = href.startsWith('#') ? <a href={href}>{label}</a> : <Link to={listUrl(href)}>{label}</Link>;
+        const link = href.startsWith('#') ? (
+            <a href={href} onKeyDown={keepNavigationKeys}>{label}</a>
+        ) : (
+            <Link to={listUrl(href)} onKeyDown={keepNavigationKeys}>{label}</Link>
+        );
         return {
             key: href,
             title: parentDetails ? (

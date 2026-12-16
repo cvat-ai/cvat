@@ -43,7 +43,7 @@ import { shortcutsActions, registerComponentShortcuts } from 'actions/shortcuts-
 import { getOrganizationsAsync, organizationActions } from 'actions/organization-actions';
 import { AboutState, CombinedState } from 'reducers';
 import { useIsMounted, usePlugins, useResourceListUrl } from 'utils/hooks';
-import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
+import GlobalHotKeys, { KeyMap, keepNavigationKeys } from 'utils/mousetrap-react';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import SettingsModal from './settings-modal/settings-modal';
@@ -101,12 +101,6 @@ const workspaceLists = [
     { key: 'requests', label: 'Requests' },
     { key: 'models', label: 'Models' },
 ];
-
-function keepNavigationKeys(event: React.KeyboardEvent): void {
-    if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
-        event.stopPropagation();
-    }
-}
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {

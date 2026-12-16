@@ -60,7 +60,7 @@ context('Resource breadcrumb navigation', () => {
             cy.contains('a', projectTaskName).should('have.text', projectTaskName).focus();
         });
         cy.contains('.ant-tooltip', `Task #${taskId} · ${projectTaskName}`).should('be.visible');
-        cy.get(breadcrumb).contains('a', projectTaskName).click();
+        cy.realPress('Enter');
 
         cy.location('pathname').should('equal', `/tasks/${taskId}`);
         cy.get(breadcrumb).within(() => {
