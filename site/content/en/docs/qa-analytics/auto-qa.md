@@ -276,6 +276,10 @@ of the validation frames are "bad", extra, or if they have incorrect annotations
 which you don't want to fix. Once a frame is marked "excluded", it will not be used
 for validation. There is also an option to restore a previously excluded frame if you decide so.
 
+In Honeypots mode, excluding a Ground Truth frame also excludes all its copies in annotation
+jobs. Restoring it restores every copy, including any that you deleted manually. Both operations
+preserve deletions of ordinary frames and honeypots linked to other active Ground Truth frames.
+
 There is an option to exclude or restore frames in bulk mode. To use it, select the frames needed
 using checkboxes, and click one of the buttons next to the table header.
 

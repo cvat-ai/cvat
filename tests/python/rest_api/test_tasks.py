@@ -2662,6 +2662,45 @@ class TestWorkWithHoneypotTasks:
                     updated_job_meta, _ = api_client.jobs_api.retrieve_data_meta(j["id"])
                     assert deleted_job_frames == updated_job_meta.deleted_frames
 
+    @pytest.mark.parametrize("method", ["gt_job_meta", "task_validation_layout"])
+    def test_gt_frame_changes_preserve_unrelated_deletions(
+        self, admin_user: str, fxt_task_with_honeypots: tuple[dict, dict, list[dict]], method: str
+    ) -> None:
+        task, gt_job, _ = fxt_task_with_honeypots
+        task_url = f"tasks/{task['id']}"
+        layout = get_method(admin_user, f"{task_url}/validation_layout").json()
+        assert not layout["disabled_frames"]
+        sources = dict(zip(layout["honeypot_frames"], layout["honeypot_real_frames"], strict=True))
+        counts = count_frame_uses(
+            layout["honeypot_real_frames"], included_frames=layout["validation_frames"]
+        )
+        source = next(frame for frame, count in counts.items() if count > 1)
+        copies = [frame for frame, real in sources.items() if real == source]
+        other_copy = next(frame for frame, real in sources.items() if real != source)
+        ordinary = next(frame for frame in range(gt_job["start_frame"]) if frame not in sources)
+        unrelated = {ordinary, other_copy}
+        response = patch_method(
+            admin_user,
+            f"{task_url}/data/meta",
+            {"deleted_frames": [ordinary, other_copy, copies[0]]},
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert set(response.json()["deleted_frames"]) == unrelated | {copies[0]}
+
+        for disabled in ([source], []):
+            if method == "gt_job_meta":
+                url = f"jobs/{gt_job['id']}/data/meta"
+                data = {"deleted_frames": disabled}
+            else:
+                url = f"{task_url}/validation_layout"
+                data = {"disabled_frames": disabled}
+            response = patch_method(admin_user, url, data)
+            assert response.status_code == HTTPStatus.OK, response.content
+
+            meta = get_method(admin_user, f"{task_url}/data/meta").json()
+            expected = unrelated | {source, *copies} if disabled else unrelated
+            assert meta["deleted_frames"] == sorted(expected)
+
     @parametrize("task, gt_job, annotation_jobs", [fixture_ref(fxt_task_with_honeypots)])
     def test_can_delete_honeypot_frames_by_changing_job_meta_in_annotation_job(
         self, admin_user, task, gt_job, annotation_jobs
