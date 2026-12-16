@@ -429,7 +429,7 @@ Cypress.Commands.add('headlessCreateTask', (taskSpec, dataSpec, extras) => {
 
         const task = new cvat.classes.Task({ ...taskSpec, ...dataSpec });
         const result = await task.save(extrasWithData);
-        return cy.wrap({ taskId: result.id, jobIds: result.jobs.map((job) => job.id) });
+        return { taskId: result.id, jobIds: result.jobs.map((job) => job.id) };
     });
 });
 

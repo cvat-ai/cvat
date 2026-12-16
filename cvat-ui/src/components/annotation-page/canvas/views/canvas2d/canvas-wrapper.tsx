@@ -19,7 +19,7 @@ import {
 } from 'reducers';
 import { EventScope } from 'cvat-logger';
 import {
-    Canvas, HighlightSeverity, RenderData, CanvasHistorySource, CanvasEditOperation,
+    Canvas, HighlightSeverity, RenderData, CanvasHistorySource, CanvasEditOperation, Image,
 } from 'cvat-canvas-wrapper';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import {
@@ -64,6 +64,7 @@ import {
     changeBrightnessLevel,
     changeContrastLevel,
     changeSaturationLevel,
+    changeRelatedOverlayEnabled,
     switchAutomaticBordering,
     switchSnapToPoint,
 } from 'actions/settings-actions';
@@ -116,6 +117,9 @@ interface StateToProps {
     brightnessLevel: number;
     contrastLevel: number;
     saturationLevel: number;
+    relatedOverlayEnabled: boolean;
+    relatedOverlayOpacity: number;
+    relatedOverlayIndex: number;
     resetZoom: boolean;
     smoothImage: boolean;
     focusedObjectPadding: number;
@@ -164,6 +168,7 @@ interface DispatchToProps {
     onChangeBrightnessLevel(level: number): void;
     onChangeContrastLevel(level: number): void;
     onChangeSaturationLevel(level: number): void;
+    onChangeRelatedOverlayEnabled(enabled: boolean): void;
     onChangeGridOpacity(opacity: number): void;
     onChangeGridColor(color: GridColor): void;
     onSwitchGrid(enabled: boolean): void;
@@ -211,6 +216,9 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 brightnessLevel,
                 contrastLevel,
                 saturationLevel,
+                relatedOverlayEnabled,
+                relatedOverlayOpacity,
+                relatedOverlayIndex,
                 resetZoom,
                 smoothImage,
             },
@@ -266,6 +274,9 @@ function mapStateToProps(state: CombinedState): StateToProps {
         brightnessLevel: brightnessLevel / 100,
         contrastLevel: contrastLevel / 100,
         saturationLevel: saturationLevel / 100,
+        relatedOverlayEnabled,
+        relatedOverlayOpacity: relatedOverlayOpacity / 100,
+        relatedOverlayIndex,
         resetZoom,
         smoothImage,
         focusedObjectPadding,
@@ -309,6 +320,12 @@ const componentShortcuts = {
     SWITCH_SNAP_TO_POINT: {
         name: 'Toggle snap to point',
         description: 'Toggle automatic snapping to nearby points',
+        sequences: [],
+        scope: ShortcutScope.STANDARD_WORKSPACE,
+    },
+    SWITCH_RELATED_OVERLAY: {
+        name: 'Toggle related image overlay',
+        description: 'Toggle related image overlay',
         sequences: [],
         scope: ShortcutScope.STANDARD_WORKSPACE,
     },
@@ -398,6 +415,9 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         onChangeSaturationLevel(level: number): void {
             dispatch(changeSaturationLevel(level));
         },
+        onChangeRelatedOverlayEnabled(enabled: boolean): void {
+            dispatch(changeRelatedOverlayEnabled(enabled));
+        },
         onChangeGridOpacity(opacity: number): void {
             dispatch(changeGridOpacity(opacity));
         },
@@ -437,10 +457,13 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
 type Props = StateToProps & DispatchToProps;
 
 class CanvasWrapperComponent extends React.PureComponent<Props> {
+    private relatedImageRequestID = 0;
     private debouncedUpdate = debounce(this.updateCanvas.bind(this), 250, { leading: true });
     private canvasTipsRef = React.createRef<CanvasTipsComponent>();
 
     public componentDidMount(): void {
+        (this.props as Props & { canvasInstance: Canvas }).canvasInstance
+            .setRelatedImageOpacity(this.props.relatedOverlayOpacity);
         const {
             automaticBordering,
             snapToPoint,
@@ -495,6 +518,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
 
         this.initialSetup();
         this.updateCanvas();
+        this.updateRelatedImage();
     }
 
     public componentDidUpdate(prevProps: Props): void {
@@ -519,6 +543,9 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             brightnessLevel,
             contrastLevel,
             saturationLevel,
+            relatedOverlayEnabled,
+            relatedOverlayOpacity,
+            relatedOverlayIndex,
             showObjectsTextAlways,
             textFontSize,
             controlPointsSize,
@@ -539,7 +566,9 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             renderData,
         } = this.props;
         const { canvasInstance } = this.props as { canvasInstance: Canvas };
-
+        if (prevProps.relatedOverlayOpacity !== relatedOverlayOpacity) {
+            canvasInstance.setRelatedImageOpacity(relatedOverlayOpacity);
+        }
         if (
             prevProps.showObjectsTextAlways !== showObjectsTextAlways ||
             prevProps.automaticBordering !== automaticBordering ||
@@ -645,7 +674,6 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         if (prevProps.imageFilters !== imageFilters) {
             canvasInstance.configure({ forceFrameUpdate: true });
         }
-
         if (
             prevProps.annotations !== annotations ||
             prevProps.frameData !== frameData ||
@@ -672,10 +700,20 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
 
         this.activateOnCanvas();
+        if (
+            prevProps.relatedOverlayEnabled !== relatedOverlayEnabled ||
+            prevProps.relatedOverlayIndex !== relatedOverlayIndex ||
+            prevProps.frame !== this.props.frame ||
+            prevProps.jobInstance !== this.props.jobInstance
+        ) {
+            this.updateRelatedImage();
+        }
     }
 
     public componentWillUnmount(): void {
+        this.relatedImageRequestID += 1;
         const { canvasInstance } = this.props as { canvasInstance: Canvas };
+        canvasInstance.setRelatedImage(null);
 
         canvasInstance.html().removeEventListener('mousedown', this.onCanvasMouseDown);
         canvasInstance.html().removeEventListener('click', this.onCanvasClicked);
@@ -1168,7 +1206,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
 
     private updateCanvas(): void {
         const {
-            hiddenZLayers, annotations, frameData,
+            hiddenZLayers, annotations, frameData, jobInstance,
             workspace, frame, imageFilters, renderData,
         } = this.props;
 
@@ -1184,6 +1222,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
                     if (prop === 'data') {
                         return async (...args: any[]) => {
                             const originalImage = await _frameData.data(...args);
+                            let result = originalImage;
                             const imageIsNotProcessed = imageFilters.some((imageFilter: ImageFilter) => (
                                 imageFilter.modifier.currentProcessedImage !== frame
                             ));
@@ -1201,12 +1240,16 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
                                         .reduce((oldImageData, activeImageModifier) => activeImageModifier
                                             .modifier.processImage(oldImageData, frame), imageData);
                                     const newImageBitmap = await createImageBitmap(newImageData);
-                                    return {
+                                    result = {
                                         renderWidth,
                                         renderHeight,
                                         imageData: newImageBitmap,
                                     };
                                 } catch (error: any) {
+                                    if (frame !== this.props.frame || error?.name === 'RequestOutdatedError') {
+                                        return result;
+                                    }
+
                                     notification.error({
                                         description: error.toString(),
                                         message: 'Image processing error occurred',
@@ -1215,7 +1258,7 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
                                 }
                             }
 
-                            return originalImage;
+                            return result;
                         };
                     }
                     return Reflect.get(_frameData, prop, receiver);
@@ -1230,6 +1273,58 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
         }
     }
 
+    private async updateRelatedImage(): Promise<void> {
+        const {
+            relatedOverlayEnabled,
+            relatedOverlayIndex,
+            frame,
+            jobInstance,
+        } = this.props;
+
+        const { canvasInstance } = this.props as { canvasInstance: Canvas };
+        const requestID = ++this.relatedImageRequestID;
+
+        if (!relatedOverlayEnabled || !jobInstance) {
+            canvasInstance.setRelatedImage(null);
+            return;
+        }
+
+        try {
+            const relatedImages: Record<string, ImageBitmap> =
+                await jobInstance.frames.contextImage(frame);
+
+            if (requestID !== this.relatedImageRequestID) {
+                return;
+            }
+
+            const relatedKeys = Object.keys(relatedImages).sort();
+            const selectedKey = relatedKeys[relatedOverlayIndex] ?? relatedKeys[0];
+            const relatedBitmap = relatedImages[selectedKey];
+
+            if (!relatedBitmap) {
+                canvasInstance.setRelatedImage(null);
+                return;
+            }
+
+            canvasInstance.setRelatedImage({
+                renderWidth: relatedBitmap.width,
+                renderHeight: relatedBitmap.height,
+                imageData: relatedBitmap,
+            });
+        } catch (error: any) {
+            if (requestID !== this.relatedImageRequestID || error?.name === 'RequestOutdatedError') {
+                return;
+            }
+
+            canvasInstance.setRelatedImage(null);
+
+            notification.error({
+                description: error.toString(),
+                message: 'Could not display related image',
+                className: 'cvat-notification-notice-image-processing-error',
+            });
+        }
+    }
     private initialSetup(): void {
         const {
             grid,
@@ -1323,6 +1418,8 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             focusedObjectPadding,
             onSwitchAutomaticBordering,
             onSwitchSnapToPoint,
+            relatedOverlayEnabled,
+            onChangeRelatedOverlayEnabled,
             onOpenLayerStack,
             onActivateObject,
             onExpandObject,
@@ -1366,6 +1463,10 @@ class CanvasWrapperComponent extends React.PureComponent<Props> {
             SWITCH_SNAP_TO_POINT: (event: KeyboardEvent | undefined) => {
                 preventDefault(event);
                 onSwitchSnapToPoint(!snapToPoint);
+            },
+            SWITCH_RELATED_OVERLAY: (event: KeyboardEvent | undefined) => {
+                preventDefault(event);
+                onChangeRelatedOverlayEnabled(!relatedOverlayEnabled);
             },
             NEXT_OBJECT: (event: KeyboardEvent | undefined) => {
                 preventDefault(event);
