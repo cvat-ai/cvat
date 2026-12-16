@@ -95,9 +95,10 @@ class Datumaro2DBackend(QualityBackend):
                 views.append(self._views.setdefault(key, view))
             return tuple(views)
 
-        for gt_item in self._gt_provider.dataset:
-            ds_item = self._ds_provider.dataset.get(gt_item.id, subset=gt_item.subset)
-            if ds_item is None:
+        for ds_item in self._ds_provider.dataset:
+            gt_frame_id = self._ds_provider.get_source_frame_id(ds_item.frame_id)
+            gt_item = self._gt_provider.dataset.get(str(gt_frame_id), subset=ds_item.subset)
+            if gt_item is None:
                 continue
 
             self._native_items = (
