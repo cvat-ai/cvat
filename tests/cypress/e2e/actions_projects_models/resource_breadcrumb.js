@@ -126,6 +126,28 @@ context('Resource breadcrumb navigation', () => {
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
     });
 
+    it('ignores a delayed job response after navigating back', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        let releaseResponse;
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
+
+        cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}`, times: 1 }, (request) => {
+            request.continue(() => new Cypress.Promise((resolve) => { releaseResponse = resolve; }));
+        }).as('delayedJob');
+        cy.get('button[aria-label="Next job"]').click();
+        cy.wrap(null).should(() => expect(releaseResponse).to.be.a('function'));
+
+        cy.window().then((win) => win.history.back());
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
+
+        cy.then(() => releaseResponse());
+        cy.wait('@delayedJob').its('response.statusCode').should('equal', 200);
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
+    });
+
     it('shows the job error when a job disappears from the queue', () => {
         const { taskId, jobIds } = projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);

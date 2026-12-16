@@ -14,6 +14,7 @@ import {
 } from 'actions/annotation-actions';
 
 import { CombinedState, Workspace } from 'reducers';
+import { ThunkDispatch } from 'utils/redux';
 
 type OwnProps = RouteComponentProps<{
     tid: string;
@@ -21,7 +22,7 @@ type OwnProps = RouteComponentProps<{
 }>;
 
 interface StateToProps {
-    job: any | null | undefined;
+    job: CombinedState['annotation']['job']['instance'];
     frameNumber: number;
     fetching: boolean;
     annotationsInitialized: boolean;
@@ -53,16 +54,17 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     const annotationsInitialized = workspace === Workspace.AUDIO ?
         true : state.annotation.annotations.initialized;
 
+    const isRequestedJob = jobID === requestedId || (Number.isNaN(jobID) && Number.isNaN(requestedId));
     return {
-        job: jobID === requestedId || (Number.isNaN(jobID) && Number.isNaN(requestedId)) ? job : null,
-        fetching,
+        job: isRequestedJob ? job : null,
+        fetching: isRequestedJob && fetching,
         workspace,
         frameNumber,
         annotationsInitialized,
     };
 }
 
-function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
+function mapDispatchToProps(dispatch: ThunkDispatch, own: OwnProps): DispatchToProps {
     const { params } = own.match;
     const taskID = +params.tid;
     const jobID = +params.jid;

@@ -75,7 +75,7 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
         if (job === null && !fetching) {
             getJob();
         }
-    }, [job, fetching]);
+    }, [job, fetching, getJob]);
 
     useEffect(() => {
         if (prevFetching && !fetching && !prevJob && job) {

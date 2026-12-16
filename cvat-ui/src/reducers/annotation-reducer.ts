@@ -97,6 +97,7 @@ const defaultState: AnnotationState = {
         openTime: null,
         labels: [],
         requestedId: null,
+        loadRequest: null,
         queryParameters: {
             initialOpenGuide: false,
             defaultLabel: null,
@@ -207,6 +208,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                     ...state.job,
                     instance: null,
                     requestedId: action.payload.requestedId,
+                    loadRequest: action.payload.request,
                     fetching: true,
                 },
                 annotations: {
