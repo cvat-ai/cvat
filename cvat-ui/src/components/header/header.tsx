@@ -7,6 +7,7 @@ import './styles.scss';
 import React, { useCallback, useEffect } from 'react';
 import { connect } from 'react-redux';
 import { useHistory, useLocation } from 'react-router';
+import { Link } from 'react-router-dom';
 import { Row, Col } from 'antd/lib/grid';
 import { MenuProps } from 'antd/lib/menu';
 import {
@@ -101,7 +102,7 @@ const workspaceLists = [
     { key: 'models', label: 'Models' },
 ];
 
-function keepBrowseKeys(event: React.KeyboardEvent): void {
+function keepNavigationKeys(event: React.KeyboardEvent): void {
     if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
         event.stopPropagation();
     }
@@ -447,9 +448,9 @@ function HeaderComponent(props: Props): JSX.Element {
     return (
         <Layout.Header className={showWorkspaceLinks ? 'cvat-header cvat-header-workspace' : 'cvat-header'}>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
-            <div className='cvat-header-brand'>
+            <Link to='/tasks' className='cvat-header-brand' aria-label='CVAT home' onKeyDown={keepNavigationKeys}>
                 <CVATLogo />
-            </div>
+            </Link>
             <nav className='cvat-left-header' aria-label='Main navigation'>
                 {showWorkspaceLinks ? workspaceLinks.map(({
                     key, label, href, target, rel,
@@ -472,7 +473,7 @@ function HeaderComponent(props: Props): JSX.Element {
                         trigger={['click']}
                         menu={{
                             className: 'cvat-workspace-browse-menu',
-                            onKeyDown: keepBrowseKeys,
+                            onKeyDown: keepNavigationKeys,
                             items: workspaceLinks.map(({
                                 key, label, href, target, rel,
                             }) => ({
@@ -489,7 +490,7 @@ function HeaderComponent(props: Props): JSX.Element {
                             title='Browse'
                             aria-label='Browse'
                             aria-haspopup='menu'
-                            onKeyDown={keepBrowseKeys}
+                            onKeyDown={keepNavigationKeys}
                         />
                     </Dropdown>
                 )}
