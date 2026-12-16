@@ -27,6 +27,7 @@ interface ResourceBreadcrumbProps {
     resource: ProjectOrTaskOrJob;
     section?: string;
     sectionParents?: ResourceBreadcrumbLink[];
+    currentActions?: React.ReactNode;
 }
 
 function jobDetails(job: Job): string {
@@ -47,7 +48,7 @@ function resourceLabel(title: string, truncate?: boolean): React.ReactNode {
 }
 
 export default function ResourceBreadcrumb({
-    resource, section, sectionParents = [],
+    resource, section, sectionParents = [], currentActions,
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
     const listUrl = useResourceListUrl();
     const { breadcrumbTarget, setSingleResourceBreadcrumb } = useHeaderBreadcrumb();
@@ -148,12 +149,15 @@ export default function ResourceBreadcrumb({
     );
 
     return createPortal(
-        <Breadcrumb
-            aria-label='Breadcrumb'
-            className='cvat-resource-breadcrumb'
-            items={[...items, { key: 'current', title: currentItem }]}
-            separator='/'
-        />,
+        <>
+            <Breadcrumb
+                aria-label='Breadcrumb'
+                className='cvat-resource-breadcrumb'
+                items={[...items, { key: 'current', title: currentItem }]}
+                separator='/'
+            />
+            {currentActions}
+        </>,
         breadcrumbTarget,
     );
 }

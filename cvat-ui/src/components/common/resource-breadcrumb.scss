@@ -30,12 +30,11 @@
             text-decoration: underline;
             text-underline-offset: 2px;
         }
+    }
 
-        > [aria-current] {
-            display: block;
-            color: $text-color;
-            font-weight: 600;
-        }
+    [aria-current] {
+        color: $text-color;
+        font-weight: 600;
     }
 
     .ant-breadcrumb-separator {

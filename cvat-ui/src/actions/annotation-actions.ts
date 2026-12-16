@@ -1386,6 +1386,12 @@ export function getJobAsync({
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
         try {
             const state = getState();
+            const previousJob = state.annotation.job.instance;
+            if (previousJob && previousJob.id !== jobID) {
+                dispatch(saveLogsAsync());
+                await dispatch(closeJob());
+            }
+
             const filters = initialFilters;
 
             const {

@@ -45,6 +45,8 @@
 
 .cvat-header-location {
     grid-area: location;
+    display: flex;
+    align-items: center;
     min-width: 0;
 
     .cvat-resource-breadcrumb {

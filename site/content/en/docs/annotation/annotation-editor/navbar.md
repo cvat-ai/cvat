@@ -10,6 +10,8 @@ aliases:
 The navigation panel and drop-down **Menu**, allow you to switch
 between frames, change the annotation mode, save your work, and more.
 The header shows the current job ID and links to its task and project when you have access.
+The arrows beside the job ID move through jobs in the current task.
+Use the job filter to move through a different set of jobs across tasks or projects.
 Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
 Select the compass icon in the header to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
 

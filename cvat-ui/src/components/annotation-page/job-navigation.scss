@@ -1,0 +1,31 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+@import 'base';
+
+.cvat-job-navigation {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: $grid-unit-size * 0.5;
+    padding-inline-start: $grid-unit-size * 0.5;
+    border-inline-start: 1px solid $layout-lg-grid-color;
+
+    .ant-btn-icon {
+        font-size: 16px;
+    }
+}
+
+.cvat-job-navigation-stepper {
+    display: flex;
+    align-items: center;
+}
+
+.cvat-job-navigation-status {
+    min-inline-size: 4ch;
+    color: $text-color-secondary;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}

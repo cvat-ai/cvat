@@ -30,6 +30,7 @@ import EventRecorder from 'utils/event-recorder';
 import { readLatestFrame } from 'utils/remember-latest-frame';
 import { EventScope } from 'cvat-core/src/enums';
 import { filterApplicableForType } from 'utils/filter-applicable-labels';
+import JobNavigation from './job-navigation';
 import SearchFramesModal from './top-bar/search-modal';
 
 interface Props {
@@ -142,18 +143,20 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
         }
     }, [job, workspace]);
 
-    if (job === null || !annotationsInitialized) {
-        return <Spin size='large' className='cvat-spinner' />;
-    }
-
     if (typeof job === 'undefined') {
         return <JobNotFoundComponent />;
     }
 
+    if (job === null || !annotationsInitialized) {
+        return <Spin size='large' className='cvat-spinner' />;
+    }
+
+    const breadcrumb = <ResourceBreadcrumb resource={job} currentActions={<JobNavigation job={job} />} />;
+
     if (workspace === Workspace.AUDIO) {
         return (
             <>
-                <ResourceBreadcrumb resource={job} />
+                {breadcrumb}
                 <AudioAnnotationPage />
             </>
         );
@@ -161,7 +164,7 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
 
     return (
         <Layout className='cvat-annotation-page'>
-            <ResourceBreadcrumb resource={job} />
+            {breadcrumb}
             <Layout.Header className='cvat-annotation-header'>
                 <AnnotationTopBarContainer />
             </Layout.Header>

@@ -7,6 +7,8 @@ description: 'Use the Audio Editor menu and top bar to manage audio annotations 
 
 The Audio Editor top bar contains job actions, save and undo controls, and audio playback navigation.
 The header shows the current job ID and links to its task and project when you have access.
+The arrows beside the job ID move through jobs in the current task.
+Use the job filter to move through a different set of jobs across tasks or projects.
 Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
 Select the compass icon in the header to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
 

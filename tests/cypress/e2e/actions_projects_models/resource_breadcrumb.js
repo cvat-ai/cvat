@@ -85,6 +85,62 @@ context('Resource breadcrumb navigation', () => {
         cy.get(browseButton).should('not.exist');
     });
 
+    it('uses the applied filter to move between jobs in different tasks', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const queue = '[aria-label="Job navigation"]';
+        const previousButton = 'button[aria-label="Previous job"]';
+        const nextButton = 'button[aria-label="Next job"]';
+        const start = `/tasks/${standaloneTask.taskId}/jobs/${standaloneTask.jobIds[0]}`;
+        cy.visit(start);
+
+        cy.get(queue).find('[role="status"]').should('contain.text', 'of 2');
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        const builder = '.cvat-resource-page-filters-builder';
+        cy.get(builder).contains('.ant-select-selector', 'Task ID').click();
+        cy.get('.ant-select-dropdown').not('.ant-select-dropdown-hidden')
+            .contains('.ant-select-item-option-content', /^Project ID$/).click();
+        cy.get(builder).find('input[placeholder="Enter number"]').clear().type(String(projectId));
+        cy.get(queue).find('[role="status"]').should('contain.text', 'of 2');
+        cy.get(builder).contains('button', 'Apply').click();
+
+        cy.location('pathname').should('equal', start);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 matches');
+        cy.get(queue).find(previousButton).should('be.disabled');
+        cy.get(queue).find(nextButton).click();
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+        cy.get(queue).find(nextButton).click();
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+        cy.get(queue).find(nextButton).should('be.disabled');
+        cy.get(queue).find(previousButton).click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        cy.get(builder).contains('button', 'Reset').click();
+        cy.get(builder).contains('.ant-select-selector', 'Task ID').should('be.visible');
+        cy.get(builder).find('input[placeholder="Enter number"]').should('have.value', String(taskId));
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+    });
+
+    it('shows the job error when a job disappears from the queue', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}` }, {
+            statusCode: 404,
+            body: { detail: 'Not found.' },
+        }).as('missingJob');
+
+        cy.get('button[aria-label="Next job"]').click();
+        cy.wait('@missingJob');
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+        cy.contains('.cvat-not-found', 'Sorry, but this job was not found').should('be.visible');
+    });
+
     it('shows only compatible recent filters on a task job list', () => {
         const compatibleFilter = JSON.stringify({ '==': [{ var: 'state' }, 'new'] });
         const projectFilter = JSON.stringify({

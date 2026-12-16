@@ -28,7 +28,9 @@ interface ResourceFilterProps {
     recentVisible: boolean;
     builderVisible: boolean;
     value: string | null;
+    resetValue?: string | null;
     disabled?: boolean;
+    compact?: boolean;
     onPredefinedVisibleChange?: (visible: boolean) => void;
     onBuilderVisibleChange(visible: boolean): void;
     onRecentVisibleChange(visible: boolean): void;
@@ -172,7 +174,7 @@ export default function ResourceFilterHOC(
         const {
             predefinedVisible, builderVisible, recentVisible, value,
             onPredefinedVisibleChange, onBuilderVisibleChange, onRecentVisibleChange, onApplyFilter,
-            disabled, stateKey,
+            disabled, stateKey, compact, resetValue = null,
         } = props;
 
         const user = useSelector((state: CombinedState) => state.auth.user);
@@ -256,6 +258,8 @@ export default function ResourceFilterHOC(
                 setState(defaultTree);
             }
         }, [appliedFilter]);
+
+        const filterIcon = appliedFilter.built || appliedFilter.recent ? <FilterFilled /> : <FilterOutlined />;
 
         return (
             <div className='cvat-resource-page-filters'>
@@ -371,14 +375,17 @@ export default function ResourceFilterHOC(
                             <Space className='cvat-resource-page-filters-space'>
                                 <Button
                                     className='cvat-reset-filters-button'
-                                    disabled={!QbUtils.queryString(state, config)}
+                                    disabled={!resetValue && !QbUtils.queryString(state, config)}
                                     size='small'
                                     onClick={() => {
-                                        setState(defaultTree);
+                                        const tree = resetValue ?
+                                            QbUtils.loadFromJsonLogic(JSON.parse(resetValue), config) : defaultTree;
+                                        if (!tree) throw new Error('Invalid reset filter');
+                                        setState(tree);
                                         setAppliedFilter({
-                                            ...appliedFilter,
-                                            recent: null,
-                                            built: null,
+                                            ...defaultAppliedFilter,
+                                            predefined: resetValue ? null : appliedFilter.predefined,
+                                            built: resetValue,
                                         });
                                     }}
                                 >
@@ -414,24 +421,34 @@ export default function ResourceFilterHOC(
                     <Button
                         disabled={disabled}
                         className='cvat-switch-filters-constructor-button'
-                        type='default'
+                        type={compact ? 'text' : 'default'}
+                        icon={compact ? filterIcon : undefined}
+                        aria-label={compact ? 'Filter jobs' : undefined}
+                        title={compact ? 'Filter jobs' : undefined}
+                        aria-expanded={builderVisible}
                         onClick={() => onBuilderVisibleChange(!builderVisible)}
                     >
-                        Filter
-                        { appliedFilter.built || appliedFilter.recent ?
-                            <FilterFilled /> :
-                            <FilterOutlined />}
+                        {!compact && (
+                            <>
+                                Filter
+                                {filterIcon}
+                            </>
+                        )}
                     </Button>
                 </Popover>
-                <Button
-                    className='cvat-clear-filters-button'
-                    disabled={!(appliedFilter.built || appliedFilter.predefined || appliedFilter.recent) || disabled}
-                    size='small'
-                    type='link'
-                    onClick={() => { setAppliedFilter({ ...defaultAppliedFilter }); }}
-                >
-                    Clear filters
-                </Button>
+                {!compact && (
+                    <Button
+                        className='cvat-clear-filters-button'
+                        disabled={
+                            disabled || !(appliedFilter.built || appliedFilter.predefined || appliedFilter.recent)
+                        }
+                        size='small'
+                        type='link'
+                        onClick={() => { setAppliedFilter({ ...defaultAppliedFilter }); }}
+                    >
+                        Clear filters
+                    </Button>
+                )}
             </div>
         );
     }
