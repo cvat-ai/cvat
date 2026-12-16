@@ -24,6 +24,7 @@ import rq
 from django.conf import settings
 from django.db import transaction
 from django.forms.models import model_to_dict
+from numpy import random
 from rest_framework.serializers import ValidationError
 
 from cvat.apps.engine import field_validation, models
@@ -426,14 +427,6 @@ def _validate_validation_params(
     params = data.get("validation_params", {})
     if not params:
         return None
-
-    if (
-        params["mode"] == models.ValidationMode.GT
-        and params.get("frame_selection_method") == models.JobFrameSelectionMethod.RANDOM_PER_JOB
-        and (frames_per_job := params.get("frames_per_job_count"))
-        and db_task.segment_size <= frames_per_job
-    ):
-        raise ValidationError("Validation frame count per job cannot be greater than segment size")
 
     if params["mode"] != models.ValidationMode.GT_POOL:
         return params
@@ -980,8 +973,6 @@ def _allocate_honeypots(
 
         # The RNG backend must not change to yield reproducible frame picks,
         # so here we specify it explicitly
-        from numpy import random
-
         seed = validation_params.get("random_seed")
         rng = random.Generator(random.MT19937(seed=seed))
 
@@ -1195,8 +1186,6 @@ def _create_validation_jobs(
 
             # The RNG backend must not change to yield reproducible frame picks,
             # so here we specify it explicitly
-            from numpy import random
-
             seed = validation_params.get("random_seed")
             rng = random.Generator(random.MT19937(seed=seed))
 
@@ -1219,21 +1208,11 @@ def _create_validation_jobs(
                         all_frames, size=frame_count, shuffle=False, replace=False
                     ).tolist()
                 case models.JobFrameSelectionMethod.RANDOM_PER_JOB:
-                    if frame_count := validation_params.get("frames_per_job_count"):
-                        if db_task.segment_size < frame_count:
-                            raise ValidationError(
-                                "The requested number of GT frames per job must be less "
-                                f"than task segment size ({db_task.segment_size})"
-                            )
-                    elif frame_share := validation_params.get("frames_per_job_share"):
-                        frame_count = min(
-                            max(1, int(frame_share * db_task.segment_size)), db_data.size
-                        )
-                    else:
-                        raise ValidationError("The number of validation frames is not specified")
-
                     validation_frames = select_gt_frames_per_job(
-                        db_task, frame_count=frame_count, rng=rng
+                        db_task,
+                        frame_count=validation_params.get("frames_per_job_count"),
+                        frame_share=validation_params.get("frames_per_job_share"),
+                        rng=rng,
                     )
                 case models.JobFrameSelectionMethod.MANUAL:
                     if not images:

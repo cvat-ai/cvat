@@ -252,6 +252,7 @@ class TestPostJobs:
         [
             ({"frames_per_job_count": 2}, 0, None),
             ({"frames_per_job_share": 0.4}, 42, [2, 4, 5]),
+            ({"frames_per_job_count": 5}, 0, list(range(6))),
         ],
     )
     def test_random_per_job_with_short_overlapping_segment(
@@ -270,6 +271,9 @@ class TestPostJobs:
         task_id, _ = create_task(
             admin_user, {"name": "Short last job", "segment_size": 5, "overlap": 1}, data
         )
+        jobs = get_raw_collection(admin_user, "jobs", task_id=task_id, type="annotation")
+        assert sorted((job["start_frame"], job["stop_frame"]) for job in jobs) == [(0, 4), (4, 5)]
+
         if not during_upload:
             self._test_create_job_ok(
                 admin_user, {"task_id": task_id, "type": "ground_truth", **params}
@@ -278,10 +282,36 @@ class TestPostJobs:
         layout = get_method(admin_user, f"tasks/{task_id}/validation_layout").json()
         frames = layout["validation_frames"]
         assert len(frames) == len(set(frames))
-        assert len(set(frames).intersection(range(5))) == selection.get("frames_per_job_count", 2)
+        assert len(frames) == selection.get("frames_per_job_count", 2) + 1
         assert {4, 5}.issubset(frames)
         if expected is not None:
             assert frames == expected
+
+    @pytest.mark.parametrize(
+        "params, error",
+        [
+            ({}, "frame_selection_method"),
+            (
+                {"frame_selection_method": "random_per_job", "frames_per_job_count": 4},
+                "segment size",
+            ),
+        ],
+    )
+    def test_cannot_create_gt_job_with_invalid_selection(
+        self, admin_user: str, params: dict[str, str | int], error: str
+    ) -> None:
+        task_id, _ = create_task(
+            admin_user,
+            {"name": "Ground Truth selection", "segment_size": 3},
+            {"image_quality": 70, "client_files": generate_image_files(6)},
+        )
+
+        response = post_method(
+            admin_user, "jobs", {"type": "ground_truth", "task_id": task_id, **params}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert error in response.text
 
     @pytest.mark.parametrize("task_mode", ["annotation", "interpolation"])
     def test_can_create_gt_job_with_all_frames(self, admin_user, tasks, jobs, task_mode):

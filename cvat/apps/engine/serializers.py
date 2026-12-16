@@ -1529,6 +1529,7 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
             task_size = task.data.size
             valid_frame_ids = task.data.get_valid_frame_indices()
 
+            field_validation.require_field(validated_data, "frame_selection_method")
             frame_selection_method = validated_data.pop("frame_selection_method")
             if frame_selection_method == models.JobFrameSelectionMethod.RANDOM_UNIFORM:
                 if frame_count := validated_data.pop("frame_count", None):
@@ -1554,19 +1555,6 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
                     list(valid_frame_ids), size=frame_count, shuffle=False, replace=False
                 ).tolist()
             elif frame_selection_method == models.JobFrameSelectionMethod.RANDOM_PER_JOB:
-                if frame_count := validated_data.pop("frames_per_job_count", None):
-                    if task_size < frame_count:
-                        raise serializers.ValidationError(
-                            f"The number of frames requested ({frame_count}) "
-                            f"must be not be greater than the segment size ({task.segment_size})"
-                        )
-                elif frame_share := validated_data.pop("frames_per_job_share", None):
-                    frame_count = min(max(1, int(frame_share * task.segment_size)), task_size)
-                else:
-                    raise serializers.ValidationError(
-                        "The number of validation frames is not specified"
-                    )
-
                 task_frame_provider = TaskFrameProvider(task)
                 seed = validated_data.pop("random_seed", None)
 
@@ -1574,7 +1562,12 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
                 # so here we specify it explicitly
                 rng = random.Generator(random.MT19937(seed=seed))
 
-                frames = select_gt_frames_per_job(task, frame_count=frame_count, rng=rng)
+                frames = select_gt_frames_per_job(
+                    task,
+                    frame_count=validated_data.pop("frames_per_job_count", None),
+                    frame_share=validated_data.pop("frames_per_job_share", None),
+                    rng=rng,
+                )
                 frames = list(map(task_frame_provider.get_abs_frame_number, frames))
             elif frame_selection_method == models.JobFrameSelectionMethod.MANUAL:
                 frames = validated_data.pop("frames")
