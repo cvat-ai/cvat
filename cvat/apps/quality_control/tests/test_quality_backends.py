@@ -8,6 +8,7 @@ import ast
 import json
 import math
 import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -92,7 +93,12 @@ def make_item(*annotations, frame=0):
     )
 
 
-def make_provider(job_id, *items, labels=None):
+def make_provider(
+    job_id: int,
+    *items: dm.DatasetItem,
+    labels: Sequence[cdm.Label] | None = None,
+    source_frame_ids: Mapping[int, int] | None = None,
+) -> DatumaroJobDataProvider:
     if labels is None:
         labels = (cdm.Label(10, "car", "any"), cdm.Label(20, "person", "any"))
     categories = dm.LabelCategories()
@@ -102,11 +108,12 @@ def make_provider(job_id, *items, labels=None):
     provider = DatumaroJobDataProvider.__new__(DatumaroJobDataProvider)
     provider.job_id = job_id
     provider._load_label_catalog = lambda: cdm.LabelCatalog(tuple(labels))
-    provider.dm_dataset = dm.Dataset.from_iterable(
+    native_dataset = dm.Dataset.from_iterable(
         items, categories={dm.AnnotationType.label: categories}
     )
+    provider._make_dm_dataset = lambda extractor_class: native_dataset
     provider._annotation_memo = _MemoizingAnnotationConverterFactory()
-    provider.dm_item_id_to_frame_id = lambda item: int(item.id)
+    provider._source_frame_ids = dict(source_frame_ids or {})
 
     class JobData(list):
         db_instance = SimpleNamespace(
@@ -166,7 +173,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         result = handler.match_annotations(sample)
         return result, backend, iterator, handler, sample
 
-    def test_matching_and_pairwise_data_preserve_native_results(self):
+    def test_matching_and_pairwise_data_preserve_native_results(self) -> None:
         factories = {
             "rectangle": lambda label, id: dm.Bbox(1, 1, 10, 10, label=label, id=id),
             "polygon": lambda label, id: dm.Polygon(
@@ -193,7 +200,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                         self.assertIsInstance(annotation, requirement.comparison_annotation_type)
                         self.assertEqual(annotation.annotation_type, target)
                     native = Comparator(
-                        backend._gt_provider.dm_dataset.categories(),
+                        backend._gt_provider.dataset.native_dataset.categories(),
                         settings=backend._comparison_parameters(requirement),
                     ).match_annotations(gt_item, ds_item)
                     adapted = backend.compare(
@@ -332,13 +339,10 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                 )
                 self.assertEqual(summary.score, 0 if ds_item.annotations else None)
 
-    def test_provider_cleanup_does_not_materialize_a_dataset(self):
+    def test_provider_cleanup_does_not_materialize_a_dataset(self) -> None:
         provider = DatumaroJobDataProvider.__new__(DatumaroJobDataProvider)
         provider._annotation_memo = _MemoizingAnnotationConverterFactory()
-        with mock.patch(
-            "cvat.apps.quality_control.backends.datumaro.data_provider.GetCVATDataExtractor",
-            side_effect=AssertionError,
-        ):
+        with mock.patch.object(provider, "_make_dm_dataset", side_effect=AssertionError):
             provider.close()
             provider.close()
         self.assertNotIn("dm_dataset", provider.__dict__)
@@ -442,7 +446,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                 self.assertEqual(result.summary.conflicts, [])
                 iterator.close()
 
-    def test_multiple_requirements_and_frames_preserve_sources_and_counts(self):
+    def test_multiple_requirements_and_frames_preserve_sources_and_counts(self) -> None:
         gt = make_provider(
             1,
             make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0)),
@@ -463,7 +467,34 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         for target in ("rectangle", "tag"):
             self.assertEqual(report.groups[target].comparison_summary.score, 1)
         self.assertEqual(report.get_conflicts(), [])
-        self.assertEqual(len(list(ds.dm_dataset)[0].annotations), 1)
+        self.assertEqual(len(list(ds.dataset.native_dataset)[0].annotations), 1)
+
+    def test_honeypots_are_compared_with_their_validation_frames(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11613
+        gt = make_provider(1, make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0), frame=5))
+        ds = make_provider(
+            2,
+            make_item(dm.Bbox(1, 1, 10, 10, id=11, label=0), frame=0),
+            make_item(dm.Bbox(30, 30, 10, 10, id=12, label=0), frame=2),
+            source_frame_ids={0: 5, 2: 5},
+        )
+
+        report = DatasetQualityEstimator(
+            ds,
+            gt,
+            requirements=[make_requirement()],
+            report_parameters=ComparisonReportParameters(),
+        ).generate_report()
+
+        self.assertEqual(report.comparison_summary.frames, [0, 2])
+        self.assertEqual(
+            sorted(
+                (conflict.frame_id, conflict.type.value)
+                for conflict in report.get_conflicts()
+                if conflict.annotation_ids[0].job_id == 2
+            ),
+            [(2, "extra_annotation")],
+        )
 
     def test_total_samples_counts_the_job_not_only_compared_frames(self):
         gt = make_provider(1, make_item(frame=1))

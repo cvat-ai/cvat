@@ -13,6 +13,7 @@ import Text from 'antd/lib/typography/Text';
 import { CombinedState, Workspace } from 'reducers';
 import { showStatistics } from 'actions/annotation-actions';
 import { formatMilliseconds } from 'audio/utils/format-audio-time';
+import patterns from 'utils/validation-patterns';
 
 interface StateToProps {
     visible: boolean;
@@ -167,7 +168,7 @@ function AudioStatisticsModalComponent(props: StateToProps & DispatchToProps): J
                         <Text className='cvat-text'>{data.total.interval.count}</Text>
                     </Col>
                 </Row>
-                {!!bugTracker && (
+                {!!bugTracker && patterns.validateURL.pattern.test(bugTracker) && (
                     <Row justify='start' className='cvat-job-info-bug-tracker'>
                         <Col>
                             <Text strong className='cvat-text'>Bug tracker</Text>

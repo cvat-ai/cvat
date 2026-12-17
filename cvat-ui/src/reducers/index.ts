@@ -13,7 +13,7 @@ import {
     QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
     ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken, AudioIntervalState,
-    Membership, AnnotationFormats, CloudStorage, UserGrowthData,
+    Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue,
 } from 'cvat-core-wrapper';
 
 import type { IntelligentScissors, OpenCVTracker } from 'utils/opencv-wrapper/opencv-wrapper';
@@ -356,6 +356,7 @@ export interface BulkActionsState {
 
 export enum SupportedPlugins {
     ANALYTICS = 'ANALYTICS',
+    WHATS_NEW = 'WHATS_NEW',
 }
 
 export type PluginsList = {
@@ -450,6 +451,16 @@ export interface PluginsState {
         };
     },
     components: {
+        signingLayout: {
+            footer: {
+                items: PluginComponent[];
+            };
+        };
+        profilePage: {
+            privacyConsent: {
+                items: PluginComponent[];
+            };
+        };
         qualityControlPage: {
             tabs: {
                 items: PluginComponent[];
@@ -483,6 +494,11 @@ export interface PluginsState {
                 topBar: {
                     extras: PluginComponent[];
                 };
+            };
+        };
+        organizationPage: {
+            transferOwnershipModal: {
+                extras: PluginComponent[];
             };
         };
         modelsPage: {
@@ -732,6 +748,8 @@ export interface NotificationsState {
         };
         review: {
             finishingIssue: null | ErrorState;
+            movingIssue: null | ErrorState;
+            savingIssueView: null | ErrorState;
             resolvingIssue: null | ErrorState;
             reopeningIssue: null | ErrorState;
             commentingIssue: null | ErrorState;
@@ -765,6 +783,7 @@ export interface NotificationsState {
             updatingMembership: null | ErrorState;
             removingMembership: null | ErrorState;
             deletingInvitation: null | ErrorState;
+            transferringOwnership: null | ErrorState;
         };
         webhooks: {
             fetching: null | ErrorState;
@@ -842,6 +861,7 @@ export enum ActiveControl {
     DRAW_ELLIPSE = 'draw_ellipse',
     DRAW_MASK = 'draw_mask',
     DRAW_CUBOID = 'draw_cuboid',
+    PICK_CAMERA_RAY = 'pick_camera_ray',
     DRAW_SKELETON = 'draw_skeleton',
     PASTE_SELECTION = 'paste_selection',
     GROUP = 'group',
@@ -1153,8 +1173,10 @@ export enum NewIssueSource {
 }
 
 export interface ReviewState {
-    issues: any[];
-    frameIssues: any[];
+    activeIssueId: number | null;
+    highlightedIssueId: number | null;
+    issues: Issue[];
+    frameIssues: Issue[];
     latestComments: string[];
     newIssue: {
         position: number[] | null;

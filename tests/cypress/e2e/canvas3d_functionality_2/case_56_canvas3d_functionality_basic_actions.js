@@ -110,21 +110,21 @@ context('Canvas 3D functionality. Basic actions.', () => {
                         .should('exist')
                         .and('be.visible')
                         .within(() => {
-                            cy.get('[aria-label="arrow-up"]').should('exist').and('be.visible');
-                            cy.get('[aria-label="arrow-left"]').should('exist').and('be.visible');
-                            cy.get('[aria-label="arrow-down"]').should('exist').and('be.visible');
-                            cy.get('[aria-label="arrow-right"]').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-rotation-icon-vertical-up').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-rotation-icon-horizontal-left').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-rotation-icon-vertical-down').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-rotation-icon-horizontal-right').should('exist').and('be.visible');
                         });
                     cy.get('.cvat-canvas3d-perspective-directions')
                         .should('exist')
                         .and('be.visible')
                         .within(() => {
-                            cy.contains('button', 'U').should('exist').and('be.visible');
-                            cy.contains('button', 'I').should('exist').and('be.visible');
-                            cy.contains('button', 'O').should('exist').and('be.visible');
-                            cy.contains('button', 'J').should('exist').and('be.visible');
-                            cy.contains('button', 'K').should('exist').and('be.visible');
-                            cy.contains('button', 'L').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-perspective-move-up').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-perspective-zoom-in').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-perspective-move-down').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-perspective-move-left').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-perspective-zoom-out').should('exist').and('be.visible');
+                            cy.get('.cvat-canvas3d-perspective-move-right').should('exist').and('be.visible');
                         });
                 });
             cy.get('.cvat-canvas3d-topview').should('exist').and('be.visible');
@@ -150,17 +150,16 @@ context('Canvas 3D functionality. Basic actions.', () => {
                 testControlButtonTooltip(button, tooltip);
             });
             cy.get('.cvat-objects-sidebar-tabs').within(() => {
-                cy.contains('[role="tab"]', 'Issues').should('not.exist');
+                cy.contains('[role="tab"]', 'Issues').should('be.visible');
             });
         });
 
         it('Check workspace selector.', () => {
-            // Try to click on the disabled workspace selectors. The value of the selector should not changed.
+            // Disabled workspaces leave Standard 3D selected.
             cy.get('.cvat-workspace-selector').should('contain.text', 'Standard 3D').click();
             for (const dropdownItems of [
                 '[title="Attribute annotation"]',
                 '[title="Tag annotation"]',
-                '[title="Review"]',
             ]) {
                 cy.get('.cvat-workspace-selector-dropdown')
                     .not('.ant-select-dropdown-hidden')
@@ -169,6 +168,12 @@ context('Canvas 3D functionality. Basic actions.', () => {
                     });
                 cy.get('.cvat-workspace-selector').should('contain.text', 'Standard 3D');
             }
+            cy.get('.cvat-workspace-selector-dropdown').not('.ant-select-dropdown-hidden').within(() => {
+                cy.get('[title="Review"]').click();
+            });
+            cy.get('.cvat-workspace-selector').should('contain.text', 'Review');
+            cy.get('.cvat-issue-point-control').should('be.visible');
+            cy.changeWorkspace('Standard 3D');
         });
 
         it('Interaction with the frame change buttons.', () => {

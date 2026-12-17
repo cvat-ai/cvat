@@ -11,6 +11,7 @@ interface ActionItem {
     action: HistoryActions;
     clientIds: number[];
     frame: number | null;
+    issueID?: number;
     undo: () => void | number[] | Promise<void | number[]>;
     redo: () => void | number[] | Promise<void | number[]>;
 }
@@ -92,6 +93,7 @@ export default class AnnotationHistory {
         redo: ActionItem['redo'],
         clientIds: number[],
         frame: number | null,
+        issueID?: number,
     ): void {
         if (this.frozen) return;
 
@@ -101,6 +103,7 @@ export default class AnnotationHistory {
             undo,
             redo,
             frame,
+            issueID,
         };
 
         if (this.transaction) {
@@ -175,31 +178,31 @@ export default class AnnotationHistory {
     }
 
     public async undo(count: number): Promise<number[]> {
-        const affectedObjects = [];
-        for (let i = 0; i < count; i++) {
-            const action = this._undo.pop();
-            if (action) {
-                const clientIds = await action.undo();
-                this._redo.push(action);
-                affectedObjects.push(...(clientIds || action.clientIds));
-            } else {
-                break;
-            }
-        }
-
-        return affectedObjects;
+        return this.replay(count, 'undo');
     }
 
     public async redo(count: number): Promise<number[]> {
+        return this.replay(count, 'redo');
+    }
+
+    public forgetIssue(issueID: number): void {
+        this._undo = this._undo.filter((action) => action.issueID !== issueID);
+        this._redo = this._redo.filter((action) => action.issueID !== issueID);
+    }
+
+    private async replay(count: number, direction: 'undo' | 'redo'): Promise<number[]> {
+        const [from, to] = direction === 'undo' ? ['_undo', '_redo'] as const : ['_redo', '_undo'] as const;
         const affectedObjects = [];
         for (let i = 0; i < count; i++) {
-            const action = this._redo.pop();
-            if (action) {
-                const clientIds = await action.redo();
-                this._undo.push(action);
+            const action = this[from].pop();
+            if (!action) break;
+            try {
+                const clientIds = await action[direction]();
+                this[to].push(action);
                 affectedObjects.push(...(clientIds || action.clientIds));
-            } else {
-                break;
+            } catch (error) {
+                this[from].push(action);
+                throw error;
             }
         }
 

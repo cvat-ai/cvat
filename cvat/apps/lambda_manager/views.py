@@ -887,7 +887,7 @@ class DetectionResultConverter:
                 "attributes": attrs,
                 "group": anno["group_id"] if "group_id" in anno else None,
                 "type": anno["type"],
-                "occluded": False,
+                "occluded": anno.get("occluded", False),
                 "outside": anno.get("outside", False),
                 "points": (
                     anno.get("mask", []) if anno["type"] == "mask" else anno.get("points", [])
@@ -1380,7 +1380,7 @@ class FunctionViewSet(viewsets.ViewSet):
         responses=OpenApiResponse(description="Returns function invocation results"),
     )
     @return_response()
-    def call(self, request, func_id):
+    def call(self, request: ExtendedRequest, func_id: str) -> Any:
         self.check_object_permissions(request, func_id)
         try:
             job_id = request.data.get("job")
@@ -1410,15 +1410,6 @@ class FunctionViewSet(viewsets.ViewSet):
         if lambda_func.kind == FunctionKind.DETECTOR:
             converter = DetectionResultConverter(db_task)
 
-        response = lambda_func.invoke(
-            db_task,
-            request.data,  # TODO: better to add validation via serializer for these data
-            db_job=job,
-            converter=converter,
-            is_interactive=True,
-            request=request,
-        )
-
         handle_function_call(
             func_id,
             db_task,
@@ -1431,7 +1422,14 @@ class FunctionViewSet(viewsets.ViewSet):
             },
         )
 
-        return response
+        return lambda_func.invoke(
+            db_task,
+            request.data,  # TODO: better to add validation via serializer for these data
+            db_job=job,
+            converter=converter,
+            is_interactive=True,
+            request=request,
+        )
 
 
 @extend_schema(tags=["lambda"])

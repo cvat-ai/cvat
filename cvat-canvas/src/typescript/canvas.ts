@@ -16,7 +16,7 @@ import {
 } from './canvasModel';
 import { Master } from './master';
 import { CanvasController, CanvasControllerImpl } from './canvasController';
-import { CanvasView, CanvasViewImpl } from './canvasView';
+import { CanvasEditOperation, CanvasView, CanvasViewImpl } from './canvasView';
 import { finalizePastedShapePoints } from './paste';
 
 import '../scss/canvas.scss';
@@ -26,7 +26,7 @@ interface Canvas {
     setup(frameData: any, objectStates: any[], renderData?: RenderData): void;
     setupIssueRegions(issueRegions: Record<number, { hidden: boolean; points: number[] }>): void;
     translateFromSVG(points: number[]): number[];
-    setupConflictRegions(clientID: number): number[];
+    setupConflictRegions(clientID: number): [number, number] | null;
     activate(clientID: number | null, attributeID?: number): void;
     highlight(clientIDs: number[] | null, severity: HighlightSeverity | null): void;
     rotate(rotationAngle: number): void;
@@ -90,7 +90,7 @@ class CanvasImpl implements Canvas {
         return this.view.translateFromSVG(points);
     }
 
-    public setupConflictRegions(clientID: number): number[] {
+    public setupConflictRegions(clientID: number): [number, number] | null {
         return this.view.setupConflictRegions(clientID);
     }
 
@@ -222,5 +222,6 @@ export type RenderData = _RenderData;
 
 export {
     CanvasImpl as Canvas, RectDrawingMethod, CuboidDrawingMethod, Mode as CanvasMode, CanvasHistorySource,
+    CanvasEditOperation,
     finalizePastedShapePoints,
 };
