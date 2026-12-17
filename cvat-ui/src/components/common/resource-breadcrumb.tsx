@@ -52,16 +52,16 @@ export default function ResourceBreadcrumb({
     resource, section, sectionParents = [], currentActions,
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
     const listUrl = useResourceListUrl();
-    const { breadcrumbTarget, setSingleResourceBreadcrumb } = useHeaderBreadcrumb();
+    const { breadcrumbTarget, setSingleResourcePage } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
     const standaloneResource = resource instanceof Project || (resource instanceof Task && resource.projectId === null);
-    const singleResourceBreadcrumb = standaloneResource && !section && !sectionParents.length;
+    const singleResourcePage = standaloneResource && !section && !sectionParents.length;
 
     useLayoutEffect(() => {
-        if (!singleResourceBreadcrumb) return undefined;
-        setSingleResourceBreadcrumb(true);
-        return () => setSingleResourceBreadcrumb(false);
-    }, [singleResourceBreadcrumb, setSingleResourceBreadcrumb]);
+        if (!singleResourcePage) return undefined;
+        setSingleResourcePage(true);
+        return () => setSingleResourcePage(false);
+    }, [singleResourcePage, setSingleResourcePage]);
 
     useLayoutEffect(() => {
         const trail = currentRef.current?.closest('nav');
@@ -73,9 +73,9 @@ export default function ResourceBreadcrumb({
         const observer = new ResizeObserver(showCurrent);
         observer.observe(trail);
         return () => observer.disconnect();
-    }, [breadcrumbTarget, resource, section]);
+    }, [breadcrumbTarget, resource, section, singleResourcePage]);
 
-    if (!breadcrumbTarget) return null;
+    if (!breadcrumbTarget || singleResourcePage) return null;
 
     const parents: ResourceBreadcrumbLink[] = [];
     let resourcePath: string | null;

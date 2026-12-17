@@ -55,8 +55,7 @@ context('When clicking on the Logout button, get the user session closed.', () =
             // login to task
             login(Cypress.env('user'), Cypress.env('password'));
             cy.url().should('include', `/tasks/${taskId}`).and('not.include', '/auth/login');
-            cy.get('.cvat-resource-breadcrumb [aria-current="page"]').focus();
-            cy.contains('.ant-tooltip', taskName).should('be.visible');
+            cy.contains('.cvat-task-details-task-name h4', taskName).should('be.visible');
         });
 
         it('Login via email', () => {

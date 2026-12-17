@@ -4,9 +4,10 @@
 /// <reference types="cypress" />
 
 context('Resource breadcrumb navigation', () => {
-    const projectName = 'Breadcrumb navigation project';
-    const projectTaskName = 'Breadcrumb navigation project task';
-    const standaloneTaskName = 'Breadcrumb navigation standalone task';
+    const runId = Date.now();
+    const projectName = `Breadcrumb navigation project ${runId}`;
+    const projectTaskName = `Breadcrumb navigation project task ${runId}`;
+    const standaloneTaskName = `Breadcrumb navigation standalone task ${runId}`;
     const label = { name: 'Object', attributes: [], type: 'any' };
     const breadcrumb = '.cvat-header nav[aria-label="Breadcrumb"]';
     const pageTitle = '.cvat-resource-details-heading h1';
@@ -69,7 +70,8 @@ context('Resource breadcrumb navigation', () => {
             cy.contains('a', projectName).click();
         });
         cy.location('pathname').should('equal', `/projects/${projectId}`);
-        cy.get(breadcrumb).contains('[aria-current="page"]', projectName).should('be.visible');
+        cy.contains(pageTitle, projectName).should('be.visible');
+        cy.get(breadcrumb).should('not.exist');
         cy.get('.cvat-header-projects-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
         cy.browseWorkspace('Projects');
@@ -77,10 +79,11 @@ context('Resource breadcrumb navigation', () => {
         cy.get(breadcrumb).should('not.exist');
     });
 
-    it('shows workspace links beside the breadcrumb for a task without a project', () => {
+    it('shows workspace links on a task without a project', () => {
         cy.visit(`/tasks/${standaloneTask.taskId}`);
 
-        cy.get(breadcrumb).contains('[aria-current="page"]', standaloneTaskName).should('be.visible');
+        cy.contains('.cvat-task-details-task-name h4', standaloneTaskName).should('be.visible');
+        cy.get(breadcrumb).should('not.exist');
         cy.get('.cvat-header-tasks-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
     });

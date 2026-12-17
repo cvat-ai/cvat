@@ -1646,8 +1646,7 @@ Cypress.Commands.add('renameTask', (oldName, newName) => {
         .should('have.value', oldName)
         .type(`{selectall}{backspace}${newName}{Enter}`);
     cy.get('.cvat-spinner').should('not.exist');
-    cy.get('.cvat-resource-breadcrumb [aria-current="page"]').focus();
-    cy.contains('.ant-tooltip', newName).should('be.visible');
+    cy.get('.cvat-task-details-task-name h4').should('have.text', newName);
 });
 
 Cypress.Commands.add('shapeRotate', (shape, expectedRotateDeg, pressShift = false) => {

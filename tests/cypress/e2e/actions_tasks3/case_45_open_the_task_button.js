@@ -19,8 +19,7 @@ context('Check "Open the task" button.', () => {
             cy.interactMenu('Open the task');
             cy.get('.cvat-task-details').should('exist');
             cy.get('.cvat-task-job-list').should('exist');
-            cy.get('.cvat-resource-breadcrumb [aria-current="page"]').focus();
-            cy.contains('.ant-tooltip', taskName).should('be.visible');
+            cy.contains('.cvat-task-details-task-name h4', taskName).should('be.visible');
             cy.url().should('include', '/tasks/');
         });
     });

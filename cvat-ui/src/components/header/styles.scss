@@ -17,11 +17,7 @@
     background: $header-color;
 
     &.cvat-header-workspace {
-        grid-template-columns: auto minmax(0, 1fr) max-content auto;
-
-        .cvat-header-location {
-            max-width: 25vw;
-        }
+        grid-template-columns: auto minmax(0, 1fr) 0 auto;
 
         .cvat-left-header {
             flex-wrap: wrap;

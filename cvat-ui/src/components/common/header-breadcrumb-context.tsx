@@ -9,26 +9,26 @@ import React, {
 interface HeaderBreadcrumbContextValue {
     breadcrumbTarget: HTMLDivElement | null;
     setBreadcrumbTarget: (target: HTMLDivElement | null) => void;
-    singleResourceBreadcrumb: boolean;
-    setSingleResourceBreadcrumb: (visible: boolean) => void;
+    singleResourcePage: boolean;
+    setSingleResourcePage: (visible: boolean) => void;
 }
 
 const HeaderBreadcrumbContext = createContext<HeaderBreadcrumbContextValue>({
     breadcrumbTarget: null,
     setBreadcrumbTarget: () => {},
-    singleResourceBreadcrumb: false,
-    setSingleResourceBreadcrumb: () => {},
+    singleResourcePage: false,
+    setSingleResourcePage: () => {},
 });
 
 export function HeaderBreadcrumbProvider({ children }: { children: JSX.Element }): JSX.Element {
     const [breadcrumbTarget, setBreadcrumbTarget] = useState<HTMLDivElement | null>(null);
-    const [singleResourceBreadcrumb, setSingleResourceBreadcrumb] = useState(false);
+    const [singleResourcePage, setSingleResourcePage] = useState(false);
     const value = useMemo(() => ({
         breadcrumbTarget,
         setBreadcrumbTarget,
-        singleResourceBreadcrumb,
-        setSingleResourceBreadcrumb,
-    }), [breadcrumbTarget, singleResourceBreadcrumb]);
+        singleResourcePage,
+        setSingleResourcePage,
+    }), [breadcrumbTarget, singleResourcePage]);
 
     return <HeaderBreadcrumbContext.Provider value={value}>{children}</HeaderBreadcrumbContext.Provider>;
 }

@@ -205,8 +205,8 @@ function HeaderComponent(props: Props): JSX.Element {
     const { pathname } = useLocation();
     const workspacePath = pathname.replace(/\/$/, '');
     const listUrl = useResourceListUrl();
-    const { setBreadcrumbTarget, singleResourceBreadcrumb } = useHeaderBreadcrumb();
-    const showWorkspaceLinks = singleResourceBreadcrumb || workspaceLists.some(
+    const { setBreadcrumbTarget, singleResourcePage } = useHeaderBreadcrumb();
+    const showWorkspaceLinks = singleResourcePage || workspaceLists.some(
         ({ key }) => workspacePath === `/${key}`,
     );
 
