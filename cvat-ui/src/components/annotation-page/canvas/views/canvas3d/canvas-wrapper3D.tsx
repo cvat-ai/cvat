@@ -141,6 +141,7 @@ interface StateToProps {
     colorBy: ColorBy;
     orientationVisibility: OrientationVisibility;
     controlPointsSize: number;
+    pointCloudSize: number;
     focusedObjectPadding: number;
     frameFetching: boolean;
     canvasInstance: Canvas3d;
@@ -201,6 +202,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
             },
             workspace: {
                 controlPointsSize,
+                pointCloudSize,
                 focusedObjectPadding,
             },
             shapes: {
@@ -226,6 +228,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         outlineColor,
         orientationVisibility,
         controlPointsSize,
+        pointCloudSize,
         focusedObjectPadding,
         activeLabelID,
         activatedStateID,
@@ -650,6 +653,7 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
         outlineColor,
         orientationVisibility,
         controlPointsSize,
+        pointCloudSize,
         focusedObjectPadding,
         selectedOpacity,
         colorBy,
@@ -883,13 +887,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
             orientationVisibility,
             outlinedBorders: outlined ? outlineColor : false,
             controlPointsSize,
+            pointCloudSize,
             focusedObjectPadding,
             cuboidEditingEnabled: workspace !== Workspace.REVIEW,
         });
     }, [
         opacity, outlined, outlineColor,
         selectedOpacity, colorBy, focusedObjectPadding,
-        orientationVisibility, controlPointsSize, workspace,
+        orientationVisibility, controlPointsSize, pointCloudSize, workspace,
     ]);
 
     useEffect(() => {

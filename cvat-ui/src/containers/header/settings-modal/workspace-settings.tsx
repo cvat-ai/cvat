@@ -15,6 +15,7 @@ import {
     changeDefaultApproxPolyAccuracy,
     switchTextFontSize,
     switchControlPointsSize,
+    changePointCloudSize,
     switchTextPosition,
     switchTextContent,
     switchShowingConflictRequirements,
@@ -37,6 +38,7 @@ interface StateToProps {
     intelligentPolygonCrop: boolean;
     textFontSize: number;
     controlPointsSize: number;
+    pointCloudSize: number;
     textPosition: 'auto' | 'center';
     textContent: string;
     showConflictRequirements: boolean;
@@ -54,6 +56,7 @@ interface DispatchToProps {
     onChangeDefaultApproxPolyAccuracy(approxPolyAccuracy: number): void;
     onChangeTextFontSize(fontSize: number): void;
     onChangeControlPointsSize(pointsSize: number): void;
+    onChangePointCloudSize(pointCloudSize: number): void;
     onChangeTextPosition(position: 'auto' | 'center'): void;
     onChangeTextContent(textContent: string[]): void;
     onSwitchShowingConflictRequirements(enabled: boolean): void;
@@ -73,6 +76,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSize,
         textPosition,
         textContent,
         showConflictRequirements,
@@ -90,6 +94,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSize,
         textPosition,
         textContent,
         showConflictRequirements,
@@ -108,6 +113,7 @@ const mapDispatchToProps: DispatchToProps = {
     onChangeDefaultApproxPolyAccuracy: changeDefaultApproxPolyAccuracy,
     onChangeTextFontSize: switchTextFontSize,
     onChangeControlPointsSize: switchControlPointsSize,
+    onChangePointCloudSize: changePointCloudSize,
     onChangeTextPosition: switchTextPosition,
     onChangeTextContent: switchTextContent,
     onSwitchShowingConflictRequirements: switchShowingConflictRequirements,

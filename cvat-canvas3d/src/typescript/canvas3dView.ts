@@ -25,6 +25,9 @@ import {
     isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
 
+const PERSPECTIVE_POINT_CLOUD_SIZE = 0.05;
+const ORTHOGRAPHIC_POINT_CLOUD_SIZE = 0.5;
+
 export interface Canvas3dView {
     html(): ViewsDOM;
     render(): void;
@@ -1890,6 +1893,15 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 cuboid.setOrientationVisibility(config.orientationVisibility);
             }
 
+            ALL_VIEWS.forEach((view) => {
+                const cloud = this.views[view].scene.children.find((child) => child instanceof THREE.Points);
+                if (cloud instanceof THREE.Points) {
+                    const baseSize = view === ViewType.PERSPECTIVE ?
+                        PERSPECTIVE_POINT_CLOUD_SIZE : ORTHOGRAPHIC_POINT_CLOUD_SIZE;
+                    (cloud.material as THREE.PointsMaterial).size = baseSize * config.pointCloudSize;
+                }
+            });
+
             BOTTOM_VIEWS.forEach((view) => {
                 // in case of changing control points size, need to update all helper points size
                 this.updateHelperPointsSize(view);
@@ -2147,7 +2159,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     private onSceneImageLoaded(points: any): void {
         // eslint-disable-next-line no-param-reassign
-        points.material.size = 0.05;
+        points.material.size = PERSPECTIVE_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSize;
         points.material.color.set(new THREE.Color(0xffffff));
 
         const { controls } = this.views.perspective;
@@ -2211,7 +2223,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         (topScenePlane as any).verticesNeedUpdate = true;
         // eslint-disable-next-line no-param-reassign
         points.material = material;
-        material.size = 0.5;
+        material.size = ORTHOGRAPHIC_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSize;
         const topCloud = points.clone();
         this.views.top.scene.add(topCloud);
         this.views.top.scene.add(topScenePlane);

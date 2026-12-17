@@ -1128,6 +1128,7 @@ export interface WorkspaceSettingsState {
     defaultApproxPolyAccuracy: number;
     textFontSize: number;
     controlPointsSize: number;
+    pointCloudSize: number;
     textPosition: 'auto' | 'center';
     textContent: string;
     showConflictRequirements: boolean;
