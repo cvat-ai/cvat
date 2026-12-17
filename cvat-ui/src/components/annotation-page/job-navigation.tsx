@@ -9,10 +9,15 @@ import Popover from 'antd/lib/popover';
 import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 import { useHistory, useLocation } from 'react-router';
+import { useSelector } from 'react-redux';
 
+import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { getCore, Job, ServerError } from 'cvat-core-wrapper';
-import { JobsQuery } from 'reducers';
+import { CombinedState, JobsQuery } from 'reducers';
+import { subKeyMap } from 'utils/component-subkeymap';
+import { ShortcutScope } from 'utils/enums';
 import { JobNavigationLocationState, jobsListRequest, TaskJobList } from 'utils/job-navigation';
+import GlobalHotKeys, { keepNavigationKeys } from 'utils/mousetrap-react';
 import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
@@ -25,6 +30,23 @@ import './job-navigation.scss';
 const core = getCore();
 const JobQueueFilter = ResourceFilterHOC(config, localStorageRecentKeyword, localStorageRecentCapacity);
 const DEFAULT_PAGE_SIZE = 12;
+
+const componentShortcuts = {
+    PREVIOUS_JOB: {
+        name: 'Previous job',
+        description: 'Open the previous job in the current job queue',
+        sequences: ['shift+,'],
+        scope: ShortcutScope.ANNOTATION_PAGE,
+    },
+    NEXT_JOB: {
+        name: 'Next job',
+        description: 'Open the next job in the current job queue',
+        sequences: ['shift+.'],
+        scope: ShortcutScope.ANNOTATION_PAGE,
+    },
+};
+
+registerComponentShortcuts(componentShortcuts);
 
 interface JobDestination {
     id: number;
@@ -154,11 +176,20 @@ async function loadJobQueue(
     return getJobsListQueue(jobId, list);
 }
 
-function describeJobDestination(target: JobDestination | undefined, currentJob: Job): string | undefined {
+function renderJobPreview(
+    target: JobDestination | undefined, currentJob: Job, shortcut?: string, action?: string,
+): JSX.Element | undefined {
     if (target?.taskId == null) return undefined;
     const parents = target.taskName === undefined && target.taskId === currentJob.taskId ? currentJob : target;
-    return [parents.projectName, parents.taskName ?? `Task #${target.taskId}`, `Job #${target.id}`]
+    const path = [parents.projectName, parents.taskName ?? `Task #${target.taskId}`, `Job #${target.id}`]
         .filter(Boolean).join(' / ');
+    return (
+        <>
+            {action && <div>{action}</div>}
+            {path}
+            {shortcut && <div>{shortcut}</div>}
+        </>
+    );
 }
 
 function describeSorting(sort: string): string {
@@ -173,6 +204,7 @@ function describeSorting(sort: string): string {
 export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const history = useHistory<JobNavigationLocationState>();
     const location = useLocation<JobNavigationLocationState>();
+    const { keyMap, normalizedKeyMap } = useSelector((state: CombinedState) => state.shortcuts);
     const [builderVisible, setBuilderVisible] = useState(false);
     const [recentVisible, setRecentVisible] = useState(false);
     const [sortingVisible, setSortingVisible] = useState(false);
@@ -250,8 +282,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     else if (queue?.position) status = `${queue.position} of ${queue.total}`;
     else if (queue) status = queue.total ? `${queue.total} matches` : 'No matches';
 
-    const showJobPreviews = !builderVisible && !sortingVisible;
-    const nextPath = showJobPreviews ? describeJobDestination(queue?.next, job) : undefined;
+    const menuOpen = builderVisible || sortingVisible;
 
     return (
         <div
@@ -259,16 +290,33 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
             role='toolbar'
             aria-label='Job navigation'
             onKeyDown={(event) => {
-                event.stopPropagation();
                 if (event.key === 'Escape') {
+                    event.stopPropagation();
                     showBuilder(false);
                     setSortingVisible(false);
+                } else if (menuOpen) {
+                    event.stopPropagation();
+                } else {
+                    keepNavigationKeys(event);
                 }
             }}
         >
+            {!menuOpen && (
+                <GlobalHotKeys
+                    keyMap={subKeyMap(componentShortcuts, keyMap)}
+                    handlers={{
+                        PREVIOUS_JOB: (event) => {
+                            if (!event.repeat) goToJob(queue?.previous);
+                        },
+                        NEXT_JOB: (event) => {
+                            if (!event.repeat) goToJob(queue?.next);
+                        },
+                    }}
+                />
+            )}
             <div className='cvat-job-navigation-stepper'>
                 <CVATTooltip
-                    title={showJobPreviews ? describeJobDestination(queue?.previous, job) : undefined}
+                    title={menuOpen ? undefined : renderJobPreview(queue?.previous, job, normalizedKeyMap.PREVIOUS_JOB)}
                     trigger={['hover', 'focus']}
                     rootClassName='cvat-job-navigation-tooltip'
                 >
@@ -282,13 +330,12 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                 </CVATTooltip>
                 <span className='cvat-job-navigation-status' role='status'>{status}</span>
                 <CVATTooltip
-                    title={nextPath && queue?.position === null ? (
-                        <>
-                            Open first matching job
-                            <br />
-                            {nextPath}
-                        </>
-                    ) : nextPath}
+                    title={menuOpen ? undefined : renderJobPreview(
+                        queue?.next,
+                        job,
+                        normalizedKeyMap.NEXT_JOB,
+                        queue?.position === null ? 'Open first matching job' : undefined,
+                    )}
                     trigger={['hover', 'focus']}
                     rootClassName='cvat-job-navigation-tooltip'
                 >

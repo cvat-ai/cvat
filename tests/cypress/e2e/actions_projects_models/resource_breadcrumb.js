@@ -112,7 +112,7 @@ context('Resource breadcrumb navigation', () => {
         cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
     });
 
-    it('follows a filtered Jobs list across pages in its sort order', () => {
+    it('follows a filtered Jobs list across pages with the job navigation hotkeys', () => {
         const { taskId, jobIds } = projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
         const otherJob = Math.max(...standaloneTask.jobIds);
@@ -132,13 +132,15 @@ context('Resource breadcrumb navigation', () => {
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
         cy.get(queue).find('[role="status"]').should('have.text', '2 of 4');
         cy.get(queue).find(nextButton).realHover();
-        cy.contains('.ant-tooltip', `${standaloneTaskName} / Job #${otherJob}`).should('be.visible');
-        cy.get(queue).find(nextButton).click();
+        cy.contains('.ant-tooltip', `${standaloneTaskName} / Job #${otherJob}`)
+            .should('be.visible').and('contain.text', 'Shift+.');
+        cy.realPress(['Shift', 'Period']);
         cy.location('pathname').should('equal', `/tasks/${standaloneTask.taskId}/jobs/${otherJob}`);
         cy.get(queue).find('[role="status"]').should('have.text', '3 of 4');
         cy.get(queue).find('button[aria-label="Previous job"]').focus();
-        cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`).should('be.visible');
-        cy.get(queue).find('button[aria-label="Previous job"]').click();
+        cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`)
+            .should('be.visible').and('contain.text', 'Shift+,');
+        cy.realPress(['Shift', 'Comma']);
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
     });
 
@@ -469,16 +471,18 @@ context('Resource breadcrumb navigation', () => {
         cy.get('.cvat-analytics-inner').contains('button', 'Export events').should('be.visible');
     });
 
-    it('prompts before leaving a job with unsaved changes through the breadcrumb', () => {
-        const { taskId, jobIds: [jobId] } = standaloneTask;
+    it('prompts before leaving a job with unsaved changes using a hotkey or breadcrumb', () => {
+        const { taskId, jobIds } = standaloneTask;
+        const jobId = Math.min(...jobIds);
         const jobPath = `/tasks/${taskId}/jobs/${jobId}`;
         cy.visit(jobPath);
+        cy.get('button[aria-label="Next job"]').should('be.enabled');
         cy.clickDeleteFrameAnnotationView();
         cy.window().then((win) => {
             cy.stub(win, 'confirm').returns(false).as('confirmLeave');
         });
 
-        cy.get(breadcrumb).contains('a', standaloneTaskName).click();
+        cy.realPress(['Shift', 'Period']);
 
         cy.get('@confirmLeave').should(
             'have.been.calledOnceWithExactly',
