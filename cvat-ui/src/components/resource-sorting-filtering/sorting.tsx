@@ -14,14 +14,23 @@ import Radio from 'antd/lib/radio';
 
 import CVATTooltip from 'components/common/cvat-tooltip';
 
-interface Props {
+interface SortingFieldsProps {
     sortingFields: string[];
     defaultFields: string[];
+    onApplySorting(sorting: string | null): void;
+}
+
+type Props = SortingFieldsProps & ({
+    inline: true;
+    visible?: never;
+    disabled?: never;
+    onVisibleChange?: never;
+} | {
+    inline?: false;
     visible: boolean;
     disabled?: boolean;
     onVisibleChange(visible: boolean): void;
-    onApplySorting(sorting: string | null): void;
-}
+});
 
 const ANCHOR_KEYWORD = '__anchor__';
 
@@ -102,7 +111,7 @@ const SortableList = SortableContainer<SortableListProps>(
 function SortingModalComponent(props: Props): JSX.Element {
     const {
         sortingFields: sortingFieldsProp,
-        defaultFields, visible, onApplySorting, onVisibleChange, disabled,
+        defaultFields, visible, onApplySorting, onVisibleChange, disabled, inline,
     } = props;
     const [appliedSorting, setAppliedSorting] = useState<Record<string, string>>(
         defaultFields.reduce((acc: Record<string, string>, field: string) => {
@@ -127,6 +136,8 @@ function SortingModalComponent(props: Props): JSX.Element {
     }, []);
 
     useEffect(() => {
+        if (inline) return undefined;
+
         const listener = (event: MouseEvent): void => {
             const path: HTMLElement[] = event.composedPath()
                 .filter((el: EventTarget) => el instanceof HTMLElement) as HTMLElement[];
@@ -139,7 +150,7 @@ function SortingModalComponent(props: Props): JSX.Element {
 
         window.addEventListener('click', listener);
         return () => window.removeEventListener('click', listener);
-    }, [visible]);
+    }, [inline, visible, onVisibleChange]);
 
     useEffect(() => {
         if (!isMounted) return;
@@ -177,27 +188,34 @@ function SortingModalComponent(props: Props): JSX.Element {
         onApplySorting(sortingString || null);
     }, [appliedSorting]);
 
+    const editor = (
+        <SortableList
+            onSortEnd={({ oldIndex, newIndex }: { oldIndex: number; newIndex: number }) => {
+                if (oldIndex !== newIndex) {
+                    const sortingFieldsCopy = [...sortingFields];
+                    sortingFieldsCopy.splice(newIndex, 0, ...sortingFieldsCopy.splice(oldIndex, 1));
+                    setSortingFields(sortingFieldsCopy);
+                }
+            }}
+            helperClass='cvat-sorting-dragged-item'
+            shouldCancelStart={({ target }) => (
+                target instanceof Element &&
+                Boolean(target.closest('button, input, textarea, select, option, [contenteditable="true"]'))
+            )}
+            items={sortingFields}
+            appliedSorting={appliedSorting}
+            setAppliedSorting={setAppliedSorting}
+        />
+    );
+    if (inline) return editor;
+
     return (
         <Popover
             destroyTooltipOnHide
             open={visible}
             placement='bottomLeft'
             overlayInnerStyle={{ padding: 0 }}
-            content={(
-                <SortableList
-                    onSortEnd={({ oldIndex, newIndex }: { oldIndex: number, newIndex: number }) => {
-                        if (oldIndex !== newIndex) {
-                            const sortingFieldsCopy = [...sortingFields];
-                            sortingFieldsCopy.splice(newIndex, 0, ...sortingFieldsCopy.splice(oldIndex, 1));
-                            setSortingFields(sortingFieldsCopy);
-                        }
-                    }}
-                    helperClass='cvat-sorting-dragged-item'
-                    items={sortingFields}
-                    appliedSorting={appliedSorting}
-                    setAppliedSorting={setAppliedSorting}
-                />
-            )}
+            content={editor}
         >
             <Button
                 disabled={disabled}

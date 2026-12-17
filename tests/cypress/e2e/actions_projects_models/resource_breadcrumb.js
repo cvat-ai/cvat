@@ -88,6 +88,99 @@ context('Resource breadcrumb navigation', () => {
         cy.get(browseButton).should('not.exist');
     });
 
+    it('opens a job in the filtered order of its task job list', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const queue = '[aria-label="Job navigation"]';
+        const filter = JSON.stringify({ '==': [{ var: 'stage' }, 'annotation'] });
+        const search = new URLSearchParams({ sort: '-id', filter });
+        cy.visit(`/tasks/${taskId}?${search}`);
+
+        cy.get('.cvat-task-job-list').contains('a', `Job #${second}`).click();
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        cy.get('.cvat-resource-page-filters-builder').within(() => {
+            cy.contains('.ant-select-selector', 'Task ID').should('be.visible');
+            cy.contains('.ant-select-selector', 'Stage').should('be.visible');
+            cy.contains('.ant-select-selector', 'annotation').should('be.visible');
+            cy.contains('button', 'Apply').click();
+        });
+        cy.get(queue).find('button[aria-label="Next job"]').focus();
+        cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`).should('be.visible');
+        cy.get(queue).find('button[aria-label="Next job"]').click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+    });
+
+    it('follows a filtered Jobs list across pages in its sort order', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const otherJob = Math.max(...standaloneTask.jobIds);
+        const queue = '[aria-label="Job navigation"]';
+        const nextButton = 'button[aria-label="Next job"]';
+        const filter = JSON.stringify({
+            or: [...jobIds, ...standaloneTask.jobIds].map((id) => ({ '==': [{ var: 'id' }, id] })),
+        });
+        const search = new URLSearchParams({
+            filter, sort: 'task_name', page: '1', pageSize: '1',
+        });
+        cy.visit(`/jobs?${search}`);
+
+        cy.contains('.cvat-job-page-list-item-id', `ID: ${second}`).click();
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 4');
+        cy.get(queue).find(nextButton).click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 4');
+        cy.get(queue).find(nextButton).realHover();
+        cy.contains('.ant-tooltip', `${standaloneTaskName} / Job #${otherJob}`).should('be.visible');
+        cy.get(queue).find(nextButton).click();
+        cy.location('pathname').should('equal', `/tasks/${standaloneTask.taskId}/jobs/${otherJob}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '3 of 4');
+        cy.get(queue).find('button[aria-label="Previous job"]').focus();
+        cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`).should('be.visible');
+        cy.get(queue).find('button[aria-label="Previous job"]').click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+    });
+
+    it('applies a new sort order from the separate job sorting popup', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const queue = '[aria-label="Job navigation"]';
+        const start = `/tasks/${taskId}/jobs/${first}`;
+        cy.visit('/tasks');
+        cy.visit(start);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+
+        const filterButton = `${queue} button[aria-label="Filter jobs"]`;
+        const sortButton = `${queue} button[aria-label="Sort jobs"]`;
+        const sortPopup = '.cvat-job-navigation-sorting';
+        const sortDirection = `${sortPopup} button.cvat-switch-sort-order-button:not([disabled])`;
+        const nextPath = `${projectName} / ${projectTaskName} / Job #${second}`;
+        cy.get(queue).find('button[aria-label="Next job"]').focus();
+        cy.contains('.ant-tooltip', nextPath).should('be.visible');
+        cy.get(filterButton).click();
+        cy.get(filterButton).should('have.attr', 'aria-expanded', 'true');
+        cy.contains('.ant-tooltip', nextPath).should('not.exist');
+        cy.get(sortButton).click();
+        cy.get(filterButton).should('have.attr', 'aria-expanded', 'false');
+        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
+        cy.get(sortDirection).click();
+        cy.contains('.ant-popover-title', 'ID ↑').should('be.visible');
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+
+        cy.get(filterButton).click();
+        cy.get(sortButton).should('have.attr', 'aria-expanded', 'false');
+        cy.get(sortButton).click();
+        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
+        cy.get(sortDirection).click();
+        cy.contains('.ant-popover-title', 'ID ↑').should('be.visible');
+        cy.get(sortPopup).contains('button', 'Apply').click();
+        cy.location('pathname').should('equal', start);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+        cy.get(queue).find('button[aria-label="Previous job"]').click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+    });
+
     it('uses the applied filter to move between jobs in different tasks', () => {
         const { taskId, jobIds } = projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
@@ -103,13 +196,18 @@ context('Resource breadcrumb navigation', () => {
         cy.get(builder).contains('.ant-select-selector', 'Task ID').click();
         cy.get('.ant-select-dropdown').not('.ant-select-dropdown-hidden')
             .contains('.ant-select-item-option-content', /^Project ID$/).click();
-        cy.get(builder).find('input[placeholder="Enter number"]').clear().type(String(projectId));
+        const filterInput = `${builder} input[placeholder="Enter number"]`;
+        cy.get(filterInput).clear();
+        cy.get(filterInput).type(String(projectId));
         cy.get(queue).find('[role="status"]').should('contain.text', 'of 2');
         cy.get(builder).contains('button', 'Apply').click();
 
         cy.location('pathname').should('equal', start);
         cy.get(queue).find('[role="status"]').should('have.text', '2 matches');
         cy.get(queue).find(previousButton).should('be.disabled');
+        cy.get(queue).find(nextButton).focus();
+        cy.contains('.ant-tooltip', 'Open first matching job')
+            .should('be.visible').and('contain.text', `${projectName} / ${projectTaskName} / Job #${first}`);
         cy.get(queue).find(nextButton).click();
 
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);

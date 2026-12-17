@@ -8,7 +8,7 @@ import {
 } from 'utils/redux';
 import { getCore, Job, JobType } from 'cvat-core-wrapper';
 import { JobsQuery } from 'reducers';
-import { filterNull } from 'utils/filter-null';
+import { jobsListRequest } from 'utils/job-navigation';
 import { JobData } from 'components/create-job-page/job-form';
 
 const cvat = getCore();
@@ -98,11 +98,8 @@ export const getJobsAsync = (query: JobsQuery): ThunkAction => async (dispatch, 
     );
 
     try {
-        // We remove all keys with null values from the query
-        const filteredQuery = filterNull(query);
-
-        dispatch(jobsActions.getJobs(filteredQuery as JobsQuery, requestedOn));
-        const jobs = await cvat.jobs.get(filteredQuery);
+        dispatch(jobsActions.getJobs(query, requestedOn));
+        const jobs = await cvat.jobs.get(jobsListRequest(query));
 
         if (isRequestRelevant()) {
             dispatch(jobsActions.getJobsSuccess(jobs));

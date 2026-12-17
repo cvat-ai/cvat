@@ -21,6 +21,7 @@ import {
     SortingComponent, ResourceFilterHOC, defaultVisibility, updateHistoryFromQuery, ResourceSelectionInfo,
 } from 'components/resource-sorting-filtering';
 import { useResourceQuery } from 'utils/hooks';
+import { TaskJobList } from 'utils/job-navigation';
 import BulkWrapper from 'components/bulk-wrapper';
 import { selectionActions } from 'actions/selection-actions';
 import JobsCSVExportButton from 'components/jobs-page/jobs-csv-export-button';
@@ -93,6 +94,18 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
     const filteredJobs = filterJobs(jobs, query);
     const jobIds = filteredJobs.map((job) => job.id);
     const viewedJobs = setUpJobsList(filteredJobs, query.page, query.pageSize);
+    const jobList: TaskJobList = {
+        taskId,
+        jobIds,
+        filter: JSON.stringify({
+            and: [
+                { '==': [{ var: 'task_id' }, taskId] },
+                ...(query.filter && query.filter !== '{}' ? [JSON.parse(query.filter)] : []),
+            ],
+        }, (key, value) => (key === 'var' && value === 'updatedDate' ? 'updated_date' : value)),
+        sort: query.sort || '-id',
+        pageSize: query.pageSize,
+    };
 
     const setQuery = useCallback((nextQuery: JobsQuery) => {
         const nextSearch = updateHistoryFromQuery(nextQuery);
@@ -189,6 +202,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
                                             <JobItem
                                                 key={job.id}
                                                 job={job}
+                                                jobList={jobList}
                                                 task={taskInstance}
                                                 onJobUpdate={onJobUpdate}
                                                 selected={selected}

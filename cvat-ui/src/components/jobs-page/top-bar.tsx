@@ -16,7 +16,7 @@ import {
 } from 'components/resource-sorting-filtering';
 import JobsCSVExportButton from './jobs-csv-export-button';
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
+    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config, jobSortingFields,
 } from './jobs-filter-configuration';
 
 const FilteringComponent = ResourceFilterHOC(
@@ -65,7 +65,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
                             defaultFields={query.sort?.split(',') || ['-ID']}
-                            sortingFields={['ID', 'Assignee', 'Updated date', 'Stage', 'State', 'Task ID', 'Project ID', 'Task name', 'Project name']}
+                            sortingFields={jobSortingFields}
                             onApplySorting={onApplySorting}
                         />
                         <FilteringComponent

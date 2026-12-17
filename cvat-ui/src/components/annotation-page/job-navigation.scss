@@ -29,3 +29,13 @@
     font-variant-numeric: tabular-nums;
     text-align: center;
 }
+
+.cvat-job-navigation-tooltip {
+    pointer-events: none;
+}
+
+.cvat-job-navigation-sorting .cvat-resource-page-sorting-list {
+    max-height: min(240px, 30vh);
+    overflow-y: auto;
+    box-shadow: none;
+}

@@ -205,7 +205,7 @@ export default function ResourceFilterHOC(
                             ...defaultAppliedFilter,
                             recent: appliedFilter.recent === value ? value : null,
                             predefined: splitFilterIntoPredefined(Object.values(predefinedFilters ?? {}), value),
-                            built: JSON.stringify(QbUtils.jsonLogicFormat(tree, config).logic),
+                            built: value,
                         });
                         setState(tree);
                     }
@@ -406,8 +406,7 @@ export default function ResourceFilterHOC(
                                         }
                                         onBuilderVisibleChange(false);
                                         setAppliedFilter({
-                                            predefined: null,
-                                            recent: null,
+                                            ...defaultAppliedFilter,
                                             built: stringified,
                                         });
                                     }}

@@ -24,6 +24,7 @@ import {
 } from 'cvat-core-wrapper';
 import { formatTimeShort } from 'audio/utils/format-audio-time';
 import { useIsMounted, useContextMenuClick } from 'utils/hooks';
+import { TaskJobList } from 'utils/job-navigation';
 import UserSelector from 'components/task-page/user-selector';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { CombinedState } from 'reducers';
@@ -37,6 +38,7 @@ function formatDate(value: Dayjs): string {
 
 interface Props {
     job: Job;
+    jobList?: TaskJobList;
     task: Task;
     onJobUpdate: (job: Job, fields: Parameters<Job['save']>[0]) => void;
     selected?: boolean;
@@ -108,7 +110,7 @@ function ReviewSummaryComponent({ jobInstance }: Readonly<{ jobInstance: Job }>)
 
 function JobItem(props: Readonly<Props>): JSX.Element {
     const {
-        job, task, onJobUpdate, selected, onClick, onApplyFilter,
+        job, jobList, task, onJobUpdate, selected, onClick, onApplyFilter,
     } = props;
 
     const deletes = useSelector((state: CombinedState) => state.jobs.activities.deletes);
@@ -168,7 +170,14 @@ function JobItem(props: Readonly<Props>): JSX.Element {
                 <Col span={6}>
                     <Row>
                         <Col>
-                            <Link to={`/tasks/${job.taskId}/jobs/${job.id}`}>{jobName}</Link>
+                            <Link
+                                to={{
+                                    pathname: `/tasks/${job.taskId}/jobs/${job.id}`,
+                                    state: jobList ? { jobList } : undefined,
+                                }}
+                            >
+                                {jobName}
+                            </Link>
                         </Col>
                         {tag}
                         {job.type !== JobType.GROUND_TRUTH && (
