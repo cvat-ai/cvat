@@ -52,6 +52,24 @@ export const CUBOID_EDGES = [
     [6, 7],
 ] as const;
 
+function hiddenAxisForView(view: ViewType): number | null {
+    return {
+        [ViewType.TOP]: 2, // z
+        [ViewType.SIDE]: 1, // y
+        [ViewType.FRONT]: 0, // x
+    }[view] ?? null;
+}
+
+function resizeHelperPoints(hiddenAxis: number): THREE.Vector3[] {
+    const corners = makeCornerPointsMatrix(1, 1, 1).map((point) => new THREE.Vector3().fromArray(point));
+    const sidePoints = CUBOID_EDGES
+        .filter(([first, second]) => (
+            corners[first].getComponent(hiddenAxis) === corners[second].getComponent(hiddenAxis)
+        ))
+        .map(([first, second]) => corners[first].clone().add(corners[second]).multiplyScalar(0.5));
+    return [...corners, ...sidePoints];
+}
+
 export const CUBOID_FACES = [
     [0, 1, 3, 2], [4, 5, 7, 6],
     [0, 1, 5, 4], [2, 3, 7, 6],
@@ -170,22 +188,25 @@ export class CuboidModel {
         return this[viewType].localToWorld(position);
     }
 
-    private getResizeHelperPositions(view: ViewType): THREE.Vector3[] {
+    private getResizeHelperPositions(view: ViewType, hiddenAxis: number): THREE.Vector3[] {
         const mesh = this[view];
         mesh.updateMatrix();
-        return makeCornerPointsMatrix(0.5, 0.5, 0.5)
-            .map((point) => new THREE.Vector3().fromArray(point).applyMatrix4(mesh.matrix));
+        return resizeHelperPoints(hiddenAxis)
+            .map((point) => point.multiplyScalar(0.5).applyMatrix4(mesh.matrix));
     }
 
     public setResizeHelpers(view: ViewType, visible: boolean, depthTest = true): void {
         const helpers = this.resizeHelpers[view];
         if (visible && !helpers) {
+            const hiddenAxis = hiddenAxisForView(view);
+            if (hiddenAxis === null) return;
+
             const material = new THREE.SpriteMaterial({
                 color: '#ff0000',
                 depthTest,
                 map: getCircleTexture,
             });
-            this.resizeHelpers[view] = this.getResizeHelperPositions(view).map((position, index) => {
+            this.resizeHelpers[view] = this.getResizeHelperPositions(view, hiddenAxis).map((position, index) => {
                 const helper = new THREE.Sprite(material);
                 helper.renderOrder = Number.MAX_SAFE_INTEGER;
                 helper.name = `${constants.RESIZE_HELPER_NAME}_${index}`;
@@ -202,19 +223,40 @@ export class CuboidModel {
 
     public updateResizeHelpers(): void {
         for (const [view, helpers] of Object.entries(this.resizeHelpers)) {
-            const positions = this.getResizeHelperPositions(view as ViewType);
+            const hiddenAxis = hiddenAxisForView(view as ViewType);
+            if (hiddenAxis === null) continue;
+            const positions = this.getResizeHelperPositions(view as ViewType, hiddenAxis);
             helpers.forEach((helper, index) => helper.position.copy(positions[index]));
         }
     }
 
-    public beginResize(view: ViewType, raycaster: THREE.Raycaster): CuboidResize | null {
+    public resizeDirection(view: ViewType, raycaster: THREE.Raycaster): THREE.Vector2 | null {
         const helpers = this.resizeHelpers[view];
-        if (!helpers) return null;
+        const hiddenAxis = hiddenAxisForView(view);
+        if (!helpers || hiddenAxis === null) return null;
         const [hit] = raycaster.intersectObjects(helpers, false);
         if (!hit) return null;
 
-        const corner = helpers.findIndex((helper) => helper === hit.object);
-        const signs = new THREE.Vector3().fromArray(makeCornerPointsMatrix(1, 1, 1)[corner]);
+        const signs = resizeHelperPoints(hiddenAxis)[helpers.findIndex((helper) => helper === hit.object)];
+        let horizontal = signs.x;
+        if (view === ViewType.FRONT) {
+            horizontal = signs.y;
+        } else if (view === ViewType.SIDE) {
+            horizontal = -signs.x;
+        }
+        const vertical = view === ViewType.TOP ? signs.y : signs.z;
+        return new THREE.Vector2(horizontal, -vertical);
+    }
+
+    public beginResize(view: ViewType, raycaster: THREE.Raycaster): CuboidResize | null {
+        const helpers = this.resizeHelpers[view];
+        const hiddenAxis = hiddenAxisForView(view);
+        if (!helpers || hiddenAxis === null) return null;
+        const [hit] = raycaster.intersectObjects(helpers, false);
+        if (!hit) return null;
+
+        const helperIndex = helpers.findIndex((helper) => helper === hit.object);
+        const signs = resizeHelperPoints(hiddenAxis)[helperIndex];
         const cuboid = this[view];
         const position = cuboid.position.clone();
         const size = cuboid.scale.clone();
@@ -224,20 +266,23 @@ export class CuboidModel {
         const inverseRotation = rotation.clone().invert();
         const normal = raycaster.ray.direction.clone()
             .transformDirection(parentInverse).applyQuaternion(inverseRotation);
-        const hiddenAxis = normal.toArray().reduce((best, value, axis, values) => (
-            Math.abs(value) > Math.abs(values[best]) ? axis : best
-        ), 0);
 
         return (ray) => {
             const offset = ray.origin.clone().applyMatrix4(parentInverse).sub(pointerOrigin)
                 .applyQuaternion(inverseRotation);
-            // Constrain the corner to its local face while keeping it under the orthographic pointer.
+            // Project the pointer offset onto the local face.
             offset.addScaledVector(normal, -offset.getComponent(hiddenAxis) / normal.getComponent(hiddenAxis));
             offset.setComponent(hiddenAxis, 0);
+            for (let axis = 0; axis < 3; axis++) {
+                if (signs.getComponent(axis) === 0) {
+                    offset.setComponent(axis, 0);
+                }
+            }
+
             const scale = size.clone().add(offset.clone().multiply(signs));
             if (scale.toArray().some((dimension) => !Number.isFinite(dimension) || dimension <= 0)) return null;
 
-            // Moving the center by half the corner offset keeps the opposite corner fixed.
+            // Moving the center by half the offset keeps the opposite side fixed.
             return { position: offset.multiplyScalar(0.5).applyQuaternion(rotation).add(position), scale };
         };
     }
