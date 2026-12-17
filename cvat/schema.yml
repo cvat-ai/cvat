@@ -5953,6 +5953,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/DatasetFormats'
           description: ''
+  /api/server/configuration:
+    get:
+      operationId: server_retrieve_configuration
+      description: Returns values of server settings, grouped by feature. Each layer
+        adds its groups through settings.SERVER_CONFIGURATION_PROVIDERS.
+      summary: Get the server configuration the UI needs
+      tags:
+      - server
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                type: object
+          description: ''
   /api/server/plugins:
     get:
       operationId: server_retrieve_plugins
@@ -8515,6 +8537,12 @@ components:
         last_name:
           type: string
           maxLength: 150
+        is_active:
+          type: boolean
+          readOnly: true
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
       required:
       - username
     BasicUserRequest:

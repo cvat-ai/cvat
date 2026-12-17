@@ -104,8 +104,10 @@ export class RequestError extends Exception {}
 export class ServerError extends Exception {
     public code: number;
     public statusText: string;
+    // the parsed response body, for callers that branch on a machine-readable error
+    public data: unknown;
 
-    constructor(message, code, statusText = '') {
+    constructor(message, code, statusText = '', data: unknown = null) {
         super(message);
 
         Object.defineProperties(
@@ -116,6 +118,9 @@ export class ServerError extends Exception {
                 },
                 statusText: {
                     get: () => statusText,
+                },
+                data: {
+                    get: () => data,
                 },
             }),
         );

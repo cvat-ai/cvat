@@ -9,6 +9,8 @@ import { withRouter } from 'react-router-dom';
 import { Row, Col } from 'antd/lib/grid';
 
 import SigningLayout, { formSizes } from 'components/signing-common/signing-layout';
+import AccountDeletionGate from 'components/account-deletion/account-deletion-gate';
+import { PendingAccountDeletion } from 'actions/auth-actions';
 import LoginForm, { LoginData } from './login-form';
 
 interface LoginPageComponentProps {
@@ -17,6 +19,7 @@ interface LoginPageComponentProps {
     renderRegistrationComponent: boolean;
     renderBasicLoginComponent: boolean;
     hasEmailVerificationBeenSent: boolean;
+    pendingAccountDeletion: PendingAccountDeletion | null;
     onLogin: (credential: string, password: string) => void;
 }
 
@@ -24,12 +27,18 @@ function LoginPageComponent(props: LoginPageComponentProps & RouteComponentProps
     const history = useHistory();
     const {
         fetching, renderResetPassword, renderRegistrationComponent, renderBasicLoginComponent,
-        hasEmailVerificationBeenSent, onLogin,
+        hasEmailVerificationBeenSent, pendingAccountDeletion, onLogin,
     } = props;
 
     if (hasEmailVerificationBeenSent) {
         history.push('/auth/email-verification-sent');
     }
+
+    if (pendingAccountDeletion) {
+        // the credentials were correct, but the account is scheduled for deletion
+        return <AccountDeletionGate pendingAccountDeletion={pendingAccountDeletion} />;
+    }
+
     return (
         <SigningLayout>
             <Col {...formSizes.wrapper}>

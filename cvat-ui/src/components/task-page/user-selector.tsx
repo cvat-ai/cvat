@@ -13,6 +13,7 @@ import { User, getCore, ServerError } from 'cvat-core-wrapper';
 import { getCVATStore } from 'cvat-store';
 import { handleDropdownKeyDown } from 'utils/dropdown-utils';
 import { useUpdateEffect } from 'utils/hooks';
+import { isUserDeactivated } from 'components/account-deletion/deactivated-tag';
 
 const core = getCore();
 
@@ -84,6 +85,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
     const [initialUsers, setInitialUsers] = useState<User[]>([]);
     const [users, setUsers] = useState<User[]>([]);
     const autocompleteRef = useRef<RefSelectProps | null>(null);
+    const [focused, setFocused] = useState(false);
 
     useEffect(() => {
         const state = getCVATStore().getState();
@@ -109,6 +111,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
     }, [searchPhrase]);
 
     const onBlur = (): void => {
+        setFocused(false);
         if (!searchPhrase && value) {
             onSelect(null);
         } else if (searchPhrase) {
@@ -155,12 +158,16 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
         }
     }, [value]);
 
+    // PROTOTYPE: the label is a part of the shown text, so a narrow field doesn't squeeze the username
+    const shownPhrase = (!focused && isUserDeactivated(value) && searchPhrase === value?.username) ?
+        `${searchPhrase} (deactivated)` : searchPhrase;
     const combinedClassName = className ? `${className} cvat-user-search-field` : 'cvat-user-search-field';
     return (
         <Autocomplete
             ref={autocompleteRef}
-            value={searchPhrase}
+            value={shownPhrase}
             placeholder='Select a user'
+            onFocus={() => setFocused(true)}
             onSearch={setSearchPhrase}
             onSelect={handleSelect}
             onBlur={onBlur}
@@ -178,7 +185,12 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
                 })),
             ]}
         >
-            <Input onPressEnter={() => autocompleteRef.current?.blur()} />
+            <Input
+                onPressEnter={() => autocompleteRef.current?.blur()}
+                // PROTOTYPE: a narrow field cuts the end with "…"; the whole text is in the hint
+                title={shownPhrase !== searchPhrase ? shownPhrase : undefined}
+                style={{ textOverflow: 'ellipsis' }}
+            />
         </Autocomplete>
     );
 }

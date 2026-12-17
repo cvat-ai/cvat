@@ -21,6 +21,7 @@ import { KeyMap, KeyMapItem } from 'utils/mousetrap-react';
 import { ImageFilter } from 'utils/image-processing';
 import { AudioRegionsOrdering } from 'audio/components/annotation-page/audio-workspace/utils/audio-interval';
 import type { AudioSeekRequest } from 'actions/audio-actions';
+import type { PendingAccountDeletion } from 'actions/auth-actions';
 
 export interface AudioState {
     player: {
@@ -67,6 +68,7 @@ export interface AuthState {
     user: User | null;
     showChangePasswordDialog: boolean;
     hasEmailVerificationBeenSent: boolean;
+    pendingAccountDeletion: PendingAccountDeletion | null;
     apiTokens: {
         fetching: boolean;
         current: ApiToken[];
@@ -387,6 +389,10 @@ export interface PluginsState {
         auth: {
             onAuthenticationStart: (() => void)[];
         };
+        accountDeletion: {
+            // the account is deactivated and its deletion is scheduled; called before the sign-out
+            onScheduled: ((scheduledFor: string) => void)[];
+        };
         annotationPage: {
             header: {
                 menu: {
@@ -460,6 +466,10 @@ export interface PluginsState {
             privacyConsent: {
                 items: PluginComponent[];
             };
+        };
+        accountDeletionDialog: {
+            // rendered in the "Delete your account?" dialog, between what happens and the confirmation
+            items: PluginComponent[];
         };
         qualityControlPage: {
             tabs: {
@@ -539,6 +549,8 @@ export interface PluginsState {
 
 export interface AboutState {
     server: AboutData | null;
+    // PROTOTYPE: GET /api/server/configuration, settings grouped by feature
+    configuration: Record<string, any>;
     packageVersion: {
         ui: string;
     };

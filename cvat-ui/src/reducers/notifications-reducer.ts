@@ -274,6 +274,11 @@ export default function (state = defaultState, action: AnyAction): Notifications
             };
         }
         case AuthActionTypes.LOGIN_FAILED: {
+            if (action.payload.pendingAccountDeletion) {
+                // not an error: the login page offers to cancel the deletion
+                return state;
+            }
+
             return {
                 ...state,
                 errors: {

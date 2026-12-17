@@ -240,6 +240,30 @@ class ServerViewSet(viewsets.ViewSet):
 
     @staticmethod
     @extend_schema(
+        summary="Get the server configuration the UI needs",
+        description=(
+            "Returns values of server settings, grouped by feature. "
+            "Each layer adds its groups through settings.SERVER_CONFIGURATION_PROVIDERS."
+        ),
+        responses={"200": OpenApiTypes.OBJECT},
+    )
+    @action(
+        detail=False,
+        methods=["GET"],
+        permission_classes=[],  # This endpoint is available for everyone, like about
+    )
+    def configuration(request: ExtendedRequest):
+        # PROTOTYPE: each provider is a dotted path to a callable returning a dict
+        from django.utils.module_loading import import_string
+
+        configuration = {}
+        for provider in settings.SERVER_CONFIGURATION_PROVIDERS:
+            configuration.update(import_string(provider)())
+
+        return Response(data=configuration)
+
+    @staticmethod
+    @extend_schema(
         summary="List files/directories in the mounted share",
         parameters=[
             OpenApiParameter(

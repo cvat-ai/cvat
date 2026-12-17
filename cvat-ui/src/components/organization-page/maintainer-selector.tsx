@@ -35,7 +35,8 @@ async function fetchMaintainers(organization: Organization, search?: string): Pr
         pageSize: 10,
     });
 
-    return members.map((member) => member.user);
+    // PROTOTYPE: a deactivated user cannot become the owner (the server refuses it too)
+    return members.map((member) => member.user).filter((user) => user.isActive !== false);
 }
 
 const searchMaintainers = debounce(

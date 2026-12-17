@@ -17,7 +17,7 @@ from django.views.decorators.http import etag as django_etag
 from drf_spectacular.contrib.rest_auth import get_token_serializer_class
 from drf_spectacular.utils import extend_schema
 from rest_framework import views
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import AllowAny
 
 from cvat.apps.engine.log import ServerLogManager
@@ -65,6 +65,9 @@ class LoginViewEx(LoginView):
             # because redirect will make a POST request and we'll get a 404 code
             # (although in the browser request method will be displayed like GET)
             return HttpResponseBadRequest("Unverified email")
+        except APIException:
+            # an API error raised by the configured login serializer must reach the client
+            raise
         # FUTURE-TODO: check why we need to handle exceptions here
         except Exception as ex:
             slogger.glob.warning(str(ex), exc_info=True)

@@ -81,7 +81,10 @@ function OrganizationTopBar(props: Readonly<Props>): JSX.Element {
     const editingRef = useRef({ name, contact });
     const [editingDescription, setEditingDescription] = useState(false);
     const [visibleInviteModal, setVisibleInviteModal] = useState(false);
-    const [visibleTransferOwnershipModal, setVisibleTransferOwnershipModal] = useState(false);
+    // PROTOTYPE: '/organization#transfer-ownership' opens the dialog (used by account deletion)
+    const [visibleTransferOwnershipModal, setVisibleTransferOwnershipModal] = useState(
+        () => window.location.hash === '#transfer-ownership',
+    );
     const [visibility, setVisibility] = useState(defaultVisibility);
     const dispatch = useDispatch();
 
@@ -95,6 +98,9 @@ function OrganizationTopBar(props: Readonly<Props>): JSX.Element {
         setVisibleInviteModal(false);
     }, []);
     const onCloseTransferOwnership = useCallback(() => {
+        if (window.location.hash === '#transfer-ownership') {
+            window.history.replaceState(null, '', window.location.pathname);
+        }
         setVisibleTransferOwnershipModal(false);
     }, []);
 

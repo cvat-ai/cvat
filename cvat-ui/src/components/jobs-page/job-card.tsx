@@ -16,6 +16,7 @@ import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import { CombinedState } from 'reducers';
 import JobStageStateBadges from 'components/job-item/job-status-visuals';
+import DeactivatedTag from 'components/account-deletion/deactivated-tag';
 import JobActionsComponent from './actions-menu';
 
 const useCardHeight = useCardHeightHOC({
@@ -104,6 +105,7 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
                             className='cvat-resource-card-line'
                         >
                             {assigneeName}
+                            <DeactivatedTag user={job.assignee} />
                         </Text>
                     ),
                 },
