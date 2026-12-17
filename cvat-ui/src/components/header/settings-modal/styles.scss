@@ -5,6 +5,8 @@
 
 @import 'base';
 
+$workspace-settings-tag-column-width: $grid-unit-size * 12;
+
 .cvat-settings-tabs {
     height: 100%;
     overflow-y: auto;
@@ -136,4 +138,26 @@
 .cvat-shortcuts-settings-collapse .ant-collapse-content-box {
     background-color: white;
     padding: 0 !important;
+}
+
+.cvat-workspace-settings > .ant-row {
+    position: relative;
+    padding-right: $workspace-settings-tag-column-width;
+}
+
+.cvat-workspace-settings > .ant-row > .cvat-workspace-settings-dimensions {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    width: $workspace-settings-tag-column-width;
+}
+
+.cvat-workspace-settings-dimensions .ant-tag:last-child {
+    margin-right: 0;
+}
+
+.cvat-workspace-settings-text-heading {
+    margin-bottom: $grid-unit-size;
 }
