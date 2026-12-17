@@ -5,7 +5,8 @@
 
 import React from 'react';
 import Layout from 'antd/lib/layout';
-import { ActiveControl } from 'reducers';
+import { ActiveControl, CombinedState, Workspace } from 'reducers';
+import { useSelector } from 'react-redux';
 import { Label, LabelType } from 'cvat-core-wrapper';
 import { Canvas3d as Canvas } from 'cvat-canvas3d-wrapper';
 import MoveControl, {
@@ -32,6 +33,11 @@ import { filterApplicableForType } from 'utils/filter-applicable-labels';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import IssueControl from 'components/annotation-page/review-workspace/controls-side-bar/issue-control';
+import CameraRayControl, {
+    Props as CameraRayControlProps,
+} from 'components/annotation-page/standard3D-workspace/controls-side-bar/camera-ray-control';
+import { shallowEqual } from 'utils/redux';
 
 interface Props {
     keyMap: KeyMap;
@@ -39,7 +45,6 @@ interface Props {
     activeControl: ActiveControl;
     normalizedKeyMap: Record<string, string>;
     labels: Label[];
-    jobInstance: any;
     repeatDrawShape(): void;
     redrawShape(): void;
     pasteShape(): void;
@@ -101,6 +106,7 @@ const ObservedDrawCuboidControl = ControlVisibilityObserver<DrawCuboidControlPro
 const ObservedGroupControl = ControlVisibilityObserver<GroupControlProps>(GroupControl, 'GroupControl');
 const ObservedMergeControl = ControlVisibilityObserver<MergeControlProps>(MergeControl, 'MergeControl');
 const ObservedSplitControl = ControlVisibilityObserver<SplitControlProps>(SplitControl, 'SplitControl');
+const ObservedCameraRayControl = ControlVisibilityObserver<CameraRayControlProps>(CameraRayControl, 'CameraRayControl');
 
 export default function ControlsSideBarComponent(props: Props): JSX.Element {
     const {
@@ -117,6 +123,11 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
     } = props;
 
     const applicableLabels = filterApplicableForType(LabelType.CUBOID, labels);
+    const { isReview, canvasIsReady, frameIsDeleted } = useSelector((state: CombinedState) => ({
+        isReview: state.annotation.workspace === Workspace.REVIEW,
+        canvasIsReady: state.annotation.canvas.ready,
+        frameIsDeleted: state.annotation.player.frame.data?.deleted,
+    }), shallowEqual);
     const preventDefault = (event: KeyboardEvent | undefined): void => {
         if (event) {
             event.preventDefault();
@@ -233,39 +244,54 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
     const controlsDisabled = !applicableLabels.length;
     return (
         <Layout.Sider className='cvat-canvas-controls-sidebar' theme='light' width={44}>
-            <GlobalHotKeys
-                keyMap={applicableLabels.length ? subKeyMap(componentShortcuts, keyMap) : {}}
-                handlers={handlers}
-            />
+            {!isReview && (
+                <GlobalHotKeys
+                    keyMap={applicableLabels.length ? subKeyMap(componentShortcuts, keyMap) : {}}
+                    handlers={handlers}
+                />
+            )}
             <ObservedCursorControl
                 cursorShortkey={normalizedKeyMap.CANCEL}
                 canvasInstance={canvasInstance}
                 activeControl={activeControl}
             />
             <ObservedMoveControl canvasInstance={canvasInstance} activeControl={activeControl} />
-            <ObservedDrawCuboidControl
-                canvasInstance={canvasInstance}
-                isDrawing={activeControl === ActiveControl.DRAW_CUBOID}
-                disabled={controlsDisabled}
-            />
-
+            {!isReview && (
+                <ObservedDrawCuboidControl
+                    canvasInstance={canvasInstance}
+                    isDrawing={activeControl === ActiveControl.DRAW_CUBOID}
+                    disabled={controlsDisabled}
+                />
+            )}
             <hr />
-
-            <ObservedMergeControl
-                canvasInstance={canvasInstance}
-                dynamicIconProps={dynamicMergeIconProps}
-                disabled={controlsDisabled}
-            />
-            <ObservedGroupControl
-                canvasInstance={canvasInstance}
-                dynamicIconProps={dynamicGroupIconProps}
-                disabled={controlsDisabled}
-            />
-            <ObservedSplitControl
-                canvasInstance={canvasInstance}
-                dynamicIconProps={dynamicTrackIconProps}
-                disabled={controlsDisabled}
-            />
+            <ObservedCameraRayControl canvasInstance={canvasInstance} activeControl={activeControl} />
+            <hr />
+            {isReview ? (
+                <IssueControl
+                    canvasInstance={canvasInstance}
+                    activeControl={activeControl}
+                    updateActiveControl={updateActiveControl}
+                    disabled={!canvasIsReady || !!frameIsDeleted}
+                />
+            ) : (
+                <>
+                    <ObservedMergeControl
+                        canvasInstance={canvasInstance}
+                        dynamicIconProps={dynamicMergeIconProps}
+                        disabled={controlsDisabled}
+                    />
+                    <ObservedGroupControl
+                        canvasInstance={canvasInstance}
+                        dynamicIconProps={dynamicGroupIconProps}
+                        disabled={controlsDisabled}
+                    />
+                    <ObservedSplitControl
+                        canvasInstance={canvasInstance}
+                        dynamicIconProps={dynamicTrackIconProps}
+                        disabled={controlsDisabled}
+                    />
+                </>
+            )}
         </Layout.Sider>
     );
 }

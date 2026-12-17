@@ -445,7 +445,7 @@ redis:
   image:
     registry: docker.io
     repository: library/redis
-    tag: 7.2.11
+    tag: 7.2.17
   external:
     host: 127.0.0.1
   architecture: standalone
@@ -647,27 +647,25 @@ ingress:
 
 traefik:
   enabled: false
-  logs:
-    general:
-      format: json
-    access:
-      enabled: true
-      format: json
-      fields:
-        general:
-          defaultmode: drop
-          names:
-            ClientHost: keep
-            DownstreamContentSize: keep
-            DownstreamStatus: keep
-            Duration: keep
-            RequestHost: keep
-            RequestMethod: keep
-            RequestPath: keep
-            RequestPort: keep
-            RequestProtocol: keep
-            RouterName: keep
-            StartUTC: keep
+  log:
+    format: json
+  accessLog:
+    enabled: true
+    format: json
+    fields:
+      defaultMode: drop
+      names:
+        ClientHost: keep
+        DownstreamContentSize: keep
+        DownstreamStatus: keep
+        Duration: keep
+        RequestHost: keep
+        RequestMethod: keep
+        RequestPath: keep
+        RequestPort: keep
+        RequestProtocol: keep
+        RouterName: keep
+        StartUTC: keep
   providers:
     kubernetesIngress:
       allowEmptyServices: true

@@ -118,6 +118,7 @@ _Other SDK options:_
 | `Job.import_annotations(..., import_mode="replace" \| "append")` | `"replace"` overwrites the job's existing annotations (default); `"append"` merges the imported ones in. |
 | `Job.import_annotations(..., conv_mask_to_poly=True \| False)`   | Convert imported mask annotations to polygons (`bool`, server default `True`).                           |
 | `Job.import_annotations(..., pbar=ProgressReporter())`           | Report upload progress (a `cvat_sdk.core.progress.ProgressReporter`).                                    |
+| `Job.import_annotations(..., location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | Import a file from a cloud storage; `filename` is then the object key in the bucket. |
 | `Job.get_issues()`                                               | Fetch the review issues raised on a job.                                                                 |
 | `Job.export_dataset(format_name, path)`                          | Export a single job's dataset - the export counterpart of `import_annotations`.                          |
 | `Job.get_frame(frame_id: int, *, quality="original" \| "compressed")` | Return a single frame as a file-like object (`io.RawIOBase`) of image bytes. `quality` is an optional keyword argument (`"original"` or `"compressed"`); if omitted, the server default is used. |

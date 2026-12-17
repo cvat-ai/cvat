@@ -11,6 +11,7 @@ const defaultState: PluginsState = {
     initialized: false,
     list: {
         ANALYTICS: false,
+        WHATS_NEW: false,
     },
     current: {},
     callbacks: {
@@ -50,6 +51,16 @@ const defaultState: PluginsState = {
         },
     },
     components: {
+        signingLayout: {
+            footer: {
+                items: [],
+            },
+        },
+        profilePage: {
+            privacyConsent: {
+                items: [],
+            },
+        },
         qualityControlPage: {
             tabs: {
                 items: [],
@@ -83,6 +94,11 @@ const defaultState: PluginsState = {
                 topBar: {
                     extras: [],
                 },
+            },
+        },
+        organizationPage: {
+            transferOwnershipModal: {
+                extras: [],
             },
         },
         modelsPage: {

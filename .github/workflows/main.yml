@@ -28,7 +28,7 @@ jobs:
       github.event.pull_request.draft == false &&
       !startsWith(github.event.pull_request.title, '[WIP]') &&
       !startsWith(github.event.pull_request.title, '[Dependent]')
-    uses: ./.github/workflows/search-cache.yml
+    uses: $/.github/workflows/search-cache.yml
 
   build:
     needs: search_cache
@@ -191,6 +191,9 @@ jobs:
             -e './cvat-sdk[masks,pytorch]' -e ./cvat-cli \
             --extra-index-url https://download.pytorch.org/whl/cpu
 
+      - name: Download OpenH264
+        run: python3 -m cvat_cli openh264 install
+
       # Fail fast on failed test data integrity checks.
       # Other tests rely on the test data, so their results are meaningless if it is broken.
       # The containers are started with coverage enabled, so that they aren't recreated
@@ -253,7 +256,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: "allure-results-tests-api-${{ matrix.pattern }}"
+          name: "allure-results-rest-api-docker-${{ matrix.pattern }}"
           path: tests/python/allure-results
 
   unit_testing:
@@ -334,7 +337,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
             node-version: '22.x'
             # NOTE: corepack is not bundled after Node 25
@@ -453,7 +456,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: allure-results-e2e-${{ matrix.specs }}
+          name: allure-results-e2e-docker-${{ matrix.specs }}
           path: tests/allure-results-e2e
 
   helm_rest_api_testing:
@@ -467,7 +470,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # Use the latest stable Python release.
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Start minikube
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
@@ -506,12 +509,12 @@ jobs:
 
       - name: Deploy to minikube
         run: |
-          printf "  service:\n    externalIPs:\n      - $(minikube ip)\n" >> helm-chart/test.values.yaml
           helm upgrade release-${{ github.run_id }}-${{ github.run_attempt }} --install helm-chart \
             -f helm-chart/cvat.values.yaml \
             -f helm-chart/test.values.yaml \
             --set cvat.backend.tag=${{ env.CVAT_VERSION }} \
-            --set cvat.frontend.tag=${{ env.CVAT_VERSION }}
+            --set cvat.frontend.tag=${{ env.CVAT_VERSION }} \
+            --set "traefik.service.spec.externalIPs[0]=$(minikube ip)"
 
       - name: Update test config
         run: |
@@ -528,6 +531,9 @@ jobs:
         run: |
           pip3 install --user cvat-sdk/ cvat-cli/ -r tests/python/requirements.txt
 
+      - name: Download OpenH264
+        run: python3 -m cvat_cli openh264 install
+
       - name: Wait for CVAT to be ready
         run: |
           max_tries=90
@@ -543,7 +549,14 @@ jobs:
         run: |
           kubectl cp tests/mounted_file_share $(kubectl get pods -l component=server -o jsonpath='{.items[0].metadata.name}'):/home/django/share/
           kubectl exec $(kubectl get pods -l component=server -o jsonpath='{.items[0].metadata.name}') -- bash -c "mv /home/django/share/mounted_file_share/* /home/django/share/ && rm -r /home/django/share/mounted_file_share"
-          pytest --timeout 30 --platform=kube -m "not with_external_services" tests/python --log-level INFO
+          pytest --timeout 30 --platform=kube -m "not with_external_services" tests/python --log-level INFO --alluredir=tests/python/allure-results
+
+      - name: Upload Allure results as an artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: allure-results-rest-api-helm
+          path: tests/python/allure-results
 
       - name: Creating a log file from "cvat" container logs
         if: failure()
@@ -568,6 +581,9 @@ jobs:
     if: github.ref == 'refs/heads/develop'
     needs: [rest_api_testing, unit_testing, e2e_testing]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -592,20 +608,19 @@ jobs:
 
       - name: Login to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
 
       - name: Push to Docker Hub
         env:
-          SERVER_IMAGE_REPO: ${{ secrets.DOCKERHUB_WORKSPACE }}/server
-          UI_IMAGE_REPO: ${{ secrets.DOCKERHUB_WORKSPACE }}/ui
+          DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
         run: |
-          docker tag "cvat/server:${CVAT_VERSION}" "${SERVER_IMAGE_REPO}:dev"
-          docker push "${SERVER_IMAGE_REPO}:dev"
-
-          docker tag "cvat/ui:${CVAT_VERSION}" "${UI_IMAGE_REPO}:dev"
-          docker push "${UI_IMAGE_REPO}:dev"
+          for image in server ui; do
+            docker tag "cvat/${image}:${CVAT_VERSION}" "${DOCKERHUB_ORGANIZATION}/${image}:dev"
+            docker push "${DOCKERHUB_ORGANIZATION}/${image}:dev"
+          done
 
   codecov:
     runs-on: ubuntu-latest
@@ -633,7 +648,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   upload_testops_results:
-    needs: [rest_api_testing, e2e_testing]
+    needs: [rest_api_testing, e2e_testing, helm_rest_api_testing]
     if: |
       !cancelled() &&
       github.event_name == 'push' &&
@@ -641,6 +656,6 @@ jobs:
       github.repository == 'cvat-ai/cvat'
     permissions:
       actions: read
-    uses: ./.github/workflows/upload-testops-results.yml
+    uses: $/.github/workflows/upload-testops-results.yml
     secrets:
       ALLURE_TOKEN: ${{ secrets.ALLURE_TOKEN }}

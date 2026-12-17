@@ -329,6 +329,7 @@ class ServerViewSet(viewsets.ViewSet):
     def plugins(request: ExtendedRequest):
         data = {
             "ANALYTICS": settings.ANALYTICS_ENABLED,
+            "WHATS_NEW": settings.CVAT_NEWS_ENABLED,
             "MODELS": to_bool(
                 os.environ.get("CVAT_SERVERLESS", False)
             ),  # not used anymore, remove later
@@ -2975,6 +2976,10 @@ class JobViewSet(
     ),
     partial_update=extend_schema(
         summary="Update an issue",
+        description=(
+            "Saved views can be updated only for 3D issues. "
+            "Send metadata.views to add or replace views by ID."
+        ),
         request=IssueWriteSerializer(partial=True),
         responses={
             "200": IssueReadSerializer,  # check IssueWriteSerializer.to_representation

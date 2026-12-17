@@ -8,30 +8,29 @@ import { shallowEqual } from 'utils/redux';
 import Text from 'antd/lib/typography/Text';
 
 import { CombinedState } from 'reducers';
+import { ObjectState } from 'cvat-core-wrapper';
 import { activateObject } from 'actions/annotation-actions';
-import { getObjectStateByClientID } from 'utils/objects-sidebar';
 import ObjectButtonsContainer from 'containers/annotation-page/standard-workspace/objects-side-bar/object-buttons';
 import ItemDetailsContainer from 'containers/annotation-page/standard-workspace/objects-side-bar/object-item-details';
 import { getObjectStateColor } from './shared';
 
 interface OwnProps {
     parentID: number;
-    clientID: number;
+    element: ObjectState;
     onMouseLeave?: () => void;
 }
 
 function ObjectItemElementComponent(props: OwnProps): JSX.Element {
     const {
-        clientID, parentID, onMouseLeave,
+        element, parentID, onMouseLeave,
     } = props;
+    const clientID = element.clientID as number;
 
     const dispatch = useDispatch();
     const {
-        states,
         activatedElementId,
         colorBy,
     } = useSelector((state: CombinedState) => ({
-        states: state.annotation.annotations.states,
         activatedElementId: state.annotation.annotations.activatedElementID,
         colorBy: state.settings.shapes.colorBy,
     }), shallowEqual);
@@ -40,7 +39,6 @@ function ObjectItemElementComponent(props: OwnProps): JSX.Element {
         dispatch(activateObject(parentID, clientID, null));
     }, [parentID, clientID]);
 
-    const element = getObjectStateByClientID(states, clientID)!;
     const elementColor = getObjectStateColor(element, colorBy).rgbComponents();
     const elementClassName = element.clientID === activatedElementId ?
         'cvat-objects-sidebar-state-item-elements cvat-objects-sidebar-state-active-element' :
@@ -62,12 +60,11 @@ function ObjectItemElementComponent(props: OwnProps): JSX.Element {
             >
                 {`${element.label.name} [${element.shapeType.toUpperCase()}]`}
             </Text>
-            <ObjectButtonsContainer clientID={element.clientID} />
+            <ObjectButtonsContainer objectState={element} />
             {!!element.label.attributes.length && (
                 <ItemDetailsContainer
                     readonly={element.lock}
-                    parentID={parentID}
-                    clientID={clientID}
+                    objectState={element}
                 />
             )}
         </div>
