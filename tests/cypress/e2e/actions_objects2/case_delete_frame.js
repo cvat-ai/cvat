@@ -16,7 +16,7 @@ context('Delete frame from job.', () => {
                 cy.stub($win, 'confirm').returns(false).as('confirmLeave');
             });
 
-            cy.get('a[value="tasks"]').click();
+            cy.browseWorkspace('Tasks');
             cy.get('@confirmLeave').should(
                 'have.been.calledOnceWithExactly',
                 'You have unsaved changes, please confirm leaving this page.',

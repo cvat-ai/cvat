@@ -389,9 +389,12 @@ async function fetchAnnotations(predefinedFrame?: number): Promise<{
 }
 
 export function fetchAnnotationsAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { loadRequest } = getState().annotation.job;
+
         try {
             const { states, intervals, history } = await fetchAnnotations();
+            if (getState().annotation.job.loadRequest !== loadRequest) return;
 
             await dispatch({
                 type: AnnotationActionTypes.FETCH_ANNOTATIONS_SUCCESS,
@@ -402,6 +405,8 @@ export function fetchAnnotationsAsync(): ThunkAction {
                 },
             });
         } catch (error) {
+            if (getState().annotation.job.loadRequest !== loadRequest) return;
+
             dispatch({
                 type: AnnotationActionTypes.FETCH_ANNOTATIONS_FAILED,
                 payload: {
@@ -1125,6 +1130,7 @@ export function changeFrameAsync(
     return async (dispatch: ThunkDispatch, getState: () => CombinedState): Promise<void> => {
         const { jobInstance: job, frame } = receiveAnnotationsParameters();
         const state: CombinedState = getState();
+        const isCurrentJob = (): boolean => getState().annotation.job.loadRequest === state.annotation.job.loadRequest;
         const {
             propagate: {
                 visible: propagateVisible,
@@ -1148,6 +1154,7 @@ export function changeFrameAsync(
             }
 
             const data = await job.frames.get(toFrame, fillBuffer, frameStep);
+            if (!isCurrentJob()) return;
 
             dispatch({
                 type: AnnotationActionTypes.CHANGE_FRAME,
@@ -1181,8 +1188,12 @@ export function changeFrameAsync(
                 Math.round(1000 / frameSpeed) - currentTime + (state.annotation.player.frame.changeTime as number),
             );
 
+            if (!isCurrentJob()) return;
+
             const { selectedStatesID } = state.annotation.annotations;
             const { states, history: fetchedHistory } = await fetchAnnotations(toFrame);
+            if (!isCurrentJob()) return;
+
             const selectedTrackIDs = new Set(state.annotation.annotations.states
                 .filter((objectState: ObjectState): boolean => (
                     objectState.objectType === ObjectType.TRACK &&
@@ -1209,6 +1220,8 @@ export function changeFrameAsync(
                 history = await job.actions.get();
             }
 
+            if (!isCurrentJob()) return;
+
             if (state.annotation.workspace === Workspace.REVIEW) {
                 userUnlockedInReviewMode.clear();
             }
@@ -1229,7 +1242,7 @@ export function changeFrameAsync(
                 },
             });
         } catch (error) {
-            if (error !== 'not needed') {
+            if (isCurrentJob() && error !== 'not needed') {
                 dispatch({
                     type: AnnotationActionTypes.CHANGE_FRAME_FAILED,
                     payload: {
@@ -1346,25 +1359,14 @@ export function resetCanvas(): AnyAction {
 
 export function closeJob(): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const state = getState();
-        const { instance: canvasInstance } = state.annotation.canvas;
-        const { jobInstance, groundTruthInstance } = receiveAnnotationsParameters();
+        const { canvas, job } = getState().annotation;
+        const { groundTruthInstance } = job.groundTruthInfo;
 
-        if (groundTruthInstance) {
-            await groundTruthInstance.close();
-        }
-
-        if (jobInstance) {
-            await jobInstance.close();
-        }
-
-        if (canvasInstance) {
-            canvasInstance.destroy();
-        }
-
-        dispatch({
-            type: AnnotationActionTypes.CLOSE_JOB,
-        });
+        // Invalidate the current load before asynchronous resource cleanup.
+        dispatch({ type: AnnotationActionTypes.CLOSE_JOB });
+        await groundTruthInstance?.close();
+        await job.instance?.close();
+        canvas.instance?.destroy();
     };
 }
 
@@ -1384,22 +1386,24 @@ export function getJobAsync({
     }
 }): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { annotation, settings: { player: { showDeletedFrames } } } = getState();
+        const previousJob = annotation.job.instance;
+        const switchingJob = previousJob != null && previousJob.id !== jobID;
+        if (switchingJob) {
+            dispatch(saveLogsAsync());
+        }
+        const closingJob = switchingJob ? dispatch(closeJob()) : null;
+
+        const request = {};
+        const isCurrentLoad = (): boolean => getState().annotation.job.loadRequest === request;
+        dispatch({
+            type: AnnotationActionTypes.GET_JOB,
+            payload: { requestedId: jobID, request },
+        });
+
         try {
-            const state = getState();
-            const filters = initialFilters;
-
-            const {
-                settings: {
-                    player: { showDeletedFrames },
-                },
-            } = state;
-
-            dispatch({
-                type: AnnotationActionTypes.GET_JOB,
-                payload: {
-                    requestedId: jobID,
-                },
-            });
+            if (closingJob) await closingJob;
+            if (!isCurrentLoad()) return;
 
             if (!Number.isInteger(taskID) || !Number.isInteger(jobID)) {
                 throw new Error('Requested resource id is not valid');
@@ -1409,6 +1413,8 @@ export function getJobAsync({
 
             getCore().config.globalObjectsCounter = 0;
             const [job] = await cvat.jobs.get({ jobID });
+            if (!isCurrentLoad()) return;
+
             let gtJob: Job | null = null;
             if (job.type === JobType.ANNOTATION || job.type === JobType.REPLICA) {
                 try {
@@ -1461,6 +1467,8 @@ export function getJobAsync({
 
             await job.logger.log(EventScope.loadJob, { duration: Date.now() - start });
 
+            if (!isCurrentLoad()) return;
+
             const openTime = Date.now();
             dispatch({
                 type: AnnotationActionTypes.GET_JOB_SUCCESS,
@@ -1480,7 +1488,7 @@ export function getJobAsync({
                     relatedFiles: frameData?.relatedFiles ?? 0,
                     frameData,
                     colors,
-                    filters,
+                    filters: initialFilters,
                 },
             });
 
@@ -1492,6 +1500,8 @@ export function getJobAsync({
                 dispatch(changeFrameAsync(frameNumber, false));
             }
         } catch (error) {
+            if (!isCurrentLoad()) return;
+
             dispatch({
                 type: AnnotationActionTypes.GET_JOB_FAILED,
                 payload: {

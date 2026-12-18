@@ -17,8 +17,7 @@ context('The filter in the URL is correctly escaped', () => {
     let projectId;
 
     function getProjectId() {
-        cy.contains('.cvat-project-name', project.name)
-            .parents('.cvat-project-details')
+        cy.get('.cvat-project-details')
             .should('have.attr', 'data-cvat-project-id')
             .then(($projectId) => {
                 projectId = $projectId;

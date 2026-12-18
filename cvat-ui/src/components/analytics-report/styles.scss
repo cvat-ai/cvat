@@ -20,10 +20,6 @@
     @include cvat-management-page-inner-wrapper;
 }
 
-.cvat-analytics-header {
-    @include cvat-management-page-header;
-}
-
 .cvat-analytics-export-button {
     margin-left: $grid-unit-size * 2;
     padding: 0;

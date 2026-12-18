@@ -46,9 +46,8 @@ context('Base actions on the project', () => {
     let projectId = '';
     const projectSubsetFieldValue = 'Test';
 
-    function getProjectId(myProjectName) {
-        cy.contains('.cvat-project-name', myProjectName)
-            .parents('.cvat-project-details')
+    function getProjectId() {
+        cy.get('.cvat-project-details')
             .should('have.attr', 'data-cvat-project-id')
             .then(($projectId) => {
                 projectId = $projectId;
@@ -110,7 +109,7 @@ context('Base actions on the project', () => {
         it('The task is successfully opened. No label editor on task page.', () => {
             cy.goToProjectsList();
             cy.openProject(projectName);
-            getProjectId(projectName);
+            getProjectId();
             cy.get('.cvat-tasks-list-item').then((countTasks) => {
                 // The number of created tasks is greater than zero
                 expect(countTasks.length).to.be.gt(0);

@@ -50,6 +50,16 @@ context('Basic manipulations with consensus job replicas', () => {
                 });
             });
         });
+        it('Excludes replicas from the default job queue', () => {
+            cy.openTaskById(consensusTaskId);
+            cy.get('.cvat-job-item:has(.cvat-tag-parent)').contains('a', /^Job #/).click();
+
+            cy.get('[aria-label="Job navigation"]').within(() => {
+                cy.get('[role="status"]').should('have.text', '1/1');
+                cy.get('button[aria-label="Next job"]').should('be.disabled');
+            });
+        });
+
         after(() => {
             cy.headlessDeleteTask(consensusTaskId);
         });
@@ -282,8 +292,7 @@ context('Basic manipulations with consensus job replicas', () => {
             attemptInvalidSaving(1);
             cy.get('.ant-notification-notice').should('not.exist');
 
-            // Go back to task page
-            cy.get('.cvat-back-btn').should('be.visible').click();
+            cy.contains('.cvat-header .cvat-resource-breadcrumb a', taskSpec.name).click();
             cy.get('.cvat-clear-filters-button').click();
         });
 

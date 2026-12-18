@@ -37,6 +37,7 @@ import { getServerAPISchemaAsync } from 'actions/server-actions';
 import { getGrowthDataAsync, updateGrowthDataAsync } from 'actions/growth-actions';
 import { navigationActions } from 'actions/navigation-actions';
 import { UserGrowthDataModifiableFields } from 'cvat-core-wrapper';
+import { HeaderBreadcrumbProvider } from 'components/common/header-breadcrumb-context';
 import {
     CombinedState, GrowthState, NotificationsState, PluginsState,
 } from './reducers';
@@ -168,7 +169,9 @@ root.render((
     <Provider store={cvatStore}>
         <BrowserRouter>
             <PluginsEntrypoint />
-            <ReduxAppWrapper />
+            <HeaderBreadcrumbProvider>
+                <ReduxAppWrapper />
+            </HeaderBreadcrumbProvider>
         </BrowserRouter>
         <LayoutGrid />
     </Provider>

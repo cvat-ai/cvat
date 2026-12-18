@@ -15,7 +15,6 @@ import {
 import { useInstanceType, useInstanceId } from 'utils/hooks';
 import { shallowEqual } from 'utils/redux';
 import { CombinedState, InstanceType } from 'reducers';
-import GoBackButton from 'components/common/go-back-button';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import AnalyticsReportContent from './analytics-report-content';
 import AnalyticsPageHeader from './analytics-page-header';
@@ -134,36 +133,29 @@ function AnalyticsReportPage(): JSX.Element {
     return (
         <div className='cvat-analytics-page'>
             <div className='cvat-analytics-wrapper'>
-                <Row justify='center'>
-                    <Col span={22} xl={18} xxl={14} className='cvat-task-top-bar'>
-                        <GoBackButton />
-                    </Col>
-                </Row>
                 <Row justify='center' className='cvat-analytics-inner-wrapper'>
                     <Col span={22} xl={18} xxl={14} className='cvat-analytics-inner'>
-                        { resource && (
-                            <AnalyticsPageHeader
-                                exporting={exporting}
-                                fetching={fetching}
-                                resource={resource}
-                                onExportEvents={onExportEvents}
-                                onUpdateTimePeriod={(from: Date | null, to: Date | null) => {
-                                    function localToUTC(date: Date): string {
-                                        // convert local time to UTC string WITHOUT applying any timezone offset
-                                        // the user specified UTC time already in the date picker
-                                        // basically we only convert timezone information
-                                        return (
-                                            new Date((Number(date) - date.getTimezoneOffset() * 60000)).toISOString()
-                                        );
-                                    }
+                        <AnalyticsPageHeader
+                            exporting={exporting}
+                            fetching={fetching}
+                            resource={resource}
+                            onExportEvents={onExportEvents}
+                            onUpdateTimePeriod={(from: Date | null, to: Date | null) => {
+                                function localToUTC(date: Date): string {
+                                    // convert local time to UTC string WITHOUT applying any timezone offset
+                                    // the user specified UTC time already in the date picker
+                                    // basically we only convert timezone information
+                                    return (
+                                        new Date((Number(date) - date.getTimezoneOffset() * 60000)).toISOString()
+                                    );
+                                }
 
-                                    setTimePeriod((from && to) ? {
-                                        startDate: localToUTC(from),
-                                        endDate: localToUTC(to),
-                                    } : null);
-                                }}
-                            />
-                        )}
+                                setTimePeriod((from && to) ? {
+                                    startDate: localToUTC(from),
+                                    endDate: localToUTC(to),
+                                } : null);
+                            }}
+                        />
                         { fetching && <CVATLoadingSpinner /> }
                         { resource && <AnalyticsReportContent timePeriod={timePeriod} resource={resource} /> }
                     </Col>

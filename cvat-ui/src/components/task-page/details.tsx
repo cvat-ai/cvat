@@ -17,6 +17,8 @@ import {
 import AutomaticAnnotationProgress from 'components/tasks-page/automatic-annotation-progress';
 import MdGuideControl from 'components/md-guide/md-guide-control';
 import Preview from 'components/common/preview';
+import ResourceBreadcrumb from 'components/common/resource-breadcrumb';
+import { useResourceNameEdit } from 'components/common/resource-details-heading';
 import { cancelInferenceAsync } from 'actions/models-actions';
 import { CombinedState, ActiveInference } from 'reducers';
 import { usePlugins } from 'utils/hooks';
@@ -69,6 +71,24 @@ interface State {
 
 type Props = DispatchToProps & StateToProps & OwnProps;
 
+function TaskName({ task, onUpdateTask }: Pick<OwnProps, 'task' | 'onUpdateTask'>): JSX.Element {
+    const {
+        editable, emptyName, isSaving, clearValidation,
+    } = useResourceNameEdit({ resource: task, onSave: () => onUpdateTask(task) });
+
+    return (
+        <Row>
+            <Col aria-busy={isSaving} onInput={clearValidation}>
+                <ResourceBreadcrumb resource={task} />
+                <Title level={4} editable={editable} className='cvat-text-color cvat-task-name'>
+                    {editable.text ?? task.name}
+                </Title>
+                {emptyName && <Text type='danger' role='alert'>Enter a name.</Text>}
+            </Col>
+        </Row>
+    );
+}
+
 function DetailsTopBarExtras({ targetProps, targetState }: {
     targetProps: Props;
     targetState: State;
@@ -110,35 +130,6 @@ class DetailsComponent extends React.PureComponent<Props, State> {
                 name: taskInstance.name,
             });
         }
-    }
-
-    private renderTaskName(): JSX.Element {
-        const { name } = this.state;
-        const { task: taskInstance, onUpdateTask } = this.props;
-        const taskName = name;
-
-        return (
-            <Row>
-                <Col>
-                    <Title
-                        level={4}
-                        editable={{
-                            onChange: (value: string): void => {
-                                this.setState({
-                                    name: value,
-                                });
-
-                                taskInstance.name = value;
-                                onUpdateTask(taskInstance);
-                            },
-                        }}
-                        className='cvat-text-color cvat-task-name'
-                    >
-                        {taskName}
-                    </Title>
-                </Col>
-            </Row>
-        );
     }
 
     private renderDescription(): JSX.Element {
@@ -251,7 +242,9 @@ class DetailsComponent extends React.PureComponent<Props, State> {
         return (
             <div className='cvat-task-details'>
                 <Row justify='space-between' align='middle'>
-                    <Col className='cvat-task-details-task-name'>{this.renderTaskName()}</Col>
+                    <Col className='cvat-task-details-task-name'>
+                        <TaskName task={taskInstance} onUpdateTask={onUpdateTask} />
+                    </Col>
                     <Col>
                         <DetailsTopBarExtras targetProps={this.props} targetState={this.state} />
                     </Col>

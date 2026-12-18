@@ -6,13 +6,49 @@
 @import 'base';
 
 .cvat-header.ant-layout-header {
-    display: flex;
-    padding-left: 0;
-    padding-right: 0;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: 'brand navigation location account';
+    align-items: center;
+    padding: 0;
     line-height: 0;
-    height: $header-height;
+    min-height: $header-height;
+    height: auto;
     background: $header-color;
-    justify-content: space-between;
+
+    &.cvat-header-workspace {
+        grid-template-columns: auto minmax(0, 1fr) 0 auto;
+
+        .cvat-left-header {
+            flex-wrap: wrap;
+            padding-inline: 0;
+            border-inline-end: 0;
+
+            .cvat-header-button[aria-current='page'] {
+                font-weight: 600;
+            }
+        }
+    }
+}
+
+.cvat-header-brand {
+    grid-area: brand;
+    display: flex;
+    align-items: center;
+    min-height: $header-height;
+    margin-inline: $grid-unit-size * 2;
+}
+
+.cvat-header-location {
+    grid-area: location;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+
+    .cvat-resource-breadcrumb {
+        padding-inline-start: $grid-unit-size * 2.5;
+        font-size: 16px;
+    }
 }
 
 .ant-btn.ant-btn-link.cvat-header-button {
@@ -41,26 +77,20 @@
 }
 
 .cvat-left-header {
-    .ant-btn.cvat-header-button {
-        opacity: 0.7;
-
-        &.cvat-active-header-button {
-            font-weight: bold;
-            opacity: 1;
-        }
-    }
-
-    .cvat-logo-icon {
-        margin: 0 $grid-unit-size * 2;
-    }
-
+    grid-area: navigation;
     display: flex;
-    justify-content: flex-start;
     align-items: center;
+    min-height: $header-height;
+    padding-inline: $grid-unit-size * 0.5 $grid-unit-size * 2;
+    border-inline-end: 1px solid $layout-lg-grid-color;
+
+    .anticon {
+        font-size: 18px;
+    }
 }
 
 .cvat-right-header {
-    width: 50%;
+    grid-area: account;
     display: flex;
     justify-content: flex-end;
     align-items: center;

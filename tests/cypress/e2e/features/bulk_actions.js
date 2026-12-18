@@ -183,7 +183,7 @@ context('Bulk actions in UI', () => {
                 .find('.ant-modal-header')
                 .should('have.text', `Export ${numberOfObjects} jobs as datasets`);
             cy.get('.cvat-modal-export-job').contains('button', 'OK').click();
-            cy.get('.cvat-header-requests-button').click();
+            cy.browseWorkspace('Requests');
             cy.get('.cvat-spinner').should('not.exist');
             cy.get('.cvat-requests-list').should('be.visible');
             // Cards are replaced as requests finish; keep these queries retryable and tied to each exported job.

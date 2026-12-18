@@ -77,9 +77,11 @@ Once created, the project will appear on the projects page. To open a project, j
 
 ![Example of a project page with project details and highlighted interface elements](/images/image192_mapillary_vistas.jpg)
 
+Select **Projects** in the header to return to the projects list.
+
 Here you can do the following:
 
-1. Change the project's title.
+1. Use the pencil next to the project name to edit it, then press **Enter**.
 1. Open the `Actions` menu. Each button is responsible for a specific function in the `Actions` menu:
    - `Export dataset`/`Import dataset` - download/upload annotations or annotations and images in a specific format.
      See more information at {{< ilink "/docs/dataset_management/import-datasets" "export/import datasets" >}}.

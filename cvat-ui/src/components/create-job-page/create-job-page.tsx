@@ -7,7 +7,6 @@ import './styles.scss';
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
-import Text from 'antd/lib/typography/Text';
 import Spin from 'antd/lib/spin';
 import notification from 'antd/lib/notification';
 import { TaskNotFoundComponent } from 'components/common/not-found';
@@ -61,11 +60,6 @@ function CreateJobPage(): JSX.Element {
 
     return (
         <div className='cvat-create-job-page'>
-            <Row justify='center' align='middle'>
-                <Col>
-                    <Text className='cvat-title'>Add a new job</Text>
-                </Col>
-            </Row>
             <Row justify='center' align='top'>
                 <Col md={20} lg={16} xl={14} xxl={9}>
                     <JobForm task={taskInstance} />

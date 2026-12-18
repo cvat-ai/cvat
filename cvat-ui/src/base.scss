@@ -90,23 +90,13 @@ $annotation-view-control-transition: 0.1s transform;
     }
 }
 
-@mixin cvat-management-page-header {
-    flex-shrink: 0;
-    height: $grid-unit-size * 3;
-    margin: $grid-unit-size * 2 0;
-
-    h4 {
-        margin: 0;
-    }
-}
-
 @mixin cvat-management-page-inner {
     min-height: inherit;
     display: flex;
     flex-direction: column;
     background: white;
     border-radius: $grid-unit-size;
-    padding: 0 $grid-unit-size * 4;
+    padding: $grid-unit-size * 2 $grid-unit-size * 4 0;
 
     @media screen and (min-width: $scroll-breakpoint) {
         height: 100%;
@@ -116,6 +106,7 @@ $annotation-view-control-transition: 0.1s transform;
 
 @mixin cvat-management-page-inner-wrapper {
     min-height: 90%;
+    padding-top: $grid-unit-size * 2;
 
     @media screen and (min-width: $scroll-breakpoint) {
         height: 90%;

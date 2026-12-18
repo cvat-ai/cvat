@@ -1,0 +1,499 @@
+// Copyright (C) CVAT.ai Corporation
+// SPDX-License-Identifier: MIT
+
+/// <reference types="cypress" />
+
+context('Resource breadcrumb navigation', () => {
+    const runId = Date.now();
+    const projectName = `Breadcrumb navigation project ${runId}`;
+    const projectTaskName = `Breadcrumb navigation project task ${runId}`;
+    const standaloneTaskName = `Breadcrumb navigation standalone task ${runId}`;
+    const label = { name: 'Object', attributes: [], type: 'any' };
+    const breadcrumb = '.cvat-header nav[aria-label="Breadcrumb"]';
+    const pageTitle = '.cvat-resource-details-heading h1';
+    const browseButton = '.cvat-header button[aria-label="Browse"]';
+    let projectId;
+    let projectTask;
+    let standaloneTask;
+
+    function createTask(taskSpec) {
+        return cy.readFile('mounted_file_share/images/image_1.jpg', null).then((image) => cy.window().then((win) => (
+            cy.headlessCreateTask({ ...taskSpec, segment_size: 2 }, {
+                client_files: Array.from({ length: 4 }, (_, index) => {
+                    const number = String(index + 1).padStart(3, '0');
+                    return new win.File([image], `frame-${number}.jpg`, { type: 'image/jpeg' });
+                }),
+                image_quality: 70,
+                use_cache: true,
+                use_zip_chunks: true,
+            })
+        )));
+    }
+
+    before(() => {
+        cy.prepareUserSession();
+        cy.headlessCreateProject({ name: projectName, labels: [label] }).then((project) => {
+            projectId = project.projectId;
+            createTask({ name: projectTaskName, project_id: projectId }).then((task) => {
+                projectTask = task;
+            });
+        });
+        createTask({ name: standaloneTaskName, labels: [label] }).then((task) => {
+            standaloneTask = task;
+        });
+    });
+
+    after(() => {
+        if (projectId) cy.headlessDeleteProject(projectId);
+        if (standaloneTask) cy.headlessDeleteTask(standaloneTask.taskId);
+    });
+
+    it('shows resource IDs and links to the task and project from a direct job link', () => {
+        const { taskId, jobIds: [jobId] } = projectTask;
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
+
+        cy.get(browseButton).should('be.visible').find('.anticon-compass').should('be.visible');
+        cy.get(breadcrumb).within(() => {
+            cy.get('.ant-breadcrumb-separator').should('have.text', '//');
+            cy.contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
+            cy.contains('a', projectName).should('have.attr', 'href', `/projects/${projectId}`)
+                .and('have.text', projectName);
+            cy.contains('a', projectTaskName).should('have.text', projectTaskName).focus();
+        });
+        cy.contains('.ant-tooltip', `Task #${taskId} · ${projectTaskName}`).should('be.visible');
+        cy.realPress('Enter');
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}`);
+        cy.get(breadcrumb).within(() => {
+            cy.contains('[aria-current="page"]', projectTaskName).should('be.visible');
+            cy.get('.ant-breadcrumb-separator').should('have.text', '/');
+            cy.contains('a', projectName).click();
+        });
+        cy.location('pathname').should('equal', `/projects/${projectId}`);
+        cy.contains(pageTitle, projectName).should('be.visible');
+        cy.get(breadcrumb).should('not.exist');
+        cy.get('.cvat-header-projects-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
+        cy.browseWorkspace('Projects');
+        cy.location('pathname').should('equal', '/projects');
+        cy.get(breadcrumb).should('not.exist');
+    });
+
+    it('shows workspace links on a task without a project', () => {
+        cy.visit(`/tasks/${standaloneTask.taskId}`);
+
+        cy.contains('.cvat-task-details-task-name h4', standaloneTaskName).should('be.visible');
+        cy.get(breadcrumb).should('not.exist');
+        cy.get('.cvat-header-tasks-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
+    });
+
+    it('opens a job in the filtered order of its task job list', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const queue = '[aria-label="Job navigation"]';
+        const filter = JSON.stringify({ '==': [{ var: 'stage' }, 'annotation'] });
+        const search = new URLSearchParams({ sort: '-id', filter });
+        cy.visit(`/tasks/${taskId}?${search}`);
+
+        cy.get('.cvat-task-job-list').contains('a', `Job #${second}`).click();
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        cy.get('.cvat-resource-page-filters-builder').within(() => {
+            cy.contains('.ant-select-selector', 'Task ID').should('be.visible');
+            cy.contains('.ant-select-selector', 'Stage').should('be.visible');
+            cy.contains('.ant-select-selector', 'annotation').should('be.visible');
+            cy.contains('button', 'Apply').click();
+        });
+        cy.get(queue).find('button[aria-label="Next job"]').focus();
+        cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`).should('be.visible');
+        cy.get(queue).find('button[aria-label="Next job"]').click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+    });
+
+    it('follows a filtered Jobs list across pages with the job navigation hotkeys', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const otherJob = Math.max(...standaloneTask.jobIds);
+        const queue = '[aria-label="Job navigation"]';
+        const nextButton = 'button[aria-label="Next job"]';
+        const filter = JSON.stringify({
+            or: [...jobIds, ...standaloneTask.jobIds].map((id) => ({ '==': [{ var: 'id' }, id] })),
+        });
+        const search = new URLSearchParams({
+            filter, sort: 'task_name', page: '1', pageSize: '1',
+        });
+        cy.visit(`/jobs?${search}`);
+
+        cy.contains('.cvat-job-page-list-item-id', `ID: ${second}`).click();
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 4');
+        cy.get(queue).find(nextButton).click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 4');
+        cy.get(queue).find(nextButton).realHover();
+        cy.contains('.ant-tooltip', `${standaloneTaskName} / Job #${otherJob}`)
+            .should('be.visible').and('contain.text', 'Shift+.');
+        cy.realPress(['Shift', 'Period']);
+        cy.location('pathname').should('equal', `/tasks/${standaloneTask.taskId}/jobs/${otherJob}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '3 of 4');
+        cy.get(queue).find('button[aria-label="Previous job"]').focus();
+        cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`)
+            .should('be.visible').and('contain.text', 'Shift+,');
+        cy.realPress(['Shift', 'Comma']);
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+    });
+
+    it('applies a new sort order from the separate job sorting popup', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const queue = '[aria-label="Job navigation"]';
+        const start = `/tasks/${taskId}/jobs/${first}`;
+        cy.visit('/tasks');
+        cy.visit(start);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+
+        const filterButton = `${queue} button[aria-label="Filter jobs"]`;
+        const sortButton = `${queue} button[aria-label="Sort jobs"]`;
+        const sortPopup = '.cvat-job-navigation-sorting';
+        const sortDirection = `${sortPopup} button.cvat-switch-sort-order-button:not([disabled])`;
+        const nextPath = `${projectName} / ${projectTaskName} / Job #${second}`;
+        cy.get(queue).find('button[aria-label="Next job"]').focus();
+        cy.contains('.ant-tooltip', nextPath).should('be.visible');
+        cy.get(filterButton).click();
+        cy.get(filterButton).should('have.attr', 'aria-expanded', 'true');
+        cy.contains('.ant-tooltip', nextPath).should('not.exist');
+        cy.get(sortButton).click();
+        cy.get(filterButton).should('have.attr', 'aria-expanded', 'false');
+        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
+        cy.get(sortDirection).click();
+        cy.contains('.ant-popover-title', 'ID ↑').should('be.visible');
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+
+        cy.get(filterButton).click();
+        cy.get(sortButton).should('have.attr', 'aria-expanded', 'false');
+        cy.get(sortButton).click();
+        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
+        cy.get(sortDirection).click();
+        cy.contains('.ant-popover-title', 'ID ↑').should('be.visible');
+        cy.get(sortPopup).contains('button', 'Apply').click();
+        cy.location('pathname').should('equal', start);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+        cy.get(queue).find('button[aria-label="Previous job"]').click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+    });
+
+    it('uses the applied filter to move between jobs in different tasks', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const queue = '[aria-label="Job navigation"]';
+        const previousButton = 'button[aria-label="Previous job"]';
+        const nextButton = 'button[aria-label="Next job"]';
+        const start = `/tasks/${standaloneTask.taskId}/jobs/${standaloneTask.jobIds[0]}`;
+        cy.visit(start);
+
+        cy.get(queue).find('[role="status"]').should('contain.text', 'of 2');
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        const builder = '.cvat-resource-page-filters-builder';
+        cy.get(builder).contains('.ant-select-selector', 'Task ID').click();
+        cy.get('.ant-select-dropdown').not('.ant-select-dropdown-hidden')
+            .contains('.ant-select-item-option-content', /^Project ID$/).click();
+        const filterInput = `${builder} input[placeholder="Enter number"]`;
+        cy.get(filterInput).clear();
+        cy.get(filterInput).type(String(projectId));
+        cy.get(queue).find('[role="status"]').should('contain.text', 'of 2');
+        cy.get(builder).contains('button', 'Apply').click();
+
+        cy.location('pathname').should('equal', start);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 matches');
+        cy.get(queue).find(previousButton).should('be.disabled');
+        cy.get(queue).find(nextButton).focus();
+        cy.contains('.ant-tooltip', 'Open first matching job')
+            .should('be.visible').and('contain.text', `${projectName} / ${projectTaskName} / Job #${first}`);
+        cy.get(queue).find(nextButton).click();
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+        cy.get(queue).find(nextButton).click();
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+        cy.get(queue).find(nextButton).should('be.disabled');
+        cy.get(queue).find(previousButton).click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        cy.get(builder).contains('button', 'Reset').click();
+        cy.get(builder).contains('.ant-select-selector', 'Task ID').should('be.visible');
+        cy.get(builder).find('input[placeholder="Enter number"]').should('have.value', String(taskId));
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+    });
+
+    it('ignores a delayed job response after navigating back', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        let releaseResponse;
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
+
+        cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}`, times: 1 }, (request) => {
+            request.continue(() => new Cypress.Promise((resolve) => { releaseResponse = resolve; }));
+        }).as('delayedJob');
+        cy.get('button[aria-label="Next job"]').click();
+        cy.wrap(null).should(() => expect(releaseResponse).to.be.a('function'));
+
+        cy.window().then((win) => win.history.back());
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
+
+        cy.then(() => releaseResponse());
+        cy.wait('@delayedJob').its('response.statusCode').should('equal', 200);
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
+    });
+
+    it('shows the job error when a job disappears from the queue', () => {
+        const { taskId, jobIds } = projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}` }, {
+            statusCode: 404,
+            body: { detail: 'Not found.' },
+        }).as('missingJob');
+
+        cy.get('button[aria-label="Next job"]').click();
+        cy.wait('@missingJob');
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+        cy.contains('.cvat-not-found', 'Sorry, but this job was not found').should('be.visible');
+    });
+
+    it('shows only compatible recent filters on a task job list', () => {
+        const compatibleFilter = JSON.stringify({ '==': [{ var: 'state' }, 'new'] });
+        const projectFilter = JSON.stringify({
+            and: [
+                { '==': [{ var: 'project_id' }, projectId] },
+                { '==': [{ var: 'state' }, 'completed'] },
+            ],
+        });
+        cy.visit(`/tasks/${standaloneTask.taskId}`, {
+            onBeforeLoad: (win) => {
+                win.localStorage.setItem('recentlyAppliedJobsFilters', JSON.stringify([
+                    'invalid filter', projectFilter, compatibleFilter,
+                ]));
+            },
+        });
+
+        cy.get('.cvat-jobs-list-filters-wrapper').contains('button', /^Filter$/).click();
+        cy.get('.cvat-resource-page-filters-builder').contains('button', 'Recent').click();
+        cy.get('.cvat-resource-page-recent-filters-list [role="menuitem"]')
+            .should('have.length', 1).and('contain.text', 'new').click();
+        cy.location('search').should((search) => {
+            expect(new URLSearchParams(search).get('filter')).to.equal(compatibleFilter);
+        });
+    });
+
+    it('aligns the workspace compass with the breadcrumb when opening a job', () => {
+        const { taskId, jobIds: [jobId] } = projectTask;
+        cy.visit(`/tasks/${taskId}`);
+        cy.contains('a', `Job #${jobId}`).click();
+
+        cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
+        cy.get('.cvat-header').should(([header]) => {
+            const nav = header.querySelector('nav[aria-label="Main navigation"]').getBoundingClientRect();
+            const trail = header.querySelector('nav[aria-label="Breadcrumb"]').getBoundingClientRect();
+            expect(trail.left).to.be.at.least(nav.right);
+            expect((trail.top + trail.bottom) / 2).to.be.closeTo((nav.top + nav.bottom) / 2, 1);
+        });
+    });
+
+    it('offers the workspace menu on detail pages and renames resources from their cards', () => {
+        const { taskId } = projectTask;
+        const taskTitle = '.cvat-task-details-task-name';
+        cy.visit(`/tasks/${taskId}`);
+
+        cy.get(browseButton).click();
+        cy.get('.cvat-workspace-browse-menu a').should(($links) => {
+            expect($links.toArray().map((link) => link.textContent)).to.include.members([
+                'Projects', 'Tasks', 'Jobs', 'Cloud Storages', 'Requests', 'Models',
+            ]);
+        });
+        cy.contains(taskTitle, projectTaskName).click();
+        cy.get('.cvat-task-top-bar').contains('button', 'Actions').should('be.visible');
+        cy.get('.cvat-task-details .cvat-task-page-actions-button').should('not.exist');
+
+        cy.get(taskTitle).find('[aria-label="edit"]').click();
+        cy.get(taskTitle).find('h4').should('not.exist');
+        cy.get(taskTitle).find('textarea').type('{selectall}{backspace}{Enter}');
+        cy.get(taskTitle).contains('Enter a name.').should('be.visible');
+
+        cy.intercept({ method: 'PATCH', pathname: `/api/tasks/${taskId}`, times: 1 }, {
+            statusCode: 403,
+            body: { detail: 'Task rename was rejected.' },
+        }).as('rejectedRename');
+        const draft = `${projectTaskName} draft`;
+        cy.get(taskTitle).find('textarea').type(`${draft}{Enter}`);
+        cy.wait('@rejectedRename').its('response.statusCode').should('equal', 403);
+        cy.get(taskTitle).find('textarea').should('have.value', draft);
+        cy.get(breadcrumb).find('[aria-current="page"] .cvat-resource-breadcrumb-name')
+            .should('contain.text', projectTaskName)
+            .and('not.contain.text', draft);
+        cy.realPress('Escape');
+        cy.get(taskTitle).find('textarea').should('not.exist');
+        cy.get(taskTitle).find('h4').should('have.text', projectTaskName);
+
+        const renamedTask = `${projectTaskName} renamed`;
+        cy.renameTask(projectTaskName, renamedTask);
+        cy.get(taskTitle).find('h4').should('have.text', renamedTask);
+        cy.renameTask(renamedTask, projectTaskName);
+        cy.get(breadcrumb).contains('a', projectName).click();
+
+        cy.get('.cvat-header-projects-button').should('be.visible');
+        cy.contains(pageTitle, projectName).should('be.visible');
+        cy.intercept('PATCH', `/api/projects/${projectId}`).as('renameProject');
+        const renamedProject = `${projectName} renamed`;
+        [[projectName, renamedProject], [renamedProject, projectName]].forEach(([name, nextName]) => {
+            cy.get('button[aria-label="Rename project"]').click();
+            cy.get('.cvat-resource-details-name-editor textarea').should('have.value', name)
+                .type(`{selectall}{backspace}${nextName}{Enter}`);
+            cy.wait('@renameProject').its('response.body.name').should('equal', nextName);
+            cy.get(pageTitle).should('have.text', nextName);
+        });
+    });
+
+    // https://github.com/cvat-ai/cvat/pull/11242
+    it('restores a project task list from its breadcrumb and project card', () => {
+        const projectPath = `/projects/${projectId}`;
+        const search = `?${new URLSearchParams({
+            search: projectTaskName, sort: 'name', page: '1', pageSize: '20',
+        })}`;
+        cy.visit(`${projectPath}${search}`);
+        cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
+
+        cy.get('.cvat-item-open-task-button').click();
+        cy.get(breadcrumb).contains('a', projectName)
+            .should('have.attr', 'href', `${projectPath}${search}`).click();
+
+        cy.location('pathname').should('equal', projectPath);
+        cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
+        cy.location('search').should('equal', search);
+
+        cy.browseWorkspace('Projects');
+        cy.contains('.cvat-projects-project-item-card', projectName).click();
+
+        cy.location('pathname').should('equal', projectPath);
+        cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
+        cy.location('search').should('equal', search);
+    });
+
+    it('restores the jobs list query from the header', () => {
+        const search = '?sort=-id&page=1&pageSize=24';
+        cy.visit(`/jobs${search}`);
+        cy.get('.cvat-jobs-page-pagination').should('be.visible');
+
+        cy.browseWorkspace('Tasks');
+        cy.location('pathname').should('equal', '/tasks');
+        cy.get(browseButton).should('not.exist');
+        cy.get('.cvat-header-tasks-button').should('have.attr', 'aria-current', 'page');
+        cy.get('.cvat-header-jobs-button').should('have.attr', 'href', `/jobs${search}`).click();
+
+        cy.location('pathname').should('equal', '/jobs');
+        cy.location('search').should('equal', search);
+        cy.get('.cvat-header-jobs-button').should('have.attr', 'aria-current', 'page');
+    });
+
+    it('opens the filtered Tasks list from Browse with the keyboard', () => {
+        const { jobIds: [jobId] } = projectTask;
+        const search = `?search=${encodeURIComponent(projectTaskName)}`;
+        cy.visit(`/tasks${search}`);
+        cy.get('.cvat-item-open-task-button').click();
+
+        cy.contains('a', `Job #${jobId}`).click();
+        cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
+        cy.get('.cvat-header-projects-button').should('not.exist');
+        cy.get(browseButton).focus();
+        cy.realPress('Enter');
+        cy.get('[role="menu"]').contains('[role="menuitem"]', /^Tasks$/).focus();
+        cy.realPress('Enter');
+
+        cy.location('pathname').should('equal', '/tasks');
+        cy.location('search').should((value) => {
+            expect(new URLSearchParams(value).get('search')).to.equal(projectTaskName);
+        });
+        cy.get('.cvat-header-tasks-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
+    });
+
+    it('restores the task job list query through the breadcrumb', () => {
+        const { taskId, jobIds: [jobId] } = projectTask;
+        const taskPath = `/tasks/${taskId}`;
+        const search = '?sort=id&page=1&pageSize=10';
+        cy.visit(`${taskPath}${search}`);
+        cy.contains('a', `Job #${jobId}`).click();
+
+        cy.get(breadcrumb).contains('a', projectTaskName).should('have.attr', 'href', `${taskPath}${search}`).click();
+        cy.location('pathname').should('equal', taskPath);
+        cy.location('search').should('equal', search);
+    });
+
+    [
+        ['analytics', 'Analytics'],
+        ['quality-control', 'Quality control'],
+        ['consensus', 'Consensus management'],
+        ['guide', 'Annotation guide'],
+        ['jobs/create', 'Add a new job'],
+    ].forEach(([path, title]) => {
+        it(`shows the parent task in the ${title} breadcrumb`, () => {
+            const taskPath = `/tasks/${projectTask.taskId}`;
+            cy.visit(`${taskPath}/${path}`);
+
+            cy.get(breadcrumb).within(() => {
+                cy.get('.ant-breadcrumb-separator').should('have.text', '//');
+                cy.contains('[aria-current="page"]', title).should('be.visible');
+                cy.contains('a', projectTaskName).should('have.attr', 'href', taskPath);
+            });
+            cy.contains(pageTitle, title).should('be.visible');
+            cy.get('.cvat-resource-details-heading .cvat-back-btn').should('not.exist');
+            cy.get(browseButton).should('be.visible');
+        });
+    });
+
+    it('links to the project, task, and job from job analytics', () => {
+        const { taskId, jobIds: [jobId] } = projectTask;
+        const jobPath = `/tasks/${taskId}/jobs/${jobId}`;
+        cy.visit(`${jobPath}/analytics`);
+        cy.get(breadcrumb).within(() => {
+            cy.get('.ant-breadcrumb-separator').should('have.text', '///');
+            cy.contains('[aria-current="page"]', 'Analytics').should('be.visible');
+            cy.contains('a', projectName).should('have.attr', 'href', `/projects/${projectId}`);
+            cy.contains('a', projectTaskName).should('have.attr', 'href', `/tasks/${taskId}`);
+            cy.contains('a', `Job #${jobId}`).should('have.attr', 'href', jobPath);
+        });
+        cy.contains(pageTitle, 'Analytics').should('be.visible');
+        cy.get('.cvat-analytics-inner').contains('button', 'Export events').should('be.visible');
+    });
+
+    it('prompts before leaving a job with unsaved changes using a hotkey or breadcrumb', () => {
+        const { taskId, jobIds } = standaloneTask;
+        const jobId = Math.min(...jobIds);
+        const jobPath = `/tasks/${taskId}/jobs/${jobId}`;
+        cy.visit(jobPath);
+        cy.get('button[aria-label="Next job"]').should('be.enabled');
+        cy.clickDeleteFrameAnnotationView();
+        cy.window().then((win) => {
+            cy.stub(win, 'confirm').returns(false).as('confirmLeave');
+        });
+
+        cy.realPress(['Shift', 'Period']);
+
+        cy.get('@confirmLeave').should(
+            'have.been.calledOnceWithExactly',
+            'You have unsaved changes, please confirm leaving this page.',
+        );
+        cy.location('pathname').should('equal', jobPath);
+
+        cy.get('@confirmLeave').then((confirmLeave) => {
+            confirmLeave.returns(true);
+        });
+        cy.get(breadcrumb).contains('a', standaloneTaskName).click();
+        cy.location('pathname').should('equal', `/tasks/${taskId}`);
+    });
+});
