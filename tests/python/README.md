@@ -76,6 +76,38 @@ must match any existing project and support every selected test. An
 insufficient profile fails before tests run. To change profiles, choose
 a new `--run-prefix` or run `down` first if you can discard the project's volumes.
 
+### Parallel local runs
+
+```shell
+pytest tests/python --parallel=2 --collect-only -q
+pytest tests/python --parallel=2 --run-prefix=local
+pytest tests/python -n 2 --cov --cov-report=json --alluredir=tests/python/allure-results
+```
+
+Start with two workers. Each active worker runs its own complete Compose
+project, including a database and both Redis stores. Increase the count
+only if the host has enough memory, CPU and disk throughput. A forced
+`--infra-profile=full` starts the full service set on every active worker.
+
+The preview shows each worker's profile and test count. The scheduler
+learns test durations from successful local runs in pytest's cache.
+It can split a class across projects, so its class fixtures may run more
+than once. A shared class fixture must be able to initialize independently.
+
+Use pytest-xdist's `-n N` spelling with `--cov` so pytest-cov sees the
+worker count at startup. Both spellings use the same CVAT scheduler.
+With a coverage-enabled server image and `COVERAGE_PROCESS_START=.coveragerc`,
+the controller also writes `coverage_containers.json` across workers.
+
+Parallel runs manage fresh local projects. Leave out `--no-services`,
+`--keep-data`, `--rebuild`, lifecycle commands and Kubernetes options.
+The run prefix is extended with a unique ID and worker name. The run
+directory printed by pytest contains each worker's `plan.json` with its
+project prefix, profile and test IDs. Failed workers save container logs
+in the same worker directory. If the controller is killed before it can
+clean up, use `pytest tests/python down --run-prefix=<worker-prefix>`
+for each leftover project identified in the plans.
+
 **Declaring test requirements**
 
 Unmarked tests require only `simple`. Mark a function, class, parameter
