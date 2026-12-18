@@ -6,11 +6,12 @@ from pathlib import Path
 from time import monotonic, sleep
 
 import psycopg
-from infra.config import RuntimeConfig
+from infra.config import InfraProfile, RuntimeConfig
 from redis import Redis
 
 from .docker import project_service_port_map
 from .environment import running_project_port_config
+from .profiles import DISABLED_QUEUES
 
 _RESET_RQ = Path(__file__).with_name("reset_rq.lua").read_text(encoding="utf-8")
 
@@ -18,16 +19,17 @@ _RESET_RQ = Path(__file__).with_name("reset_rq.lua").read_text(encoding="utf-8")
 class LocalRestorer:
     """Session clients for the selected pytest project's published services."""
 
-    def __init__(self) -> None:
+    def __init__(self, profile: InfraProfile) -> None:
         self._postgres: psycopg.Connection | None = None
         # State files may be missing or stale during --no-services runs.
         project = RuntimeConfig.get_local_runtime_config().project_name
-        ports = running_project_port_config(project_service_port_map(project))
+        ports = running_project_port_config(project_service_port_map(project, profile=profile))
         if ports is None:
             raise RuntimeError(
                 f"Cannot discover test services on {project}. Start the stack with pytest tests/python up."
             )
 
+        self._disabled_queues = DISABLED_QUEUES[profile]
         self._db_port = ports["db_port"]
         self._redis = Redis(host="127.0.0.1", port=ports["redis_inmem_port"], protocol=2)
         self._cache = Redis(host="127.0.0.1", port=ports["redis_inmem_port"], db=1, protocol=2)
@@ -88,7 +90,7 @@ class LocalRestorer:
         """Wait for runnable work to finish, then discard pending test retries and dependencies."""
         deadline = monotonic() + timeout
         while True:
-            busy = self._redis.eval(_RESET_RQ, 0, int(reset))
+            busy = self._redis.eval(_RESET_RQ, 0, int(reset), *self._disabled_queues)
             if not busy:
                 return
             if monotonic() >= deadline:

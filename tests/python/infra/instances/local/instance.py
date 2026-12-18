@@ -8,7 +8,7 @@ from functools import cached_property
 from pathlib import Path
 from time import sleep
 
-from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
+from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.instances.base_instance import InfraInstance, InfraPytestPlugin
 from infra.system_utils import docker_cp, run_command
 
@@ -145,7 +145,7 @@ class LocalInstance(InfraInstance):
 
     @cached_property
     def restorer(self) -> LocalRestorer:
-        restorer = LocalRestorer()
+        restorer = LocalRestorer(RuntimeConfig.parse_request(self.config).profile)
         self.config.add_cleanup(restorer.close)
         return restorer
 
@@ -153,6 +153,8 @@ class LocalInstance(InfraInstance):
         self.restorer.restore_db()
 
     def restore_clickhouse_db(self) -> None:
+        if RuntimeConfig.parse_request(self.config).profile != InfraProfile.FULL:
+            raise RuntimeError("ClickHouse requires --infra-profile=full")
         self.exec_cvat(
             [
                 "/bin/sh",

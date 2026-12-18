@@ -5,12 +5,10 @@
 import os
 
 import pytest
-from infra.config import RuntimeConfig, RuntimeMode
+from infra.config import InfraProfile, RuntimeConfig, RuntimeMode
 
-from .docker import (
-    project_service_port_map,
-    used_host_ports,
-)
+from .docker import project_service_port_map, used_host_ports
+from .profiles import REQUIRED_SERVICES
 
 
 def running_project_port_config(service_ports: dict) -> dict | None:
@@ -20,8 +18,9 @@ def running_project_port_config(service_ports: dict) -> dict | None:
         "db_port": ("cvat_db", 5432),
         "redis_inmem_port": ("cvat_redis_inmem", 6379),
         "redis_ondisk_port": ("cvat_redis_ondisk", 6666),
-        "moto_port": ("moto", 9000),
     }
+    if "moto" in service_ports:
+        expected_ports["moto_port"] = ("moto", 9000)
 
     port_config = {}
     for name, (service_name, container_port) in expected_ports.items():
@@ -38,9 +37,12 @@ def configure_runtime_env(
 ) -> None:
     os.environ["CVAT_TEST_RUN_PREFIX"] = run_prefix
     os.environ["CVAT_BASE_URL"] = f"http://localhost:{port_config['http_port']}"
-    os.environ["CVAT_MOTO_ENDPOINT_URL"] = f"http://localhost:{port_config['moto_port']}"
-    # tests/docker-compose.moto.yml uses these compose envs for host bindings.
-    os.environ["CVAT_TEST_MOTO_PORT"] = str(port_config["moto_port"])
+    if "moto_port" in port_config:
+        os.environ["CVAT_MOTO_ENDPOINT_URL"] = f"http://localhost:{port_config['moto_port']}"
+        os.environ["CVAT_TEST_MOTO_PORT"] = str(port_config["moto_port"])
+    else:
+        os.environ.pop("CVAT_MOTO_ENDPOINT_URL", None)
+        os.environ.pop("CVAT_TEST_MOTO_PORT", None)
 
     # config.py can be imported before session_start (e.g. by conftest),
     # so refresh module-level constants to the current runtime values.
@@ -48,7 +50,7 @@ def configure_runtime_env(
 
     config.BASE_URL = os.environ["CVAT_BASE_URL"]
     config.API_URL = config.BASE_URL + "/api/"
-    config.MOTO_ENDPOINT_URL = os.environ["CVAT_MOTO_ENDPOINT_URL"]
+    config.MOTO_ENDPOINT_URL = os.environ.get("CVAT_MOTO_ENDPOINT_URL")
 
 
 def configure_local_runtime_env(config) -> None:
@@ -64,23 +66,35 @@ def configure_local_runtime_env(config) -> None:
         return
 
     local_runtime = RuntimeConfig.get_local_runtime_config(run_prefix)
-    if request.no_services and run_prefix == RuntimeConfig.get_default_run_prefix():
+    if (
+        request.no_services
+        and run_prefix == RuntimeConfig.get_default_run_prefix()
+        and request.profile == InfraProfile.FULL
+        and not local_runtime.load_state()
+    ):
         # External CI can supply endpoints without Docker discovery.
         return
 
     project_name = local_runtime.project_name
-    services = project_service_port_map(project_name)
+    services = project_service_port_map(project_name, profile=request.profile)
     ports = running_project_port_config(services)
     if request.no_services:
-        if not ports or "cvat_server" not in services:
+        missing = REQUIRED_SERVICES[request.profile].difference(services)
+        if not ports or missing:
+            reason = (
+                f"Missing services: {', '.join(sorted(missing))}"
+                if missing
+                else "Missing published ports"
+            )
             raise pytest.UsageError(
-                f"Cannot discover endpoints for {project_name}. "
-                f"Start it with pytest tests/python up --run-prefix={run_prefix}."
+                f"{reason} on {project_name}. Start it with pytest tests/python up "
+                f"--run-prefix={run_prefix} --infra-profile={request.profile.value}."
             )
         configure_runtime_env(run_prefix, ports)
         return
 
     port_config = local_runtime.resolve_port_config(
+        profile=request.profile,
         used_ports=used_host_ports(exclude_project_name=project_name),
         running_port_config=ports,
     )
@@ -90,6 +104,7 @@ def configure_local_runtime_env(config) -> None:
             "project_name": project_name,
             **port_config,
             "base_url": os.environ["CVAT_BASE_URL"],
-            "moto_endpoint_url": os.environ["CVAT_MOTO_ENDPOINT_URL"],
+            "profile": request.profile.value,
+            "moto_endpoint_url": os.environ.get("CVAT_MOTO_ENDPOINT_URL"),
         }
     )

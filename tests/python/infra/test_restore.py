@@ -9,7 +9,7 @@ from contextlib import closing
 
 import psycopg
 import pytest
-from infra.config import RuntimeConfig
+from infra.config import InfraProfile, RuntimeConfig
 from infra.instances.local.docker import project_service_port_map
 from infra.instances.local.restore import LocalRestorer
 from redis import Redis
@@ -25,8 +25,10 @@ def services(pytestconfig: pytest.Config) -> dict[str, dict[int, int]]:
 
 
 @pytest.fixture(scope="module")
-def restorer(services: dict[str, dict[int, int]]) -> Iterator[LocalRestorer]:
-    with closing(LocalRestorer()) as client:
+def restorer(
+    services: dict[str, dict[int, int]], pytestconfig: pytest.Config
+) -> Iterator[LocalRestorer]:
+    with closing(LocalRestorer(RuntimeConfig.parse_request(pytestconfig).profile)) as client:
         yield client
 
 
@@ -37,9 +39,11 @@ def queue_db(services: dict[str, dict[int, int]]) -> Iterator[Redis]:
 
 
 @pytest.mark.usefixtures("services")
-def test_restore_ignores_pg_hostaddr(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_restore_ignores_pg_hostaddr(
+    monkeypatch: pytest.MonkeyPatch, pytestconfig: pytest.Config
+) -> None:
     monkeypatch.setenv("PGHOSTADDR", "invalid-address")
-    with closing(LocalRestorer()) as client:
+    with closing(LocalRestorer(RuntimeConfig.parse_request(pytestconfig).profile)) as client:
         client.restore_db()
 
 
@@ -276,3 +280,24 @@ def test_expired_registration_waits_for_active_worker(
     finally:
         queue_db.srem("rq:workers", worker)
         queue_db.delete(worker, registry)
+
+
+def test_restore_discards_unconsumed_webhooks(
+    pytestconfig: pytest.Config, queue_db: Redis, restorer: LocalRestorer
+) -> None:
+    """A reduced stack can enqueue webhooks when an organization changes (PR #10500)."""
+    if RuntimeConfig.parse_request(pytestconfig).profile == InfraProfile.FULL:
+        pytest.skip("The full profile has a live webhook consumer")
+
+    queue = "rq:queue:webhooks"
+    job = "rq:job:pytest-webhook"
+    try:
+        queue_db.hset(job, "status", "queued")
+        queue_db.rpush(queue, "pytest-webhook")
+
+        restorer.drain_jobs()
+
+        assert not queue_db.exists(queue, job)
+    finally:
+        queue_db.lrem(queue, 0, "pytest-webhook")
+        queue_db.delete(job)

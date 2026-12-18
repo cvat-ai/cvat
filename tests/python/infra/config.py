@@ -32,6 +32,12 @@ _DEFAULT_LOCAL_PORT_CONFIG = {
 }
 
 
+class InfraProfile(str, Enum):
+    SIMPLE = "simple"
+    STANDARD = "standard"
+    FULL = "full"
+
+
 class RuntimeMode(str, Enum):
     AUTO = "auto"
     UP = "up"
@@ -157,11 +163,15 @@ class LocalRuntimeConfig:
     def resolve_port_config(
         self,
         *,
+        profile: InfraProfile,
         used_ports: set[int],
         running_port_config: dict | None = None,
     ) -> dict:
+        defaults = _DEFAULT_LOCAL_PORT_CONFIG.copy()
+        if profile == InfraProfile.SIMPLE:
+            del defaults["moto_port"]
         if self.run_prefix == _DEFAULT_RUN_PREFIX:
-            return _DEFAULT_LOCAL_PORT_CONFIG.copy()
+            return defaults
 
         # Named stacks must leave the default ports free even when started first.
         used_ports = used_ports.union(_DEFAULT_LOCAL_PORT_CONFIG.values())
@@ -169,7 +179,7 @@ class LocalRuntimeConfig:
         for candidate in (running_port_config, state):
             if not isinstance(candidate, dict):
                 continue
-            ports = {name: candidate.get(name) for name in _DEFAULT_LOCAL_PORT_CONFIG}
+            ports = {name: candidate.get(name) for name in defaults}
             if not all(isinstance(p, int) and 0 < p <= 65535 for p in ports.values()):
                 continue
             if len(set(ports.values())) != len(ports) or used_ports.intersection(ports.values()):
@@ -177,7 +187,7 @@ class LocalRuntimeConfig:
             if candidate is running_port_config or all(_can_bind_port(p) for p in ports.values()):
                 return ports
 
-        return _allocate_local_port_config(used_ports=used_ports)
+        return _allocate_local_port_config(used_ports=used_ports, defaults=defaults)
 
     def load_state(self) -> dict | None:
         return self.state_store.load_state()
@@ -212,7 +222,7 @@ def _next_available_local_port(
     return port
 
 
-def _allocate_local_port_config(*, used_ports: set[int]) -> dict:
+def _allocate_local_port_config(*, used_ports: set[int], defaults: dict[str, int]) -> dict:
     NON_DEFAULT_LOCAL_PORT_STARTS = {
         "http_port": 18080,
         "logs_port": 18090,
@@ -229,12 +239,14 @@ def _allocate_local_port_config(*, used_ports: set[int]) -> dict:
             reserved_ports=reserved_ports,
         )
         for name, start_port in NON_DEFAULT_LOCAL_PORT_STARTS.items()
+        if name in defaults
     }
 
 
 @dataclass(frozen=True)
 class RuntimeRequest:
     platform: str
+    profile: InfraProfile
     runtime_mode: RuntimeMode
     run_prefix: str
     collect_only: bool
@@ -284,6 +296,9 @@ class RuntimeConfig:
         dumpdb = bool(config.getoption("--dumpdb"))
         collect_only = bool(config.getoption("--collect-only"))
         platform = str(config.getoption("--platform"))
+        profile = InfraProfile(config.getoption("--infra-profile"))
+        if platform == "kube" and profile != InfraProfile.FULL:
+            raise pytest.UsageError("Reduced infrastructure profiles require --platform=local")
         skip_runtime_sanity_checks = bool(config.getoption("--skip-version-check"))
         run_prefix = _validate_run_prefix(config.getoption("--run-prefix"))
 
@@ -348,6 +363,7 @@ class RuntimeConfig:
 
         request = RuntimeRequest(
             platform=platform,
+            profile=profile,
             runtime_mode=runtime_mode,
             run_prefix=run_prefix,
             collect_only=collect_only,
@@ -384,6 +400,12 @@ class RuntimeConfig:
             default="local",
             choices=("kube", "local"),
             help="Platform identifier - 'kube' or 'local'. (default: %(default)s)",
+        )
+        group._addoption(
+            "--infra-profile",
+            choices=tuple(profile.value for profile in InfraProfile),
+            default=InfraProfile.FULL.value,
+            help="Local service set. Select compatible tests explicitly (default: %(default)s).",
         )
         group._addoption(
             "--no-services",
