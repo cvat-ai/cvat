@@ -473,6 +473,10 @@ analytics:
   enabled: true
   ingress:
     annotations: {}
+  secret:
+    # Set to false to supply the Secret externally. Its name is currently fixed
+    # to cvat-analytics-secret across the backend, Vector, Grafana and ClickHouse.
+    create: true
   clickhouseDb: cvat
   clickhouseUser: user
   clickhousePassword: user
