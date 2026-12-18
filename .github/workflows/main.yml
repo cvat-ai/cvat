@@ -196,6 +196,14 @@ jobs:
       - name: Download OpenH264
         run: python3 -m cvat_cli openh264 install
 
+      - name: Check simple service profile
+        id: check_simple
+        if: matrix.profile == 'standard'
+        run: |
+          pytest tests/python/infra/test_profiles.py \
+            tests/python/infra/test_restore.py::test_restore_discards_unconsumed_webhooks \
+            --infra-profile=simple --no-coverage-collection
+
       # Fail fast on failed test data integrity checks.
       # Other tests rely on the test data, so their results are meaningless if it is broken.
       # The containers are started with coverage enabled, so that they aren't recreated
@@ -207,6 +215,16 @@ jobs:
         run: |
           pytest tests/python/ up --infra-profile=${{ matrix.profile }}
           pytest tests/python/ --no-services -m integrity_check --no-coverage-collection
+
+      - name: Check standard service profile without saved state
+        id: check_standard
+        if: matrix.profile == 'standard'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          pytest tests/python/infra/test_profiles.py \
+            tests/python/infra/test_restore.py::test_restore_discards_unconsumed_webhooks \
+            --no-services --no-coverage-collection
 
       - name: Run REST API and SDK tests
         id: run_tests
@@ -225,11 +243,16 @@ jobs:
             coverage*.json
 
       - name: Upload Python test container logs
-        if: failure() && (steps.check_test_data.conclusion == 'failure' || steps.run_tests.conclusion == 'failure')
+        if: |
+          failure() && (steps.check_simple.conclusion == 'failure' ||
+          steps.check_test_data.conclusion == 'failure' ||
+          steps.check_standard.conclusion == 'failure' || steps.run_tests.conclusion == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: "rest_api_container_logs-${{ matrix.pattern }}"
-          path: /tmp/cvat_pytest_infra/runs/test-*/container-logs/*.log
+          path: |
+            /tmp/cvat_pytest_infra/runs/test-*/container-logs/*.log
+            ${{ runner.temp }}/cvat_pytest_infra/runs/test-*/container-logs/*.log
 
       - name: Upload allure results
         if: always()

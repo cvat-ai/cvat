@@ -94,8 +94,9 @@ and Vector event forwarding and omit the ClickHouse reset. The simple
 profile has no host Moto endpoint.
 
 Each managed container carries an `ai.cvat.pytest.profile` label. Discovery
-reads the profile and ports from the same Docker snapshot and rejects
-inconsistent labels. Teardown uses the full model so it can remove any
+checks labels on running and stopped containers so a compatible stopped
+project can restart. Only running services supply endpoints. Discovery
+rejects inconsistent labels. Teardown uses the full model so it can remove any
 profile with the given project name after checking ownership.
 
 Run `pytest tests/python/infra --infra-profile=simple --run-prefix=check-simple`
@@ -214,11 +215,14 @@ Single local run:
 
 With `--no-services`, pytest skips startup, seeding, and teardown. It discovers
 named endpoints from running test containers and exits if discovery fails.
-The default full project without saved state allows external endpoints
-without Docker discovery during configuration.
+For the default project without saved state, pytest checks Docker first.
+If no project is found or Docker is unavailable, automatic or explicit
+full selection can use externally supplied endpoints.
 With `--keep-data`, pytest still manages the services and waits for readiness.
 Both modes allow per-test restores.
-CI starts `standard` for the task data job and `full` for the remaining tests.
+CI checks the `simple` profile on a disposable stack before starting
+`standard` for the task data job. It verifies the standard stack from a
+fresh temporary directory. The remaining tests run on `full`.
 Each job runs `up` once, runs integrity checks with coverage collection deferred,
 runs the selected tests against the same stack, and calls `down` after reporting.
 
