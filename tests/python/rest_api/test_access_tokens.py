@@ -275,6 +275,7 @@ class TestDeleteAccessToken:
             api_client.auth_api.destroy_access_tokens(token["id"])
 
 
+@pytest.mark.usefixtures("restore_db_per_class")
 class TestTokenAuthPermissions:
     # Some operations are not allowed with token auth for security reasons, even if not read only
 
