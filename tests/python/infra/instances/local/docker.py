@@ -4,6 +4,7 @@
 
 import json
 import logging
+from subprocess import CalledProcessError
 
 import pytest
 from infra.config import InfraProfile, RuntimeConfig
@@ -40,8 +41,18 @@ def exec_container_as_root(container: str, command: list[str], capture_output=Tr
     )[0]
 
 
-def _docker_list_containers() -> list[dict]:
-    container_ids, _ = run_command(["docker", "ps", "-q"])
+def _docker_list_containers(
+    *, project_name: str | None = None, allow_unavailable: bool = False
+) -> list[dict]:
+    command = ["docker", "ps", "-q"]
+    if project_name is not None:
+        command.extend(["-a", "--filter", f"label=com.docker.compose.project={project_name}"])
+    try:
+        container_ids, _ = run_command(command)
+    except (FileNotFoundError, CalledProcessError):
+        if allow_unavailable:
+            return []
+        raise
     if not container_ids:
         return []
 
@@ -53,6 +64,7 @@ def _docker_list_containers() -> list[dict]:
 
 def _normalize_docker_inspect_container(container: dict) -> dict:
     return {
+        "Running": container["State"]["Running"],
         "Profile": (container["Config"].get("Labels") or {}).get(PROFILE_LABEL),
         "Owner": (container["Config"].get("Labels") or {}).get(OWNER_LABEL),
         "Project": (container["Config"].get("Labels") or {}).get("com.docker.compose.project"),
@@ -159,12 +171,14 @@ def project_service_port_map(
 
 
 def discover_project(
-    project_name: str, *, profile: InfraProfile | None = None
+    project_name: str, *, profile: InfraProfile | None = None, allow_unavailable: bool = False
 ) -> tuple[InfraProfile | None, dict[str, dict[int, int]]]:
-    """Read the live profile and endpoints from the same Docker snapshot."""
+    """Check all project labels, but expose endpoints only for running services."""
     service_ports: dict[str, dict[int, int]] = {}
     actual = None
-    for container in _docker_list_containers():
+    for container in _docker_list_containers(
+        project_name=project_name, allow_unavailable=allow_unavailable
+    ):
         if container["Project"] != project_name or not container["Service"]:
             continue
         if container["Owner"] != project_name:
@@ -175,6 +189,8 @@ def discover_project(
             except ValueError as exc:
                 raise pytest.UsageError(f"Invalid profile on project {project_name}") from exc
         check_profile(project_name, container["Profile"], profile or actual)
+        if not container["Running"]:
+            continue
         port_map = service_ports.setdefault(container["Service"], {})
         for port in container["Ports"]:
             if port["Type"] == "tcp":

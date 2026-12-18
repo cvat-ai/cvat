@@ -66,20 +66,23 @@ def configure_local_runtime_env(config) -> None:
         return
 
     local_runtime = RuntimeConfig.get_local_runtime_config(run_prefix)
-    if (
+    allow_external = (
         request.no_services
         and run_prefix == RuntimeConfig.get_default_run_prefix()
         and (request.automatic_profile or request.profile == InfraProfile.FULL)
         and not local_runtime.load_state()
-    ):
-        # External CI can supply endpoints without Docker discovery.
-        RuntimeConfig.set_profile(config, InfraProfile.FULL)
-        return
+    )
 
     project_name = local_runtime.project_name
     existing, services = discover_project(
-        project_name, profile=None if request.automatic_profile else request.profile
+        project_name,
+        profile=None if request.automatic_profile else request.profile,
+        allow_unavailable=allow_external,
     )
+    if existing is None and allow_external:
+        # External CI can supply endpoints without a local Docker project.
+        RuntimeConfig.set_profile(config, InfraProfile.FULL)
+        return
     if request.automatic_profile and existing is not None:
         if existing.rank < request.profile.rank:
             raise pytest.UsageError(
