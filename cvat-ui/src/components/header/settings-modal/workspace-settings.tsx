@@ -11,11 +11,12 @@ import Text from 'antd/lib/typography/Text';
 import Slider from 'antd/lib/slider';
 import Select from 'antd/lib/select';
 import Tag from 'antd/lib/tag';
-import Tooltip from 'antd/lib/tooltip';
 
+import { DimensionType } from 'cvat-core-wrapper';
 import {
     MAX_ACCURACY,
 } from 'components/annotation-page/standard-workspace/controls-side-bar/approximation-accuracy';
+import CVATTooltip from 'components/common/cvat-tooltip';
 import { clamp } from 'utils/math';
 
 interface Props {
@@ -49,15 +50,13 @@ interface Props {
     onSwitchShowingTagsOnFrame(enabled: boolean): void;
 }
 
-type Dimension = '2D' | '3D';
-
-function DimensionTags({ dimensions }: { dimensions: Dimension[] }): JSX.Element {
+function DimensionTags({ dimensions }: { dimensions: DimensionType[] }): JSX.Element {
     return (
-        <Tooltip title={`Applies to ${dimensions.join(', ')} workspaces`}>
+        <CVATTooltip title={`Applies to ${dimensions.join(', ').toUpperCase()} workspaces`}>
             <span className='cvat-workspace-settings-dimensions'>
-                {dimensions.map((dimension) => <Tag key={dimension}>{dimension}</Tag>)}
+                {dimensions.map((dimension) => <Tag key={dimension}>{dimension.toUpperCase()}</Tag>)}
             </span>
-        </Tooltip>
+        </CVATTooltip>
     );
 }
 
@@ -150,7 +149,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         <Text type='secondary'> Show hidden interpolated objects in the side panel</Text>
                     </Row>
                 </Col>
-                <DimensionTags dimensions={['2D', '3D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-show-text-always cvat-player-setting'>
                 <Col span={24}>
@@ -169,13 +168,13 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         Show text for an object on the canvas not only when the object is activated
                     </Text>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-text-heading'>
                 <Col span={24}>
                     <Text strong>Object text</Text>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-text-settings cvat-player-setting'>
                 <Col span={24}>
@@ -237,7 +236,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         Show requirements in conflict tooltips
                     </Checkbox>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-adaptive-zoom cvat-player-setting'>
                 <Col span={24}>
@@ -256,7 +255,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         Enable smoother version of zooming, compatible with a trackpad and pinch gestures
                     </Text>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-intelligent-polygon-cropping cvat-player-setting'>
                 <Col span={24}>
@@ -273,7 +272,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 <Col span={24}>
                     <Text type='secondary'>Try to crop polygons automatically when editing</Text>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-show-frame-tags cvat-player-setting'>
                 <Col span={24}>
@@ -290,7 +289,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 <Col span={24}>
                     <Text type='secondary'>Show frame tags in the corner of the workspace</Text>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-focused-object-padding cvat-player-setting'>
                 <Col>
@@ -311,7 +310,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 <Col span={24}>
                     <Text type='secondary'>Adds extra space in pixels around an object when it gets fitted</Text>
                 </Col>
-                <DimensionTags dimensions={['2D', '3D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-control-points-size cvat-player-setting'>
                 <Col>
@@ -329,7 +328,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         }}
                     />
                 </Col>
-                <DimensionTags dimensions={['2D', '3D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-approx-poly-threshold cvat-player-setting'>
                 <Col>
@@ -351,7 +350,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         OpenCV scissors, and polygon simplification
                     </Text>
                 </Col>
-                <DimensionTags dimensions={['2D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
         </div>
     );
