@@ -4,6 +4,7 @@
 
 """Check the local profile chosen by pytest after deselection (PR #10500)."""
 
+import os
 import subprocess
 import sys
 
@@ -12,6 +13,8 @@ from infra.config import RuntimeConfig
 
 
 def collect(*args: str) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env.pop("PYTEST_ADDOPTS", None)
     return subprocess.run(
         [
             sys.executable,
@@ -24,6 +27,7 @@ def collect(*args: str) -> subprocess.CompletedProcess[str]:
             *args,
         ],
         cwd=RuntimeConfig.get_cvat_root_dir(),
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -45,7 +49,8 @@ def test_profile_follows_selected_items(args: list[str], expected: str, minimum:
     assert f"CVAT local profile: {expected} (minimum: {minimum})" in result.stdout
 
 
-def test_insufficient_profile_identifies_test() -> None:
+def test_insufficient_profile_identifies_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k 'not quality'")
     result = collect("--infra-profile=standard")
     assert result.returncode == pytest.ExitCode.USAGE_ERROR
     assert "test_can_retrieve_quality_calculation_requests" in result.stderr
