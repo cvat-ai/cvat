@@ -35,7 +35,7 @@ from rest_api.utils import create_task, get_cloud_storage_content, wait_until_ta
 from shared.fixtures.params import CACHE, FILE_SYSTEM, STORAGE_METHODS
 from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
-from shared.tasks.types import ImagesTaskSpec, VideoTaskSpec
+from shared.tasks.types import ImagesTaskSpec
 from shared.tasks.utils import parse_frame_step
 from shared.utils.config import get_method, make_api_client, patch_method, post_method
 from shared.utils.helpers import (
@@ -2482,7 +2482,7 @@ class TestTaskData(TestTasksBase):
             )
             assert job_meta.frame_filter == getattr(task_spec, "frame_filter", "")
 
-            if isinstance(task_spec, VideoTaskSpec) and task_spec.manual_gt_frames is not None:
+            if task_spec.manual_gt_frames is not None:
                 assert job_meta.included_frames == task_spec.manual_gt_frames
                 validation_frames_count = len(task_spec.manual_gt_frames)
             else:
@@ -2645,38 +2645,6 @@ class TestTaskData(TestTasksBase):
                         ),
                     )
 
-    @pytest.mark.parametrize("quality", ["original", "compressed"])
-    def test_can_get_video_gt_chunk_on_filesystem(
-        self, fxt_uploaded_video_task_with_gt: tuple[ITaskSpec, int], quality: str
-    ) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
-        task_spec, task_id = fxt_uploaded_video_task_with_gt
-        assert task_spec.use_cache is False
-
-        with make_api_client(self._USERNAME) as api_client:
-            task, _ = api_client.tasks_api.retrieve(task_id)
-            assert task.data_original_chunk_type == "video"
-            [job] = get_paginated_collection(
-                api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
-            )
-            assert job.data_original_chunk_type == job.data_compressed_chunk_type == "imageset"
-            meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
-            frames = sorted(meta.included_frames)
-            assert len(frames) == 2
-            _, response = api_client.jobs_api.retrieve_data(
-                job.id, type="chunk", index=0, quality=quality, _parse_response=False
-            )
-
-        assert response.status == HTTPStatus.OK
-        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
-            names = sorted(archive.namelist())
-            assert len(names) == len(frames)
-            for frame, name in zip(frames, names):
-                with Image.open(io.BytesIO(archive.read(name))) as image:
-                    self._compare_images(
-                        task_spec.read_frame(frame), image, must_be_identical=False
-                    )
-
     @pytest.mark.timeout(
         # This test has to check all the job chunks availability, it can make many requests
         timeout=300
@@ -2754,7 +2722,11 @@ class TestTaskData(TestTasksBase):
                             chunk_id * job_meta.chunk_size : (chunk_id + 1) * job_meta.chunk_size
                         ]
 
-                for quality, chunk_id in product(["original", "compressed"], job_chunk_ids):
+                chunk_types = {
+                    "original": job.data_original_chunk_type,
+                    "compressed": job.data_compressed_chunk_type,
+                }
+                for (quality, chunk_type), chunk_id in product(chunk_types.items(), job_chunk_ids):
                     expected_chunk_abs_frame_ids = get_expected_chunk_abs_frame_ids(chunk_id)
 
                     kwargs = {}
@@ -2773,8 +2745,11 @@ class TestTaskData(TestTasksBase):
                         _parse_response=False,
                     )
 
+                    assert response.status == HTTPStatus.OK
                     chunk_file = io.BytesIO(response.data)
                     if zipfile.is_zipfile(chunk_file):
+                        assert chunk_type == "imageset"
+                        assert response.headers["Content-Type"] == "application/zip"
                         with zipfile.ZipFile(chunk_file, "r") as chunk_archive:
                             chunk_images = {
                                 int(os.path.splitext(name)[0]): np.array(
@@ -2784,6 +2759,8 @@ class TestTaskData(TestTasksBase):
                             }
                             chunk_images = dict(sorted(chunk_images.items(), key=lambda e: e[0]))
                     else:
+                        assert chunk_type == "video"
+                        assert response.headers["Content-Type"] == "video/mp4"
                         chunk_images = dict(enumerate(read_video_file(chunk_file)))
 
                     assert sorted(chunk_images.keys()) == list(
