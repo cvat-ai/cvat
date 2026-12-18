@@ -1322,6 +1322,63 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
             == 1
         )
 
+    def test_settings_patch_can_reuse_the_old_name_of_a_renamed_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+        parent, response = self._create_requirement(
+            admin_user,
+            self._build_requirement_payload("Original", settings_id=settings["id"]),
+        )
+        assert response.status_code == HTTPStatus.CREATED
+
+        requirements = [
+            *self._retained_base_requirement_payloads(settings),
+            {"id": parent["id"], "name": "Renamed"},
+            {"name": parent["name"], "parent_requirement": parent["id"]},
+        ]
+        updated, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.OK, updated
+        by_name = {r["name"]: r for r in updated["requirements"]}
+        assert by_name["Renamed"]["id"] == parent["id"]
+        assert by_name[parent["name"]]["parent_requirement"] == parent["id"]
+
+    @pytest.mark.parametrize("existing_child", [False, True], ids=["new", "existing"])
+    def test_settings_patch_cannot_omit_a_referenced_parent(
+        self, admin_user: str, find_sandbox_task_without_gt, existing_child: bool
+    ) -> None:
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+        parent, response = self._create_requirement(
+            admin_user,
+            self._build_requirement_payload("Parent", settings_id=settings["id"]),
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        child = {"name": "Child", "parent_requirement": parent["id"]}
+        if existing_child:
+            created, response = self._create_requirement(
+                admin_user, {**child, "settings_id": settings["id"]}
+            )
+            assert response.status_code == HTTPStatus.CREATED
+            child = {"id": created["id"]}
+
+        requirements = [*self._retained_base_requirement_payloads(settings), child]
+        error, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        child_index = str(len(requirements) - 1)
+        assert "Parent requirements must be included" in str(
+            error["requirements"][child_index]["parent_requirement"]
+        )
+        _, response = self._retrieve_requirement(admin_user, parent["id"])
+        assert response.status_code == HTTPStatus.OK
+
     def test_settings_patch_cannot_change_requirement_parent(
         self, admin_user: str, find_sandbox_task_without_gt
     ) -> None:
