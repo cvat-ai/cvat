@@ -1690,6 +1690,7 @@ class TestExamples:
         )
         assert "Label 'bogus' not found in task" in result.stderr
 
+    @pytest.mark.infra_profile("full")
     def test_task_inspect_and_export(self):
         task = self.make_task()
         result = self.run_recipe(
@@ -1707,6 +1708,7 @@ class TestExamples:
     # The wait for ClickHouse below plus a full recipe run needs more than the
     # class-wide budget.
     @pytest.mark.timeout(150)
+    @pytest.mark.infra_profile("full")
     def test_task_inspect_and_export_reports_assignment_and_rework(self):
         task = self.make_task()
         job = task.get_jobs()[0]
