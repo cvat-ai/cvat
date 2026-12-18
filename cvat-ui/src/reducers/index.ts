@@ -481,6 +481,12 @@ export interface PluginsState {
             menuActions: {
                 items: PluginComponent[];
             };
+            objectMenu: {
+                items: PluginComponent[];
+            };
+            objectsList: {
+                shortcuts: PluginComponent[];
+            };
         }
         taskPage: {
             details: {
