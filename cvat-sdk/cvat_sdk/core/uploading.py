@@ -136,7 +136,7 @@ class Uploader:
         filename: Path,
         *,
         meta: dict[str, Any],
-        query_params: dict[str, Any] = None,
+        query_params: dict[str, Any] | None = None,
         fields: dict[str, Any] | None = None,
         pbar: ProgressReporter | None = None,
     ) -> urllib3.HTTPResponse:

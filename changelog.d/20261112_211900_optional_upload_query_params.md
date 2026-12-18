@@ -1,4 +1,5 @@
 ### Fixed
 
-- Allow SDK uploads to finish when optional query parameters are omitted, and preserve
-  caller-owned query parameter dictionaries (<https://github.com/cvat-ai/cvat/issues/11481>).
+- \[SDK\] The Python SDK's `Uploader.upload_file()` no longer raises `TypeError` when
+  `query_params` is omitted or set to `None`, and leaves the caller's dictionary unchanged.
+  (<https://github.com/cvat-ai/cvat/pull/11483>)
