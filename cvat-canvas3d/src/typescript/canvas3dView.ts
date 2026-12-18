@@ -19,11 +19,15 @@ import {
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
 import { disposeObject3D, disposeScene } from './utils';
+import type { PointCloudPoints } from './utils';
 import { deserializeGeometry, serializeGeometry } from './processed-pcd-store';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
     isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
+
+const PERSPECTIVE_POINT_CLOUD_SIZE = 0.05;
+const ORTHOGRAPHIC_POINT_CLOUD_SIZE = 0.5;
 
 export interface Canvas3dView {
     html(): ViewsDOM;
@@ -1704,7 +1708,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.statesToBeGrouped = [];
             this.clearScene();
 
-            const onPCDLoadSuccess = (points: any): void => {
+            const onPCDLoadSuccess = (points: PointCloudPoints): void => {
                 try {
                     this.onSceneImageLoaded(points);
                     this.updateCameraRayHelpers(model.data.cameraRays);
@@ -1754,7 +1758,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                         imageData.process({
                             serialize: serializeGeometry,
                             deserialize: deserializeGeometry,
-                            run: async (blob: Blob): Promise<THREE.Points> => {
+                            run: async (blob: Blob): Promise<PointCloudPoints> => {
                                 const data = await blob.arrayBuffer();
                                 const defaultImpl = console.error;
                                 // loader.parse will throw some errors to console when nan values are in PCD file
@@ -1763,7 +1767,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                                 let cloud = null;
                                 try {
                                     console.error = () => { };
-                                    cloud = loader.parse(data) as THREE.Points;
+                                    cloud = loader.parse(data);
                                 } finally {
                                     console.error = defaultImpl;
                                 }
@@ -1889,6 +1893,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
                 cuboid.setOrientationVisibility(config.orientationVisibility);
             }
+
+            const perspectivePointSize = PERSPECTIVE_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
+            const orthographicPointSize = ORTHOGRAPHIC_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
+            ALL_VIEWS.forEach((view) => {
+                const cloud = this.views[view].scene.children.find((child) => child instanceof THREE.Points);
+                if (cloud instanceof THREE.Points) {
+                    (cloud.material as THREE.PointsMaterial).size = view === ViewType.PERSPECTIVE ?
+                        perspectivePointSize : orthographicPointSize;
+                }
+            });
 
             BOTTOM_VIEWS.forEach((view) => {
                 // in case of changing control points size, need to update all helper points size
@@ -2145,9 +2159,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return helperWorldSize;
     }
 
-    private onSceneImageLoaded(points: any): void {
+    private onSceneImageLoaded(points: PointCloudPoints): void {
         // eslint-disable-next-line no-param-reassign
-        points.material.size = 0.05;
+        points.material.size = PERSPECTIVE_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSizeScale;
         points.material.color.set(new THREE.Color(0xffffff));
 
         const { controls } = this.views.perspective;
@@ -2211,7 +2225,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         (topScenePlane as any).verticesNeedUpdate = true;
         // eslint-disable-next-line no-param-reassign
         points.material = material;
-        material.size = 0.5;
+        material.size = ORTHOGRAPHIC_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSizeScale;
         const topCloud = points.clone();
         this.views.top.scene.add(topCloud);
         this.views.top.scene.add(topScenePlane);

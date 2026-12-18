@@ -37,6 +37,7 @@ export enum SettingsActionTypes {
     SWITCH_SMOOTH_IMAGE = 'SWITCH_SMOOTH_IMAGE',
     SWITCH_TEXT_FONT_SIZE = 'SWITCH_TEXT_FONT_SIZE',
     SWITCH_CONTROL_POINTS_SIZE = 'SWITCH_CONTROL_POINTS_SIZE',
+    CHANGE_POINT_CLOUD_SIZE_SCALE = 'CHANGE_POINT_CLOUD_SIZE_SCALE',
     SWITCH_TEXT_POSITION = 'SWITCH_TEXT_POSITION',
     SWITCH_TEXT_CONTENT = 'SWITCH_TEXT_CONTENT',
     SWITCH_SHOWING_CONFLICT_REQUIREMENTS = 'SWITCH_SHOWING_CONFLICT_REQUIREMENTS',
@@ -233,6 +234,13 @@ export function switchControlPointsSize(pointsSize: number): AnyAction {
         payload: {
             controlPointsSize: pointsSize,
         },
+    };
+}
+
+export function changePointCloudSizeScale(pointCloudSizeScale: number): AnyAction {
+    return {
+        type: SettingsActionTypes.CHANGE_POINT_CLOUD_SIZE_SCALE,
+        payload: { pointCloudSizeScale },
     };
 }
 

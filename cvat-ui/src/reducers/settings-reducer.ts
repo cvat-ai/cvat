@@ -41,6 +41,7 @@ const defaultState: SettingsState = {
         defaultApproxPolyAccuracy: 9,
         textFontSize: 14,
         controlPointsSize: 5,
+        pointCloudSizeScale: 1,
         textPosition: 'auto',
         textContent: 'id,source,label,attributes,descriptions,dimensions',
         showConflictRequirements: false,
@@ -240,6 +241,15 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                 workspace: {
                     ...state.workspace,
                     controlPointsSize: action.payload.controlPointsSize,
+                },
+            };
+        }
+        case SettingsActionTypes.CHANGE_POINT_CLOUD_SIZE_SCALE: {
+            return {
+                ...state,
+                workspace: {
+                    ...state.workspace,
+                    pointCloudSizeScale: action.payload.pointCloudSizeScale,
                 },
             };
         }
