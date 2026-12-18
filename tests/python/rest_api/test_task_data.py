@@ -10,18 +10,20 @@ import os
 import os.path as osp
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from functools import partial
 from http import HTTPStatus
 from itertools import chain, groupby, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import sleep, time
 from typing import Any
 
 import allure
 import numpy as np
 import pytest
+import requests
 from cvat_sdk import exceptions
 from cvat_sdk.api_client import models
 from cvat_sdk.core.helpers import get_paginated_collection
@@ -30,8 +32,12 @@ from PIL import Image
 from pytest_cases import fixture, fixture_ref, parametrize
 
 import shared.utils.s3 as s3
-from rest_api._test_base import TestTasksBase
-from rest_api.utils import create_task, get_cloud_storage_content, wait_until_task_is_created
+from rest_api._test_base import TestTasksBase, create_point_cloud_validation_task
+from rest_api.utils import (
+    create_task,
+    get_cloud_storage_content,
+    wait_until_task_is_created,
+)
 from shared.fixtures.params import CACHE, FILE_SYSTEM, STORAGE_METHODS
 from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
@@ -1959,6 +1965,43 @@ class TestPostTaskData:
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_class")
 class TestTaskData(TestTasksBase):
+    def test_can_get_point_cloud_gt_chunk_with_placeholders(
+        self, fxt_uploaded_pointcloud_task_with_gt: tuple[ImagesTaskSpec, int]
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
+        task_spec, task_id = fxt_uploaded_pointcloud_task_with_gt
+        with make_api_client(self._USERNAME) as api_client:
+            [job] = get_paginated_collection(
+                api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
+            )
+            meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
+            frames = meta.included_frames
+            assert len(frames) == 2
+            assert job.data_original_chunk_type == job.data_compressed_chunk_type == "imageset"
+
+            _, original = api_client.jobs_api.retrieve_data(
+                job.id, type="chunk", index=0, quality="original", _parse_response=False
+            )
+            _, masked = api_client.jobs_api.retrieve_data(
+                job.id, type="chunk", number=0, quality="compressed", _parse_response=False
+            )
+
+        assert original.status == masked.status == HTTPStatus.OK
+        with zipfile.ZipFile(io.BytesIO(original.data)) as archive:
+            names = sorted(archive.namelist())
+            assert len(names) == len(frames)
+            for frame, name in zip(sorted(frames), names):
+                assert name.endswith(".pcd")
+                assert archive.read(name) == task_spec.read_frame_bytes(frame)
+
+        with zipfile.ZipFile(io.BytesIO(masked.data)) as archive:
+            assert archive.namelist() == [f"{frame:06d}.pcd" for frame in range(task_spec.size)]
+            for frame, name in enumerate(archive.namelist()):
+                if frame in frames:
+                    assert archive.read(name) == task_spec.read_frame_bytes(frame)
+                else:
+                    assert b"POINTS 0\n" in archive.read(name)
+
     @staticmethod
     def _retrieve_data_with_range(
         api_client, resource, resource_id, *, range_header, extra_headers=None, **params
@@ -2144,17 +2187,86 @@ class TestTaskData(TestTasksBase):
         task_spec, task_id = self._image_task_with_honeypots_and_mixed_job_chunk_counts_base(
             request, use_cache=False
         )
-        self._rotate_all_task_honeypots(task_spec, task_id)
+        self._rotate_all_task_honeypots(task_id, task_spec=task_spec)
         return task_spec, task_id
+
+    @staticmethod
+    def _get_media(user: str, endpoint: str, **params: Any) -> requests.Response:
+        deadline = time() + 30
+        while True:
+            response = get_method(user, endpoint, **params)
+            if response.status_code != HTTPStatus.TOO_MANY_REQUESTS or time() >= deadline:
+                return response
+            sleep(float(response.headers["Retry-After"]))
+
+    def _check_point_cloud_honeypot_media(
+        self, task: dict[str, Any], chunks: Mapping[tuple[int, int, str], bytes]
+    ) -> None:
+        user = self._USERNAME
+        layout = task["layout"]
+        response = get_method(user, f"tasks/{task['id']}/data/meta")
+        assert response.status_code == HTTPStatus.OK
+        meta = response.json()
+        for frame, source in zip(layout["honeypot_frames"], layout["honeypot_real_frames"]):
+            job = next(j for j in task["jobs"] if j["start_frame"] <= frame <= j["stop_frame"])
+            assert meta["frames"][frame]["name"] == meta["frames"][source]["name"]
+            assert meta["frames"][frame]["related_files"] == 1
+
+            for quality in ("original", "compressed"):
+                response = self._get_media(
+                    user,
+                    f"jobs/{task['gt_id']}/data",
+                    type="frame",
+                    number=source,
+                    quality=quality,
+                )
+                assert response.status_code == HTTPStatus.OK
+                source_pcd = response.content
+                assert b"FIELDS x y z" in source_pcd[:500]
+
+                response = self._get_media(
+                    user,
+                    f"jobs/{job['id']}/data",
+                    type="frame",
+                    number=frame,
+                    quality=quality,
+                )
+                assert response.status_code == HTTPStatus.OK
+                assert response.content == source_pcd
+
+                chunk_frame = frame - job["start_frame"]
+                chunk_bytes = chunks[job["id"], chunk_frame // meta["chunk_size"], quality]
+                with zipfile.ZipFile(io.BytesIO(chunk_bytes)) as chunk:
+                    chunk_file = chunk.namelist()[chunk_frame % meta["chunk_size"]]
+                    assert chunk.read(chunk_file) == source_pcd
+
+            context_images = []
+            for job_id, number in ((task["gt_id"], source), (job["id"], frame)):
+                response = self._get_media(
+                    user, f"jobs/{job_id}/data", type="context_image", number=number
+                )
+                assert response.status_code == HTTPStatus.OK
+                with zipfile.ZipFile(io.BytesIO(response.content)) as images:
+                    [name] = images.namelist()
+                    context_images.append(images.read(name))
+            assert context_images[0] == context_images[1]
 
     @pytest.mark.timeout(300)
     @pytest.mark.parametrize("use_cache", CACHE)
+    @pytest.mark.parametrize("dimension", ["2d", "3d"])
     def test_all_job_chunks_available_after_honeypot_frame_change(
-        self, request: pytest.FixtureRequest, use_cache
-    ):
-        task_spec, task_id = self._image_task_with_honeypots_and_mixed_job_chunk_counts_base(
-            request, use_cache=use_cache
-        )
+        self, request: pytest.FixtureRequest, use_cache: bool, dimension: str
+    ) -> None:
+        point_cloud_task = None
+        if dimension == "3d":
+            point_cloud_task = create_point_cloud_validation_task(
+                self._USERNAME, "gt_pool", use_cache=use_cache
+            )
+            task_id = point_cloud_task["id"]
+        else:
+            _, task_id = self._image_task_with_honeypots_and_mixed_job_chunk_counts_base(
+                request, use_cache=use_cache
+            )
 
         with make_api_client(self._USERNAME) as api_client:
             annotation_jobs = sorted(
@@ -2173,7 +2285,8 @@ class TestTaskData(TestTasksBase):
                 job_meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
                 job_chunk_ids[job.id] = range(math.ceil(job_meta.size / job_meta.chunk_size))
 
-            def _read_all_chunks():
+            def _read_all_chunks() -> dict[tuple[int, int, str], bytes]:
+                chunks = {}
                 for job_id, chunk_ids in job_chunk_ids.items():
                     for chunk_id, quality in product(chunk_ids, ("original", "compressed")):
                         _, response = api_client.jobs_api.retrieve_data(
@@ -2187,15 +2300,26 @@ class TestTaskData(TestTasksBase):
                         assert (
                             response.status == HTTPStatus.OK
                         ), f"{job_id=}, {chunk_id=} of {sorted(chunk_ids)}, {quality=}"
+                        if point_cloud_task is not None:
+                            chunks[job_id, chunk_id, quality] = response.data
+                return chunks
 
-            # Initialize chunks in the cache
-            _read_all_chunks()
+            # Populate the cache with the original chunks.
+            chunks = _read_all_chunks()
+            if point_cloud_task is not None:
+                self._check_point_cloud_honeypot_media(point_cloud_task, chunks)
 
-            # Update honeypots
-            self._rotate_all_task_honeypots(task_spec, task_id)
+            self._rotate_all_task_honeypots(task_id)
 
-            # Check all the chunks are still available
-            _read_all_chunks()
+            chunks = _read_all_chunks()
+            if point_cloud_task is not None:
+                layout, _ = api_client.tasks_api.retrieve_validation_layout(task_id)
+                assert (
+                    layout.honeypot_real_frames
+                    != point_cloud_task["layout"]["honeypot_real_frames"]
+                )
+                point_cloud_task["layout"] = layout.to_dict()
+                self._check_point_cloud_honeypot_media(point_cloud_task, chunks)
 
     @parametrize("task_spec, task_id", TestTasksBase._all_task_cases)
     def test_can_get_task_meta(self, task_spec: ITaskSpec, task_id: int):

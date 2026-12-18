@@ -1160,11 +1160,6 @@ def _create_validation_jobs(
             )
         )
 
-    if db_task.media_type == models.MediaType.POINT_CLOUD and (
-        validation_params and validation_params["mode"]
-    ):
-        raise ValidationError(f"Validation is not available in '{db_task.media_type}' tasks.")
-
     if validation_params and validation_params["mode"] == models.ValidationMode.GT:
 
         def _to_rel_frame(abs_frame: int) -> int:

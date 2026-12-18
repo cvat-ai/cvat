@@ -68,6 +68,7 @@ export const METRIC_OPTION_GROUPS: Array<{
 export const SUPPORTED_SIMILARITY_METRICS: Record<
     QualityRequirementAnnotationType, QualityRequirementSimilarityMetric[]
 > = {
+    [QualityRequirementAnnotationType.CUBOID]: [QualityRequirementSimilarityMetric.IOU],
     [QualityRequirementAnnotationType.TAG]: [QualityRequirementSimilarityMetric.EQUALITY],
     [QualityRequirementAnnotationType.RECTANGLE]: [
         QualityRequirementSimilarityMetric.IOU, QualityRequirementSimilarityMetric.BOUNDARY_F,
@@ -152,6 +153,36 @@ export const INHERITED_FORM_FIELDS = new Set<InheritedFormFieldName>([
     'panopticComparison',
     'attributeComparison',
 ]);
+
+// Mirror supported_parameters of the server-side quality backend capabilities
+const FORM_FIELDS_2D: ReadonlySet<InheritedFormFieldName> = INHERITED_FORM_FIELDS;
+const FORM_FIELDS_3D: ReadonlySet<InheritedFormFieldName> = new Set<InheritedFormFieldName>([
+    'annotationType',
+    'metric',
+    'requiredScore',
+    'similarityMetric',
+    'iouThreshold',
+    'attributeComparison',
+]);
+const SUPPORTED_FORM_FIELDS: Record<QualityRequirementAnnotationType, ReadonlySet<InheritedFormFieldName>> = {
+    [QualityRequirementAnnotationType.TAG]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.RECTANGLE]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.SKELETON]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.SKELETON_KEYPOINT]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.POINTS]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.POLYLINE]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.MASK]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.POLYGON]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.ELLIPSE]: FORM_FIELDS_2D,
+    [QualityRequirementAnnotationType.CUBOID]: FORM_FIELDS_3D,
+};
+
+export function isFormFieldSupported(
+    annotationType: QualityRequirementAnnotationType,
+    fieldName: InheritedFormFieldName,
+): boolean {
+    return SUPPORTED_FORM_FIELDS[annotationType].has(fieldName);
+}
 
 export const OVERRIDABLE_FORM_FIELDS: OverridableFormFieldName[] = [
     'metric',
@@ -850,7 +881,10 @@ export function serializeRequirementValues(
     );
 
     for (const descriptor of SERIALIZED_INHERITED_FIELD_DESCRIPTORS) {
-        if (!includeInheritedOrResetField(descriptor.fieldName)) {
+        if (
+            !isFormFieldSupported(values.annotationType, descriptor.fieldName) ||
+            !includeInheritedOrResetField(descriptor.fieldName)
+        ) {
             continue;
         }
 

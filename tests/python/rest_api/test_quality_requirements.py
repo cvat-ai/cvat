@@ -59,6 +59,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         "polygon",
         "ellipse",
     }
+    _base_annotation_types = _base_standalone_annotation_types | {"cuboid"}
 
     @staticmethod
     def _as_report_data_requirements_summary(summary: dict[str, Any]) -> dict[str, Any]:
@@ -326,8 +327,8 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
                 "client_files": generate_image_files(1),
             },
         )
-        settings = self._get_task_settings(user, task_id=task_id)
         gt_job = create_gt_job(user, task_id, complete=False)
+        settings = self._get_task_settings(user, task_id=task_id)
         labels_by_name = self._get_task_labels_by_name(user, task_id=task_id)
         car_label = labels_by_name["car"]
         attribute_ids = {attribute.name: attribute.id for attribute in car_label.attributes}
@@ -381,6 +382,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        create_gt_job(user, task_id, complete=False)
         settings = self._get_task_settings(user, task_id=task_id)
         labels_by_name = self._get_task_labels_by_name(user, task_id=task_id)
         attribute_ids = {
@@ -792,7 +794,7 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
                         "parent_requirement": base_requirement["id"],
                     }
                 ],
-                "already exists",
+                "reserved for a base quality requirement",
             ),
         ]
 
@@ -1248,7 +1250,7 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
             if requirement["is_base"]
         } == {
             self._base_requirement_name(annotation_type)
-            for annotation_type in self._base_standalone_annotation_types
+            for annotation_type in self._base_annotation_types
         }
 
         replacement_payload = self._build_requirement_payload(
@@ -2056,6 +2058,16 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(frame_count, sizes=[(512, 512)] * frame_count),
             },
         )
+        with make_api_client(user) as client:
+            gt_job, response = client.jobs_api.create(
+                {
+                    "type": "ground_truth",
+                    "task_id": task_id,
+                    "frame_selection_method": "manual",
+                    "frames": list(range(frame_count)),
+                }
+            )
+            assert response.status == HTTPStatus.CREATED
         settings = self._get_task_settings(user, task_id=task_id)
         _, response = self._patch_settings(user, settings["id"], {"inherit": False})
         assert response.status_code == HTTPStatus.OK
@@ -2078,18 +2090,6 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         labels = self._get_task_labels_by_name(user, task_id=task_id)
         label_ids = [labels["object"].id, labels["occluder"].id]
         with make_api_client(user) as client:
-            if frame_count == 1:
-                gt_job = create_gt_job(user, task_id, complete=False)
-            else:
-                gt_job, response = client.jobs_api.create(
-                    {
-                        "type": "ground_truth",
-                        "task_id": task_id,
-                        "frame_selection_method": "manual",
-                        "frames": list(range(frame_count)),
-                    }
-                )
-                assert response.status == HTTPStatus.CREATED
             for api, object_id, shapes in [
                 (client.jobs_api, gt_job.id, gt),
                 (client.tasks_api, task_id, ds),
@@ -2263,7 +2263,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
 
 @pytest.mark.usefixtures("restore_db_per_function")
 class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
-    def test_new_task_gets_disabled_base_requirements_for_all_supported_types(self, admin_user):
+    def test_task_gets_all_disabled_base_requirements_before_gt_creation(self, admin_user):
         task_id, _ = create_task(
             admin_user,
             spec={
@@ -2285,10 +2285,10 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
 
         assert {
             requirement["annotation_type"] for requirement in requirements
-        } == self._base_standalone_annotation_types
+        } == self._base_annotation_types
         assert {requirement["name"] for requirement in requirements} == {
             self._base_requirement_name(annotation_type)
-            for annotation_type in self._base_standalone_annotation_types
+            for annotation_type in self._base_annotation_types
         }
         assert all(requirement["enabled"] is False for requirement in requirements)
         assert all(requirement["is_base"] is True for requirement in requirements)
@@ -2316,6 +2316,7 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
         assert all(
             all(requirement[field_name] == value for field_name, value in expected_defaults.items())
             for requirement in requirements
+            if requirement["annotation_type"] != "cuboid"
         )
         assert {
             requirement["annotation_type"]: requirement["similarity_metric"]
@@ -2330,9 +2331,10 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
             "mask": "iou",
             "polygon": "iou",
             "ellipse": "iou",
+            "cuboid": "iou",
         }
 
-    def test_new_project_gets_disabled_base_requirements_for_all_supported_types(self, admin_user):
+    def test_empty_project_gets_all_disabled_base_requirements(self, admin_user):
         with make_api_client(admin_user) as api_client:
             project, response = api_client.projects_api.create(
                 {
@@ -2350,10 +2352,10 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
 
         assert {
             requirement["annotation_type"] for requirement in requirements
-        } == self._base_standalone_annotation_types
+        } == self._base_annotation_types
         assert {requirement["name"] for requirement in requirements} == {
             self._base_requirement_name(annotation_type)
-            for annotation_type in self._base_standalone_annotation_types
+            for annotation_type in self._base_annotation_types
         }
         assert all(requirement["enabled"] is False for requirement in requirements)
         assert all(requirement["is_base"] is True for requirement in requirements)
@@ -2408,6 +2410,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         expected_scores = {
             "accuracy": 1 / 2,
@@ -2448,7 +2451,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         labels_by_name = self._get_task_labels_by_name(admin_user, task_id=task_id)
         with make_api_client(admin_user) as api_client:
             api_client.jobs_api.update_annotations(
@@ -2522,6 +2524,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(2),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         requirement_name = f"empty-frame-check-{task_id}"
         _, response = self._patch_settings(
@@ -2537,7 +2540,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         car_label = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
         matching_shape = self._build_rectangle_shape(
             frame=0,
@@ -2598,6 +2600,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         image_size_requirement_name = f"skeleton-keypoints-image-size-{task_id}"
         group_bbox_requirement_name = f"skeleton-keypoints-group-bbox-{task_id}"
@@ -2658,7 +2661,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 ],
             }
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         with make_api_client(admin_user) as api_client:
             api_client.jobs_api.update_annotations(
                 gt_job.id,
@@ -2712,6 +2714,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1, sizes=[(200, 200)]),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
         def build_requirement(name: str, annotation_type: str) -> dict[str, Any]:
@@ -2826,7 +2829,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             build_shape("knot", "polygon", knot, origin=bottom_right, shift=2),
         ]
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         with make_api_client(admin_user) as api_client:
             api_client.jobs_api.update_annotations(
                 gt_job.id, labeled_data_request={"shapes": gt_shapes}
@@ -2864,6 +2866,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             },
             data={"image_quality": 70, "client_files": generate_image_files(1)},
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         requirement = self._build_requirement_payload(
             f"tags-{task_id}", annotation_type="tag", match_groups=False
@@ -2886,7 +2889,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         def build_tags(*label_names: str) -> list[dict[str, Any]]:
             return [{"frame": 0, "label_id": labels[name].id} for name in label_names]
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         with make_api_client(admin_user) as api_client:
             api_client.jobs_api.update_annotations(
                 gt_job.id, labeled_data_request={"tags": build_tags("day", "rain")}
@@ -2937,6 +2939,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1, sizes=[(200, 200)]),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
         # the IoU threshold is not used by OKS, it is set to the opposite value to check this
@@ -3000,7 +3003,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 },
             ]
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         with make_api_client(admin_user) as api_client:
             api_client.jobs_api.update_annotations(
                 gt_job.id, labeled_data_request={"shapes": build_shapes(shift=0)}
@@ -3064,6 +3066,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         requirement_names = {
             "rectangle": f"rectangle-matrix-{task_id}",
@@ -3103,7 +3106,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             for annotation_type, requirement_name in requirement_names.items()
         }
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         car_label = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
         matching_shape = self._build_rectangle_shape(
             frame=0,
@@ -3185,6 +3187,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
         requirement_name = f"cars-only-{task_id}"
@@ -3207,7 +3210,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         labels_by_name = self._get_task_labels_by_name(admin_user, task_id=task_id)
 
         with make_api_client(admin_user) as api_client:
@@ -3273,6 +3275,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         _, response = self._patch_settings(admin_user, settings["id"], {"inherit": False})
         assert response.status_code == HTTPStatus.OK
@@ -3315,7 +3318,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.CREATED
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         labels_by_name = self._get_task_labels_by_name(admin_user, task_id=task_id)
 
         with make_api_client(admin_user) as api_client:
@@ -3386,6 +3388,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
         requirement_name = f"changed-gt-{task_id}"
@@ -3406,7 +3409,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         car_label = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
         matching_shape = self._build_rectangle_shape(
             frame=0,
@@ -3868,7 +3870,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         report_data = self._get_report_data(admin_user, report["id"])
 
         expected_requirements_summary = {
-            "total": len(settings["requirements"]) + 2,
+            "total": sum(r["annotation_type"] != "cuboid" for r in settings["requirements"]) + 2,
             "enabled": 2,
             "completed": 2,
             "not_computed": 0,
@@ -3942,6 +3944,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 "client_files": generate_image_files(1),
             },
         )
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
         enabled_requirement_name = f"report-enabled-{task_id}"
@@ -3981,7 +3984,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             if requirement["name"] == disabled_requirement_name
         )
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         labels_by_name = self._get_task_labels_by_name(admin_user, task_id=task_id)
         car_label = labels_by_name["car"]
         with make_api_client(admin_user) as api_client:
@@ -4011,7 +4013,9 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             )
         self._complete_job(admin_user, gt_job.id)
 
-        expected_requirements_total = len(settings["requirements"]) + 2
+        expected_requirements_total = (
+            sum(r["annotation_type"] != "cuboid" for r in settings["requirements"]) + 2
+        )
         expected_requirements_summary = {
             "total": expected_requirements_total,
             "enabled": 1,
@@ -4133,24 +4137,6 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             )
             assert response.status == HTTPStatus.CREATED
 
-        project_settings = self._get_project_settings(admin_user, project_id=project.id)
-        requirement_name = f"completed-summary-{project.id}"
-        _, response = self._patch_settings(
-            admin_user,
-            project_settings["id"],
-            {
-                "requirements": [
-                    *self._retained_base_requirement_payloads(project_settings),
-                    self._build_requirement_payload(
-                        requirement_name,
-                        enabled=True,
-                        required_score=1.0,
-                    ),
-                ],
-            },
-        )
-        assert response.status_code == HTTPStatus.OK
-
         passed_task_id, _ = create_task(
             admin_user,
             spec={
@@ -4176,6 +4162,25 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
 
         passed_gt_job = create_gt_job(admin_user, passed_task_id, complete=False)
         failed_gt_job = create_gt_job(admin_user, failed_task_id, complete=False)
+
+        project_settings = self._get_project_settings(admin_user, project_id=project.id)
+        requirement_name = f"completed-summary-{project.id}"
+        _, response = self._patch_settings(
+            admin_user,
+            project_settings["id"],
+            {
+                "requirements": [
+                    *self._retained_base_requirement_payloads(project_settings),
+                    self._build_requirement_payload(
+                        requirement_name,
+                        enabled=True,
+                        required_score=1.0,
+                    ),
+                ],
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+
         passed_car_label = self._get_task_labels_by_name(admin_user, task_id=passed_task_id)["car"]
         failed_car_label = self._get_task_labels_by_name(admin_user, task_id=failed_task_id)["car"]
 
@@ -4435,8 +4440,16 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
             },
         )
 
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
         project_settings = self._get_project_settings(admin_user, project_id=project.id)
         task_settings = self._get_task_settings(admin_user, task_id=task_id)
+
+        for settings in (project_settings, task_settings):
+            cuboid_base = next(
+                r for r in settings["requirements"] if r["annotation_type"] == "cuboid"
+            )
+            _, response = self._patch_requirement(admin_user, cuboid_base["id"], {"enabled": True})
+            assert response.status_code == HTTPStatus.OK, response.content
 
         project_requirement_name = f"project-requirement-{project.id}-{inherit}"
         project_requirement, response = self._create_requirement(
@@ -4470,7 +4483,6 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.OK
         assert patched_settings["inherit"] is inherit
 
-        gt_job = create_gt_job(admin_user, task_id, complete=False)
         car_label = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
         car_shape = self._build_rectangle_shape(
             frame=0,
@@ -4503,7 +4515,8 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
 
         source_settings = project_settings if inherit else task_settings
         expected_requirements_summary = {
-            "total": len(source_settings["requirements"]) + 1,
+            "total": sum(r["annotation_type"] != "cuboid" for r in source_settings["requirements"])
+            + 1,
             "enabled": 1,
             "completed": 1,
             "not_computed": 0,

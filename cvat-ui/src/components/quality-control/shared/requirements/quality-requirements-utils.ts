@@ -29,6 +29,7 @@ export const ANNOTATION_TYPE_LABELS: Record<string, string> = {
     [QualityRequirementAnnotationType.MASK]: 'Mask',
     [QualityRequirementAnnotationType.POLYGON]: 'Polygon',
     [QualityRequirementAnnotationType.ELLIPSE]: 'Ellipse',
+    [QualityRequirementAnnotationType.CUBOID]: 'Cuboid',
 };
 
 const BASE_METRIC_LABELS: Record<QualityMetric, string> = {
@@ -60,6 +61,27 @@ export const METRIC_LABELS: Record<string, string> = {
 };
 
 export const ANNOTATION_TYPES: QualityRequirementAnnotationType[] = Object.values(QualityRequirementAnnotationType);
+const ANNOTATION_TYPES_2D: QualityRequirementAnnotationType[] = [
+    QualityRequirementAnnotationType.TAG,
+    QualityRequirementAnnotationType.RECTANGLE,
+    QualityRequirementAnnotationType.SKELETON,
+    QualityRequirementAnnotationType.SKELETON_KEYPOINT,
+    QualityRequirementAnnotationType.POINTS,
+    QualityRequirementAnnotationType.POLYLINE,
+    QualityRequirementAnnotationType.MASK,
+    QualityRequirementAnnotationType.POLYGON,
+    QualityRequirementAnnotationType.ELLIPSE,
+];
+const ANNOTATION_TYPES_3D: QualityRequirementAnnotationType[] = [
+    QualityRequirementAnnotationType.CUBOID,
+];
+export const ANNOTATION_TYPE_GROUPS = [{
+    label: '2D annotations',
+    types: ANNOTATION_TYPES_2D,
+}, {
+    label: '3D annotations',
+    types: ANNOTATION_TYPES_3D,
+}];
 export const METRICS: QualityRequirementMetric[] = QUALITY_REQUIREMENT_METRICS;
 export const QUALITY_REQUIREMENTS_ENABLED_FIELD = 'requirementsEnabled';
 
