@@ -1,5 +1,5 @@
 ### Added
 
-- Local Python tests support `--infra-profile=simple` and `--infra-profile=standard`
-  to start fewer services for selected tests. The default remains `full`
+- Local Python tests automatically select a service profile after filtering.
+  Use `--infra-profile` to request a specific stack
   (<https://github.com/cvat-ai/cvat/pull/10500>).

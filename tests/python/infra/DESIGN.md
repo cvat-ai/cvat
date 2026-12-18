@@ -73,19 +73,30 @@ Docker Compose uses the local runtime. Kubernetes uses the existing
 
 ## Local profiles
 
-`RuntimeRequest.profile` holds the explicit `--infra-profile` selection and
-defaults to `full`. [profiles.py](instances/local/profiles.py) lists the
+`pytest_runtestloop` resolves the local profile from the final selection.
+It validates each selected item's `infra_profile` markers, including inherited
+and parameter marks. The strongest requirement wins, with `simple` as the
+minimum. An insufficient explicit override is a usage error. Collection-only
+runs report the choice without Docker discovery. Empty selections start no
+services. Lifecycle commands run at session start and default to `full`.
+
+`RuntimeRequest.profile` holds the resolved choice. A larger running project
+can satisfy automatic selection. An explicit override requires an exact
+match. [profiles.py](instances/local/profiles.py) lists the
 long-running services and queues without workers for each local profile.
 The generated base Compose file puts omitted services behind an inactive
 Compose profile. This keeps shared test overlays from adding them back.
 The runtime includes the Moto overlay only for `standard` and `full`, and
-the webhook receiver only for `full`. The reduced profiles disable analytics
-and omit the ClickHouse reset. The simple profile has no host Moto endpoint.
+the webhook receiver only for `full`. The Moto overlay disables EC2 metadata
+lookups so anonymous S3 clients do not wait for instance credentials.
+The reduced profiles disable analytics
+and Vector event forwarding and omit the ClickHouse reset. The simple
+profile has no host Moto endpoint.
 
-Each managed container carries an `ai.cvat.pytest.profile` label. A request
-for a different profile fails before startup or reuse. Teardown uses the
-full model so it can remove any profile with the given project name after
-checking ownership. Test selection remains the caller's responsibility.
+Each managed container carries an `ai.cvat.pytest.profile` label. Discovery
+reads the profile and ports from the same Docker snapshot and rejects
+inconsistent labels. Teardown uses the full model so it can remove any
+profile with the given project name after checking ownership.
 
 Run `pytest tests/python/infra --infra-profile=simple --run-prefix=check-simple`
 to check a disposable stack. Repeat with `standard` and `full` and separate
@@ -188,9 +199,8 @@ Single local run:
 
 1. pytest options are parsed into `RuntimeRequest`.
 2. `RuntimeContext` creates the run id and artifact directory.
-3. `LocalPytestPlugin` resolves local ports and saves them before collection.
-   Fixtures imported earlier read the current endpoints from `shared.utils.config`
-   when the fixture runs.
+3. After collection and filtering, `LocalPytestPlugin` resolves local ports.
+   Tests and fixtures read endpoints from `shared.utils.config` at execution time.
 4. `LocalInstance` writes the runtime context. The default project is `test`.
    Named projects use `cvat-pytest-<prefix>` and leave the default host ports free.
    Before startup or teardown, pytest checks Compose project and pytest ownership
@@ -208,7 +218,8 @@ The default full project without saved state allows external endpoints
 without Docker discovery during configuration.
 With `--keep-data`, pytest still manages the services and waits for readiness.
 Both modes allow per-test restores.
-CI runs `up` once, runs integrity checks with coverage collection deferred,
+CI starts `standard` for the task data job and `full` for the remaining tests.
+Each job runs `up` once, runs integrity checks with coverage collection deferred,
 runs the selected tests against the same stack, and calls `down` after reporting.
 
 Current kube run:
