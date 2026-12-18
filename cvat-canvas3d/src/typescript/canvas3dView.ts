@@ -123,6 +123,14 @@ const BOTTOM_VIEWS = [
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
 
+const RESIZE_CURSOR_CLASSES = [
+    'cvat-canvas3d-cursor-ew-resize',
+    'cvat-canvas3d-cursor-nwse-resize',
+    'cvat-canvas3d-cursor-ns-resize',
+    'cvat-canvas3d-cursor-nesw-resize',
+];
+const MOVE_CURSOR_CLASS = 'cvat-canvas3d-cursor-move';
+
 function orthographicDragDelta(camera: THREE.Camera, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
     const delta = to.clone().sub(from);
     // Keep an axis-aligned view's hidden coordinate exact despite small camera rotations from lookAt.
@@ -671,11 +679,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         canvasFrontView.addEventListener('mousemove', this.moveAction.bind(this, 'front'));
 
         canvasTopView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasTopView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasTopView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.TOP));
         canvasSideView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasSideView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasSideView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.SIDE));
         canvasFrontView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasFrontView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasFrontView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.FRONT));
 
         canvasPerspectiveView.addEventListener('mousemove', (event: MouseEvent): void => {
             event.preventDefault();
@@ -1307,21 +1315,50 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
-    private moveAction(view: any, event: MouseEvent): void {
+    private moveAction(view: ViewType, event: MouseEvent): void {
         event.preventDefault();
         const { clientID } = this.model.data.activeElement;
-        if (this.model.mode === Mode.DRAG_CANVAS || clientID === null) {
-            return;
-        }
+        if (clientID === null) return;
 
-        const canvas = this.views[view as keyof Views].renderer.domElement;
+        const canvas = this.views[view].renderer.domElement;
         const rect = canvas.getBoundingClientRect();
-        const { mouseVector } = this.views[view as keyof Views].rayCaster as { mouseVector: THREE.Vector2 };
+        const { mouseVector } = this.views[view].rayCaster;
         const diffX = event.clientX - rect.left;
         const diffY = event.clientY - rect.top;
         mouseVector.x = (diffX / canvas.clientWidth) * 2 - 1;
         mouseVector.y = -(diffY / canvas.clientHeight) * 2 + 1;
         this.action.rotation.screenMove = { x: diffX, y: diffY };
+        if (this.model.mode === Mode.IDLE) this.updateEditCursor(view);
+    }
+
+    private clearEditCursor(view: ViewType): void {
+        this.views[view].renderer.domElement.classList.remove(...RESIZE_CURSOR_CLASSES, MOVE_CURSOR_CLASS);
+    }
+
+    private updateEditCursor(view: ViewType): void {
+        this.clearEditCursor(view);
+        const { cuboidEditingEnabled } = this.model.data.configuration;
+        const { clientID } = this.model.data.activeElement;
+        const { cuboid, data } = this.drawnObjects[+clientID] || {};
+        if (!cuboidEditingEnabled || this.activeIssueCuboidID !== null || !cuboid || !data || data.lock) return;
+
+        const { camera, rayCaster, renderer } = this.views[view];
+        rayCaster.renderer.setFromCamera(rayCaster.mouseVector, camera);
+        const direction = cuboid.resizeDirection(view, rayCaster.renderer);
+        if (direction) {
+            const angle = Math.atan2(direction.y, direction.x);
+            const cursor = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
+            renderer.domElement.classList.add(RESIZE_CURSOR_CLASSES[cursor]);
+            return;
+        }
+
+        const rotationHelpers = cuboid[view].parent.children.filter((child: THREE.Object3D) => (
+            child.name.startsWith(consts.ROTATION_HELPER_NAME)
+        ));
+        if (!data.pinned && !rayCaster.renderer.intersectObjects(rotationHelpers, false).length &&
+            rayCaster.renderer.intersectObject(cuboid[view], false).length) {
+            renderer.domElement.classList.add(MOVE_CURSOR_CLASS);
+        }
     }
 
     private translateReferencePlane(coordinates: any): void {
@@ -1359,6 +1396,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             resize: null,
         };
         this.model.mode = Mode.IDLE;
+    }
+
+    private leaveEditView(view: ViewType): void {
+        this.completeActions();
+        this.clearEditCursor(view);
     }
 
     private completeActions(): void {
@@ -1555,6 +1597,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.updateOrthographicCuboidVisibility(cuboid, false);
             for (const view of BOTTOM_VIEWS) {
                 cuboid.setResizeHelpers(view, false);
+                this.clearEditCursor(view);
                 removeRotationHelper(cuboid[view]);
             }
             this.activatedElementID = null;
