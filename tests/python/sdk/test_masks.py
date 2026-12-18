@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import sys
 import textwrap
+from unittest import mock
 
 import pytest
 
@@ -157,9 +159,26 @@ class TestMasks:
         with pytest.raises(ValueError, match="invalid encoded bounding box"):
             decode_mask(points, image_width=6, image_height=4)
 
-    def test_decode_mask_invalid_mismatched_bbox(self):
-        with pytest.raises(ValueError, match="encoded bitmap does not match encoded bounding box"):
-            decode_mask([10, 1, 1, 3, 3], image_width=6, image_height=4)
+    @pytest.mark.parametrize("runs", [[10], [4, 4], [sys.maxsize + 1]])
+    def test_decode_mask_rejects_mismatched_totals_before_expansion(self, runs: list[int]) -> None:
+        # Regression test for https://github.com/cvat-ai/cvat/issues/11477
+        bbox = [1, 1, 3, 3]
+
+        with mock.patch.object(np, "repeat", wraps=np.repeat) as repeat:
+            decode_mask([9, *bbox], image_width=6, image_height=4)
+            repeat.assert_called()
+            repeat.reset_mock()
+
+            with pytest.raises(
+                ValueError, match="encoded bitmap does not match encoded bounding box"
+            ):
+                decode_mask([*runs, *bbox], image_width=6, image_height=4)
+
+        repeat.assert_not_called()
+
+    def test_decode_mask_rejects_negative_run_with_matching_total(self) -> None:
+        with pytest.raises(ValueError):
+            decode_mask([5, -1, 0, 0, 1, 1], image_width=2, image_height=2)
 
     def _random_subrange(self, rng: np.random.Generator, range_len: int) -> tuple[int, int]:
         subrange_len = rng.integers(1, range_len + 1)
