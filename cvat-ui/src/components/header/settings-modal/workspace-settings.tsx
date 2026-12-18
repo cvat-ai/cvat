@@ -30,7 +30,7 @@ interface Props {
     defaultApproxPolyAccuracy: number;
     textFontSize: number;
     controlPointsSize: number;
-    pointCloudSize: number;
+    pointCloudSizeScale: number;
     textPosition: 'center' | 'auto';
     textContent: string;
     showConflictRequirements: boolean;
@@ -45,7 +45,7 @@ interface Props {
     onSwitchIntelligentPolygonCrop(enabled: boolean): void;
     onChangeTextFontSize(fontSize: number): void;
     onChangeControlPointsSize(pointsSize: number): void;
-    onChangePointCloudSize(pointCloudSize: number): void;
+    onChangePointCloudSizeScale(pointCloudSizeScale: number): void;
     onChangeTextPosition(position: 'auto' | 'center'): void;
     onChangeTextContent(textContent: string[]): void;
     onSwitchShowingConflictRequirements(enabled: boolean): void;
@@ -74,7 +74,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
-        pointCloudSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
         showConflictRequirements,
@@ -89,7 +89,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         onChangeDefaultApproxPolyAccuracy,
         onChangeTextFontSize,
         onChangeControlPointsSize,
-        onChangePointCloudSize,
+        onChangePointCloudSizeScale,
         onChangeTextPosition,
         onChangeTextContent,
         onSwitchShowingConflictRequirements,
@@ -343,13 +343,13 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         min={0.8}
                         max={1.2}
                         step={0.1}
-                        value={pointCloudSize}
+                        value={pointCloudSizeScale}
                         dots
                         tooltip={{ formatter: (value): string => `${Math.round(value * 100)}%` }}
-                        onChange={onChangePointCloudSize}
+                        onChange={onChangePointCloudSizeScale}
                     />
                 </Col>
-                <DimensionTags dimensions={['3D']} />
+                <DimensionTags dimensions={[DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-approx-poly-threshold cvat-player-setting'>
                 <Col>
