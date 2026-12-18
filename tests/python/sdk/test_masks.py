@@ -162,13 +162,17 @@ class TestMasks:
     @pytest.mark.parametrize("runs", [[10], [4, 4], [sys.maxsize + 1]])
     def test_decode_mask_rejects_mismatched_totals_before_expansion(self, runs: list[int]) -> None:
         # Regression test for https://github.com/cvat-ai/cvat/issues/11477
-        points = [*runs, 1, 1, 3, 3]
+        bbox = [1, 1, 3, 3]
 
-        with (
-            mock.patch.object(np, "repeat", wraps=np.repeat) as repeat,
-            pytest.raises(ValueError, match="encoded bitmap does not match encoded bounding box"),
-        ):
-            decode_mask(points, image_width=6, image_height=4)
+        with mock.patch.object(np, "repeat", wraps=np.repeat) as repeat:
+            decode_mask([9, *bbox], image_width=6, image_height=4)
+            repeat.assert_called()
+            repeat.reset_mock()
+
+            with pytest.raises(
+                ValueError, match="encoded bitmap does not match encoded bounding box"
+            ):
+                decode_mask([*runs, *bbox], image_width=6, image_height=4)
 
         repeat.assert_not_called()
 
