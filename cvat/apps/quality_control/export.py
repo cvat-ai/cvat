@@ -14,7 +14,8 @@ from django.db.models import TextChoices
 from django.utils.text import slugify
 
 from cvat.apps.engine import serializers as engine_serializers
-from cvat.apps.engine.models import Job
+from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
+from cvat.apps.engine.models import Image, Job, JobType, Task
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
 from cvat.apps.quality_control.comparison_report import (
@@ -33,6 +34,17 @@ class QualityReportExportFormat(TextChoices):
     JSON = ("json", "JSON")
 
 
+def _get_validation_frames_by_honeypot(task_id: int) -> dict[int, int]:
+    db_task = Task.objects.select_related("data").get(id=task_id)
+    frame_provider = TaskFrameProvider(db_task)
+    return {
+        frame_provider.get_rel_frame_number(frame): frame_provider.get_rel_frame_number(real_frame)
+        for frame, real_frame in Image.objects.filter(
+            data_id=db_task.data_id, is_placeholder=True
+        ).values_list("frame", "real_frame")
+    }
+
+
 def prepare_json_report_for_downloading(db_report: models.QualityReport, *, host: str) -> IO[bytes]:
     # Decorate the report for better usability and readability:
     # - add conflicting annotation links like:
@@ -44,17 +56,20 @@ def prepare_json_report_for_downloading(db_report: models.QualityReport, *, host
     task_id = None
     job_id = None
     jobs_to_tasks: dict[int, int] = {}
+    gt_job_ids: set[int] = set()
     if db_report.project:
         project_id = db_report.project.id
 
         jobs = Job.objects.filter(segment__task__project__id=project_id).all()
         jobs_to_tasks.update((j.id, j.segment.task.id) for j in jobs)
+        gt_job_ids.update(j.id for j in jobs if j.type == JobType.GROUND_TRUTH)
     elif db_report.task:
         project_id = getattr(db_report.task.project, "id", None)
         task_id = db_report.task.id
 
         jobs = Job.objects.filter(segment__task__id=task_id).all()
         jobs_to_tasks.update((j.id, task_id) for j in jobs)
+        gt_job_ids.update(j.id for j in jobs if j.type == JobType.GROUND_TRUTH)
     elif db_report.job:
         project_id = getattr(db_report.get_task().project, "id", None)
         task_id = db_report.get_task().id
@@ -62,6 +77,7 @@ def prepare_json_report_for_downloading(db_report: models.QualityReport, *, host
 
         jobs_to_tasks[db_report.job.id] = task_id
         jobs_to_tasks[db_report.get_task().gt_job.id] = task_id
+        gt_job_ids.add(db_report.get_task().gt_job.id)
     else:
         assert False
 
@@ -99,14 +115,32 @@ def prepare_json_report_for_downloading(db_report: models.QualityReport, *, host
         case _:
             raise AssertionError(f"Unexpected quality report version {db_report.version}")
 
+    validation_frames_by_honeypot: dict[int, dict[int, int]] = {}
+
+    def _get_annotation_frame(ann_task_id: int, ann_job_id: int, conflict_frame: int) -> int:
+        if ann_job_id not in gt_job_ids:
+            return conflict_frame
+
+        # In tasks with honeypots, conflicts are reported on honeypot frames,
+        # while GT annotations are on the corresponding validation frames.
+        # Other tasks have no honeypots, their GT job frames are the task frames.
+        if ann_task_id not in validation_frames_by_honeypot:
+            validation_frames_by_honeypot[ann_task_id] = _get_validation_frames_by_honeypot(
+                ann_task_id
+            )
+        return validation_frames_by_honeypot[ann_task_id].get(conflict_frame, conflict_frame)
+
     def _decorate_frame_results(frame_results: dict) -> None:
         for frame_result in frame_results.values():
             for conflict in frame_result["conflicts"]:
                 for ann_id in conflict["annotation_ids"]:
                     task_id = jobs_to_tasks[ann_id["job_id"]]
+                    ann_frame = _get_annotation_frame(
+                        task_id, ann_id["job_id"], conflict["frame_id"]
+                    )
                     ann_id["url"] = (
                         f"{host}tasks/{task_id}/jobs/{ann_id['job_id']}"
-                        f"?frame={conflict['frame_id']}"
+                        f"?frame={ann_frame}"
                         f"&type={ann_id['type']}"
                         f"&serverID={ann_id['obj_id']}"
                     )
