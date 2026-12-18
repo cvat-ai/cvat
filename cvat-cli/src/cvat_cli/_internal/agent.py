@@ -278,6 +278,12 @@ class _SigtermHandler:
             self._callback()
 
 
+class _ArAbandonedError(Exception):
+    """
+    This exception is used to interrupt batch AR processing when the agent needs to stop.
+    """
+
+
 class _Agent:
     def __init__(self, client: Client, executor: RecoverableExecutor, function_id: int):
         self._rng = random.Random()  # nosec
@@ -524,6 +530,11 @@ class _Agent:
 
         def check_in(*, current_progress: float) -> None:
             nonlocal last_update_timestamp
+
+            if self._received_termination_signal:
+                if self._abandon_ar(ar_id):
+                    raise _ArAbandonedError
+
             current_timestamp = datetime.now(tz=timezone.utc)
 
             if current_timestamp >= last_update_timestamp + _UPDATE_INTERVAL:
@@ -538,6 +549,8 @@ class _Agent:
             with self._task_cache_limiter.using_cache_for_task(ar_params["task"]):
                 result = self._function_driver.calculate_result_for_ar(ar_params, check_in)
             self._complete_ar(ar_id, result)
+        except _ArAbandonedError:
+            pass
         except Exception as ex:
             self._client.logger.error("Failed to process AR %r", ar_id, exc_info=True)
 
@@ -651,6 +664,24 @@ class _Agent:
         response_data = json.loads(response.data)
         return response_data["ar_assignment"]
 
+    def _abandon_ar(self, ar_id: str) -> bool:
+        self._client.logger.info("Abandoning AR %r...", ar_id)
+        try:
+            self._client.api_client.call_api(
+                "/api/functions/queues/{queue_id}/requests/{request_id}/abandon",
+                "POST",
+                path_params={"queue_id": f"function:{self._function_id}", "request_id": ar_id},
+                body={"agent_id": self._agent_id},
+            )
+        except (urllib3.exceptions.HTTPError, ApiException):
+            self._client.logger.error("Failed to abandon AR %r", ar_id, exc_info=True)
+            # A retry loop is unnecessary here - if we return False,
+            # the main loop will do a little more work and then try to abandon the AR again.
+            return False
+
+        self._client.logger.info("AR %r abandoned", ar_id)
+        return True
+
     def _update_ar(self, ar_id: str, progress: float) -> None:
         self._client.logger.info("Updating AR %r progress to %.2f%%...", ar_id, progress * 100)
 
@@ -697,9 +728,7 @@ class _Agent:
         self._client.logger.info("AR %r completed", ar_id)
 
     def sigterm_callback(self) -> None:
-        self._client.logger.info(
-            "Received SIGTERM; will stop after the current AR (if any) is completed"
-        )
+        self._client.logger.info("Received SIGTERM; will stop as soon as possible")
 
         with self._potential_work_condition:
             self._received_termination_signal = True
