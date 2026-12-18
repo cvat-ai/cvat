@@ -16,7 +16,7 @@ all other jobs in the task against the established **Ground truth** job,
 and calculates annotation quality based on this comparison.
 
 Quality estimation supports 2D tasks (all annotation types except 2D cuboids)
-and 3D point cloud tasks (cuboids, compared using volumetric IoU).
+and 3D point cloud tasks (cuboids).
 See [Validation modes](#validation-modes) for the types of tasks and annotations
 you can use with Ground Truth and Honeypots.
 
@@ -483,8 +483,8 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 | General (all requirements) | Target metric | The metric used to evaluate the requirement. |
 | General (all requirements) | Target metric threshold | The minimum target metric score required to complete the requirement. |
 | General (all requirements) | Enabled | Includes or excludes the requirement from reports and immediate feedback. |
-| Shape comparison | Similarity metric | The metric used to compare the shapes. Cuboids use volumetric IoU. Read more in [Shape types](#shape-types). |
-| Shape comparison (IoU metric) | IoU threshold | The minimum IoU value used to distinguish matched and unmatched shapes. Cuboids use a constant threshold. For rectangles, polygons, masks, and ellipses, it can depend on the GT shape area. Read more in [Interpolated annotation similarity thresholds](#interpolated-annotation-similarity-thresholds). |
+| Shape comparison | Similarity metric | The metric used to compare the shapes. Read more in [Shape types](#shape-types). |
+| Shape comparison (IoU metric) | IoU threshold | The minimum IoU value used to distinguish matched and unmatched shapes. For rectangles, polygons, masks, and ellipses, it can depend on the GT shape area. Read more in [Interpolated annotation similarity thresholds](#interpolated-annotation-similarity-thresholds). |
 | Shape comparison (Boundary F metric) | Boundary F threshold | The minimum Boundary F value used to distinguish matched and unmatched shapes. |
 | Shape comparison (Boundary F metric) | Boundary tolerance | The maximum allowed distance between the shape boundaries, in pixels. Boundary deviations within this distance are not counted as errors. |
 | Shape comparison (OKS metric) | OKS threshold | The minimum OKS value used to distinguish matched and unmatched shapes. |

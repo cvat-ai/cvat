@@ -12,7 +12,6 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from functools import partial
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, NamedTuple, TypeAlias, TypeVar
 from urllib import parse as urlparse
@@ -34,7 +33,6 @@ from cvat.apps.engine.media_extractors import (
     METADATA_TYPES,
     AudioReader,
     CachingMediaIterator,
-    IChunkWriter,
     ImageListReader,
     IMediaReader,
     Mpeg4ChunkWriter,
@@ -2535,31 +2533,21 @@ def _create_static_chunks(
 
         # TODO: extract into a class
 
-        original_quality = models.FrameQuality.ORIGINAL
-        original_writer = original_chunk_writers[db_segment.get_chunk_type(original_quality)]
-        save_original = partial(
-            original_writer.save_as_chunk,
+        fs_original = executor.submit(
+            original_chunk_writer.save_as_chunk,
             images=chunk_data,
-            chunk_path=db_segment.get_static_chunk_path(chunk_idx, original_quality),
+            chunk_path=db_data.get_static_segment_chunk_path(
+                chunk_idx, segment_id=db_segment.id, quality=models.FrameQuality.ORIGINAL
+            ),
         )
-        compressed_quality = models.FrameQuality.COMPRESSED
-        compressed_writer = compressed_chunk_writers[db_segment.get_chunk_type(compressed_quality)]
-        save_compressed = partial(
-            compressed_writer.save_as_chunk,
+        compressed_chunk_writer.save_as_chunk(
             images=chunk_data,
-            chunk_path=db_segment.get_static_chunk_path(chunk_idx, compressed_quality),
+            chunk_path=db_data.get_static_segment_chunk_path(
+                chunk_idx, segment_id=db_segment.id, quality=models.FrameQuality.COMPRESSED
+            ),
         )
 
-        if db_segment.type == models.SegmentType.SPECIFIC_FRAMES and isinstance(
-            media_extractor, VideoReader
-        ):
-            # Both ZIP writers call to_image() on the same PyAV frames, which is not thread-safe.
-            save_original()
-            save_compressed()
-        else:
-            fs_original = executor.submit(save_original)
-            save_compressed()
-            fs_original.result()
+        fs_original.result()
 
     assert db_task.media_type in (
         models.MediaType.IMAGE,
@@ -2568,33 +2556,28 @@ def _create_static_chunks(
 
     db_data = db_task.require_data()
 
-    compressed_chunk_writers: dict[models.DataChoice, IChunkWriter] = {
-        models.DataChoice.IMAGESET: ZipCompressedChunkWriter(
-            quality=db_data.image_quality, dimension=db_task.dimension
-        ),
-    }
     if db_data.compressed_chunk_type == models.DataChoice.VIDEO:
-        compressed_chunk_writers[models.DataChoice.VIDEO] = Mpeg4CompressedChunkWriter(
-            quality=db_data.image_quality, dimension=db_task.dimension
-        )
+        compressed_chunk_writer_class = Mpeg4CompressedChunkWriter
+    else:
+        compressed_chunk_writer_class = ZipCompressedChunkWriter
 
-    original_chunk_writers: dict[models.DataChoice, IChunkWriter]
     if db_data.original_chunk_type == models.DataChoice.VIDEO:
+        original_chunk_writer_class = Mpeg4ChunkWriter
+
         # Let's use QP=17 (that is 68 for 1-100 range) for the original chunks,
         # which should be visually lossless or nearly so.
         # A lower value will significantly increase the chunk size with a slight increase of quality.
-        original_chunk_writers = {
-            # TODO: Align original video quality with the other chunk creation paths.
-            models.DataChoice.VIDEO: Mpeg4ChunkWriter(quality=68, dimension=db_task.dimension),
-            # Video frames have to be encoded as images for a SPECIFIC_FRAMES chunk.
-            models.DataChoice.IMAGESET: ZipCompressedChunkWriter(
-                quality=100, dimension=db_task.dimension
-            ),
-        }
+        original_quality = 68  # TODO: fix discrepancy in values in different parts of code
     else:
-        original_chunk_writers = {
-            models.DataChoice.IMAGESET: ZipChunkWriter(quality=100, dimension=db_task.dimension),
-        }
+        original_chunk_writer_class = ZipChunkWriter
+        original_quality = 100
+
+    compressed_chunk_writer = compressed_chunk_writer_class(
+        quality=db_data.image_quality, dimension=db_task.dimension
+    )
+    original_chunk_writer = original_chunk_writer_class(
+        quality=original_quality, dimension=db_task.dimension
+    )
 
     db_segments = db_task.segment_set.order_by("start_frame").all()
 

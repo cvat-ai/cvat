@@ -14,9 +14,7 @@ _BATCH_SIZE = 1000
 
 def remove_cuboid_requirements(apps: Apps, schema_editor: BaseDatabaseSchemaEditor) -> None:
     QualityRequirement = apps.get_model("quality_control", "QualityRequirement")
-    cuboids = QualityRequirement.objects.using(schema_editor.connection.alias).filter(
-        annotation_type="cuboid"
-    )
+    cuboids = QualityRequirement.objects.filter(annotation_type="cuboid")
     # Older versions resolve all root requirements, even disabled ones, and expect
     # comparison parameters that cuboid requirements leave unset.
     modified = cuboids.exclude(

@@ -78,8 +78,8 @@ def cuboid_iou(a: CuboidGeometry, b: CuboidGeometry) -> float:
 
     Check for zero volume, disjoint bounds, and identical boxes first. Translate
     and scale the boxes about the midpoint between their centers. Clip the faces
-    of each box against the other one, then whiten the intersection vertices
-    before computing their convex hull. Restore the intersection volume from
+    of each box against the other one, then apply PCA whitening to the intersection
+    vertices before computing their convex hull. Restore the intersection volume from
     the whitening scale and divide by the union volume to get IoU.
     """
     if (a.size == 0).any() or (b.size == 0).any():

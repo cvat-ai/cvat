@@ -387,6 +387,17 @@ class TestTasksBase:
             use_cache=True,
         )
 
+    @staticmethod
+    def _simple_gt_validation_params() -> dict:
+        return {
+            "validation_params": {
+                "mode": "gt",
+                "frame_selection_method": "random_uniform",
+                "frame_count": 2,
+                "random_seed": 42,
+            }
+        }
+
     def _uploaded_images_task_with_gt_and_segments_base(
         self,
         request: pytest.FixtureRequest,
@@ -753,7 +764,6 @@ class TestTasksBase:
         use_cache: bool | None = None,
         video_file: IO[bytes] | None = None,
         chapters: Sequence[dict] | None = None,
-        **data_kwargs,
     ) -> tuple[VideoTaskSpec, int]:
         task_params = {
             "name": f"{request.node.name}[{request.fixturename}]",
@@ -777,7 +787,7 @@ class TestTasksBase:
             chapters = [
                 {
                     "start": 0,
-                    "stop": min(5, frame_count - 1),
+                    "stop": 5,
                     "metadata": {"title": "Intro"},
                 }
             ]
@@ -789,7 +799,6 @@ class TestTasksBase:
             "image_quality": 70,
             "client_files": [video_file],
             "chunk_size": max(1, (segment_size or resulting_task_size) // 2),
-            **data_kwargs,
         }
 
         if start_frame is not None:
@@ -943,29 +952,6 @@ class TestTasksBase:
             )
 
     @fixture(scope="class")
-    @parametrize("create_gt_during_upload", [True, False])
-    def fxt_uploaded_video_task_with_gt(
-        self, request: pytest.FixtureRequest, create_gt_during_upload: bool
-    ) -> tuple[ITaskSpec, int]:
-        validation = self._simple_gt_validation_params() if create_gt_during_upload else {}
-        task_spec, task_id = self._uploaded_video_task_fxt_base(
-            request, frame_count=4, use_cache=False, chunk_size=4, **validation
-        )
-        if not create_gt_during_upload:
-            frames = [1, 3]
-            with make_api_client(self._USERNAME) as api_client:
-                api_client.jobs_api.create(
-                    {
-                        "task_id": task_id,
-                        "type": "ground_truth",
-                        "frame_selection_method": "manual",
-                        "frames": frames,
-                    }
-                )
-            task_spec.manual_gt_frames = frames
-        return task_spec, task_id
-
-    @fixture(scope="class")
     def fxt_uploaded_pointcloud_task_with_gt(
         self, request: pytest.FixtureRequest
     ) -> tuple[ITaskSpec, int]:
@@ -978,17 +964,6 @@ class TestTasksBase:
             **self._simple_gt_validation_params(),
         )
 
-    @staticmethod
-    def _simple_gt_validation_params() -> dict:
-        return {
-            "validation_params": {
-                "mode": "gt",
-                "frame_selection_method": "random_uniform",
-                "frame_count": 2,
-                "random_seed": 42,
-            }
-        }
-
     _tasks_with_honeypots_cases = [
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments"),
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments_start_step"),
@@ -1000,7 +975,6 @@ class TestTasksBase:
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_start_step"),
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_and_consensus"),
         fixture_ref("fxt_uploaded_pointcloud_task_with_gt"),
-        fixture_ref("fxt_uploaded_video_task_with_gt"),
     ]
 
     _tasks_with_consensus_cases = [

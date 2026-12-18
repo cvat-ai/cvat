@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Sequence
-from functools import cached_property, partial
+from functools import cached_property
 from typing import Any
 
 import datumaro as dm
@@ -19,7 +19,6 @@ from cvat.apps.dataset_manager.bindings import (
 )
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import DatumaroDatasetAdapter
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
-from cvat.apps.engine.models import DimensionType
 from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
 from cvat.apps.quality_control.data_providers import JobDataProvider
 
@@ -32,19 +31,7 @@ class _FrameIndexedDataExtractor(CvatDataExtractor):
     """
 
     def _process_one_frame_data(self, frame_data: CommonData.Frame) -> dm.DatasetItem:
-        item_id = str(frame_data.idx)
-        if self._dimension == DimensionType.DIM_3D:
-            return dm.DatasetItem(
-                id=item_id,
-                subset=frame_data.subset,
-                annotations=partial(
-                    self._read_cvat_anno, frame_data, self._instance_meta["labels"]
-                ),
-                media=dm.PointCloud.from_file(frame_data.name),
-                attributes={"frame": frame_data.frame},
-            )
-
-        return super()._process_one_frame_data(frame_data).wrap(id=item_id)
+        return super()._process_one_frame_data(frame_data).wrap(id=str(frame_data.idx))
 
 
 class _MemoizingAnnotationConverterFactory:

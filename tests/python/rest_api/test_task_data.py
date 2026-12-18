@@ -41,7 +41,7 @@ from rest_api.utils import (
 from shared.fixtures.params import CACHE, FILE_SYSTEM, STORAGE_METHODS
 from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
-from shared.tasks.types import ImagesTaskSpec, VideoTaskSpec
+from shared.tasks.types import ImagesTaskSpec
 from shared.tasks.utils import parse_frame_step
 from shared.utils.config import get_method, make_api_client, patch_method, post_method
 from shared.utils.helpers import (
@@ -1965,38 +1965,6 @@ class TestPostTaskData:
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_class")
 class TestTaskData(TestTasksBase):
-    @pytest.mark.parametrize("quality", ["original", "compressed"])
-    def test_can_get_video_gt_chunk_on_filesystem(
-        self, fxt_uploaded_video_task_with_gt: tuple[ITaskSpec, int], quality: str
-    ) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
-        task_spec, task_id = fxt_uploaded_video_task_with_gt
-        assert task_spec.use_cache is False
-
-        with make_api_client(self._USERNAME) as api_client:
-            task, _ = api_client.tasks_api.retrieve(task_id)
-            assert task.data_original_chunk_type == "video"
-            [job] = get_paginated_collection(
-                api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
-            )
-            assert job.data_original_chunk_type == job.data_compressed_chunk_type == "imageset"
-            meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
-            frames = sorted(meta.included_frames)
-            assert len(frames) == 2
-            _, response = api_client.jobs_api.retrieve_data(
-                job.id, type="chunk", index=0, quality=quality, _parse_response=False
-            )
-
-        assert response.status == HTTPStatus.OK
-        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
-            names = sorted(archive.namelist())
-            assert len(names) == len(frames)
-            for frame, name in zip(frames, names):
-                with Image.open(io.BytesIO(archive.read(name))) as image:
-                    self._compare_images(
-                        task_spec.read_frame(frame), image, must_be_identical=False
-                    )
-
     def test_can_get_point_cloud_gt_chunk_with_placeholders(
         self, fxt_uploaded_pointcloud_task_with_gt: tuple[ImagesTaskSpec, int]
     ) -> None:
@@ -2638,23 +2606,19 @@ class TestTaskData(TestTasksBase):
             )
             assert job_meta.frame_filter == getattr(task_spec, "frame_filter", "")
 
-            if isinstance(task_spec, VideoTaskSpec) and task_spec.manual_gt_frames is not None:
-                assert job_meta.included_frames == task_spec.manual_gt_frames
-                validation_frames_count = len(task_spec.manual_gt_frames)
+            frame_selection_method = task_spec.validation_params.frame_selection_method.value
+            if frame_selection_method == "random_uniform":
+                validation_frames_count = task_spec.validation_params.frame_count
+            elif frame_selection_method == "random_per_job":
+                frames_per_job_count = task_spec.validation_params.frames_per_job_count
+                validation_frames_count = (
+                    task_spec.size // task_spec.segment_size * frames_per_job_count
+                    + min(task_spec.size % task_spec.segment_size, frames_per_job_count)
+                )
+            elif frame_selection_method == "manual":
+                validation_frames_count = len(task_spec.validation_params.frames)
             else:
-                frame_selection_method = task_spec.validation_params.frame_selection_method.value
-                if frame_selection_method == "random_uniform":
-                    validation_frames_count = task_spec.validation_params.frame_count
-                elif frame_selection_method == "random_per_job":
-                    frames_per_job_count = task_spec.validation_params.frames_per_job_count
-                    validation_frames_count = (
-                        task_spec.size // task_spec.segment_size * frames_per_job_count
-                        + min(task_spec.size % task_spec.segment_size, frames_per_job_count)
-                    )
-                elif frame_selection_method == "manual":
-                    validation_frames_count = len(task_spec.validation_params.frames)
-                else:
-                    raise NotImplementedError(frame_selection_method)
+                raise NotImplementedError(frame_selection_method)
 
             assert job_meta.size == validation_frames_count
 
@@ -2824,10 +2788,7 @@ class TestTaskData(TestTasksBase):
                 if job_meta.included_frames:
                     assert len(job_meta.included_frames) == job_meta.size
 
-                if (
-                    job.type == "ground_truth"
-                    or task_spec.source_data_type == SourceDataType.images
-                ):
+                if task_spec.source_data_type == SourceDataType.images:
                     assert job.data_original_chunk_type == "imageset"
                     assert job.data_compressed_chunk_type == "imageset"
                 elif task_spec.source_data_type == SourceDataType.video:
