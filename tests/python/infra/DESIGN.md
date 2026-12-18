@@ -97,8 +97,16 @@ never retried automatically.
 
 The local runtime waits up to ten seconds for busy RQ workers, queued jobs,
 jobs in transit and started jobs before replacing PostgreSQL or clearing
-in-memory Redis. If work remains, the error identifies a blocking Redis key.
-Delayed test retries and deferred dependencies are removed. The periodic job
+in-memory Redis. The check includes jobs marked queued after a multi-queue
+worker has popped them. Expired started registrations are discarded only
+after checking worker activity. If work remains, the error identifies a
+blocking Redis key.
+
+The reset waits for the `rq-scheduler` enqueue lock to clear and for RQ's
+built-in scheduler to enqueue due retries. RQ keeps due entries registered
+until its enqueue transaction completes. The check assumes the scheduler
+and Redis share the Compose host clock. Future retries and deferred
+dependencies are removed. The periodic job
 IDs come from the sets maintained by CVAT's `syncperiodicjobs` command.
 
 [reset_rq.lua](instances/local/reset_rq.lua) runs the check and queue cleanup

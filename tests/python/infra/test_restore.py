@@ -14,6 +14,8 @@ from infra.instances.local.docker import project_service_port_map
 from infra.instances.local.restore import LocalRestorer
 from redis import Redis
 
+from shared.fixtures.init import container_exec_cvat
+
 
 @pytest.fixture(scope="module")
 def services(pytestconfig: pytest.Config) -> dict[str, dict[int, int]]:
@@ -180,3 +182,97 @@ def test_busy_worker_blocks_reset(queue_db: Redis, restorer: LocalRestorer) -> N
     finally:
         queue_db.srem("rq:workers", worker)
         queue_db.delete(worker)
+
+
+def test_multi_queue_dequeue_blocks_reset(
+    request: pytest.FixtureRequest, queue_db: Redis, restorer: LocalRestorer
+) -> None:
+    # Stop at the handoff between RQ fetching the job and the worker marking itself busy.
+    code = """
+import os
+from redis import Redis
+from rq import Queue, Worker
+
+client = Redis(host=os.environ["CVAT_REDIS_INMEM_HOST"])
+queues = [Queue(name, connection=client) for name in ("pytest", "pytest-other")]
+worker = Worker(queues, connection=client, name="pytest")
+job = queues[0].enqueue(len, [], job_id="pytest-popped")
+fetched, queue = worker.dequeue_job_and_maintain_ttl(timeout=1, max_idle_time=1)
+assert fetched.id == job.id
+"""
+    try:
+        container_exec_cvat(request, ["python", "-c", code])
+        assert not queue_db.exists("rq:queue:pytest", "rq:queue:pytest:intermediate")
+        with pytest.raises(RuntimeError, match="rq:job:pytest-popped"):
+            restorer.drain_jobs(reset=True, timeout=0)
+        assert queue_db.exists("rq:job:pytest-popped")
+    finally:
+        queue_db.delete("rq:job:pytest-popped", "rq:queue:pytest", "rq:worker:pytest")
+        queue_db.srem("rq:queues", "rq:queue:pytest")
+
+
+def test_due_retry_blocks_reset_until_enqueued(
+    request: pytest.FixtureRequest, queue_db: Redis, restorer: LocalRestorer
+) -> None:
+    setup = """
+import os
+from datetime import datetime, timezone
+from redis import Redis
+from rq import Queue
+from rq.scheduler import RQScheduler
+
+client = Redis(host=os.environ["CVAT_REDIS_INMEM_HOST"])
+queue = Queue("pytest", connection=client)
+"""
+    schedule = """
+queue.enqueue_at(datetime.fromtimestamp(1, timezone.utc), len, [], job_id="pytest-due")
+"""
+    enqueue = """
+scheduler = RQScheduler([queue], connection=client)
+scheduler.prepare_registries([queue.name])
+scheduler.enqueue_scheduled_jobs()
+"""
+    try:
+        container_exec_cvat(request, ["python", "-c", setup + schedule])
+        with pytest.raises(RuntimeError, match="rq:scheduled:pytest"):
+            restorer.drain_jobs(timeout=0)
+        container_exec_cvat(request, ["python", "-c", setup + enqueue])
+        assert queue_db.lrange("rq:queue:pytest", 0, -1) == [b"pytest-due"]
+        with pytest.raises(RuntimeError, match="rq:queue:pytest"):
+            restorer.drain_jobs(timeout=0)
+    finally:
+        queue_db.delete("rq:job:pytest-due", "rq:scheduled:pytest", "rq:queue:pytest")
+        queue_db.srem("rq:queues", "rq:queue:pytest")
+
+
+def test_scheduler_locks_survive_reset(queue_db: Redis, restorer: LocalRestorer) -> None:
+    lock = "rq:scheduler_lock"
+    queue_lock = "rq:scheduler-lock:pytest"
+    with queue_db.lock(queue_lock, timeout=30) as per_queue:
+        with queue_db.lock(lock, timeout=30, blocking_timeout=2) as global_lock:
+            with pytest.raises(RuntimeError, match=lock):
+                restorer.drain_jobs(reset=True, timeout=0)
+            assert global_lock.owned()
+        restorer.restore_redis_inmem()
+        assert per_queue.owned()
+
+
+def test_expired_registration_waits_for_active_worker(
+    queue_db: Redis, restorer: LocalRestorer
+) -> None:
+    worker = "rq:worker:pytest"
+    registry = "rq:wip:pytest"
+    try:
+        queue_db.zadd(registry, {"pytest-expired": 1})
+        queue_db.sadd("rq:workers", worker)
+        queue_db.hset(worker, "current_job", "pytest-expired")
+        with pytest.raises(RuntimeError, match=worker):
+            restorer.drain_jobs(timeout=0)
+        assert queue_db.exists(registry)
+
+        queue_db.hdel(worker, "current_job")
+        restorer.drain_jobs()
+        assert not queue_db.exists(registry)
+    finally:
+        queue_db.srem("rq:workers", worker)
+        queue_db.delete(worker, registry)

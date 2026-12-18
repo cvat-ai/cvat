@@ -9,12 +9,41 @@ for _, worker in ipairs(redis.call('SMEMBERS', 'rq:workers')) do
         return worker
     end
 end
--- RQ 1.16 includes jobs in transit in rq:queue:<name>:intermediate.
-for _, pattern in ipairs({'rq:queue:*', 'rq:wip:*'}) do
-    local active = redis.call('KEYS', pattern)
-    if #active > 0 then
-        return active[1]
+local queues = redis.call('KEYS', 'rq:queue:*')
+if #queues > 0 then
+    return queues[1]
+end
+-- RQ 1.16 uses an intermediate list only for single-queue workers.
+-- After a multi-queue BLPOP the job stays queued until the worker starts it.
+for _, key in ipairs(redis.call('KEYS', 'rq:job:*')) do
+    if redis.call('TYPE', key).ok == 'hash' and redis.call('HGET', key, 'status') == 'queued' then
+        return key
     end
+end
+
+-- rq-scheduler holds this lock only during its enqueue cycle.
+local scheduler_lock = 'rq:scheduler_lock'
+if redis.call('EXISTS', scheduler_lock) == 1 then
+    return scheduler_lock
+end
+-- RQScheduler fetches due retries before its enqueue pipeline removes them.
+-- Only future entries are safe to discard. RQ uses whole UTC seconds.
+local now = redis.call('TIME')[1]
+for _, key in ipairs(redis.call('KEYS', 'rq:scheduled:*')) do
+    if redis.call('ZCOUNT', key, 0, now) > 0 then
+        return key
+    end
+end
+
+-- Match StartedJobRegistry's expiry range, after checking live workers.
+local started = redis.call('KEYS', 'rq:wip:*')
+for _, key in ipairs(started) do
+    if redis.call('ZCARD', key) > redis.call('ZCOUNT', key, 0, now) then
+        return key
+    end
+end
+for _, key in ipairs(started) do
+    redis.call('DEL', key)
 end
 
 -- syncperiodicjobs records the IDs of jobs owned by CVAT's scheduler.
