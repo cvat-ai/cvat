@@ -83,6 +83,8 @@ automatic stack cleanup. Kubernetes continues to use its pod commands.
 ### PostgreSQL
 
 The maintenance connection uses the `postgres` database in autocommit mode.
+It pins both the host and the connection address to loopback so an inherited
+`PGHOSTADDR` cannot redirect destructive operations to another server.
 After the fixture load, the runtime disconnects source sessions and copies
 `cvat` to `test_db` with new connections to the template disabled. Before a
 fixture replaces `cvat`, it disables connections to `test_db` again and

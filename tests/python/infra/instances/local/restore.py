@@ -47,8 +47,10 @@ class LocalRestorer:
             except psycopg.OperationalError:
                 self._postgres.close()
         if self._postgres is None or self._postgres.closed:
+            # libpq can otherwise route an explicit host via an inherited PGHOSTADDR.
             self._postgres = psycopg.connect(
                 host="127.0.0.1",
+                hostaddr="127.0.0.1",
                 port=self._db_port,
                 user="root",
                 dbname="postgres",

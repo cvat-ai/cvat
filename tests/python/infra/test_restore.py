@@ -34,12 +34,20 @@ def queue_db(services: dict[str, dict[int, int]]) -> Iterator[Redis]:
         yield client
 
 
+@pytest.mark.usefixtures("services")
+def test_restore_ignores_pg_hostaddr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PGHOSTADDR", "invalid-address")
+    with closing(LocalRestorer()) as client:
+        client.restore_db()
+
+
 def test_restore_with_active_template_session(
     services: dict[str, dict[int, int]], restorer: LocalRestorer
 ) -> None:
     def connect(database: str) -> psycopg.Connection:
         return psycopg.connect(
             host="127.0.0.1",
+            hostaddr="127.0.0.1",
             port=services["cvat_db"][5432],
             user="root",
             dbname=database,
