@@ -2,9 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
+import signal
 import warnings
+from collections.abc import Generator
 
 import pytest
+from infra import parallel
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.health import run_runtime_sanity_checks
 from infra.instances import InfraInstance, InstanceConfig, kube_legacy
@@ -19,9 +23,28 @@ pytest_plugins = [
 ]
 
 
-def pytest_configure(config) -> None:
-    RuntimeConfig.parse_request(config)
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: pytest.Config) -> None:
+    request = RuntimeConfig.parse_request(config)
     RuntimeContext.initialize(config)
+    if hasattr(config, "workerinput"):
+        config.pluginmanager.register(parallel)
+    elif request.platform == "local" and not request.collect_only:
+        config.pluginmanager.register(parallel.Durations())
+        if request.parallel:
+            if config.option.usepdb:
+                raise pytest.UsageError("--pdb requires serial execution")
+            if config.getoption("--parallel") and config.pluginmanager.hasplugin("_cov"):
+                raise pytest.UsageError(
+                    "pytest-cov needs the worker count before conftest loads. "
+                    f"Use -n {request.parallel} instead of --parallel with --cov."
+                )
+            previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+            config.add_cleanup(lambda: signal.signal(signal.SIGTERM, previous))
+            config.option.tx = ["popen"] * request.parallel
+            config.option.dist = "load"
+            config.option.maxworkerrestart = 0
+            config.pluginmanager.register(parallel.Controller())
 
 
 def pytest_addoption(parser):
@@ -42,6 +65,14 @@ def pytest_runtestloop(session: pytest.Session) -> bool | None:
     # pytest_collection_finish also runs when selection raises a usage error.
     # Wait for collection to return successfully before touching Docker.
     request = RuntimeConfig.parse_request(session.config)
+    if request.parallel:
+        if request.collect_only and session.items:
+            parallel.make_plan(
+                session.config,
+                [item.nodeid for item in session.items],
+                [InfraProfile.required_for(item) for item in session.items],
+            )
+        return None
     if (
         request.platform == "local"
         and session.items
@@ -55,6 +86,18 @@ def pytest_runtestloop(session: pytest.Session) -> bool | None:
         if hook_result is not None:
             result = hook_result
     return result
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Generator[None, bool, bool]:
+    # The scheduler writes the assignment before dispatching the first test.
+    # Start outside the per-test timeout and skip idle workers entirely.
+    config = item.config
+    if hasattr(config, "workerinput") and not hasattr(config, "_cvat_infra_instance"):
+        assignment = json.loads((RuntimeContext.get_run_dir() / "plan.json").read_text())
+        RuntimeConfig.set_profile(config, InfraProfile(assignment["profile"]))
+        _start_local(item.session)
+    return (yield)
 
 
 def pytest_sessionstart(session) -> None:

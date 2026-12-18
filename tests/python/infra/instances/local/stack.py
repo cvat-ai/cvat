@@ -24,6 +24,7 @@ def prepare_project(
     profile: InfraProfile,
     *,
     keep_data: bool,
+    require_new: bool = False,
 ) -> bool:
     # Resolve all overlays so services such as Moto and the webhook receiver
     # receive the same ownership marker as the base CVAT services.
@@ -51,6 +52,8 @@ def prepare_project(
     for service in override["services"].values():
         service["labels"][PROFILE_LABEL] = profile.value
     exists = check_project_ownership(project, model, profile=profile)
+    if require_new and exists:
+        raise pytest.UsageError(f"Parallel project already exists: {project}")
     runtime.ownership_file.write_text(yaml.safe_dump(override), encoding="utf-8")
     compose_files.append(runtime.ownership_file)
     return exists

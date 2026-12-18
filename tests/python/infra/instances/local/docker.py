@@ -41,12 +41,14 @@ def exec_container_as_root(container: str, command: list[str], capture_output=Tr
     )[0]
 
 
-def _docker_list_containers(
-    *, project_name: str | None = None, allow_unavailable: bool = False
-) -> list[dict]:
-    command = ["docker", "ps", "-q"]
-    if project_name is not None:
-        command.extend(["-a", "--filter", f"label=com.docker.compose.project={project_name}"])
+def _docker_list_containers(*, project_name: str, allow_unavailable: bool = False) -> list[dict]:
+    command = [
+        "docker",
+        "ps",
+        "-aq",
+        "--filter",
+        f"label=com.docker.compose.project={project_name}",
+    ]
     try:
         container_ids, _ = run_command(command)
     except (FileNotFoundError, CalledProcessError):
@@ -150,18 +152,6 @@ def check_project_ownership(
                 check_profile(project_name, labels[0], profile)
             exists = True
     return exists
-
-
-def used_host_ports(*, exclude_project_name: str | None = None) -> set[int]:
-    ports: set[int] = set()
-    for container in _docker_list_containers():
-        if exclude_project_name and container["Project"] == exclude_project_name:
-            continue
-        for port in container.get("Ports") or []:
-            public_port = port.get("PublicPort")
-            if public_port is not None:
-                ports.add(int(public_port))
-    return ports
 
 
 def project_service_port_map(

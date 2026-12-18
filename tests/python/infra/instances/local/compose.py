@@ -140,6 +140,8 @@ def create_compose_files(
     local_runtime: LocalRuntimeConfig,
     profile: InfraProfile,
 ) -> None:
+    ports = local_runtime.compose_ports()
+    os.environ["CVAT_TEST_MOTO_PORT"] = str(ports["moto_port"])
     for filename in generated_compose_files:
         source_name = "docker-compose.yml"
         if ".dev." in filename.name:
@@ -186,8 +188,8 @@ def create_compose_files(
                     )
                 if service_name == "traefik":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_http_port}:8080",
-                        f"127.0.0.1:{local_runtime.host_logs_port}:8090",
+                        f"127.0.0.1:{ports['http_port']}:8080",
+                        f"127.0.0.1:{ports['logs_port']}:8090",
                     ]
                     service_env = service_config["environment"]
                     service_env["TRAEFIK_PROVIDERS_DOCKER_NETWORK"] = (
@@ -198,15 +200,15 @@ def create_compose_files(
                     )
                 if not is_dev_compose and service_name == "cvat_db":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_db_port}:5432",
+                        f"127.0.0.1:{ports['db_port']}:5432",
                     ]
                 if not is_dev_compose and service_name == "cvat_redis_inmem":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_redis_inmem_port}:6379",
+                        f"127.0.0.1:{ports['redis_inmem_port']}:6379",
                     ]
                 if not is_dev_compose and service_name == "cvat_redis_ondisk":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_redis_ondisk_port}:6666",
+                        f"127.0.0.1:{ports['redis_ondisk_port']}:6666",
                     ]
 
                 namespace_traefik_labels(

@@ -10,7 +10,7 @@ from subprocess import CalledProcessError
 
 import pytest
 from infra import health as infra_health
-from infra.config import InfraProfile, RuntimeConfig, RuntimeMode
+from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.system_utils import docker_cp, run_command
 
 from .compose import (
@@ -20,7 +20,8 @@ from .compose import (
     start_services,
     stop_services,
 )
-from .docker import running_containers
+from .docker import project_service_port_map, running_containers
+from .environment import bind_endpoints
 from .stack import prepare_project, stop_project_services_best_effort
 
 logger = logging.getLogger(__name__)
@@ -68,12 +69,22 @@ def run_local_runtime_lifecycle(instance) -> None:
         local_runtime.delete_state()
         pytest.exit("All testing containers are stopped", returncode=0)
 
-    exists = prepare_project(local_runtime, compose_files, profile, keep_data=request.keep_data)
+    exists = prepare_project(
+        local_runtime,
+        compose_files,
+        profile,
+        keep_data=request.keep_data,
+        require_new=bool(request.parallel),
+    )
     if runtime_mode == RuntimeMode.AUTO and not exists:
         # Session finish is skipped if startup fails. Register cleanup before compose up.
         instance.config.add_cleanup(
             partial(stop_project_services_best_effort, local_runtime, compose_files)
         )
+
+    if request.parallel:
+        # Leave a recovery record for the controller if the worker dies during up.
+        local_runtime.save_state({"worker": str(RuntimeContext.get_run_dir())})
 
     # Compose detects changed image IDs and service configuration on existing stacks.
     start_services(
@@ -83,6 +94,7 @@ def run_local_runtime_lifecycle(instance) -> None:
         dc_files=compose_files,
         project_directory=instance.deps.cvat_root_dir,
     )
+    bind_endpoints(request, project_service_port_map(project_name, profile=profile))
     if request.keep_data:
         infra_health.wait_for_services(instance.deps.waiting_time)
     else:

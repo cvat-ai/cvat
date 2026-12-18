@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import re
-import socket
 import tempfile
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -145,67 +144,19 @@ class LocalRuntimeConfig:
             self.runtime_dir / "docker-compose.dev.yml",
         ]
 
-    @property
-    def host_http_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("http_port", _DEFAULT_LOCAL_PORT_CONFIG["http_port"]))
+    def compose_ports(self) -> dict[str, int]:
+        if self.run_prefix == _DEFAULT_RUN_PREFIX:
+            return _DEFAULT_LOCAL_PORT_CONFIG.copy()
 
-    @property
-    def host_logs_port(self) -> int:
+        # Keep the bindings of existing fixed-port projects when reusing their
+        # data. For new projects Docker reserves each published port atomically.
         state = self.load_state() or {}
-        return int(state.get("logs_port", _DEFAULT_LOCAL_PORT_CONFIG["logs_port"]))
-
-    @property
-    def host_db_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("db_port", _DEFAULT_LOCAL_PORT_CONFIG["db_port"]))
-
-    @property
-    def host_redis_inmem_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("redis_inmem_port", _DEFAULT_LOCAL_PORT_CONFIG["redis_inmem_port"]))
-
-    @property
-    def host_redis_ondisk_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("redis_ondisk_port", _DEFAULT_LOCAL_PORT_CONFIG["redis_ondisk_port"]))
-
-    @property
-    def host_moto_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("moto_port", _DEFAULT_LOCAL_PORT_CONFIG["moto_port"]))
+        if state.get("http_port") and not state.get("dynamic_ports"):
+            return {key: int(state.get(key, 0)) for key in _DEFAULT_LOCAL_PORT_CONFIG}
+        return dict.fromkeys(_DEFAULT_LOCAL_PORT_CONFIG, 0)
 
     def prefixed_container_name(self, container: str) -> str:
         return f"{self.project_name}_{container}_1"
-
-    def resolve_port_config(
-        self,
-        *,
-        profile: InfraProfile,
-        used_ports: set[int],
-        running_port_config: dict | None = None,
-    ) -> dict:
-        defaults = _DEFAULT_LOCAL_PORT_CONFIG.copy()
-        if profile == InfraProfile.SIMPLE:
-            del defaults["moto_port"]
-        if self.run_prefix == _DEFAULT_RUN_PREFIX:
-            return defaults
-
-        # Named stacks must leave the default ports free even when started first.
-        used_ports = used_ports.union(_DEFAULT_LOCAL_PORT_CONFIG.values())
-        state = self.load_state() or {}
-        for candidate in (running_port_config, state):
-            if not isinstance(candidate, dict):
-                continue
-            ports = {name: candidate.get(name) for name in defaults}
-            if not all(isinstance(p, int) and 0 < p <= 65535 for p in ports.values()):
-                continue
-            if len(set(ports.values())) != len(ports) or used_ports.intersection(ports.values()):
-                continue
-            if candidate is running_port_config or all(_can_bind_port(p) for p in ports.values()):
-                return ports
-
-        return _allocate_local_port_config(used_ports=used_ports, defaults=defaults)
 
     def load_state(self) -> dict | None:
         return self.state_store.load_state()
@@ -217,53 +168,10 @@ class LocalRuntimeConfig:
         self.state_store.delete_state()
 
 
-def _can_bind_port(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        try:
-            sock.bind(("127.0.0.1", port))
-        except OSError:
-            return False
-    return True
-
-
-def _local_port_is_available(port: int, *, used_ports: set[int]) -> bool:
-    return port not in used_ports and _can_bind_port(port)
-
-
-def _next_available_local_port(
-    start_port: int, *, used_ports: set[int], reserved_ports: set[int]
-) -> int:
-    port = start_port
-    while port in reserved_ports or not _local_port_is_available(port, used_ports=used_ports):
-        port += 1
-    reserved_ports.add(port)
-    return port
-
-
-def _allocate_local_port_config(*, used_ports: set[int], defaults: dict[str, int]) -> dict:
-    NON_DEFAULT_LOCAL_PORT_STARTS = {
-        "http_port": 18080,
-        "logs_port": 18090,
-        "db_port": 15432,
-        "redis_inmem_port": 16379,
-        "redis_ondisk_port": 16666,
-        "moto_port": 19000,
-    }
-    reserved_ports: set[int] = set()
-    return {
-        name: _next_available_local_port(
-            start_port,
-            used_ports=used_ports,
-            reserved_ports=reserved_ports,
-        )
-        for name, start_port in NON_DEFAULT_LOCAL_PORT_STARTS.items()
-        if name in defaults
-    }
-
-
 @dataclass(frozen=True)
 class RuntimeRequest:
     platform: str
+    parallel: int
     profile: InfraProfile
     automatic_profile: bool
     runtime_mode: RuntimeMode
@@ -321,6 +229,21 @@ class RuntimeConfig:
             raise pytest.UsageError("Reduced infrastructure profiles require --platform=local")
         skip_runtime_sanity_checks = bool(config.getoption("--skip-version-check"))
         run_prefix = _validate_run_prefix(config.getoption("--run-prefix"))
+        worker = getattr(config, "workerinput", None)
+        parallel = config.getoption("--parallel")
+        if worker:
+            parallel = worker["workercount"]
+            run_prefix = worker["cvat_prefix"]
+        elif config.getoption("numprocesses", default=None):
+            if parallel is not None:
+                raise pytest.UsageError("Choose either --parallel or -n")
+            parallel = len(config.option.tx)
+        elif config.getoption("dist", default="no") != "no":
+            raise pytest.UsageError("Use --parallel=N for local CVAT workers")
+        if parallel is not None and parallel < 1:
+            raise pytest.UsageError("--parallel must be positive")
+        if parallel and not config.pluginmanager.hasplugin("xdist"):
+            raise pytest.UsageError("Parallel execution requires pytest-xdist")
 
         deprecation_warnings = []
         if start_services:
@@ -381,8 +304,19 @@ class RuntimeConfig:
             and not skip_runtime_sanity_checks
         )
 
+        if parallel and (
+            platform != "local"
+            or runtime_mode != RuntimeMode.AUTO
+            or cleanup
+            or no_services
+            or keep_data
+            or rebuild
+        ):
+            raise pytest.UsageError("Parallel execution requires a fresh managed local test run")
+
         request = RuntimeRequest(
             platform=platform,
+            parallel=parallel or 0,
             profile=profile,
             automatic_profile=requested_profile is None
             and runtime_mode == RuntimeMode.AUTO
@@ -410,6 +344,12 @@ class RuntimeConfig:
     @classmethod
     def add_options(cls, parser):
         group = parser.getgroup("CVAT REST API testing options")
+        group.addoption(
+            "--parallel",
+            type=int,
+            metavar="N",
+            help="Distribute tests among N isolated local Compose projects.",
+        )
         group._addoption(
             "--cleanup",
             action="store_true",
@@ -540,6 +480,11 @@ class RuntimeContext:
             return
 
         request = RuntimeConfig.parse_request(config)
+        if hasattr(config, "workerinput"):
+            cls._run_dir = Path(config.workerinput["cvat_run"]) / config.workerinput["workerid"]
+            cls._run_dir.mkdir()
+            cls._run_id = cls._run_dir.name
+            return
         runs_root_dir = _RUNTIME_ROOT_DIR / "runs"
         runs_root_dir.mkdir(parents=True, exist_ok=True)
 
