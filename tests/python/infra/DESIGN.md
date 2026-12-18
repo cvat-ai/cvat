@@ -71,6 +71,26 @@ Docker Compose uses the local runtime. Kubernetes uses the existing
   file generation, environment setup, stack compatibility, lifecycle orchestration,
   and cleanup.
 
+## Local profiles
+
+`RuntimeRequest.profile` holds the explicit `--infra-profile` selection and
+defaults to `full`. [profiles.py](instances/local/profiles.py) lists the
+long-running services and queues without workers for each local profile.
+The generated base Compose file puts omitted services behind an inactive
+Compose profile. This keeps shared test overlays from adding them back.
+The runtime includes the Moto overlay only for `standard` and `full`, and
+the webhook receiver only for `full`. The reduced profiles disable analytics
+and omit the ClickHouse reset. The simple profile has no host Moto endpoint.
+
+Each managed container carries an `ai.cvat.pytest.profile` label. A request
+for a different profile fails before startup or reuse. Teardown uses the
+full model so it can remove any profile with the given project name after
+checking ownership. Test selection remains the caller's responsibility.
+
+Run `pytest tests/python/infra --infra-profile=simple --run-prefix=check-simple`
+to check a disposable stack. Repeat with `standard` and `full` and separate
+prefixes to check the other profiles.
+
 ## Local state restoration
 
 The existing class and function fixtures delegate to one `LocalRestorer` per
@@ -101,6 +121,13 @@ in-memory Redis. The check includes jobs marked queued after a multi-queue
 worker has popped them. Expired started registrations are discarded only
 after checking worker activity. If work remains, the error identifies a
 blocking Redis key.
+
+Some API calls enqueue incidental work even when the corresponding worker
+is absent. For example, an organization change can enqueue a webhook.
+During a reset, reduced profiles discard jobs still pending on disabled
+queues and their nonperiodic job records. The check for active workers,
+in-flight jobs and enabled queues runs before any deletion. A stopped
+worker on an enabled queue does not make that queue safe to discard.
 
 The reset waits for the `rq-scheduler` enqueue lock to clear and for RQ's
 built-in scheduler to enqueue due retries. RQ keeps due entries registered
@@ -137,11 +164,6 @@ hook points are kept to make the next kube/parallel PRs straightforward.
 : Kubernetes implementation of `InfraInstance`. It should manage minikube, Helm,
   port forwards, restore helpers, and diagnostics behind the same fixture-facing
   interface as `LocalInstance`.
-
-`RuntimeProfile` (TBD)
-
-: Runtime shape such as `simple`, `standard`, or `full`. Profiles define which
-  optional services and background workers a test set requires.
 
 `ParallelInstance` (TBD)
 
@@ -182,7 +204,8 @@ Single local run:
 
 With `--no-services`, pytest skips startup, seeding, and teardown. It discovers
 named endpoints from running test containers and exits if discovery fails.
-The default project allows external endpoints without Docker discovery.
+The default full project without saved state allows external endpoints
+without Docker discovery during configuration.
 With `--keep-data`, pytest still manages the services and waits for readiness.
 Both modes allow per-test restores.
 CI runs `up` once, runs integrity checks with coverage collection deferred,

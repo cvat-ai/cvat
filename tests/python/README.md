@@ -45,6 +45,32 @@ which are used by containers for the testing system.
   See the [contributing guide](../../site/content/en/docs/contributing/running-tests.md)
   to get more information about tests running.
 
+**Local service profiles**
+
+Use `--infra-profile` to start a smaller Compose stack for a specific test selection.
+The default is `full`. Pytest runs every selected test without changing the profile
+or skipping tests that need missing services.
+
+| Profile | Services | Example selection |
+| --- | --- | --- |
+| `simple` | Server, PostgreSQL, Redis, Kvrocks, OPA and Traefik | `tests/python/rest_api/test_server.py` |
+| `standard` | Simple plus Moto, bucket initialization, import, export and chunk workers | `tests/python/sdk/test_annotation_import.py` |
+| `full` | All services including analytics, UI, webhook receiver and all workers | `tests/python` |
+
+Both reduced profiles run one server process and one process per enabled worker.
+Use `full` for tests that need webhook delivery, quality reports or consensus.
+Kubernetes supports only the default profile.
+
+```shell
+pytest tests/python/rest_api/test_server.py --infra-profile=simple
+pytest tests/python up --infra-profile=standard --run-prefix=storage
+pytest tests/python/sdk/test_annotation_import.py --infra-profile=standard --run-prefix=storage --no-services
+pytest tests/python down --run-prefix=storage
+```
+
+Use the same profile when reusing a project. To change profiles, choose a new
+`--run-prefix` or run `down` first if you can discard the project's volumes.
+
 **Runtime lifecycle commands**
 
 - `pytest tests/python build` rebuilds the CVAT server and UI development images.
