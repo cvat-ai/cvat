@@ -150,7 +150,9 @@ jobs:
       matrix:
         include:
           - pattern: "test_task_data"
+            profile: standard
           - pattern: "not test_task_data"
+            profile: full
     name: "rest_api_testing [${{ matrix.pattern }}]"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,7 +205,7 @@ jobs:
         env:
           COVERAGE_PROCESS_START: ".coveragerc"
         run: |
-          pytest tests/python/ up
+          pytest tests/python/ up --infra-profile=${{ matrix.profile }}
           pytest tests/python/ --no-services -m integrity_check --no-coverage-collection
 
       - name: Run REST API and SDK tests
