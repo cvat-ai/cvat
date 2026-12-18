@@ -9,7 +9,7 @@ import os
 import re
 import socket
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -36,6 +36,24 @@ class InfraProfile(str, Enum):
     SIMPLE = "simple"
     STANDARD = "standard"
     FULL = "full"
+
+    @property
+    def rank(self) -> int:
+        return tuple(InfraProfile).index(self)
+
+    @classmethod
+    def required_for(cls, item: pytest.Item) -> "InfraProfile":
+        required = cls.SIMPLE
+        for marker in item.iter_markers("infra_profile"):
+            if len(marker.args) != 1 or marker.kwargs or marker.args[0] not in tuple(cls):
+                raise pytest.UsageError(
+                    f"{item.nodeid}: infra_profile requires one of "
+                    + ", ".join(profile.value for profile in cls)
+                )
+            profile = cls(marker.args[0])
+            if profile.rank > required.rank:
+                required = profile
+        return required
 
 
 class RuntimeMode(str, Enum):
@@ -247,6 +265,7 @@ def _allocate_local_port_config(*, used_ports: set[int], defaults: dict[str, int
 class RuntimeRequest:
     platform: str
     profile: InfraProfile
+    automatic_profile: bool
     runtime_mode: RuntimeMode
     run_prefix: str
     collect_only: bool
@@ -296,7 +315,8 @@ class RuntimeConfig:
         dumpdb = bool(config.getoption("--dumpdb"))
         collect_only = bool(config.getoption("--collect-only"))
         platform = str(config.getoption("--platform"))
-        profile = InfraProfile(config.getoption("--infra-profile"))
+        requested_profile = config.getoption("--infra-profile")
+        profile = InfraProfile(requested_profile or InfraProfile.FULL)
         if platform == "kube" and profile != InfraProfile.FULL:
             raise pytest.UsageError("Reduced infrastructure profiles require --platform=local")
         skip_runtime_sanity_checks = bool(config.getoption("--skip-version-check"))
@@ -364,6 +384,9 @@ class RuntimeConfig:
         request = RuntimeRequest(
             platform=platform,
             profile=profile,
+            automatic_profile=requested_profile is None
+            and runtime_mode == RuntimeMode.AUTO
+            and platform == "local",
             runtime_mode=runtime_mode,
             run_prefix=run_prefix,
             collect_only=collect_only,
@@ -378,6 +401,11 @@ class RuntimeConfig:
         setattr(config, "_cvat_runtime_request", request)
         setattr(config, "_cvat_runtime_mode", request.runtime_mode)
         return request
+
+    @classmethod
+    def set_profile(cls, config: pytest.Config, profile: InfraProfile) -> None:
+        request = cls.parse_request(config)
+        setattr(config, "_cvat_runtime_request", replace(request, profile=profile))
 
     @classmethod
     def add_options(cls, parser):
@@ -404,8 +432,7 @@ class RuntimeConfig:
         group._addoption(
             "--infra-profile",
             choices=tuple(profile.value for profile in InfraProfile),
-            default=InfraProfile.FULL.value,
-            help="Local service set. Select compatible tests explicitly (default: %(default)s).",
+            help="Use a specific local stack. By default tests select their minimum profile and up starts full.",
         )
         group._addoption(
             "--no-services",

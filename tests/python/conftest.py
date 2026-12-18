@@ -5,7 +5,7 @@
 import warnings
 
 import pytest
-from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
+from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.health import run_runtime_sanity_checks
 from infra.instances import InfraInstance, InstanceConfig, kube_legacy
 from pytest_cases import NOT_USED
@@ -22,8 +22,6 @@ pytest_plugins = [
 def pytest_configure(config) -> None:
     RuntimeConfig.parse_request(config)
     RuntimeContext.initialize(config)
-    for plugin_class in _selected_plugin_classes(config):
-        plugin_class.configure(config)
 
 
 def pytest_addoption(parser):
@@ -39,7 +37,18 @@ def pytest_report_header(config):
     )
 
 
-def pytest_runtestloop(session):
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtestloop(session: pytest.Session) -> bool | None:
+    # pytest_collection_finish also runs when selection raises a usage error.
+    # Wait for collection to return successfully before touching Docker.
+    request = RuntimeConfig.parse_request(session.config)
+    if (
+        request.platform == "local"
+        and session.items
+        and (not session.testsfailed or session.config.option.continue_on_collection_errors)
+    ):
+        _prepare_local_run(session)
+
     result = None
     for plugin_class in _selected_plugin_classes(session.config):
         hook_result = plugin_class.runtestloop(session)
@@ -86,6 +95,42 @@ def pytest_sessionstart(session) -> None:
             )
         return
 
+    if request.runtime_mode != RuntimeMode.AUTO or request.cleanup:
+        _start_local(session)
+
+
+def _prepare_local_run(session: pytest.Session) -> None:
+    """Choose a stack after all plugins have deselected tests, including -k and -m."""
+    config = session.config
+    request = RuntimeConfig.parse_request(config)
+
+    required = InfraProfile.SIMPLE
+    for item in session.items:
+        profile = InfraProfile.required_for(item)
+        if profile.rank > required.rank:
+            required = profile
+        if profile.rank > request.profile.rank:
+            raise pytest.UsageError(
+                f"{item.nodeid} requires at least --infra-profile={profile.value}, "
+                f"but --infra-profile={request.profile.value} was selected."
+            )
+
+    if request.automatic_profile:
+        RuntimeConfig.set_profile(config, required)
+    if not request.collect_only:
+        _start_local(session)
+
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+    if reporter:
+        selected = RuntimeConfig.parse_request(config).profile
+        reporter.write_line(f"CVAT local profile: {selected.value} (minimum: {required.value})")
+
+
+def _start_local(session: pytest.Session) -> None:
+    config = session.config
+    for plugin_class in _selected_plugin_classes(config):
+        plugin_class.configure(config)
+    request = RuntimeConfig.parse_request(config)
     instance_config = InstanceConfig(
         cvat_root_dir=RuntimeConfig.get_cvat_root_dir(),
         cvat_db_dir=RuntimeConfig.get_cvat_db_dir(),
@@ -93,7 +138,6 @@ def pytest_sessionstart(session) -> None:
         extra_dc_files=None,
     )
     instance = InfraInstance.create(session, instance_config)
-    setattr(config, "_cvat_infra_instance", instance)
     try:
         instance.start()
         if request.should_run_runtime_sanity_checks:
@@ -101,10 +145,11 @@ def pytest_sessionstart(session) -> None:
                 cvat_root_dir=RuntimeConfig.get_cvat_root_dir(), platform=request.platform
             )
     except Exception as exc:
-        # pytest_sessionfinish does not run when session startup fails.
+        # Register the instance for teardown and coverage only after successful startup.
         if getattr(exc, "returncode", None) != 0:
             instance.collect_failure_logs()
         raise
+    setattr(config, "_cvat_infra_instance", instance)
 
 
 def pytest_sessionfinish(session, exitstatus: int) -> None:

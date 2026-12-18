@@ -1073,6 +1073,7 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert "attribute_comparison" in response_data
 
+    @pytest.mark.infra_profile("standard")
     def test_attribute_comparison_examples_resolve_effective_state(self, admin_user):
         task_id, settings, attribute_ids = self._create_attribute_comparison_example_task(
             admin_user,
@@ -2111,6 +2112,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
     @pytest.mark.parametrize(
         "fixture", _IOU_POLICY_FIXTURES, ids=["constant", "linear", "decreasing", "zero-one"]
     )
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_interpolates_each_segment_and_clamps(self, admin_user, fixture):
         gt, ds = [], []
         for area, threshold in fixture["cases"]:
@@ -2152,6 +2154,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         saved_group = self._get_report_data(admin_user, report["id"])["groups"][parameters["name"]]
         assert saved_group["parameters"]["iou_threshold"] == fixture["policy"]
 
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_matches_99_101_pair_and_counts_duplicate(self, admin_user):
         ds = self._shape([7.4, 5, 17.5, 15])
         _, group = self._report(admin_user, [self._shape([5, 5, 14.9, 15])], [ds, deepcopy(ds)])
@@ -2161,6 +2164,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
             "extra_count": 1,
         }
 
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_accepts_small_gt_and_rejects_large_gt(self, admin_user):
         _, group = self._report(
             admin_user,
@@ -2174,6 +2178,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         }
 
     @pytest.mark.parametrize("annotation_type", ["polygon", "mask"])
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_uses_shape_area_instead_of_bbox(self, admin_user, annotation_type):
         if annotation_type == "polygon":
             gt, ds = [5, 5, 25, 5, 5, 25], [5, 5, 15.5, 5, 5, 25]
@@ -2196,6 +2201,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         }
 
     @pytest.mark.parametrize("annotation_type", ["polygon", "mask"])
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_uses_union_area_for_grouped_parts(self, admin_user, annotation_type):
         def shape(left, right):
             if annotation_type == "polygon":
@@ -2217,6 +2223,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         assert group["comparison_summary"]["score"] == 1
 
     @pytest.mark.parametrize("annotation_type", ["polygon", "mask"])
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_uses_original_area_before_panoptic_occlusion(
         self, admin_user, annotation_type
     ):
@@ -2245,6 +2252,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
             "extra_count": 1,
         }
 
+    @pytest.mark.infra_profile("full")
     def test_iou_policy_report_zero_gt_area_is_unmatched(self, admin_user):
         valid = self._shape([5, 5, 15, 15], frame=1)
         report, group = self._report(
@@ -2262,6 +2270,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("standard")
 class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
     def test_new_task_gets_disabled_base_requirements_for_all_supported_types(self, admin_user):
         task_id, _ = create_task(
@@ -2392,6 +2401,7 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("full")
 class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
     def test_task_report_computes_all_target_metric_aggregations(self, admin_user):
         task_id, _ = create_task(
@@ -4409,6 +4419,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("full")
 class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
     @pytest.mark.parametrize("inherit", [True, False])
     def test_task_report_uses_project_requirements_when_inherit_is_enabled(

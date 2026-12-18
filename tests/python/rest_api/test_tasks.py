@@ -604,6 +604,7 @@ class TestGetTaskDataMeta:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestGetData:
     _USERNAME = "user1"
 
@@ -882,6 +883,7 @@ class TestPatchTaskAnnotations:
 @pytest.mark.usefixtures("restore_db_per_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
+@pytest.mark.infra_profile("standard")
 class TestGetTaskDataset:
 
     @staticmethod
@@ -1465,6 +1467,7 @@ class TestPatchTaskLabel:
 @pytest.mark.usefixtures("restore_cvat_data_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("standard")
 class TestWorkWithTask:
     _USERNAME = "admin1"
 
@@ -1519,6 +1522,7 @@ class TestWorkWithTask:
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_per_class")
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
+@pytest.mark.infra_profile("standard")
 class TestTaskBackups:
     @pytest.fixture(autouse=True)
     def setup(
@@ -2119,6 +2123,7 @@ class TestTaskBackups:
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("standard")
 class TestWorkWithSimpleGtJobTasks:
     @fixture
     def fxt_task_with_gt_job(
@@ -2375,6 +2380,7 @@ class TestWorkWithSimpleGtJobTasks:
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("standard")
 class TestWorkWithHoneypotTasks:
     @fixture
     def fxt_task_with_honeypots(
@@ -2947,6 +2953,7 @@ class TestWorkWithHoneypotTasks:
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("standard")
 class TestWorkWithConsensusTasks:
     @pytest.mark.parametrize("task_id", [30])
     def test_replica_annotations_are_not_present_in_task_annotations(
@@ -2985,6 +2992,7 @@ class TestWorkWithConsensusTasks:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestGetTaskPreview:
     def _test_task_preview_200(self, username, task_id, **kwargs):
         with make_api_client(username) as api_client:
@@ -3065,6 +3073,7 @@ class TestGetTaskPreview:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestPreviewPreferHeader:
     """
     Covers the ``Prefer: handling=empty`` opt-in on preview endpoints:
@@ -3134,6 +3143,7 @@ class TestPreviewPreferHeader:
 
 @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
+@pytest.mark.infra_profile("standard")
 class TestUnequalJobs:
     @pytest.fixture(autouse=True)
     def setup(self, restore_db_per_function, tmp_path: Path, admin_user: str):
@@ -3219,6 +3229,7 @@ class TestUnequalJobs:
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("standard")
 class TestPatchTask:
     @pytest.mark.parametrize("task_id, project_id, user", [(19, 12, "admin1")])
     def test_move_task_to_project_with_attributes(self, task_id, project_id, user):
@@ -3602,6 +3613,7 @@ def test_can_report_correct_completed_jobs_count(tasks_wlc, jobs_wlc, admin_user
 
 
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("standard")
 class TestImportTaskAnnotations:
     _SENTINEL_GROUP = 987654
 
@@ -4062,6 +4074,7 @@ class TestImportTaskAnnotations:
 
 
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("standard")
 class TestTrackImportExport:
     @pytest.fixture(autouse=True)
     def setup(self, restore_db_per_function, tmp_path: Path, admin_user: str):
@@ -5057,6 +5070,7 @@ class TestTrackImportExport:
 
 
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("standard")
 class TestImportWithComplexFilenames:
     @pytest.fixture(
         autouse=True,
@@ -5208,6 +5222,7 @@ class TestImportWithComplexFilenames:
 @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("standard")
 class TestPatchExportFrames(TestTasksBase):
     @fixture(scope="class")
     @parametrize("media_type", [SourceDataType.images, SourceDataType.video])

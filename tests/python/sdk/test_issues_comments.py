@@ -13,6 +13,8 @@ from cvat_sdk.core.proxies.tasks import ResourceType, Task
 
 from shared.utils.config import make_sdk_client
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 class TestIssuesUsecases:
     @pytest.fixture(autouse=True)

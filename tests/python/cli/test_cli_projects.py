@@ -13,6 +13,8 @@ from cvat_sdk.core.proxies.tasks import ResourceType
 
 from .util import TestCliBase, generate_images
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 class TestCliProjects(TestCliBase):
     @pytest.fixture

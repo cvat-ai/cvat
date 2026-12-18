@@ -29,6 +29,8 @@ from shared.utils.helpers import read_audio_pcm
 
 from ._test_base import TestTasksBase
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 @fixture(scope="session")
 def fxt_local_audio_with_cover() -> Generator[tuple[Path, Path], None, None]:

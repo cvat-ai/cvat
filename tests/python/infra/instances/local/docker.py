@@ -155,16 +155,28 @@ def used_host_ports(*, exclude_project_name: str | None = None) -> set[int]:
 def project_service_port_map(
     project_name: str, *, profile: InfraProfile | None = None
 ) -> dict[str, dict[int, int]]:
+    return discover_project(project_name, profile=profile)[1]
+
+
+def discover_project(
+    project_name: str, *, profile: InfraProfile | None = None
+) -> tuple[InfraProfile | None, dict[str, dict[int, int]]]:
+    """Read the live profile and endpoints from the same Docker snapshot."""
     service_ports: dict[str, dict[int, int]] = {}
+    actual = None
     for container in _docker_list_containers():
         if container["Project"] != project_name or not container["Service"]:
             continue
         if container["Owner"] != project_name:
             raise pytest.UsageError(f"Project {project_name} contains unmanaged containers")
-        if profile is not None:
-            check_profile(project_name, container["Profile"], profile)
+        if actual is None:
+            try:
+                actual = InfraProfile(container["Profile"] or InfraProfile.FULL)
+            except ValueError as exc:
+                raise pytest.UsageError(f"Invalid profile on project {project_name}") from exc
+        check_profile(project_name, container["Profile"], profile or actual)
         port_map = service_ports.setdefault(container["Service"], {})
         for port in container["Ports"]:
             if port["Type"] == "tcp":
                 port_map[port["PrivatePort"]] = port["PublicPort"]
-    return service_ports
+    return actual, service_ports

@@ -312,6 +312,7 @@ class _PermissionTestBase:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("full")
 class TestListQualityReports(_PermissionTestBase):
     def _test_list_reports_200(self, user, *, expected_data=None, **kwargs):
         with make_api_client(user) as api_client:
@@ -465,6 +466,7 @@ class TestListQualityReports(_PermissionTestBase):
             self._test_list_reports_403(user=user["username"], parent_id=report["id"], target="job")
 
 
+@pytest.mark.infra_profile("full")
 class TestSimpleQualityReportsFilters(CollectionSimpleFilterTestBase):
     @pytest.fixture(autouse=True)
     def setup(self, restore_db_per_class, admin_user, quality_reports, jobs, tasks, projects):
@@ -630,6 +632,7 @@ class TestSimpleQualityReportsFilters(CollectionSimpleFilterTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("full")
 class TestGetQualityReports(_PermissionTestBase):
     def _test_get_report_200(
         self, user: str, obj_id: int, *, expected_data: dict[str, Any] | None = None, **kwargs
@@ -689,6 +692,7 @@ class TestGetQualityReports(_PermissionTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("full")
 class TestGetQualityReportData(_PermissionTestBase):
     def _test_get_report_data_200(
         self, user: str, obj_id: int, *, expected_data: dict[str, Any] | None = None, **kwargs
@@ -893,6 +897,7 @@ class TestGetQualityReportData(_PermissionTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("full")
 class TestPostQualityReports(_PermissionTestBase):
     def test_can_create_report(self, admin_user, jobs):
         gt_job = next(
@@ -1147,6 +1152,7 @@ class TestPostQualityReports(_PermissionTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("full")
 class TestListQualityConflicts(_PermissionTestBase):
     def _test_list_conflicts_200(self, user, report_id, *, expected_data=None, **kwargs):
         with make_api_client(user) as api_client:
@@ -1768,6 +1774,7 @@ class TestPatchSettings(_PermissionTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("full")
 class TestQualityReportContents(_PermissionTestBase):
     demo_task_id = 22  # this task reproduces all the checkable cases
     demo_task_id_multiple_jobs = 23  # this task reproduces cases for multiple jobs
@@ -2118,6 +2125,7 @@ class TestQualityReportContents(_PermissionTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("full")
 class TestPostProjectQualityReports(_PermissionTestBase):
     def _test_create_report_200(self, user: str, project_id: int):
         return create_quality_report(user=user, project_id=project_id)

@@ -167,7 +167,7 @@ def create_compose_files(
                     if debug_service:
                         service_config["depends_on"].pop("cvat_clickhouse", None)
                         service_config["environment"].update(
-                            CVAT_ANALYTICS=0, DJANGO_LOG_SERVER_HOST="127.0.0.1", NUMPROCS=1
+                            CVAT_ANALYTICS=0, DJANGO_LOG_SERVER_HOST="", NUMPROCS=1
                         )
                 if is_dev_compose and not (
                     debug_service and os.getenv("CVAT_DEBUG_ENABLED") == "yes"

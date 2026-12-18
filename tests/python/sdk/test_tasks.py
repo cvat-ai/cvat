@@ -29,6 +29,8 @@ from shared.utils.helpers import generate_image_files
 from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 class TestTaskUsecases(TestDatasetExport):
     @pytest.fixture(autouse=True)

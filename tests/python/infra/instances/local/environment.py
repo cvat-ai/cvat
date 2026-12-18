@@ -7,7 +7,7 @@ import os
 import pytest
 from infra.config import InfraProfile, RuntimeConfig, RuntimeMode
 
-from .docker import project_service_port_map, used_host_ports
+from .docker import discover_project, used_host_ports
 from .profiles import REQUIRED_SERVICES
 
 
@@ -54,7 +54,7 @@ def configure_runtime_env(
 
 
 def configure_local_runtime_env(config) -> None:
-    """Resolve endpoints before test modules import the shared URL constants."""
+    """Resolve a compatible live stack before running any fixtures."""
     request = RuntimeConfig.parse_request(config)
     run_prefix = request.run_prefix
     os.environ["CVAT_TEST_RUN_PREFIX"] = run_prefix
@@ -69,14 +69,25 @@ def configure_local_runtime_env(config) -> None:
     if (
         request.no_services
         and run_prefix == RuntimeConfig.get_default_run_prefix()
-        and request.profile == InfraProfile.FULL
+        and (request.automatic_profile or request.profile == InfraProfile.FULL)
         and not local_runtime.load_state()
     ):
         # External CI can supply endpoints without Docker discovery.
+        RuntimeConfig.set_profile(config, InfraProfile.FULL)
         return
 
     project_name = local_runtime.project_name
-    services = project_service_port_map(project_name, profile=request.profile)
+    existing, services = discover_project(
+        project_name, profile=None if request.automatic_profile else request.profile
+    )
+    if request.automatic_profile and existing is not None:
+        if existing.rank < request.profile.rank:
+            raise pytest.UsageError(
+                f"Project {project_name} uses {existing.value}, but the selection needs "
+                f"{request.profile.value}. Use another --run-prefix or bring the project down first."
+            )
+        RuntimeConfig.set_profile(config, existing)
+        request = RuntimeConfig.parse_request(config)
     ports = running_project_port_config(services)
     if request.no_services:
         missing = REQUIRED_SERVICES[request.profile].difference(services)

@@ -11,6 +11,8 @@ import pytest
 
 from shared.utils.config import get_method, post_method
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 def _post_task_remote_data(username, task_id, resources):
     data = {

@@ -46,6 +46,8 @@ from shared.utils.helpers import (
     read_video_file,
 )
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 @pytest.mark.usefixtures("restore_db_per_function")
 @pytest.mark.usefixtures("restore_cvat_data_per_function")

@@ -42,6 +42,7 @@ IMAGE_VIEW = {
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+@pytest.mark.infra_profile("standard")
 class TestIssueReviewContext:
     @pytest.fixture
     def point_cloud_job(self, tasks, jobs):

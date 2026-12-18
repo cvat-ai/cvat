@@ -8,6 +8,8 @@ import pytest
 from cvat_sdk.api_client import models
 from cvat_sdk.core.proxies.tasks import Task
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 @pytest.mark.parametrize("target_type", ["task", "job"])
 @pytest.mark.parametrize(
