@@ -24,7 +24,7 @@ from cvat.apps.engine.tests.utils import compare_objects
 def make_2d_points(
     base: float = 0.0, *, shape_type: ShapeType = ShapeType.RECTANGLE
 ) -> list[float]:
-    if shape_type == ShapeType.RECTANGLE:
+    if shape_type in (ShapeType.RECTANGLE, ShapeType.ELLIPSE):
         return [1.0 + base, 2.0 + base, 3.0 + base, 4.0 + base]
     elif shape_type == ShapeType.POLYGON:
         return [1.0 + base, 2.0 + base, 3.0 + base, 4.0 + base, 5.0 + base, 2.0 + base]
@@ -229,6 +229,37 @@ class TrackManagerTest(TestCase):
             dict(make_rect(4, base=4, rotation=0 / 8 * 180, outside=True), keyframe=True),
         ]
         self.assertTracksEqual(expected_shapes, interpolated_shapes)
+
+    # https://github.com/cvat-ai/cvat/pull/11620
+    def test_2d_rotation_interpolation(self) -> None:
+        for shape_type in (ShapeType.RECTANGLE, ShapeType.ELLIPSE):
+            for start, end, expected in [(0, 180, 90), (180, 0, 270), (350, 10, 0)]:
+                with self.subTest(shape_type=shape_type, start=start, end=end):
+                    track = make_track(
+                        [
+                            make_shape(0, shape_type=shape_type, rotation=start),
+                            make_shape(2, shape_type=shape_type, rotation=end),
+                        ]
+                    )
+
+                    _, middle, _ = TrackManager.get_interpolated_shapes(
+                        track, 0, 3, dimension=DimensionType.DIM_2D
+                    )
+
+                    self.assertEqual(middle["rotation"], expected)
+
+    def test_cuboid_half_turn_interpolation(self) -> None:
+        make_cuboid = partial(make_shape, dimension=DimensionType.DIM_3D)
+        for start, end, expected in [(0, 180, 90), (180, 0, -90)]:
+            with self.subTest(start=start, end=end):
+                track = make_track([make_cuboid(0, rotation=start), make_cuboid(2, rotation=end)])
+
+                _, middle, _ = TrackManager.get_interpolated_shapes(
+                    track, 0, 3, dimension=DimensionType.DIM_3D
+                )
+
+                for index in (3, 4, 5):
+                    self.assertAlmostEqual(middle["points"][index], math.radians(expected))
 
     def test_polygon_interpolation(self):
         make_polygon = partial(make_shape, shape_type=ShapeType.POLYGON)
