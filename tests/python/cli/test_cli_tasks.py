@@ -60,6 +60,30 @@ class TestCliTasks(TestCliBase):
 
         return task
 
+    def test_can_create_task_with_non_ascii_labels_from_file(self):
+        files = generate_images(self.tmp_path, 1)
+
+        label_name = "voiture \u00e0 pneus"
+        labels_path = self.tmp_path / "labels.json"
+        labels_path.write_text(
+            json.dumps([{"name": label_name}], ensure_ascii=False), encoding="utf-8"
+        )
+
+        stdout = self.run_cli(
+            "task",
+            "create",
+            "test_task",
+            ResourceType.LOCAL.name,
+            *map(os.fspath, files),
+            "--labels",
+            os.fspath(labels_path),
+            "--completion_verification_period",
+            "0.01",
+        )
+
+        task = self.client.tasks.retrieve(int(stdout.rstrip("\n")))
+        assert [label.name for label in task.get_labels()] == [label_name]
+
     def test_can_create_task_from_local_images(self):
         files = generate_images(self.tmp_path, 5)
 
