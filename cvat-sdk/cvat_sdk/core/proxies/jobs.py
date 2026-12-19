@@ -165,10 +165,17 @@ class Job(
         return self.get_meta().frames
 
     def remove_frames_by_ids(self, ids: Sequence[int]) -> None:
+        """
+        Remove the frames with the specified ids. Previously removed frames stay removed.
+        """
+
+        # The server replaces the whole list of deleted frames
+        deleted_frames = sorted({*self.get_meta().deleted_frames, *ids})
+
         self.api.partial_update_data_meta(
             self.id,
             patched_job_data_meta_write_request=models.PatchedJobDataMetaWriteRequest(
-                deleted_frames=ids
+                deleted_frames=deleted_frames
             ),
         )
 
