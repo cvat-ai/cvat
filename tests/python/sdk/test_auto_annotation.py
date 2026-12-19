@@ -9,7 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace as namespace
 
 import cvat_sdk.auto_annotation as cvataa
+import numpy as np
 import PIL.Image
+import PIL.ImageDraw
 import pytest
 from cvat_sdk import Client, models
 from cvat_sdk.attributes import attribute_vals_from_dict, number_attribute_values
@@ -1358,6 +1360,63 @@ class TestAutoAnnotationFunctions:
         # check that all points are within the expected area.
         for x, y in zip(*[iter(annotations.shapes[0].points)] * 2):
             assert expected_bitmap[round(y), round(x)]
+
+    @pytest.mark.parametrize(
+        "region",
+        [
+            pytest.param(np.s_[:, :], id="whole image"),
+            pytest.param(np.s_[:, 30:60], id="opposite borders"),
+            pytest.param(np.s_[:40, :40], id="top left corner"),
+            pytest.param(np.s_[60:, 60:], id="bottom right corner"),
+        ],
+    )
+    def test_torchvision_instance_segmentation_cmtp_with_mask_at_image_border(
+        self, monkeypatch: pytest.MonkeyPatch, region: tuple[slice, slice]
+    ):
+        self._create_task([models.PatchedLabelRequest(name="car")])
+
+        expected_bitmap = np.zeros((100, 100), dtype=bool)
+        expected_bitmap[region] = True
+
+        def fake_get_model(name: str, weights):
+            class FakeModel(nn.Module):
+                def forward(self, images: list[torch.Tensor]) -> list[dict]:
+                    return [
+                        {
+                            "labels": torch.tensor([weights.meta["categories"].index("car")]),
+                            "boxes": torch.tensor([[0, 0, 100, 100]]),
+                            "masks": torch.tensor(expected_bitmap, dtype=torch.float)[None, None],
+                            "scores": torch.tensor([1.0]),
+                        }
+                    ]
+
+            return FakeModel()
+
+        monkeypatch.setattr(torchvision_models, "get_model", fake_get_model)
+
+        import cvat_sdk.auto_annotation.functions.torchvision_instance_segmentation as tis
+
+        cvataa.annotate_task(
+            self.client,
+            self.task.id,
+            tis.create("maskrcnn_resnet50_fpn_v2", "COCO_V1"),
+            allow_unmatched_labels=True,
+            conv_mask_to_poly=True,
+        )
+
+        annotations = self.task.get_annotations()
+
+        assert len(annotations.shapes) == 1
+        assert annotations.shapes[0].type.value == "polygon"
+
+        polygon_image = PIL.Image.new("1", (100, 100))
+        PIL.ImageDraw.Draw(polygon_image).polygon(annotations.shapes[0].points, fill=1)
+        polygon_bitmap = np.asarray(polygon_image)
+
+        # The conversion is approximate, so the bitmaps may differ near the polygon border.
+        intersection = np.count_nonzero(polygon_bitmap & expected_bitmap)
+        union = np.count_nonzero(polygon_bitmap | expected_bitmap)
+        assert intersection / union > 0.9
 
     def test_torchvision_keypoint_detection(self, monkeypatch: pytest.MonkeyPatch):
         self._create_task(
