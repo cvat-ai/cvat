@@ -647,6 +647,14 @@ class TestTaskUsecases(TestDatasetExport):
         assert meta.deleted_frames == [0]
         assert self.stdout.getvalue() == ""
 
+    def test_can_remove_more_frames(self, fxt_new_task_with_3_frames: Task):
+        task = fxt_new_task_with_3_frames
+
+        task.remove_frames_by_ids([2])
+        task.remove_frames_by_ids([0])
+
+        assert task.get_meta().deleted_frames == [0, 2]
+
     def test_can_get_annotations(self, fxt_task_with_shapes: Task):
         anns = fxt_task_with_shapes.get_annotations()
 
