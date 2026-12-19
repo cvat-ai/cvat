@@ -32,10 +32,17 @@ def _generate_shapes(
     LEVEL = 0.5
 
     if context.conv_mask_to_poly:
+        mask_array = mask[0].detach().numpy()
+        max_point = np.array(mask_array.shape) - 1
+
+        # find_contours doesn't close contours at the array borders, so add a margin
+        # to get closed contours for masks that touch the image borders.
+        padded_mask = np.pad(mask_array, 1)
+
         # Since we treat mask values of exactly LEVEL as true, we'd like them
         # to also be considered high by find_contours. And for that, the level
         # parameter must be slightly less than LEVEL.
-        contours = measure.find_contours(mask[0].detach().numpy(), level=math.nextafter(LEVEL, 0))
+        contours = measure.find_contours(padded_mask, level=math.nextafter(LEVEL, 0))
 
         for contour in contours:
             if len(contour) < 3 or _is_positively_oriented(contour):
@@ -45,6 +52,9 @@ def _generate_shapes(
 
             if len(approx_contour) < 3:
                 approx_contour = contour
+
+            # Remove the margin
+            approx_contour = np.clip(approx_contour - 1, 0, max_point)
 
             yield cvataa.polygon(label.item(), approx_contour[:, ::-1].ravel().tolist())
 
