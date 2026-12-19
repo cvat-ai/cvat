@@ -318,7 +318,7 @@ class TasksRepo(
         resource_type: ResourceType = ResourceType.LOCAL,
         data_params: dict[str, Any] | None = None,
         annotation_path: str = "",
-        annotation_format: str = "CVAT XML 1.1",
+        annotation_format: str = "CVAT 1.1",
         status_check_period: int = None,
         pbar: ProgressReporter | None = None,
     ) -> Task:

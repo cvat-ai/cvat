@@ -176,6 +176,19 @@ class TestProjectUsecases(TestDatasetExport):
         assert "100%" in pbar_out.getvalue().strip("\r").split("\r")[-1]
         assert self.stdout.getvalue() == ""
 
+    def test_can_create_project_from_dataset_in_default_format(self, fxt_new_task: Task):
+        dataset_path = self.tmp_path / "dataset.zip"
+        fxt_new_task.export_dataset("CVAT for images 1.1", dataset_path, include_images=True)
+
+        project = self.client.projects.create_from_dataset(
+            spec=models.ProjectWriteRequest(
+                name="project with data", labels=[{"name": "car"}, {"name": "person"}]
+            ),
+            dataset_path=dataset_path,
+        )
+
+        assert project.get_tasks()[0].size == 1
+
     @pytest.mark.parametrize("convert", [True, False])
     def test_can_create_project_from_dataset_with_polygons_to_masks_param(
         self, fxt_camvid_dataset: Path, convert: bool
