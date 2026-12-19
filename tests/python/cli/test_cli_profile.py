@@ -145,6 +145,26 @@ class TestProfileCreate:
         assert store.get_default_profile()[0] == "mycvat"
         assert "mycvat" in capsys.readouterr().out
 
+    def test_create_without_existing_default(self, store_path, capsys):
+        _seed(store_path, "mycvat", "https://app.cvat.ai", "t1", default=True)
+        AuthStore(path=store_path).clear_default_profile()
+
+        run_cli(
+            self,
+            "--server-host",
+            "https://staging.example.com",
+            "profile",
+            "create",
+            "--name",
+            "staging",
+            "pat-token",
+        )
+
+        store = AuthStore(path=store_path)
+        assert store.get_profile("staging").token == "pat-token"
+        assert store.get_default_profile() is None
+        assert "set as default" not in capsys.readouterr().out
+
     def test_create_prompts_for_token_without_echo(self, store_path, monkeypatch):
         prompts = []
         monkeypatch.setattr(
