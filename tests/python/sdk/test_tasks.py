@@ -135,6 +135,25 @@ class TestTaskUsecases(TestDatasetExport):
 
         assert [f.name for f in task.get_frames_info()] == [f.name for f in task_filenames]
 
+    def test_can_create_task_with_symlinked_local_data(self, fxt_new_task_without_data: Task):
+        task = fxt_new_task_without_data
+
+        blob_dir = self.tmp_path / "blobs"
+        blob_dir.mkdir()
+
+        links = []
+        for i, image_file in enumerate(generate_image_files(2)):
+            blob_path = blob_dir / f"blob{i}"
+            blob_path.write_bytes(image_file.getvalue())
+
+            link = self.tmp_path / f"image{i}.png"
+            link.symlink_to(blob_path)
+            links.append(link)
+
+        task.upload_data(resources=links)
+
+        assert [f.name for f in task.get_frames_info()] == [link.name for link in links]
+
     def test_can_create_task_with_remote_data(self):
         task = self.client.tasks.create_from_data(
             spec={"name": "test_task"},
