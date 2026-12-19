@@ -222,6 +222,28 @@ class TestTaskVisionDataset:
         assert dataset[7][1]["labels"].shape == (0,)
         assert dataset[7][1]["labels"].dtype == torch.long
 
+    def test_extract_bounding_boxes_from_ellipse(self):
+        target = cvatpt.Target(
+            annotations=cvatpt.FrameAnnotations(
+                shapes=[
+                    models.LabeledShape(
+                        frame=0,
+                        label_id=self.label_ids[0],
+                        type=models.ShapeType("ellipse"),
+                        points=[50.0, 20.0, 80.0, 5.0],  # center X, center Y, right X, top Y
+                        rotation=0,
+                    ),
+                ]
+            ),
+            label_id_to_index={self.label_ids[0]: 0},
+            image_size=(100, 50),
+        )
+
+        result = cvatpt.ExtractBoundingBoxes(include_shape_types={"ellipse"})(target)
+
+        assert torch.equal(result["boxes"], torch.tensor([(20.0, 5.0, 80.0, 35.0)]))
+        assert torch.equal(result["labels"], torch.tensor([0]))
+
     def test_extract_instance_masks_target_transform(self):
         dataset = cvatpt.TaskVisionDataset(
             self.client,
