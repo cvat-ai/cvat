@@ -137,6 +137,9 @@ class FunctionLoader:
                 "__cvat_function__", self.function_file
             )
             function = importlib.util.module_from_spec(module_spec)
+            # Some libraries (e.g. dataclasses) look up the module of a class in sys.modules
+            # while the class is being defined.
+            sys.modules[module_spec.name] = function
             module_spec.loader.exec_module(function)
 
         if hasattr(function, "create"):
