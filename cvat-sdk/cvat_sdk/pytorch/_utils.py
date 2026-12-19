@@ -17,6 +17,9 @@ def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
     For mask shapes, the bounding box is read from the encoded mask points. CVAT stores
     the lower-right mask coordinates inclusively, so they are converted to the exclusive
     coordinates expected by torchvision targets.
+
+    Ellipse shapes are stored as the center, followed by the X coordinate of the rightmost point
+    and the Y coordinate of the topmost point.
     """
 
     if shape.type.value == "mask":
@@ -25,6 +28,10 @@ def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
 
         x1, y1, x2, y2 = shape.points[-4:]
         return x1, y1, x2 + 1, y2 + 1
+
+    if shape.type.value == "ellipse":
+        center_x, center_y, right_x, top_y = shape.points
+        return 2 * center_x - right_x, top_y, right_x, 2 * center_y - top_y
 
     x_coords = shape.points[0::2]
     y_coords = shape.points[1::2]
