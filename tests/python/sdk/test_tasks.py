@@ -425,8 +425,8 @@ class TestTaskUsecases(TestDatasetExport):
         assert width > 0 and height > 0
         assert self.stdout.getvalue() == ""
 
-    @pytest.mark.parametrize("quality", ("compressed", "original"))
-    def test_can_download_frame(self, fxt_new_task: Task, quality: str):
+    @pytest.mark.parametrize("quality", (None, "compressed", "original"))
+    def test_can_download_frame(self, fxt_new_task: Task, quality: str | None):
         frame_encoded = fxt_new_task.get_frame(0, quality=quality)
         width, height = Image.open(frame_encoded).size
 
