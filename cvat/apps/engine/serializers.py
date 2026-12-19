@@ -4154,22 +4154,26 @@ class JobDataMetaWriteSerializer(serializers.ModelSerializer):
             ]
 
             if db_data.validation_layout.mode == models.ValidationMode.GT_POOL:
-                # GT pool owns its frames, so we exclude them from the task
-                # Them and the related honeypots in jobs
-                updated_validation_abs_frame_set = set(
-                    map(task_frame_provider.get_abs_frame_number, updated_deleted_validation_frames)
-                )
+                disabled = set(updated_deleted_validation_frames)
+                restored = set(db_data.validation_layout.disabled_frames) - disabled
+                task_deletions = set(db_data.deleted_frames).difference(segment_rel_frame_set)
+                task_deletions.update(deleted_frames)
 
-                excluded_placeholder_frames = [
-                    task_frame_provider.get_rel_frame_number(frame)
-                    for frame, real_frame in (
-                        models.Image.objects.filter(data=db_data, is_placeholder=True)
-                        .values_list("frame", "real_frame")
-                        .iterator(chunk_size=10000)
-                    )
-                    if real_frame in updated_validation_abs_frame_set
-                ]
-                updated_deleted_task_frames = deleted_frames + excluded_placeholder_frames
+                # Restoring a GT frame restores all its copies, including manually deleted ones.
+                # Keep manual deletions of honeypots whose source stayed active.
+                placeholders = (
+                    models.Image.objects.filter(data=db_data, is_placeholder=True)
+                    .values_list("frame", "real_frame")
+                    .iterator(chunk_size=10000)
+                )
+                for frame, real_frame in placeholders:
+                    source = task_frame_provider.get_rel_frame_number(real_frame)
+                    if source in disabled:
+                        task_deletions.add(task_frame_provider.get_rel_frame_number(frame))
+                    elif source in restored:
+                        task_deletions.discard(task_frame_provider.get_rel_frame_number(frame))
+
+                updated_deleted_task_frames = sorted(task_deletions)
             elif db_data.validation_layout.mode == models.ValidationMode.GT:
                 # Regular GT jobs only refer to the task frames, without data ownership
                 pass
