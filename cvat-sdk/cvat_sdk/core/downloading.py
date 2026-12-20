@@ -98,9 +98,15 @@ class Downloader:
         if pbar is None:
             pbar = NullProgressReporter()
 
+        # Keep file bytes and Content-Length in the same units, even for compressed archives.
+        headers = make_request_headers(self._client.api_client)
+        for key in list(headers):
+            if key.lower() == "accept-encoding":
+                del headers[key]
+        headers["Accept-Encoding"] = "identity"
         response = self._client.api_client.rest_client.GET(
             url,
-            headers=make_request_headers(self._client.api_client),
+            headers=headers,
             _request_timeout=timeout,
             _parse_response=False,
         )
@@ -108,9 +114,6 @@ class Downloader:
             try:
                 file_size = int(response.headers.get("Content-Length", 0))
             except ValueError:
-                file_size = None
-
-            if response.headers.get("Content-Encoding", "identity").lower() != "identity":
                 file_size = None
 
             if output_path.is_dir():
@@ -129,7 +132,7 @@ class Downloader:
                 ),
             ):
                 while True:
-                    chunk = response.read(amt=CHUNK_SIZE, decode_content=True)
+                    chunk = response.read(amt=CHUNK_SIZE, decode_content=False)
                     if not chunk:
                         break
 
