@@ -11,7 +11,7 @@ from subprocess import CalledProcessError
 import pytest
 from infra import health as infra_health
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
-from infra.system_utils import docker_cp, run_command
+from infra.system_utils import run_command
 
 from .compose import (
     build_local_dc_files,
@@ -98,34 +98,10 @@ def run_local_runtime_lifecycle(instance) -> None:
     if request.keep_data:
         infra_health.wait_for_services(instance.deps.waiting_time)
     else:
-        restore_runtime_state_from_assets(instance, local_runtime)
+        instance.restore_runtime_state_from_assets()
 
     if runtime_mode == RuntimeMode.UP:
         pytest.exit("All necessary containers have been created and started.", returncode=0)
-
-
-def restore_runtime_state_from_assets(instance, local_runtime) -> None:
-    prefixed_name = local_runtime.prefixed_container_name
-    infra_health.wait_for_services(instance.deps.waiting_time)
-    instance.restorer.drain_jobs()
-    instance.restore_cvat_data()
-    docker_cp(
-        instance.prepare_runtime_db_fixture(),
-        f"{prefixed_name('cvat_server')}:/tmp/data.json",
-    )
-    instance.exec_cvat(
-        [
-            "sh",
-            "-c",
-            "./manage.py flush --no-input && ./manage.py loaddata_sorted /tmp/data.json",
-        ]
-    )
-    instance.restorer.create_baseline()
-    if RuntimeConfig.parse_request(instance.config).profile == InfraProfile.FULL:
-        instance.restore_clickhouse_db()
-    instance.restore_redis_inmem()
-    instance.restore_redis_ondisk()
-    infra_health.wait_for_auth_login_ready()
 
 
 def dump_db(*, prefixed_container_name, cvat_root_dir: Path, cvat_db_dir: Path) -> None:

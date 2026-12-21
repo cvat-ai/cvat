@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from infra.config import RuntimeConfig
+from infra import health as infra_health
+from infra.config import InfraProfile, RuntimeConfig
+from infra.instances.restore import Restorer
 
 
 @dataclass(frozen=True)
@@ -98,8 +100,53 @@ class InfraInstance(ABC):
     def prepare_runtime_db_fixture(self) -> Path:
         return self.deps.cvat_db_dir / "data.json"
 
-    def restore_db(self) -> None:
+    @property
+    @abstractmethod
+    def restorer(self) -> Restorer:
         raise NotImplementedError
+
+    def restore_runtime_state_from_assets(self) -> None:
+        infra_health.wait_for_services(self.deps.waiting_time)
+        self.restorer.drain_jobs()
+        self.restore_cvat_data()
+        self.exec_cvat_cp(
+            self.prepare_runtime_db_fixture(),
+            "/tmp/data.json",
+            cvat_host=self._get_cvat_host(),
+        )
+        self.exec_cvat(
+            [
+                "sh",
+                "-c",
+                "./manage.py flush --no-input && ./manage.py loaddata_sorted /tmp/data.json",
+            ]
+        )
+        self.restorer.create_baseline()
+        if RuntimeConfig.parse_request(self.config).profile == InfraProfile.FULL:
+            self.restore_clickhouse_db()
+        self.restore_redis_inmem()
+        self.restore_redis_ondisk()
+        infra_health.wait_for_auth_login_ready()
+
+    def restore_db(self) -> None:
+        self.restorer.restore_db()
+
+    def restore_clickhouse_db(self) -> None:
+        if RuntimeConfig.parse_request(self.config).profile != InfraProfile.FULL:
+            raise RuntimeError("ClickHouse requires --infra-profile=full")
+        self.exec_cvat(
+            [
+                "/bin/sh",
+                "-c",
+                f'python "{RuntimeConfig.get_clickhouse_init_script()}" --clear',
+            ]
+        )
+
+    def restore_redis_inmem(self) -> None:
+        self.restorer.restore_redis_inmem()
+
+    def restore_redis_ondisk(self) -> None:
+        self.restorer.restore_redis_ondisk()
 
     def restore_cvat_data(self) -> None:
         cvat_host = self._get_cvat_host()
@@ -131,15 +178,6 @@ class InfraInstance(ABC):
                 f"&& mkdir -p {' '.join(self._CVAT_RUNTIME_DIRS)}",
             ]
         )
-
-    def restore_clickhouse_db(self) -> None:
-        raise NotImplementedError
-
-    def restore_redis_inmem(self) -> None:
-        raise NotImplementedError
-
-    def restore_redis_ondisk(self) -> None:
-        raise NotImplementedError
 
     def exec_cvat(self, command: list[str]):
         raise NotImplementedError
