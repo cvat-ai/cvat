@@ -1,0 +1,120 @@
+# Copyright (C) CVAT.ai Corporation
+#
+# SPDX-License-Identifier: MIT
+
+"""Kubernetes lifecycle and recovery contracts (PR #10501)."""
+
+import json
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from infra.instances.kube.kubectl import Kubectl
+from infra.instances.kube.minikube import Cluster
+from infra.instances.kube.port_forward import Forwards
+
+from .test_profile_selection import collect
+
+
+@pytest.fixture
+def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Cluster]:
+    pytest.importorskip("fcntl")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    runtime = Cluster("recovery")
+    try:
+        yield runtime
+    finally:
+        runtime.lock.close()
+
+
+def test_duplicate_prefix_rejected(cluster: Cluster) -> None:
+    with pytest.raises(pytest.UsageError, match="is in use"):
+        Cluster("recovery")
+
+
+def test_reject_unowned_cluster(cluster: Cluster) -> None:
+    cluster.store.save_state({"cluster": "minikube"})
+    cluster.lock.close()
+    with pytest.raises(pytest.UsageError, match="ownership file"):
+        Cluster("recovery")
+    assert cluster.store.load_state() == {"cluster": "minikube"}
+
+
+def test_down_is_repeatable(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
+    cluster.store.save_state({"cluster": cluster.name})
+    cluster.kubeconfig.touch()
+    calls = []
+    monkeypatch.setattr(cluster, "run", lambda *args: calls.append(args))
+
+    cluster.down()
+    cluster.down()
+
+    assert calls == [("delete",)]
+    assert not cluster.kubeconfig.exists()
+    assert cluster.store.load_state() is None
+
+
+def test_explicit_resources_checked_against_cluster(
+    cluster: Cluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cluster, "profile", lambda: {"Config": {"CPUs": 4, "Memory": 8192}})
+    with pytest.raises(pytest.UsageError, match="cpus=4"):
+        cluster.prepare(2, None)
+    with pytest.raises(pytest.UsageError, match="memory=8192"):
+        cluster.prepare(None, 4096)
+
+
+def test_wait_for_ready_replacement(cluster: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
+    kube = Kubectl(cluster)
+    ready = {"conditions": [{"type": "Ready", "status": "True"}]}
+    responses = iter(
+        [
+            [],
+            [
+                {"metadata": {"name": "old", "deletionTimestamp": "now"}, "status": ready},
+                {"metadata": {"name": "starting"}, "status": {}},
+                {"metadata": {"name": "new"}, "status": ready},
+            ],
+        ]
+    )
+    monkeypatch.setattr(kube, "run", lambda *args: json.dumps({"items": next(responses)}))
+    assert kube.ready_pod("component=server") == "new"
+
+
+def test_retry_preserves_other_redis_forward(cluster: Cluster, tmp_path: Path) -> None:
+    kube = Kubectl(cluster)
+    script = tmp_path / "forward.py"
+    script.write_text("""
+import sys
+from pathlib import Path
+
+port = sys.argv[-1][1:]
+flag = Path(__file__).with_suffix(".retry")
+if port == "6666" and not flag.exists():
+    flag.touch()
+    sys.exit(1)
+print(f"Forwarding from 127.0.0.1:{port} -> {port}", flush=True)
+import signal
+signal.pause()
+""")
+    kube.command = [sys.executable, str(script)]
+    forwards = Forwards(kube)
+    try:
+        assert forwards.port("redis", 6379) == 6379
+        first = forwards.active["redis"][0]
+        assert forwards.port("kvrocks", 6666) == 6666
+        assert script.with_suffix(".retry").exists()
+        assert first.poll() is None
+        first.terminate()
+        first.wait(timeout=5)
+        assert forwards.port("redis", 6379) == 6379
+        assert forwards.active["redis"][0] is not first
+    finally:
+        forwards.close()
+
+
+def test_kube_insufficient_profile_rejected() -> None:
+    result = collect("--platform=kube", "--infra-profile=standard")
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR
+    assert "requires at least --infra-profile=full" in result.stderr

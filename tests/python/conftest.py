@@ -11,7 +11,7 @@ import pytest
 from infra import parallel
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.health import run_runtime_sanity_checks
-from infra.instances import InfraInstance, InstanceConfig, kube_legacy
+from infra.instances import InfraInstance, InstanceConfig
 from pytest_cases import NOT_USED
 
 # Register fixture modules explicitly.
@@ -63,7 +63,7 @@ def pytest_report_header(config):
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtestloop(session: pytest.Session) -> bool | None:
     # pytest_collection_finish also runs when selection raises a usage error.
-    # Wait for collection to return successfully before touching Docker.
+    # Wait for collection to return successfully before starting services.
     request = RuntimeConfig.parse_request(session.config)
     if request.parallel:
         if request.collect_only and session.items:
@@ -73,12 +73,10 @@ def pytest_runtestloop(session: pytest.Session) -> bool | None:
                 [InfraProfile.required_for(item) for item in session.items],
             )
         return None
-    if (
-        request.platform == "local"
-        and session.items
-        and (not session.testsfailed or session.config.option.continue_on_collection_errors)
+    if session.items and (
+        not session.testsfailed or session.config.option.continue_on_collection_errors
     ):
-        _prepare_local_run(session)
+        _prepare_run(session)
 
     result = None
     for plugin_class in _selected_plugin_classes(session.config):
@@ -96,7 +94,7 @@ def pytest_runtest_protocol(item: pytest.Item) -> Generator[None, bool, bool]:
     if hasattr(config, "workerinput") and not hasattr(config, "_cvat_infra_instance"):
         assignment = json.loads((RuntimeContext.get_run_dir() / "plan.json").read_text())
         RuntimeConfig.set_profile(config, InfraProfile(assignment["profile"]))
-        _start_local(item.session)
+        _start_runtime(item.session)
     return (yield)
 
 
@@ -130,19 +128,11 @@ def pytest_sessionstart(session) -> None:
     if request.collect_only:
         return
 
-    if request.platform == "kube":
-        kube_legacy.session_start(session)
-        if request.should_run_runtime_sanity_checks:
-            run_runtime_sanity_checks(
-                cvat_root_dir=RuntimeConfig.get_cvat_root_dir(), platform=request.platform
-            )
-        return
-
     if request.runtime_mode != RuntimeMode.AUTO or request.cleanup:
-        _start_local(session)
+        _start_runtime(session)
 
 
-def _prepare_local_run(session: pytest.Session) -> None:
+def _prepare_run(session: pytest.Session) -> None:
     """Choose a stack after all plugins have deselected tests, including -k and -m."""
     config = session.config
     request = RuntimeConfig.parse_request(config)
@@ -161,15 +151,17 @@ def _prepare_local_run(session: pytest.Session) -> None:
     if request.automatic_profile:
         RuntimeConfig.set_profile(config, required)
     if not request.collect_only:
-        _start_local(session)
+        _start_runtime(session)
 
     reporter = config.pluginmanager.get_plugin("terminalreporter")
     if reporter:
         selected = RuntimeConfig.parse_request(config).profile
-        reporter.write_line(f"CVAT local profile: {selected.value} (minimum: {required.value})")
+        reporter.write_line(
+            f"CVAT {request.platform} profile: {selected.value} (minimum: {required.value})"
+        )
 
 
-def _start_local(session: pytest.Session) -> None:
+def _start_runtime(session: pytest.Session) -> None:
     config = session.config
     for plugin_class in _selected_plugin_classes(config):
         plugin_class.configure(config)
@@ -289,10 +281,7 @@ def pytest_collection_modifyitems(config, items) -> None:
         plugin_class.collection_modifyitems(config, items)
 
 
-def _selected_runtime_class(config):
-    if RuntimeConfig.parse_request(config).platform != "local":
-        return None
-
+def _selected_runtime_class(config: pytest.Config) -> type[InfraInstance]:
     selected = getattr(config, "_cvat_runtime_class", None)
     if selected is None:
         selected = InfraInstance.select_runtime_class_for_config(config)
@@ -301,12 +290,9 @@ def _selected_runtime_class(config):
 
 
 def _selected_plugin_classes(config):
-    if RuntimeConfig.parse_request(config).platform != "local":
-        return []
-
     classes = getattr(config, "_cvat_plugin_classes", None)
     if classes is None:
         runtime_class = _selected_runtime_class(config)
-        classes = [runtime_class.plugin_class] if runtime_class is not None else []
+        classes = [runtime_class.plugin_class]
         setattr(config, "_cvat_plugin_classes", classes)
     return classes

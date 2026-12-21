@@ -20,20 +20,6 @@ class InstanceConfig:
     extra_dc_files: Any  # Optional extra docker-compose override files.
 
 
-def redis_cleanup_command() -> str:
-    keep_keys = (
-        "rq:worker:",
-        "rq:workers",
-        "rq:scheduler_instance:",
-        "rq:scheduler-lock:",
-        "rq:queues:",
-        "cvat:applied_migrations",
-        "cvat:applied_migration:",
-    )
-    patterns = " ".join(f"-e {key}" for key in keep_keys)
-    return f'redis-cli -e --scan --pattern "*" | grep -v {patterns} | xargs -r redis-cli -e del'
-
-
 class InfraPytestPlugin(ABC):
     @classmethod
     def register_options(cls, group) -> None:
@@ -195,15 +181,14 @@ class InfraInstance(ABC):
 
     @classmethod
     def runtime_candidates(cls):
+        from infra.instances.kube import KubeInstance
         from infra.instances.local import LocalInstance
 
-        return (LocalInstance,)
+        return (LocalInstance, KubeInstance)
 
     @classmethod
     def plugin_candidates(cls):
-        from infra.instances.local import LocalPytestPlugin
-
-        return (LocalPytestPlugin,)
+        return tuple(candidate.plugin_class for candidate in cls.runtime_candidates())
 
     @classmethod
     def register_all_options(cls, group) -> None:

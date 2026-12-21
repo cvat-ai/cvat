@@ -347,10 +347,6 @@ def test_list_requests_when_there_is_job_with_non_regular_or_corrupted_meta(
         corrupted_job_key = f"rq:job:{corrupted_job['id']}"
         remove_meta_command = f'redis-cli -e HDEL "{corrupted_job_key}" meta'
 
-        if request.config.getoption("--platform") == "kube":
-            remove_meta_command = (
-                'export REDISCLI_AUTH="${REDIS_PASSWORD}" && ' + remove_meta_command
-            )
         stdout = exec_redis_inmem(request.config, ["sh", "-c", remove_meta_command])
         assert bool(int(stdout.strip()))
 

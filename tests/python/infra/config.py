@@ -223,10 +223,12 @@ class RuntimeConfig:
         dumpdb = bool(config.getoption("--dumpdb"))
         collect_only = bool(config.getoption("--collect-only"))
         platform = str(config.getoption("--platform"))
+        for option in ("--kube-cpus", "--kube-memory"):
+            value = config.getoption(option, default=None)
+            if value is not None and (platform != "kube" or value < 1):
+                raise pytest.UsageError(f"{option} requires --platform=kube and a positive integer")
         requested_profile = config.getoption("--infra-profile")
         profile = InfraProfile(requested_profile or InfraProfile.FULL)
-        if platform == "kube" and profile != InfraProfile.FULL:
-            raise pytest.UsageError("Reduced infrastructure profiles require --platform=local")
         skip_runtime_sanity_checks = bool(config.getoption("--skip-version-check"))
         run_prefix = _validate_run_prefix(config.getoption("--run-prefix"))
         worker = getattr(config, "workerinput", None)
@@ -281,8 +283,8 @@ class RuntimeConfig:
             raise pytest.UsageError("--rebuild requires a local test run or --start-services")
         if cleanup and runtime_mode != RuntimeMode.AUTO:
             raise pytest.UsageError("--cleanup cannot be combined with lifecycle commands")
-        if platform == "kube" and (runtime_mode != RuntimeMode.AUTO or cleanup):
-            raise pytest.UsageError("Lifecycle commands and --cleanup require --platform=local")
+        if platform == "kube" and (runtime_mode == RuntimeMode.DUMPDB or cleanup):
+            raise pytest.UsageError("dumpdb and --cleanup require --platform=local")
         if collect_only and (cleanup or runtime_mode != RuntimeMode.AUTO):
             raise pytest.UsageError(
                 "--collect-only cannot be combined with lifecycle commands or --cleanup"
@@ -318,9 +320,7 @@ class RuntimeConfig:
             platform=platform,
             parallel=parallel or 0,
             profile=profile,
-            automatic_profile=requested_profile is None
-            and runtime_mode == RuntimeMode.AUTO
-            and platform == "local",
+            automatic_profile=requested_profile is None and runtime_mode == RuntimeMode.AUTO,
             runtime_mode=runtime_mode,
             run_prefix=run_prefix,
             collect_only=collect_only,
@@ -372,7 +372,7 @@ class RuntimeConfig:
         group._addoption(
             "--infra-profile",
             choices=tuple(profile.value for profile in InfraProfile),
-            help="Use a specific local stack. By default tests select their minimum profile and up starts full.",
+            help="Use a specific stack. By default tests select their minimum profile and up starts full.",
         )
         group._addoption(
             "--no-services",
@@ -526,7 +526,6 @@ class RuntimeContext:
         if base_url := os.environ.get("CVAT_BASE_URL"):
             return base_url
 
-        # Helm CI rewrites the shared test config to cvat.local instead of localhost.
         from shared.utils import config as shared_config
 
         return getattr(shared_config, "BASE_URL", "http://localhost:8080")

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Live local service profiles (PR #10500)."""
+"""Live service profiles (PR #10500)."""
 
 import pytest
 from infra.config import InfraProfile, RuntimeConfig
@@ -13,13 +13,12 @@ from shared.utils import config, s3
 
 @pytest.fixture(scope="module")
 def profile(pytestconfig: pytest.Config) -> InfraProfile:
-    request = RuntimeConfig.parse_request(pytestconfig)
-    if request.platform != "local":
-        pytest.skip("Requires a local Compose test stack")
-    return request.profile
+    return RuntimeConfig.parse_request(pytestconfig).profile
 
 
-def test_profile_workers(profile: InfraProfile) -> None:
+def test_profile_workers(profile: InfraProfile, pytestconfig: pytest.Config) -> None:
+    if RuntimeConfig.parse_request(pytestconfig).platform != "local":
+        pytest.skip("Checks Compose service names")
     services = project_service_port_map(RuntimeConfig.get_local_runtime_config().project_name)
     workers = {
         name.removeprefix("cvat_worker_") for name in services if name.startswith("cvat_worker_")

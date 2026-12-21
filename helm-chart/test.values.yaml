@@ -1,5 +1,14 @@
 cvat:
+  opa:
+    # Allow the backend initializer to finish before liveness checks require a bundle.
+    livenessProbe:
+      initialDelaySeconds: 180
+    readinessProbe:
+      periodSeconds: 3
   backend:
+    additionalEnv:
+    - name: AWS_EC2_METADATA_DISABLED
+      value: "true"
     defaultStorage:
       accessModes:
       - ReadWriteOnce
@@ -69,3 +78,12 @@ keydb:
 traefik:
   log:
     level: DEBUG
+  service:
+    spec:
+      type: ClusterIP
+
+ingress:
+  hostname: localhost
+
+smokescreen:
+  opts: --unsafe-ip-filter-bypassed-domain=moto --unsafe-ip-filter-bypassed-domain=webhooks.internal
