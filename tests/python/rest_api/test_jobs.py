@@ -1124,6 +1124,7 @@ class TestGetGtJobData:
 
     @pytest.mark.cache
     def test_original_gt_image_preserves_png(self, admin_user: str) -> None:
+        # Regression test for https://github.com/cvat-ai/cvat/pull/11653
         png = BytesIO()
         png.name = "1.png"
         image = Image.new("RGB", (2, 1))
