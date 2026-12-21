@@ -53,6 +53,24 @@ class Restorer:
         self._cache.close()
         self._ondisk.close()
 
+    def _connect(self, database: str) -> psycopg.Connection:
+        # libpq can otherwise route an explicit host via an inherited PGHOSTADDR.
+        return psycopg.connect(
+            host="127.0.0.1",
+            hostaddr="127.0.0.1",
+            port=self._db_port,
+            user=self._user,
+            password=self._password,
+            dbname=database,
+            autocommit=True,
+            connect_timeout=5,
+        )
+
+    def applied_migrations(self) -> list[list[str]]:
+        with self._connect("cvat") as conn:
+            rows = conn.execute("SELECT app, name FROM django_migrations ORDER BY app, name")
+            return [list(row) for row in rows]
+
     def _connection(self) -> psycopg.Connection:
         if self._postgres is not None and not self._postgres.closed:
             try:
@@ -60,17 +78,7 @@ class Restorer:
             except psycopg.OperationalError:
                 self._postgres.close()
         if self._postgres is None or self._postgres.closed:
-            # libpq can otherwise route an explicit host via an inherited PGHOSTADDR.
-            self._postgres = psycopg.connect(
-                host="127.0.0.1",
-                hostaddr="127.0.0.1",
-                port=self._db_port,
-                user=self._user,
-                password=self._password,
-                dbname="postgres",
-                autocommit=True,
-                connect_timeout=5,
-            )
+            self._postgres = self._connect("postgres")
         return self._postgres
 
     @staticmethod

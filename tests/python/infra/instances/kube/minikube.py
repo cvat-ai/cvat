@@ -83,6 +83,15 @@ class Cluster:
             self.state[key] = value or current or default
         return profile is not None
 
+    def check_migrations(self, applied: list[list[str]]) -> None:
+        # Helm migrates the working database, but restores clone the seeded template.
+        if self.state.get("migrations") != applied:
+            raise pytest.UsageError(
+                "The database template has missing or incompatible migration history. "
+                f"Reseed with pytest tests/python up --platform=kube --run-prefix={self.store.name} "
+                f"--infra-profile={self.state['profile']} or use a fresh prefix."
+            )
+
     def start(self) -> None:
         self.state["cluster"] = self.name
         self.store.save_state(self.state)

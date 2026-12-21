@@ -93,8 +93,10 @@ class KubeInstance(InfraInstance):
         configure_runtime_env(request.run_prefix, ports)
         if request.keep_data or request.no_services:
             health.wait_for_services(self.deps.waiting_time)
+            self.cluster.check_migrations(self.restorer.applied_migrations())
         else:
             self._seed(request.profile)
+            state["migrations"] = self.restorer.applied_migrations()
 
         if not request.no_services:
             state["ready"] = True

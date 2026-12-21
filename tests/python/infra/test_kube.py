@@ -122,6 +122,16 @@ def test_kube_insufficient_profile_rejected() -> None:
     assert "requires at least --infra-profile=full" in result.stderr
 
 
+@pytest.mark.parametrize("history", [None, [["engine", "0001"]]])
+def test_reuse_rejects_stale_template(cluster: Cluster, history: list[list[str]] | None) -> None:
+    cluster.state["profile"] = "standard"
+    if history is not None:
+        cluster.state["migrations"] = history
+
+    with pytest.raises(pytest.UsageError, match="incompatible migration history"):
+        cluster.check_migrations([["engine", "0001"], ["engine", "0002"]])
+
+
 def test_restore_rebuilds_missing_template(
     request: pytest.FixtureRequest, restore_cvat_data_per_class: None
 ) -> None:
