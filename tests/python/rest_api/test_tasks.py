@@ -1473,7 +1473,6 @@ class TestWorkWithTask:
 
     # Tests negatively for cloud data corruption, so timeout can be greater
     @pytest.mark.timeout(25)
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize(
         "cloud_storage_id, manifest",
         [(1, "images_with_manifest/manifest.jsonl")],  # public bucket
@@ -1590,7 +1589,6 @@ class TestTaskBackups:
         task_id = next(t for t in tasks if t["media_type"] == "audio")["id"]
         self._test_can_export_backup(task_id)
 
-    @pytest.mark.with_external_services
     def test_can_export_and_import_backup_task_with_mounted_share(self):
         task_spec = {
             "name": "Task with files from mounted share",
@@ -1620,7 +1618,6 @@ class TestTaskBackups:
         self._test_can_restore_task_from_backup(task_id)
 
     @pytest.mark.timeout(20)
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("lightweight_backup", [True, False])
     def test_can_export_and_import_backup_task_with_cloud_storage(
         self,
@@ -1948,7 +1945,6 @@ class TestTaskBackups:
 
         self._test_can_restore_task_from_backup(task.id, backup_file=backup_path)
 
-    @pytest.mark.with_external_services
     def test_can_export_and_import_backup_with_images_in_backing_cs(self, request, cloud_storages):
         task = self.client.tasks.create_from_data(
             models.TaskWriteRequest(name="Canvas3D"),
@@ -1960,7 +1956,6 @@ class TestTaskBackups:
             request, task, cloud_storages, (".pcd", ".png")
         )
 
-    @pytest.mark.with_external_services
     def test_can_export_and_import_backup_with_video_in_backing_cs(
         self, request, tasks, cloud_storages
     ):
@@ -3276,7 +3271,6 @@ class TestPatchTask:
         assert response.status_code == HTTPStatus.OK
         assert compare_annotations(annotations, response.json(), ignore_spec_ids=True) == {}
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize(
         "storage_id",
         [

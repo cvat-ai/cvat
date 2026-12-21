@@ -4,8 +4,7 @@ This package owns the pytest runtime used by the Python REST API, SDK, and CLI
 tests. Its job is to make a CVAT instance available, restore known test state,
 provide fixture-level restore operations, and collect diagnostics.
 
-Docker Compose uses the local runtime. Kubernetes uses the existing
-`kube_legacy` adapter and an externally deployed cluster.
+Docker Compose and Kubernetes implement the same fixture and lifecycle interface.
 
 ## Current Concepts
 
@@ -60,9 +59,8 @@ Docker Compose uses the local runtime. Kubernetes uses the existing
 `InfraPytestPlugin`
 
 : Backend pytest hook surface for option registration and pytest lifecycle
-  phases. It is intentionally kept even though the current PR only has a local
-  implementation; parallel mode needs collection and runtestloop hooks, and kube
-  will need backend-specific option/configuration hooks.
+  phases. The local plugin configures Compose discovery and the Kubernetes
+  plugin registers Minikube resource options.
 
 `LocalInstance`
 
@@ -71,19 +69,20 @@ Docker Compose uses the local runtime. Kubernetes uses the existing
   file generation, environment setup, stack compatibility, lifecycle orchestration,
   and cleanup.
 
-## Local profiles
+## Service profiles
 
-`pytest_runtestloop` resolves the local profile from the final selection.
+`pytest_runtestloop` resolves the profile from the final selection.
 It validates each selected item's `infra_profile` markers, including inherited
 and parameter marks. The strongest requirement wins, with `simple` as the
 minimum. An insufficient explicit override is a usage error. Collection-only
-runs report the choice without Docker discovery. Empty selections start no
+runs report the choice without starting infrastructure. Empty selections start no
 services. Lifecycle commands run at session start and default to `full`.
 
 `RuntimeRequest.profile` holds the resolved choice. A larger running project
 can satisfy automatic selection. An explicit override requires an exact
 match. [profiles.py](instances/local/profiles.py) lists the
-long-running services and queues without workers for each local profile.
+long-running Compose services. [Queue definitions](instances/profiles.py)
+identify disabled queues for both runtimes.
 The generated base Compose file puts omitted services behind an inactive
 Compose profile. This keeps shared test overlays from adding them back.
 The runtime includes the Moto overlay only for `standard` and `full`, and
@@ -103,14 +102,15 @@ Run `pytest tests/python/infra --infra-profile=simple --run-prefix=check-simple`
 to check a disposable stack. Repeat with `standard` and `full` and separate
 prefixes to check the other profiles.
 
-## Local state restoration
+## State restoration
 
 The existing class and function fixtures delegate to one `LocalRestorer` per
 local pytest session. It reads published ports from running containers with
 the selected project's Compose and pytest labels. Restore fixtures require
 these services even with `--no-services`. They never take a destructive
 connection target from a saved state file. Pytest closes the clients before
-automatic stack cleanup. Kubernetes continues to use its pod commands.
+automatic stack cleanup. Kubernetes supplies live tunnel ports and chart
+credentials to the same [restore code](instances/restore.py).
 
 ### PostgreSQL
 
@@ -127,7 +127,7 @@ never retried automatically.
 
 ### Background work and Redis
 
-The local runtime waits up to ten seconds for busy RQ workers, queued jobs,
+The runtime waits up to ten seconds for busy RQ workers, queued jobs,
 jobs in transit and started jobs before replacing PostgreSQL or clearing
 in-memory Redis. The check includes jobs marked queued after a multi-queue
 worker has popped them. Expired started registrations are discarded only
@@ -148,7 +148,7 @@ and Redis share the Compose host clock. Future retries and deferred
 dependencies are removed. The periodic job
 IDs come from the sets maintained by CVAT's `syncperiodicjobs` command.
 
-[reset_rq.lua](instances/local/reset_rq.lua) runs the check and queue cleanup
+[reset_rq.lua](instances/reset_rq.lua) runs the check and queue cleanup
 in one Redis operation. A full in-memory reset keeps periodic job records and
 their schedule, worker registrations, scheduler locks and migration metadata.
 It also clears the separate cache database. Kvrocks has its own reset fixture.
@@ -160,21 +160,27 @@ Run `pytest tests/python/infra/test_restore.py --run-prefix=restore-check`
 to exercise these paths on a disposable project. The tests change database
 connections and queue contents and skip the Kubernetes adapter.
 
-## Target Concepts
+## Kubernetes runtime
 
-The Kubernetes backend still uses the legacy adapter.
+[Cluster](instances/kube/minikube.py) locks a directory under
+`~/.local/state/cvat-pytest/kube/<prefix>` for the session. The private
+kubeconfig and state file identify one randomly named Minikube profile.
+The runtime checks the live CPU and memory configuration before reusing it.
+A successful seed marks the cluster ready for attachment.
 
-`KubeRuntimeConfig` (TBD)
+[Deployment](instances/kube/helm.py) copies the CVAT chart into a temporary
+directory, loads local images and installs releases into the `internal`
+namespace. Image IDs in pod annotations trigger updates for rebuilt tags.
+The [test chart](../../k8s/test-chart) provides Moto on standard and full
+profiles and the webhook receiver on full. The service name and namespace
+match the seeded `webhooks.internal` URLs. The full profile consolidates
+data and report queues into the utility worker.
 
-: Kube-backed runtime state for one named runtime: namespace/release/profile
-  identity, base URL or port-forward state, persisted compatibility metadata,
-  and any state needed to attach to a kube runtime.
-
-`KubeInstance` (TBD)
-
-: Kubernetes implementation of `InfraInstance`. It should manage minikube, Helm,
-  port forwards, restore helpers, and diagnostics behind the same fixture-facing
-  interface as `LocalInstance`.
+[Kubectl](instances/kube/kubectl.py) selects ready pods and ignores terminating
+ones. [Port forwarding](instances/kube/port_forward.py) binds ephemeral
+loopback ports for Traefik, Moto when enabled, PostgreSQL, Redis and Kvrocks.
+Database fixtures check the tunnel processes before reuse. Replacing a tunnel
+refreshes the database clients without replaying an interrupted restore.
 
 ## Expected Flows
 
@@ -211,11 +217,11 @@ fresh temporary directory. The remaining tests run on `full`.
 Each job runs `up` once, runs integrity checks with coverage collection deferred,
 runs the selected tests against the same stack, and calls `down` after reporting.
 
-Current kube run:
-
-1. The same `RuntimeRequest` and `RuntimeContext` are used.
-2. `kube_legacy` handles the existing kube startup and fixture restore behavior.
-3. Local-only lifecycle modes remain rejected for kube.
+Kubernetes runs use the same selection rules. A new automatic cluster is
+removed after clients and tunnels close. A successful `up` preserves it for
+later runs. Repeating `down` clears stale state even if the profile was
+already deleted. On failure, pytest saves pod status, events and container
+output under `kube-logs` in the run directory before teardown.
 
 ## Parallel local execution
 

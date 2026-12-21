@@ -45,9 +45,9 @@ which are used by containers for the testing system.
   See the [contributing guide](../../site/content/en/docs/contributing/running-tests.md)
   to get more information about tests running.
 
-**Local service profiles**
+**Service profiles**
 
-For local test runs, pytest starts the smallest Compose stack that meets the
+For Compose and Kubernetes, pytest starts the smallest profile that meets the
 requirements of all selected tests. It chooses once after applying filters
 such as `-k` and `-m`. Use `--collect-only` to preview the minimum without
 starting Docker. The entire suite and a standalone `up` use `full` by default.
@@ -58,9 +58,9 @@ starting Docker. The entire suite and a standalone `up` use `full` by default.
 | `standard` | Simple plus Moto, bucket initialization, import, export and chunk workers | `tests/python/sdk/test_annotation_import.py` |
 | `full` | All services including analytics, UI, webhook receiver and all workers | `tests/python` |
 
-Both reduced profiles run one server process and one process per enabled worker.
+Compose runs one server process and one process per enabled worker in both reduced profiles.
 Tests that need webhook delivery, report generation or consensus merging
-require `full`. Kubernetes keeps its existing deployment and full profile.
+require `full`.
 
 ```shell
 pytest tests/python/rest_api/test_server.py
@@ -75,6 +75,38 @@ stack, use `--infra-profile=simple`, `standard` or `full`. An explicit profile
 must match any existing project and support every selected test. An
 insufficient profile fails before tests run. To change profiles, choose
 a new `--run-prefix` or run `down` first if you can discard the project's volumes.
+
+### Kubernetes runs
+
+Use a POSIX host with Docker, Minikube, kubectl and Helm on the search path.
+Build the CVAT images with `pytest tests/python build` or set `CVAT_VERSION`
+to the tag of your local `cvat/server` and `cvat/ui` images. Helm downloads
+the chart dependencies during managed startup.
+
+```shell
+pytest tests/python --platform=kube --timeout=30
+```
+
+Pytest creates a dedicated Minikube profile with the Docker driver. By default
+it requests four CPUs and 8192 MiB. Use `--kube-cpus` and `--kube-memory`
+(in MiB) to change those values at creation. A conflicting request on reuse
+fails before deployment. Use a separate prefix for each concurrent session.
+
+A normal run removes the cluster it creates, including on failure. To reuse
+a cluster between sessions, run the following commands from the repository root.
+
+```shell
+pytest tests/python up --platform=kube --run-prefix=review --infra-profile=standard
+pytest tests/python/sdk/test_annotation_import.py --platform=kube --run-prefix=review --no-services
+pytest tests/python down --platform=kube --run-prefix=review
+```
+
+`up` leaves the cluster running. Each pytest process opens its own loopback
+ports and closes them on exit. `--no-services` attaches to the seeded cluster
+without deploying or seeding it. `--keep-data` applies image and chart updates
+and skips the initial reset. Test fixtures can still replace data in both modes.
+`down` deletes the dedicated cluster and its volumes. To recover from a forced
+termination, run `down` with the same prefix.
 
 ### Parallel local runs
 
@@ -125,11 +157,10 @@ class TestData:
         ...
 ```
 
-Keep `with_external_services` where needed for Kubernetes filtering. Read
-`shared.utils.config.BASE_URL` at test or fixture execution time because local
+Read `shared.utils.config.BASE_URL` at test or fixture execution time because
 endpoints are assigned after collection.
 
-**Runtime lifecycle commands**
+**Compose lifecycle commands**
 
 - `pytest tests/python build` rebuilds the CVAT server and UI development images.
 - `pytest tests/python up` starts the managed test stack, restores test state, and exits.
@@ -141,7 +172,7 @@ Local restore fixtures use the PostgreSQL and Redis clients from
 `tests/python/requirements.txt`. Refresh these dependencies when upgrading.
 Use a dedicated pytest-managed project for each concurrent run. Even with
 `--no-services`, fixture resets require the project's published database and
-Redis ports and can replace test data. See [local state restoration](infra/DESIGN.md#local-state-restoration).
+Redis ports and can replace test data. See [local state restoration](infra/DESIGN.md#state-restoration).
 
 ## How to upgrade testing assets?
 

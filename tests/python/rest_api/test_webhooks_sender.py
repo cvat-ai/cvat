@@ -34,7 +34,7 @@ from .utils import (
 #  2) check that webhook is sent by checking value of `response` field for the last delivery of this webhook
 
 # https://docs.pytest.org/en/7.1.x/example/markers.html#marking-whole-classes-or-modules
-pytestmark = [pytest.mark.infra_profile("full"), pytest.mark.with_external_services]
+pytestmark = pytest.mark.infra_profile("full")
 
 
 def _read_receiver_env():

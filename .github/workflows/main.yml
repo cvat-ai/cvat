@@ -468,6 +468,8 @@ jobs:
   helm_rest_api_testing:
     needs: build
     runs-on: ubuntu-latest
+    env:
+      RUN_PREFIX: gha-kube-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -478,14 +480,10 @@ jobs:
           # Use the latest stable Python release.
           python-version: '3.15'
 
-      - name: Start minikube
+      - name: Install Minikube
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
         with:
-          cpus: max
-          memory: max
-
-      - name: Try the cluster
-        run: kubectl get pods -A
+          start: false
 
       - name: Download CVAT server image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -501,32 +499,11 @@ jobs:
 
       - name: Load images
         run: |
-          eval $(minikube -p minikube docker-env)
           docker load --input /tmp/cvat_server/image.tar
           docker load --input /tmp/cvat_ui/image.tar
           docker image ls -a
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-
-      - name: Update Helm chart dependencies
-        working-directory: helm-chart
-        run: |
-          helm dependency update
-
-      - name: Deploy to minikube
-        run: |
-          helm upgrade release-${{ github.run_id }}-${{ github.run_attempt }} --install helm-chart \
-            -f helm-chart/cvat.values.yaml \
-            -f helm-chart/test.values.yaml \
-            --set cvat.backend.tag=${{ env.CVAT_VERSION }} \
-            --set cvat.frontend.tag=${{ env.CVAT_VERSION }} \
-            --set "traefik.service.spec.externalIPs[0]=$(minikube ip)"
-
-      - name: Update test config
-        run: |
-          sed -i -e 's$http://localhost:8080$http://cvat.local:80$g' tests/python/shared/utils/config.py
-          find tests/python/shared/assets/ -type f -name '*.json' | xargs sed -i -e 's$http://localhost:8080$http://cvat.local$g'
-          echo "$(minikube ip) cvat.local" | sudo tee -a /etc/hosts
 
       - name: Generate SDK
         run: |
@@ -540,22 +517,17 @@ jobs:
       - name: Download OpenH264
         run: python3 -m cvat_cli openh264 install
 
-      - name: Wait for CVAT to be ready
+      - name: Kubernetes REST API and SDK tests
         run: |
-          max_tries=90
-          while [[ $(kubectl get pods -l component=server -o 'jsonpath={..status.conditions[?(@.type=="Ready")].status}') != "True" && max_tries -gt 0 ]]; do echo "waiting for CVAT pod" && (( max_tries-- )) && sleep 5; done
-          while [[ $(kubectl get pods -l app.kubernetes.io/name=postgresql -o 'jsonpath={..status.conditions[?(@.type=="Ready")].status}') != "True" && max_tries -gt 0 ]]; do echo "waiting for DB pod" && (( max_tries-- )) && sleep 5; done
-          while [[ $(curl -s -o /tmp/server_response -w "%{http_code}" cvat.local/api/server/about) != "200" && max_tries -gt 0 ]]; do echo "waiting for CVAT" && (( max_tries-- )) && sleep 5; done
-          kubectl get pods
-          kubectl logs $(kubectl get pods -l component=server -o jsonpath='{.items[0].metadata.name}')
+          pytest tests/python --timeout 30 --platform=kube --run-prefix="$RUN_PREFIX" \
+            --infra-profile=full --log-level INFO --alluredir=tests/python/allure-results
 
-      - name: REST API and SDK tests
-        # We don't have external services in Helm tests, so we ignore corresponding cases
-        # They are still tested without Helm
+      - name: Remove test cluster after interrupted runs
+        if: always()
         run: |
-          kubectl cp tests/mounted_file_share $(kubectl get pods -l component=server -o jsonpath='{.items[0].metadata.name}'):/home/django/share/
-          kubectl exec $(kubectl get pods -l component=server -o jsonpath='{.items[0].metadata.name}') -- bash -c "mv /home/django/share/mounted_file_share/* /home/django/share/ && rm -r /home/django/share/mounted_file_share"
-          pytest --timeout 30 --platform=kube -m "not with_external_services" tests/python --log-level INFO --alluredir=tests/python/allure-results
+          if [ -f "$HOME/.local/state/cvat-pytest/kube/$RUN_PREFIX/state.json" ]; then
+            pytest tests/python down --platform=kube --run-prefix="$RUN_PREFIX"
+          fi
 
       - name: Upload Allure results as an artifact
         if: always()
@@ -564,24 +536,16 @@ jobs:
           name: allure-results-rest-api-helm
           path: tests/python/allure-results
 
-      - name: Creating a log file from "cvat" container logs
-        if: failure()
-        env:
-            LOGS_DIR: "${{ github.workspace }}/rest_api_testing"
-        run: |
-          mkdir ${LOGS_DIR}
-          kubectl describe pods --show-events=true 2>&1 | tee "${LOGS_DIR}/pods.describe.log"
-          for backend_pod in $(kubectl get pods -l tier=backend -o 'jsonpath={.items[*].metadata.name}'); do
-            kubectl logs ${backend_pod} >${LOGS_DIR}/${backend_pod}.log
-          done
-          kubectl logs $(kubectl get pods -l app.kubernetes.io/name=traefik -o 'jsonpath={.items[0].metadata.name}') >${LOGS_DIR}/traefik.log
-
-      - name: Uploading "cvat" container logs as an artifact
+      - name: Upload Kubernetes diagnostics as an artifact
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: helm_rest_api_container_logs
-          path: "${{ github.workspace }}/rest_api_testing"
+          path: |
+            /tmp/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/*.forward.log
+            /tmp/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/kube-logs/*.log
+            ${{ runner.temp }}/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/*.forward.log
+            ${{ runner.temp }}/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/kube-logs/*.log
 
   publish_dev_images:
     if: github.ref == 'refs/heads/develop'

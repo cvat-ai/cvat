@@ -339,7 +339,6 @@ class TestGetAuditEvents:
         assert event_count["delete:task"] == 2
         assert event_count["delete:job"] == 4
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("api_version, allowed", [(1, False), (2, True)])
     @pytest.mark.parametrize("cloud_storage_id", [3])  # import/export bucket
     def test_export_to_cloud(
