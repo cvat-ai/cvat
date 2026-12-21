@@ -58,7 +58,6 @@ class InfraInstance(ABC):
         self.session = session
         self.config = session.config
         self.deps = deps
-        self._cvat_data_archive_host: str | None = None
         self._cvat_data_template_host: str | None = None
 
     @classmethod
@@ -135,37 +134,49 @@ class InfraInstance(ABC):
         self.restorer.restore_redis_ondisk()
 
     def restore_cvat_data(self) -> None:
-        cvat_host = self._get_cvat_host()
-        if self._cvat_data_template_host != cvat_host:
-            if self._cvat_data_archive_host != cvat_host:
-                self.exec_cvat_cp(
-                    self.deps.cvat_db_dir / "cvat_data.tar.bz2",
-                    self._CVAT_DATA_ARCHIVE_PATH,
-                    cvat_host=cvat_host,
-                )
-                self._cvat_data_archive_host = cvat_host
+        host = self._get_cvat_host()
+        if self._cvat_data_template_host == host and self._restore_from_template(host):
+            return
 
-            self.exec_cvat(
-                [
-                    "sh",
-                    "-c",
-                    f"rm -rf {self._CVAT_DATA_TEMPLATE_DIR} && mkdir -p {self._CVAT_DATA_TEMPLATE_DIR} "
-                    f"&& tar --strip 3 -xjf {self._CVAT_DATA_ARCHIVE_PATH} -C {self._CVAT_DATA_TEMPLATE_DIR}",
-                ]
-            )
-            self._cvat_data_template_host = cvat_host
-
+        self.exec_cvat_cp(
+            self.deps.cvat_db_dir / "cvat_data.tar.bz2",
+            self._CVAT_DATA_ARCHIVE_PATH,
+            cvat_host=host,
+        )
+        template = self._CVAT_DATA_TEMPLATE_DIR
         self.exec_cvat(
             [
                 "sh",
                 "-c",
-                f"find {self._CVAT_DATA_DIR} -mindepth 1 -delete "
-                f"&& cp -r {self._CVAT_DATA_TEMPLATE_DIR}/. {self._CVAT_DATA_DIR}/ "
-                f"&& mkdir -p {' '.join(self._CVAT_RUNTIME_DIRS)}",
-            ]
+                f"rm -rf {template} && mkdir -p {template}/data "
+                f"&& tar --strip 3 -xjf {self._CVAT_DATA_ARCHIVE_PATH} -C {template}/data "
+                f"&& touch {template}/ready",
+            ],
+            cvat_host=host,
         )
+        if not self._restore_from_template(host):
+            raise RuntimeError(f"Missing data template after extraction on {host}")
+        self._cvat_data_template_host = host
 
-    def exec_cvat(self, command: list[str]):
+    def _restore_from_template(self, host: str) -> bool:
+        # A container restart can discard /tmp without changing the pod name.
+        # Check and replace in one exec so a restart cannot split these operations.
+        template = self._CVAT_DATA_TEMPLATE_DIR
+        result = self.exec_cvat(
+            [
+                "sh",
+                "-c",
+                f'if [ -f {template}/ready ] && [ -n "$(ls -A {template}/data)" ]; then '
+                f"find {self._CVAT_DATA_DIR} -mindepth 1 -delete "
+                f"&& cp -r {template}/data/. {self._CVAT_DATA_DIR}/ "
+                f"&& mkdir -p {' '.join(self._CVAT_RUNTIME_DIRS)}; "
+                "else echo missing; fi",
+            ],
+            cvat_host=host,
+        )
+        return result != "missing"
+
+    def exec_cvat(self, command: list[str], *, cvat_host: str | None = None) -> str:
         raise NotImplementedError
 
     def exec_redis_inmem(self, command: list[str]):

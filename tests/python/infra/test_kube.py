@@ -14,6 +14,8 @@ from infra.instances.kube.kubectl import Kubectl
 from infra.instances.kube.minikube import Cluster
 from infra.instances.kube.port_forward import Forwards
 
+from shared.fixtures.init import container_exec_cvat
+
 from .test_profile_selection import collect
 
 
@@ -118,3 +120,13 @@ def test_kube_insufficient_profile_rejected() -> None:
     result = collect("--platform=kube", "--infra-profile=standard")
     assert result.returncode == pytest.ExitCode.USAGE_ERROR
     assert "requires at least --infra-profile=full" in result.stderr
+
+
+def test_restore_rebuilds_missing_template(
+    request: pytest.FixtureRequest, restore_cvat_data_per_class: None
+) -> None:
+    # Simulate losing the container filesystem without changing the pod name.
+    container_exec_cvat(request, ["rm", "-rf", "/tmp/cvat_data_template", "/tmp/cvat_data.tar.bz2"])
+    container_exec_cvat(request, ["rm", "-rf", "/home/django/data/12/artifacts"])
+    request.getfixturevalue("restore_cvat_data_per_function")
+    container_exec_cvat(request, ["test", "-d", "/home/django/data/12/artifacts"])

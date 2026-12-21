@@ -27,12 +27,9 @@ class LocalInstance(InfraInstance):
     def can_handle_config(cls, config) -> bool:
         return RuntimeConfig.parse_request(config).platform == "local"
 
-    def exec_cvat(self, command: list[str]):
-        prefixed_name = RuntimeConfig.get_local_runtime_config().prefixed_container_name(
-            "cvat_server"
-        )
+    def exec_cvat(self, command: list[str], *, cvat_host: str | None = None) -> str:
         return run_command(
-            ["docker", "exec", prefixed_name] + command,
+            ["docker", "exec", cvat_host or self._get_cvat_host()] + command,
             logger=logger,
         )[0]
 

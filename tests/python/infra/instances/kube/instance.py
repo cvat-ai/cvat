@@ -152,8 +152,10 @@ class KubeInstance(InfraInstance):
     def _get_cvat_host(self) -> str:
         return self.kube.ready_pod("component=server")
 
-    def exec_cvat(self, command: list[str]) -> str:
-        return self.kube.run("exec", self._get_cvat_host(), "-c", "cvat-backend", "--", *command)
+    def exec_cvat(self, command: list[str], *, cvat_host: str | None = None) -> str:
+        return self.kube.run(
+            "exec", cvat_host or self._get_cvat_host(), "-c", "cvat-backend", "--", *command
+        )
 
     def exec_redis_inmem(self, command: list[str]) -> str:
         return self.kube.run(
