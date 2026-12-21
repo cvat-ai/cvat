@@ -1081,13 +1081,8 @@ class TaskAnnotation:
     def reset(self):
         self.ir_data.reset()
 
-    def _patch_data(self, data: AnnotationIR | dict, action: PatchAction | None):
-        data = _validate_input_annotations(
-            data,
-            db_data=self.db_task.require_data(),
-            dimension=self.db_task.dimension,
-            action=action,
-        )
+    def _patch_data(self, data: AnnotationIR | dict, action: PatchAction | None) -> None:
+        data = self._validate_input_annotations(data, action=action)
 
         if self.db_task.data.validation_mode == models.ValidationMode.GT_POOL:
             self._preprocess_input_annotations_for_gt_pool_task(data, action=action)
@@ -1206,6 +1201,16 @@ class TaskAnnotation:
                     assert False
 
         return data
+
+    def _validate_input_annotations(
+        self, data: AnnotationIR | dict, *, action: PatchAction | None
+    ) -> AnnotationIR:
+        return _validate_input_annotations(
+            data,
+            db_data=self.db_task.require_data(),
+            dimension=self.db_task.dimension,
+            action=action,
+        )
 
     def update(self, data):
         self._patch_data(data, PatchAction.UPDATE)

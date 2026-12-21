@@ -115,7 +115,11 @@ class Datumaro2DBackend(QualityBackend):
                     frame_id=ds_item.frame_id,
                 )
             finally:
-                self.close()
+                self._clear_sample_cache()
+
+    def _clear_sample_cache(self) -> None:
+        self._native_items = None
+        self._views.clear()
 
     def prepare_sample(
         self,
@@ -367,5 +371,4 @@ class Datumaro2DBackend(QualityBackend):
         )
 
     def close(self) -> None:
-        self._native_items = None
-        self._views.clear()
+        self._clear_sample_cache()

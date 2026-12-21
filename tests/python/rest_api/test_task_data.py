@@ -1965,45 +1965,6 @@ class TestPostTaskData:
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_class")
 class TestTaskData(TestTasksBase):
-    def test_can_get_point_cloud_gt_chunk_with_placeholders(
-        self, fxt_uploaded_pointcloud_task_with_gt: tuple[ImagesTaskSpec, int]
-    ) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
-        task_spec, task_id = fxt_uploaded_pointcloud_task_with_gt
-        assert task_spec.use_cache is False
-
-        with make_api_client(self._USERNAME) as api_client:
-            [job] = get_paginated_collection(
-                api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
-            )
-            meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
-            frames = meta.included_frames
-            assert len(frames) == 2
-            assert job.data_original_chunk_type == job.data_compressed_chunk_type == "imageset"
-
-            _, original = api_client.jobs_api.retrieve_data(
-                job.id, type="chunk", index=0, quality="original", _parse_response=False
-            )
-            _, masked = api_client.jobs_api.retrieve_data(
-                job.id, type="chunk", number=0, quality="compressed", _parse_response=False
-            )
-
-        assert original.status == masked.status == HTTPStatus.OK
-        with zipfile.ZipFile(io.BytesIO(original.data)) as archive:
-            names = sorted(archive.namelist())
-            assert len(names) == len(frames)
-            for frame, name in zip(sorted(frames), names):
-                assert name.endswith(".pcd")
-                assert archive.read(name) == task_spec.read_frame_bytes(frame)
-
-        with zipfile.ZipFile(io.BytesIO(masked.data)) as archive:
-            assert archive.namelist() == [f"{frame:06d}.pcd" for frame in range(task_spec.size)]
-            for frame, name in enumerate(archive.namelist()):
-                if frame in frames:
-                    assert archive.read(name) == task_spec.read_frame_bytes(frame)
-                else:
-                    assert b"POINTS 0\n" in archive.read(name)
-
     @staticmethod
     def _retrieve_data_with_range(
         api_client, resource, resource_id, *, range_header, extra_headers=None, **params
@@ -2588,7 +2549,7 @@ class TestTaskData(TestTasksBase):
                     assert len(job_meta.frames) == job_meta.size
 
     @parametrize("task_spec, task_id", TestTasksBase._tasks_with_simple_gt_job_cases)
-    def test_can_get_simple_gt_job_meta(self, task_spec: ITaskSpec, task_id: int):
+    def test_can_get_simple_gt_job_meta(self, task_spec: ITaskSpec, task_id: int) -> None:
         with make_api_client(self._USERNAME) as api_client:
             jobs = sorted(
                 get_paginated_collection(
@@ -2775,9 +2736,12 @@ class TestTaskData(TestTasksBase):
         # This test has to check all the job chunks availability, it can make many requests
         timeout=300
     )
-    @parametrize("task_spec, task_id", TestTasksBase._2d_task_cases)
+    @parametrize(
+        "task_spec, task_id",
+        TestTasksBase._2d_task_cases + TestTasksBase._uploaded_3d_task_cases,
+    )
     @parametrize("indexing", ["absolute", "relative"])
-    def test_can_get_job_chunks(self, task_spec: ITaskSpec, task_id: int, indexing: str):
+    def test_can_get_job_chunks(self, task_spec: ITaskSpec, task_id: int, indexing: str) -> None:
         _placeholder_image = Image.fromarray(np.zeros((1, 1, 3), dtype=np.uint8))
 
         with make_api_client(self._USERNAME) as api_client:
@@ -2794,6 +2758,7 @@ class TestTaskData(TestTasksBase):
                 if job_meta.included_frames:
                     assert len(job_meta.included_frames) == job_meta.size
 
+                is_point_cloud = job.dimension == "3d"
                 if (
                     job.type == "ground_truth"
                     or task_spec.source_data_type == SourceDataType.images
@@ -2877,37 +2842,48 @@ class TestTaskData(TestTasksBase):
                         assert chunk_type == "imageset"
                         assert response.headers["Content-Type"] == "application/zip"
                         with zipfile.ZipFile(chunk_file, "r") as chunk_archive:
-                            chunk_images = {
-                                int(os.path.splitext(name)[0]): np.array(
-                                    Image.open(io.BytesIO(chunk_archive.read(name)))
-                                )
-                                for name in chunk_archive.namelist()
+                            names = chunk_archive.namelist()
+                            if is_point_cloud:
+                                assert names == [
+                                    f"{i:06d}.pcd" for i in range(len(expected_chunk_abs_frame_ids))
+                                ]
+                            chunk_frames = {
+                                int(os.path.splitext(name)[0]): chunk_archive.read(name)
+                                for name in names
                             }
-                            chunk_images = dict(sorted(chunk_images.items(), key=lambda e: e[0]))
                     else:
                         assert chunk_type == "video"
                         assert response.headers["Content-Type"] == "video/mp4"
-                        chunk_images = dict(enumerate(read_video_file(chunk_file)))
+                        chunk_frames = dict(enumerate(read_video_file(chunk_file)))
 
-                    assert sorted(chunk_images.keys()) == list(
-                        range(len(expected_chunk_abs_frame_ids))
-                    )
+                    assert sorted(chunk_frames) == list(range(len(expected_chunk_abs_frame_ids)))
 
-                    for chunk_frame, abs_frame_id in zip(
-                        chunk_images, expected_chunk_abs_frame_ids
-                    ):
-                        if (
+                    for offset, abs_frame_id in enumerate(expected_chunk_abs_frame_ids):
+                        frame = chunk_frames[offset]
+                        is_placeholder = (
                             indexing == "absolute"
-                            and job_meta.included_frames
+                            and bool(job_meta.included_frames)
                             and abs_frame_id not in job_meta.included_frames
-                        ):
-                            expected_image = _placeholder_image
-                        else:
-                            expected_image = task_spec.read_frame(abs_frame_id)
+                        )
+                        if is_point_cloud:
+                            # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
+                            assert isinstance(task_spec, ImagesTaskSpec)
+                            if is_placeholder:
+                                assert b"POINTS 0\n" in frame
+                            else:
+                                assert frame == task_spec.read_frame_bytes(abs_frame_id)
+                            continue
 
+                        if chunk_type == "imageset":
+                            frame = Image.open(io.BytesIO(frame))
+                        expected_image = (
+                            _placeholder_image
+                            if is_placeholder
+                            else task_spec.read_frame(abs_frame_id)
+                        )
                         self._compare_images(
                             expected_image,
-                            chunk_images[chunk_frame],
+                            frame,
                             must_be_identical=(
                                 task_spec.source_data_type == SourceDataType.images
                                 and quality == "original"

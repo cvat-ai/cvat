@@ -115,13 +115,16 @@ class Cuboid3DBackend(QualityBackend):
                     frame_id=ds_item.frame_id,
                 )
             finally:
-                self.close()
+                self._clear_sample_cache()
+
+    def _clear_sample_cache(self) -> None:
+        self._similarities.clear()
 
     def prepare_sample(
         self, sample: ComparisonSample, *, requirement_type: QualityRequirementAnnotationType | str
     ) -> ComparisonSample:
         if requirement_type != QualityRequirementAnnotationType.CUBOID:
-            raise ValueError("3D quality comparison supports only cuboid requirements")
+            raise AssertionError("3D quality comparison supports only cuboid requirements")
         return sample
 
     def compare(
@@ -164,4 +167,4 @@ class Cuboid3DBackend(QualityBackend):
         return MatchingResults(matches, matches, covered_annotations=[], group_comparisons=[])
 
     def close(self) -> None:
-        self._similarities.clear()
+        self._clear_sample_cache()

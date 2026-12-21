@@ -1,7 +1,7 @@
 import io
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from http import HTTPStatus
 from typing import IO, Any
@@ -218,6 +218,7 @@ class TestTasksBase:
         step: int | None = None,
         random_seed: int = 42,
         image_files: Sequence[io.BytesIO] | None = None,
+        generate_files: Callable[[int], list[io.BytesIO]] = generate_image_files,
         server_files: Sequence[str] | None = None,
         cloud_storage_id: int | None = None,
         **kwargs,
@@ -248,7 +249,7 @@ class TestTasksBase:
                     f"If provided, image_files must contain {total_frame_count} images"
                 )
         else:
-            image_files = generate_image_files(total_frame_count)
+            image_files = generate_files(total_frame_count)
 
         task_spec, task_id = self._image_task_fxt_base(
             request=request,
@@ -292,6 +293,15 @@ class TestTasksBase:
         self, request: pytest.FixtureRequest
     ) -> tuple[ITaskSpec, int]:
         return self._image_task_with_honeypots_and_segments_base(request)
+
+    @fixture(scope="class")
+    @parametrize("use_cache", STORAGE_METHODS)
+    def fxt_uploaded_pointcloud_task_with_honeypots_and_segments(
+        self, request: pytest.FixtureRequest, use_cache: bool
+    ) -> tuple[ITaskSpec, int]:
+        return self._image_task_with_honeypots_and_segments_base(
+            request, generate_files=generate_point_cloud_files, use_cache=use_cache
+        )
 
     @fixture(scope="class")
     @parametrize("start_frame, step", [(2, 3)])
@@ -1010,6 +1020,7 @@ class TestTasksBase:
 
     _tasks_with_honeypots_cases = [
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments"),
+        fixture_ref("fxt_uploaded_pointcloud_task_with_honeypots_and_segments"),
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments_start_step"),
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_changed_real_frames"),
         fixture_ref("fxt_cloud_images_task_with_honeypots_and_changed_real_frames"),
@@ -1046,8 +1057,12 @@ class TestTasksBase:
         fixture_ref("fxt_backing_cs_images_task_with_related_images"),
     ]
 
-    _3d_task_cases = [
+    _uploaded_3d_task_cases = [
         fixture_ref("fxt_uploaded_pointcloud_task_with_gt"),
+        fixture_ref("fxt_uploaded_pointcloud_task_with_honeypots_and_segments"),
+    ]
+
+    _3d_task_cases = _uploaded_3d_task_cases + [
         fixture_ref("fxt_cloud_bin_pointcloud_task"),
         fixture_ref("fxt_cloud_pcd_task_with_related_images"),
         fixture_ref("fxt_share_pcd_task_with_related_images"),

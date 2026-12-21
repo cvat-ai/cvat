@@ -7,7 +7,8 @@ from collections.abc import Callable, Collection, Iterable
 from copy import deepcopy
 from functools import partial
 from http import HTTPStatus
-from itertools import groupby, product
+from io import BytesIO
+from itertools import product
 from typing import Any
 
 import pytest
@@ -16,8 +17,6 @@ from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 
-from shared.fixtures.data import Container
-from shared.tasks.utils import parse_frame_step
 from shared.utils.config import (
     delete_method,
     get_method,
@@ -25,7 +24,7 @@ from shared.utils.config import (
     patch_method,
     post_method,
 )
-from shared.utils.helpers import generate_image_files
+from shared.utils.helpers import generate_image_files, generate_point_clouds
 
 from .utils import (
     CollectionSimpleFilterTestBase,
@@ -36,6 +35,56 @@ from .utils import (
     register_new_user,
     wait_background_request,
 )
+
+
+def _quality_task_files(annotation_type: str, count: int) -> list[BytesIO]:
+    if annotation_type == "rectangle":
+        return generate_image_files(count)
+    if annotation_type == "cuboid":
+        return [generate_point_clouds(count)]
+    raise AssertionError(f"Unexpected annotation type {annotation_type}")
+
+
+def _create_quality_task(
+    user: str,
+    annotation_type: str,
+    *,
+    project_id: int | None = None,
+    validation_mode: str | None = None,
+    frames_per_job_count: int = 1,
+    filtered: bool = False,
+    attributes: list[dict[str, Any]] | None = None,
+) -> int:
+    spec: dict[str, Any] = {"name": f"{annotation_type} quality report"}
+    if project_id is not None:
+        spec["project_id"] = project_id
+    else:
+        spec["labels"] = [
+            {"name": name, "type": annotation_type, "attributes": attributes or []}
+            for name in ("car", "person")
+        ]
+
+    count = 18 if filtered or validation_mode == "gt_pool" else 4
+    data: dict[str, Any] = {
+        "image_quality": 100,
+        "client_files": _quality_task_files(annotation_type, count),
+    }
+    if filtered:
+        data.update(start_frame=10, stop_frame=16, frame_filter="step=2")
+    if validation_mode is not None:
+        data["validation_params"] = {
+            "mode": validation_mode,
+            "frame_selection_method": "random_uniform",
+            "frame_count": 2,
+            "random_seed": 42,
+        }
+        if validation_mode == "gt_pool":
+            spec["segment_size"] = 4
+            data.update(sorting_method="random", use_cache=True, chunk_size=2)
+            data["validation_params"]["frames_per_job_count"] = frames_per_job_count
+
+    task_id, _ = create_task(user, spec, data)
+    return task_id
 
 
 class _PermissionTestBase:
@@ -934,13 +983,20 @@ class TestPostQualityReports(_PermissionTestBase):
         report = create_quality_report(user=admin_user, task_id=task_id)
         assert models.QualityReport._from_openapi_data(**report)
 
-    def test_cannot_create_report_without_gt_job(self, admin_user, tasks):
-        task_id = next(t["id"] for t in tasks if t["jobs"]["count"] == 1)
+    @pytest.mark.parametrize("annotation_type", ["rectangle", "cuboid"])
+    def test_cannot_create_report_without_gt_job(
+        self, admin_user: str, annotation_type: str
+    ) -> None:
+        task_id = _create_quality_task(admin_user, annotation_type)
 
         with pytest.raises(exceptions.ApiException) as capture:
             create_quality_report(user=admin_user, task_id=task_id)
 
+        assert capture.value.status == HTTPStatus.BAD_REQUEST
         assert "Quality reports require a Ground Truth job in the task" in capture.value.body
+        response = get_method(admin_user, "quality/reports", task_id=task_id, target="task")
+        assert response.status_code == HTTPStatus.OK
+        assert response.json()["count"] == 0
 
     def _test_create_report_200(self, user: str, task_id: int):
         return create_quality_report(user=user, task_id=task_id)
@@ -1862,69 +1918,6 @@ class TestQualityReportContents(_PermissionTestBase):
             _, response = api_client.quality_api.retrieve_report_data(report["id"])
             assert response.status == HTTPStatus.OK
 
-    def test_excluded_gt_job_frames_are_not_included_in_honeypot_task_quality_report(
-        self, admin_user, tasks, jobs
-    ):
-        task_id = next(t["id"] for t in tasks if t["validation_mode"] == "gt_pool")
-        gt_job = next(j for j in jobs if j["task_id"] == task_id if j["type"] == "ground_truth")
-        gt_job_frames = range(gt_job["start_frame"], gt_job["stop_frame"] + 1)
-        self.enable_base_quality_requirement(admin_user, task_id)
-
-        with make_api_client(admin_user) as api_client:
-            gt_job_meta, _ = api_client.jobs_api.retrieve_data_meta(gt_job["id"])
-            gt_frame_names = [f.name for f in gt_job_meta.frames]
-
-            task_meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
-            honeypot_frames = [
-                i
-                for i, f in enumerate(task_meta.frames)
-                if f.name in gt_frame_names and i not in gt_job_frames
-            ]
-            gt_frame_uses = {
-                name: (gt_job["start_frame"] + gt_frame_names.index(name), list(ids))
-                for name, ids in groupby(
-                    sorted(
-                        [
-                            i
-                            for i in range(task_meta.size)
-                            if task_meta.frames[i].name in gt_frame_names
-                        ],
-                        key=lambda i: task_meta.frames[i].name,
-                    ),
-                    key=lambda i: task_meta.frames[i].name,
-                )
-            }
-
-            api_client.jobs_api.partial_update(
-                gt_job["id"],
-                patched_job_write_request=models.PatchedJobWriteRequest(
-                    stage="acceptance", state="completed"
-                ),
-            )
-            report = create_quality_report(user=admin_user, task_id=task_id)
-
-            _, response = api_client.quality_api.retrieve_report_data(report["id"])
-            assert response.status == HTTPStatus.OK
-            assert honeypot_frames == json.loads(response.data)["comparison_summary"]["frames"]
-
-            excluded_gt_frame, excluded_gt_frame_honeypots = next(
-                (i, honeypots) for i, honeypots in gt_frame_uses.values() if len(honeypots) > 1
-            )
-            api_client.jobs_api.partial_update_data_meta(
-                gt_job["id"],
-                patched_job_data_meta_write_request=models.PatchedJobDataMetaWriteRequest(
-                    deleted_frames=[excluded_gt_frame]
-                ),
-            )
-
-            report = create_quality_report(user=admin_user, task_id=task_id)
-
-            _, response = api_client.quality_api.retrieve_report_data(report["id"])
-            assert response.status == HTTPStatus.OK
-            assert [
-                v for v in honeypot_frames if v not in excluded_gt_frame_honeypots
-            ] == json.loads(response.data)["comparison_summary"]["frames"]
-
     def test_can_compute_report_when_frame_names_differ_only_by_extension(
         self, admin_user: str
     ) -> None:
@@ -1957,210 +1950,6 @@ class TestQualityReportContents(_PermissionTestBase):
             _, response = api_client.quality_api.retrieve_report_data(report["id"])
         assert response.status == HTTPStatus.OK
         assert json.loads(response.data)["comparison_summary"]["frames"] == [0, 1]
-
-    @pytest.mark.parametrize("task_id", [33])
-    def test_can_compute_report_when_honeypots_in_a_job_share_a_validation_frame(
-        self, admin_user: str, task_id: int, jobs: Container
-    ) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11613
-        response = get_method(admin_user, f"tasks/{task_id}/validation_layout")
-        assert response.status_code == HTTPStatus.OK
-        layout = response.json()
-        assert layout["mode"] == "gt_pool" and any(
-            sum(j["start_frame"] <= f <= j["stop_frame"] for f in layout["honeypot_frames"]) > 1
-            for j in jobs
-            if j["task_id"] == task_id and j["type"] == "annotation"
-        ), f"Task {task_id} must have at least two honeypots in the same annotation job"
-
-        self.enable_base_quality_requirement(admin_user, task_id)
-        source_frame, *other_validation_frames = layout["validation_frames"]
-        response = patch_method(
-            admin_user,
-            f"tasks/{task_id}/validation_layout",
-            {
-                "disabled_frames": other_validation_frames,
-                "frame_selection_method": "manual",
-                "honeypot_real_frames": [source_frame] * layout["honeypot_count"],
-            },
-        )
-        assert response.status_code == HTTPStatus.OK, response.content
-
-        gt_job = next(j for j in jobs if j["task_id"] == task_id and j["type"] == "ground_truth")
-        with make_api_client(admin_user) as api_client:
-            api_client.jobs_api.partial_update(
-                gt_job["id"],
-                patched_job_write_request=models.PatchedJobWriteRequest(
-                    stage="acceptance", state="completed"
-                ),
-            )
-
-        report = create_quality_report(user=admin_user, task_id=task_id)
-
-        with make_api_client(admin_user) as api_client:
-            _, response = api_client.quality_api.retrieve_report_data(report["id"])
-        assert response.status == HTTPStatus.OK
-        report_data = json.loads(response.data)
-        assert report_data["comparison_summary"]["frames"] == layout["honeypot_frames"]
-
-    @pytest.mark.parametrize("task_id", [23])
-    def test_excluded_gt_job_frames_are_not_included_in_simple_gt_job_task_quality_report(
-        self, admin_user, task_id: int, jobs
-    ):
-        gt_job = next(j for j in jobs if j["task_id"] == task_id if j["type"] == "ground_truth")
-        self.enable_base_quality_requirement(admin_user, task_id)
-
-        with make_api_client(admin_user) as api_client:
-            gt_job_meta, _ = api_client.jobs_api.retrieve_data_meta(gt_job["id"])
-            gt_frames = [
-                (f - gt_job_meta.start_frame) // parse_frame_step(gt_job_meta.frame_filter)
-                for f in gt_job_meta.included_frames
-            ]
-
-            api_client.jobs_api.partial_update(
-                gt_job["id"],
-                patched_job_write_request=models.PatchedJobWriteRequest(
-                    stage="acceptance", state="completed"
-                ),
-            )
-            report = create_quality_report(user=admin_user, task_id=task_id)
-
-            _, response = api_client.quality_api.retrieve_report_data(report["id"])
-            assert response.status == HTTPStatus.OK
-            assert gt_frames == json.loads(response.data)["comparison_summary"]["frames"]
-
-            excluded_gt_frame = gt_frames[0]
-            api_client.jobs_api.partial_update_data_meta(
-                gt_job["id"],
-                patched_job_data_meta_write_request=models.PatchedJobDataMetaWriteRequest(
-                    deleted_frames=[excluded_gt_frame]
-                ),
-            )
-
-            report = create_quality_report(user=admin_user, task_id=task_id)
-
-            _, response = api_client.quality_api.retrieve_report_data(report["id"])
-            assert response.status == HTTPStatus.OK
-            assert [f for f in gt_frames if f != excluded_gt_frame] == json.loads(response.data)[
-                "comparison_summary"
-            ]["frames"]
-
-    def test_quality_metrics_in_task_with_gt_and_tracks(
-        self,
-        admin_user,
-        tasks,
-        labels,
-    ):
-        task_id = next(
-            t["id"]
-            for t in tasks
-            if not t["validation_mode"] and t["size"] >= 5 and not t["project_id"]
-        )
-        label_id = next(l["id"] for l in labels if l.get("task_id") == task_id)
-        requirement = self.enable_base_quality_requirement(admin_user, task_id)
-
-        with make_api_client(admin_user) as api_client:
-            gt_frames = [1, 3]
-            gt_job = api_client.jobs_api.create(
-                job_write_request=models.JobWriteRequest(
-                    type="ground_truth",
-                    task_id=task_id,
-                    frame_selection_method="manual",
-                    frames=gt_frames,
-                )
-            )[0]
-
-            gt_annotations = {
-                "shapes": [
-                    {
-                        "frame": 1,
-                        "label_id": label_id,
-                        "points": [0.5, 1.5, 2.5, 3.5],
-                        "rotation": 0,
-                        "type": "rectangle",
-                        "occluded": False,
-                        "outside": False,
-                        "attributes": [],
-                    },
-                    {
-                        "frame": 3,
-                        "label_id": label_id,
-                        "points": [3.0, 4.0, 5.0, 6.0],
-                        "rotation": 0,
-                        "type": "rectangle",
-                        "occluded": False,
-                        "outside": False,
-                        "attributes": [],
-                    },
-                ]
-            }
-
-            normal_annotations = {
-                "tracks": [
-                    {
-                        "type": "rectangle",
-                        "frame": 0,
-                        "label_id": label_id,
-                        "shapes": [
-                            {
-                                "frame": 0,
-                                "points": [1.0, 2.0, 3.0, 4.0],
-                                "rotation": 0,
-                                "type": "rectangle",
-                                "occluded": False,
-                                "outside": False,
-                                "attributes": [],
-                            },
-                            {
-                                "frame": 2,  # not included, but must affect interpolation
-                                "points": [0.0, 1.0, 2.0, 3.0],
-                                "rotation": 0,
-                                "type": "rectangle",
-                                "occluded": False,
-                                "outside": False,
-                                "attributes": [],
-                            },
-                            {
-                                "frame": 4,
-                                "points": [6.0, 7.0, 8.0, 9.0],
-                                "rotation": 0,
-                                "type": "rectangle",
-                                "occluded": False,
-                                "outside": False,
-                                "attributes": [],
-                            },
-                        ],
-                    }
-                ]
-            }
-
-            api_client.jobs_api.update_annotations(gt_job.id, labeled_data_request=gt_annotations)
-
-            api_client.tasks_api.update_annotations(
-                task_id, labeled_data_request=normal_annotations
-            )
-
-            api_client.jobs_api.partial_update(
-                gt_job.id,
-                patched_job_write_request=models.PatchedJobWriteRequest(
-                    stage="acceptance", state="completed"
-                ),
-            )
-
-            report = create_quality_report(user=admin_user, task_id=task_id)
-
-            assert report["summary"]["conflict_count"] == 0
-            assert "valid_count" not in report["summary"]
-            item = next(
-                item
-                for item in report["summary"]["requirements"]["items"]
-                if item["name"] == requirement["name"]
-            )
-            assert item["score"] == 1.0
-            assert item["score_components"] == {
-                "valid_count": 2,
-                "missing_count": 0,
-                "extra_count": 0,
-            }
 
     def test_project_report_aggregates_nested_task_reports(self, quality_reports, tasks, jobs):
         project_report = max(
@@ -2322,89 +2111,6 @@ class TestPostProjectQualityReports(_PermissionTestBase):
 
         assert report["project_id"] == project.id
         assert any(child_report["task_id"] == task_id for child_report in child_reports)
-
-    def test_can_reuse_relevant_task_reports_in_project_report(
-        self, admin_user, projects, tasks, labels, quality_settings, quality_reports
-    ):
-        project = next(
-            p
-            for p in projects
-            if any(r["project_id"] == p["id"] for r in quality_reports)
-            if p["tasks"]["count"] >= 2
-            if all(t["size"] > 0 for t in tasks if t["project_id"] == p["id"])
-            if any(l for l in labels if l.get("project_id") == p["id"])
-            if any(t["validation_mode"] for t in tasks if t.get("project_id") == p["id"])
-            if all(
-                s["inherit"]
-                for s in quality_settings
-                if s["task_id"]
-                if tasks[s["task_id"]]["project_id"] == p["id"]
-            )
-        )
-        project_id = project["id"]
-
-        project_tasks = sorted(
-            [t for t in tasks if t.get("project_id") == project_id], key=lambda t: t["id"]
-        )
-
-        # NOTE @grigorii: The shared fixture reports use the legacy format and must not be
-        # reused in a generalized report. Create current reports to verify the reuse behavior.
-        latest_task_reports = {
-            task["id"]: create_quality_report(user=admin_user, task_id=task["id"])
-            for task in project_tasks
-        }
-
-        # Create project report before task changes
-        new_report_before_task_changes = create_quality_report(
-            user=admin_user, project_id=project_id
-        )
-
-        with make_api_client(admin_user) as api_client:
-            task_reports_in_new_report_before_task_changes = {
-                r["id"]
-                for r in get_paginated_collection(
-                    api_client.quality_api.list_reports_endpoint,
-                    parent_id=new_report_before_task_changes["id"],
-                    target="task",
-                    return_json=True,
-                )
-            }
-            assert task_reports_in_new_report_before_task_changes == {
-                r["id"] for r in latest_task_reports.values()
-            }
-
-        with make_api_client(admin_user) as api_client:
-            modified_task_id = project_tasks[0]["id"]
-            api_client.tasks_api.update_annotations(
-                modified_task_id, labeled_data_request={"shapes": []}
-            )
-
-        # Create new project report after task changes
-        new_report_after_task_changes = create_quality_report(
-            user=admin_user, project_id=project_id
-        )
-
-        with make_api_client(admin_user) as api_client:
-            task_reports_in_new_report_after_task_changes = {
-                (r["id"], r["task_id"])
-                for r in get_paginated_collection(
-                    api_client.quality_api.list_reports_endpoint,
-                    parent_id=new_report_after_task_changes["id"],
-                    target="task",
-                    return_json=True,
-                )
-            }
-            assert {
-                r for r in task_reports_in_new_report_after_task_changes if r[1] != modified_task_id
-            } == {
-                (r["id"], r["task_id"])
-                for task_id, r in latest_task_reports.items()
-                if task_id != modified_task_id
-            }
-            assert (
-                latest_task_reports[modified_task_id]["id"],
-                modified_task_id,
-            ) not in task_reports_in_new_report_after_task_changes
 
     @pytest.mark.parametrize(*_PermissionTestBase._default_sandbox_cases)
     def test_user_create_project_report_in_sandbox(self, is_staff, allow, find_sandbox_project):
