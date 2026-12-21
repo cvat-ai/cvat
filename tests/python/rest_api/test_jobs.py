@@ -1834,7 +1834,7 @@ class TestJobDataset:
         )
 
     def test_can_reimport_annotations_for_repeated_honeypots(self, admin_user: str) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11613
+        # https://github.com/cvat-ai/cvat/pull/11656
         task_id, _ = create_task(
             admin_user,
             {"name": "Repeated honeypots", "labels": [{"name": "car"}]},
@@ -1877,7 +1877,7 @@ class TestJobDataset:
     def test_can_reimport_annotations_for_repeated_point_cloud_names(
         self, admin_user: str, format_name: str
     ) -> None:
-        # https://github.com/cvat-ai/cvat/pull/11557
+        # https://github.com/cvat-ai/cvat/pull/11656
         paths = ["a/frame.pcd", "b/frame.pcd", "c/frame_1.pcd"]
         archive = BytesIO()
         archive.name = "clouds.zip"

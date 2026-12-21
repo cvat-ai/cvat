@@ -1008,7 +1008,7 @@ class TestImportExportDatasetProject:
     def test_export_preserves_existing_filenames_when_renaming_duplicates(
         self, admin_user: str
     ) -> None:
-        # https://github.com/cvat-ai/cvat/issues/4207
+        # https://github.com/cvat-ai/cvat/pull/11656
         with make_api_client(admin_user) as client:
             project, _ = client.projects_api.create(
                 {"name": "Repeated filenames", "labels": [{"name": "car"}]}
