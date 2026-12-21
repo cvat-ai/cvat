@@ -28,9 +28,9 @@ from PIL import Image
 from pytest_cases import parametrize
 
 from shared.tasks.utils import parse_frame_step
-from shared.utils.config import get_method
+from shared.utils.config import SHARE_DIR, delete_method, get_method
 from shared.utils.config import get_paginated_collection as get_raw_collection
-from shared.utils.config import make_api_client, patch_method, post_method
+from shared.utils.config import make_api_client, patch_method, post_method, put_method
 from shared.utils.helpers import generate_image_files
 
 from .utils import (
@@ -38,6 +38,7 @@ from .utils import (
     compare_annotations,
     create_task,
     export_job_dataset,
+    import_job_annotations,
 )
 
 
@@ -1809,6 +1810,101 @@ class TestJobDataset:
     @pytest.fixture(autouse=True)
     def setup(self, tasks):
         self.tasks = tasks
+
+    @staticmethod
+    def _check_annotation_round_trip(
+        user: str, job_id: int, format_name: str, shapes: list[dict[str, Any]]
+    ) -> None:
+        endpoint = f"jobs/{job_id}/annotations"
+        response = put_method(user, endpoint, {"shapes": shapes})
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        archive = BytesIO(
+            export_job_dataset(user, id=job_id, format=format_name, save_images=False)
+        )
+        archive.name = "annotations.zip"
+        assert delete_method(user, endpoint).status_code == HTTPStatus.NO_CONTENT
+        result = import_job_annotations(user, archive, id=job_id, format=format_name)
+        assert result.status.value == "finished", result.message
+
+        response = get_method(user, endpoint)
+        assert response.status_code == HTTPStatus.OK
+        assert sorted((s["frame"], s["points"][0]) for s in response.json()["shapes"]) == sorted(
+            (s["frame"], s["points"][0]) for s in shapes
+        )
+
+    def test_can_reimport_annotations_for_repeated_honeypots(self, admin_user: str) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11613
+        task_id, _ = create_task(
+            admin_user,
+            {"name": "Repeated honeypots", "labels": [{"name": "car"}]},
+            {
+                "image_quality": 100,
+                "client_files": generate_image_files(6),
+                "sorting_method": "random",
+                "validation_params": {
+                    "mode": "gt_pool",
+                    "frame_selection_method": "random_uniform",
+                    "random_seed": 42,
+                    "frame_count": 2,
+                    "frames_per_job_count": 2,
+                },
+            },
+        )
+        (job,) = get_raw_collection(admin_user, "jobs", task_id=task_id, type="annotation")
+        layout_url = f"tasks/{task_id}/validation_layout"
+        layout = get_method(admin_user, layout_url).json()
+        assert layout["honeypot_count"] == 2
+        response = patch_method(
+            admin_user,
+            layout_url,
+            {
+                "frame_selection_method": "manual",
+                "honeypot_real_frames": [layout["validation_frames"][0]] * 2,
+            },
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["honeypot_real_frames"] == [layout["validation_frames"][0]] * 2
+        (label,) = get_raw_collection(admin_user, "labels", task_id=task_id)
+        shapes = [
+            {"type": "rectangle", "label_id": label["id"], "frame": frame, "points": [x, 0, 20, 20]}
+            for x, frame in enumerate(layout["honeypot_frames"])
+        ]
+
+        self._check_annotation_round_trip(admin_user, job["id"], "Datumaro 1.0", shapes)
+
+    @pytest.mark.parametrize("format_name", ["Datumaro 3D 1.0", "Sly Point Cloud Format 1.0"])
+    def test_can_reimport_annotations_for_repeated_point_cloud_names(
+        self, admin_user: str, format_name: str
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557
+        paths = ["a/frame.pcd", "b/frame.pcd", "c/frame_1.pcd"]
+        archive = BytesIO()
+        archive.name = "clouds.zip"
+        with zipfile.ZipFile(archive, "w") as output:
+            for i, path in enumerate(paths, start=1):
+                output.write(SHARE_DIR / f"pcd_with_related/pointcloud/{i:06d}.pcd", path)
+        archive.seek(0)
+        task_id, _ = create_task(
+            admin_user,
+            {"name": "Repeated point cloud names", "labels": [{"name": "car", "type": "cuboid"}]},
+            {"image_quality": 100, "client_files": [archive]},
+        )
+        meta = get_method(admin_user, f"tasks/{task_id}/data/meta").json()
+        assert [frame["name"] for frame in meta["frames"]] == paths
+        (job,) = get_raw_collection(admin_user, "jobs", task_id=task_id)
+        (label,) = get_raw_collection(admin_user, "labels", task_id=task_id)
+        shapes = [
+            {
+                "type": "cuboid",
+                "label_id": label["id"],
+                "frame": frame,
+                "points": [frame, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+            }
+            for frame in range(len(paths))
+        ]
+
+        self._check_annotation_round_trip(admin_user, job["id"], format_name, shapes)
 
     @staticmethod
     def _test_export_dataset(

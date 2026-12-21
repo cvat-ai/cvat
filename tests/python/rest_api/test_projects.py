@@ -1005,6 +1005,34 @@ class TestImportExportDatasetProject:
                     len([f for f in zip_file.namelist() if f.startswith(folder_prefix)]) > 0
                 ), f"No {folder_prefix} in {zip_file.namelist()}"
 
+    def test_export_preserves_existing_filenames_when_renaming_duplicates(
+        self, admin_user: str
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/issues/4207
+        with make_api_client(admin_user) as client:
+            project, _ = client.projects_api.create(
+                {"name": "Repeated filenames", "labels": [{"name": "car"}]}
+            )
+        for names in [["frame.jpeg"], ["frame.jpeg", "frame_1.jpeg"]]:
+            create_task(
+                admin_user,
+                {"name": "Images", "project_id": project.id},
+                {
+                    "image_quality": 100,
+                    "client_files": generate_image_files(len(names), filenames=names),
+                },
+            )
+
+        dataset = export_project_dataset(
+            admin_user, id=project.id, save_images=True, format="Datumaro 1.0"
+        )
+
+        with zipfile.ZipFile(BytesIO(dataset)) as archive:
+            items = json.loads(archive.read("annotations/default.json"))["items"]
+            assert [item["id"] for item in items] == ["frame", "frame_2", "frame_1"]
+            for item in items:
+                assert f"images/default/{item['id']}.jpeg" in archive.namelist()
+
     def test_export_project_with_honeypots(self, admin_user: str):
         project_spec = {
             "name": "Project with honeypots",
