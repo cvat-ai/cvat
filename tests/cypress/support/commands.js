@@ -112,21 +112,8 @@ Cypress.Commands.add('login', (username = Cypress.env('user'), password = Cypres
 });
 
 Cypress.Commands.add('prepareUserSession', (nextURL = '/tasks') => {
-    // Sign in before loading the app so its initial requests use the new session.
-    cy.headlessLogout();
-    cy.request({
-        method: 'POST',
-        url: '/api/auth/login',
-        body: { username: Cypress.env('user'), password: Cypress.env('password') },
-        log: false,
-    });
-
-    cy.intercept('GET', nextURL).as('nextPage');
-    cy.visit(nextURL);
-    cy.wait('@nextPage');
-    cy.url().should('include', nextURL);
-    cy.get('.cvat-spinner').should('not.exist');
-    return cy.window().its('cvat').then((cvat) => cvat.users.get({ self: true })).then(([user]) => user);
+    cy.visit('/auth/login');
+    cy.headlessLogin({ nextURL });
 });
 
 Cypress.Commands.add('logout', () => {
