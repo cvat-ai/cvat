@@ -24,10 +24,15 @@ def test_download_requests_identity_without_changing_defaults(tmp_path: Path, he
         def do_GET(self) -> None:
             received.append(self.headers.get_all("Accept-Encoding"))
             self.send_response(http.HTTPStatus.OK)
+            payload = archive
+            if "gzip" in self.headers.get("Accept-Encoding", ""):
+                payload = gzip.compress(archive)
+                self.send_header("Content-Encoding", "gzip")
+
             self.send_header("Content-Type", "application/gzip")
-            self.send_header("Content-Length", str(len(archive)))
+            self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(archive)
+            self.wfile.write(payload)
 
     output = io.StringIO()
     pbar = make_pbar(output, bar_format="{n}/{total}")
@@ -42,6 +47,6 @@ def test_download_requests_identity_without_changing_defaults(tmp_path: Path, he
             )
             assert client.api_client.get_common_headers() == defaults
 
-    assert received == [["identity"]]
     assert result.read_bytes() == archive
+    assert received == [["identity"]]
     assert output.getvalue().strip().splitlines()[-1] == f"{len(archive)}/{len(archive)}"
