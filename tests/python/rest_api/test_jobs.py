@@ -27,11 +27,12 @@ from deepdiff import DeepDiff
 from PIL import Image
 from pytest_cases import parametrize
 
+from shared.fixtures.data import Container
 from shared.tasks.utils import parse_frame_step
 from shared.utils.config import get_method
 from shared.utils.config import get_paginated_collection as get_raw_collection
 from shared.utils.config import make_api_client, patch_method, post_method
-from shared.utils.helpers import generate_image_files
+from shared.utils.helpers import generate_image_file, generate_image_files
 
 from .utils import (
     CollectionSimpleFilterTestBase,
@@ -1047,8 +1048,15 @@ class TestGetGtJobData:
     @pytest.mark.parametrize("quality", ["compressed", "original"])
     @pytest.mark.parametrize("indexing", ["absolute", "relative"])
     def test_can_get_gt_job_chunk(
-        self, admin_user, tasks, jobs, task_mode, quality, request, indexing
-    ):
+        self,
+        admin_user: str,
+        tasks: Container,
+        jobs: Container,
+        task_mode: str,
+        quality: str,
+        request: pytest.FixtureRequest,
+        indexing: str,
+    ) -> None:
         user = admin_user
         job_frame_count = 4
         task = next(
@@ -1095,19 +1103,62 @@ class TestGetGtJobData:
             # with placeholders in the frames outside the job.
             # This is required by the UI implementation
             with zipfile.ZipFile(chunk_file) as chunk:
-                assert set(chunk.namelist()) == set(
-                    f"{i:06d}.jpeg" for i in range(len(chunk_frames))
-                )
+                assert len(chunk.namelist()) == len(chunk_frames)
+                for index, frame_id in enumerate(chunk_frames):
+                    extension = ".jpeg"
+                    if (
+                        frame_id in job_frame_ids
+                        and quality == "original"
+                        and task_mode == "annotation"
+                    ):
+                        frame_index = (frame_id - task_meta.start_frame) // frame_step
+                        extension = os.path.splitext(task_meta.frames[frame_index].name)[1]
 
-                for file_info in chunk.filelist:
-                    with chunk.open(file_info) as image_file:
+                    with chunk.open(f"{index:06d}{extension}") as image_file:
                         image = Image.open(image_file)
 
-                    chunk_frame_id = int(os.path.splitext(file_info.filename)[0])
-                    if chunk_frames[chunk_frame_id] not in job_frame_ids:
+                    if frame_id not in job_frame_ids:
                         assert image.size == (1, 1)
                     else:
                         assert image.size > (1, 1)
+
+    @pytest.mark.cache
+    def test_original_gt_image_preserves_png(self, admin_user: str) -> None:
+        png = BytesIO()
+        png.name = "1.png"
+        image = Image.new("RGB", (2, 1))
+        image.putdata([(255, 0, 0), (0, 0, 255)])
+        image.save(png, format="PNG")
+        original = png.getvalue()
+        png.seek(0)
+        task_id, _ = create_task(
+            admin_user,
+            spec={"name": "Original GT images"},
+            data={
+                "client_files": [generate_image_file("0.png"), png],
+                "image_quality": 70,
+                "chunk_size": 2,
+                "use_cache": True,
+            },
+        )
+        gt_job = self._create_gt_job(admin_user, task_id, [1])
+
+        with make_api_client(admin_user) as api_client:
+            _, frame = api_client.jobs_api.retrieve_data(
+                gt_job.id, type="frame", number=1, quality="original", _parse_response=False
+            )
+            assert frame.headers["Content-Type"] == "image/png"
+            assert frame.data == original
+
+            # Populate the annotation chunk before requesting the GT chunk with placeholders.
+            api_client.tasks_api.retrieve_data(
+                task_id, type="frame", number=1, quality="original", _parse_response=False
+            )
+            chunk_file, _ = api_client.jobs_api.retrieve_data(
+                gt_job.id, type="chunk", number=0, quality="original"
+            )
+            with zipfile.ZipFile(chunk_file) as chunk:
+                assert chunk.read("000001.png") == original
 
     def _create_gt_job(self, user, task_id, frames):
         with make_api_client(user) as api_client:

@@ -127,6 +127,7 @@ class FrameOutputType(Enum):
 Frame2d: TypeAlias = BytesIO | np.ndarray | Image.Image
 Frame3d: TypeAlias = BytesIO
 AnyFrame: TypeAlias = Frame2d | Frame3d
+RawFrame: TypeAlias = tuple[BytesIO, str] | IMediaReader.VideoFrame
 
 
 class IFrameProvider(IMediaProvider, metaclass=ABCMeta):
@@ -331,7 +332,7 @@ class TaskFrameProvider(IFrameProvider):
                 ):
                     continue
 
-                frame, frame_name = segment_frame_provider._get_raw_frame(
+                frame, frame_name = segment_frame_provider.get_raw_frame(
                     task_chunk_frames_with_rel_numbers[task_chunk_frame_id], quality=quality
                 )
                 task_chunk_frames[task_chunk_frame_id] = (frame, frame_name)
@@ -344,6 +345,11 @@ class TaskFrameProvider(IFrameProvider):
             quality=quality,
             db_task=db_task,
             dump_unchanged=True,
+        )
+
+    def get_raw_frame(self, frame_number: int, *, quality: models.FrameQuality) -> RawFrame:
+        return self._get_segment_frame_provider(frame_number).get_raw_frame(
+            frame_number, quality=quality
         )
 
     def get_frame(
@@ -584,12 +590,13 @@ class SegmentFrameProvider(IFrameProvider):
             ]
         )
 
-    def _get_raw_frame(
+    def get_raw_frame(
         self,
         frame_number: int,
         *,
-        quality: models.FrameQuality = models.FrameQuality.ORIGINAL,
-    ) -> tuple[Any, str]:
+        quality: models.FrameQuality,
+    ) -> RawFrame:
+        """Return the image buffer and its archive name, or a decoded video frame and None."""
         _, chunk_number, frame_offset = self.validate_frame_number(frame_number)
         loader = self._loaders[quality]
         chunk_reader = loader.load(chunk_number)
@@ -605,7 +612,7 @@ class SegmentFrameProvider(IFrameProvider):
     ) -> DataWithMeta[AnyFrame]:
         return_type = DataWithMeta[AnyFrame]
 
-        frame, frame_name = self._get_raw_frame(frame_number, quality=quality)
+        frame, frame_name = self.get_raw_frame(frame_number, quality=quality)
 
         if isinstance(frame, av.VideoFrame):
             mime = self.VIDEO_FRAME_MIME

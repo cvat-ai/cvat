@@ -42,6 +42,7 @@ from cvat.apps.engine.media_extractors import (
     ValidateDimension,
     VideoReader,
     VideoReaderWithManifest,
+    ZipChunkWriter,
     ZipCompressedChunkWriter,
     load_image,
 )
@@ -930,6 +931,9 @@ class MediaCache:
         quality: models.FrameQuality,
         insert_placeholders: bool = False,
     ) -> DataWithMime:
+        # Import here to avoid a cycle with frame_provider.
+        from cvat.apps.engine.media_io.frame_provider import make_frame_provider
+
         if isinstance(db_task, int):
             db_task = models.Task.objects.get(pk=db_task)
 
@@ -937,8 +941,14 @@ class MediaCache:
 
         frame_step = db_data.get_frame_step()
 
-        image_quality = 100 if quality == models.FrameQuality.ORIGINAL else db_data.image_quality
-        writer = ZipCompressedChunkWriter(quality=image_quality, dimension=db_task.dimension)
+        original = quality == models.FrameQuality.ORIGINAL
+        if original and db_data.original_chunk_type == models.DataChoice.IMAGESET:
+            writer = ZipChunkWriter(quality=100, dimension=db_task.dimension)
+        else:
+            # Decoded video frames must be encoded as images even at original quality.
+            writer = ZipCompressedChunkWriter(
+                quality=100 if original else db_data.image_quality, dimension=db_task.dimension
+            )
 
         dummy_frame = io.BytesIO()
         PIL.Image.new("RGB", (1, 1)).save(dummy_frame, writer.IMAGE_EXT)
@@ -947,8 +957,6 @@ class MediaCache:
         # Otherwise we might need to download files.
         # This is not needed for video tasks, as it will reduce performance,
         # because of reading multiple files (chunks)
-        from cvat.apps.engine.media_io.frame_provider import FrameOutputType, make_frame_provider
-
         task_frame_provider = make_frame_provider(db_task)
 
         use_cached_data = False
@@ -1006,14 +1014,12 @@ class MediaCache:
 
                     if abs_frame_idx in frame_ids:
                         if use_cached_data:
-                            frame_data = task_frame_provider.get_frame(
+                            frame, path = task_frame_provider.get_raw_frame(
                                 task_frame_provider.get_rel_frame_number(abs_frame_idx),
                                 quality=quality,
-                                out_type=FrameOutputType.BUFFER,
                             )
-                            frame = frame_data.data
                         else:
-                            frame, _ = next(frames_iter)
+                            frame, path = next(frames_iter)
 
                         if hasattr(db_data, "video"):
                             # Decoded video frames can have different size, restore the original one
@@ -1029,18 +1035,16 @@ class MediaCache:
                         # Populate skipped frames with placeholder data,
                         # this is required for video chunk decoding implementation in UI
                         frame = io.BytesIO(dummy_frame.getvalue())
+                        path = f"placeholder.{writer.IMAGE_EXT}"
 
-                    yield (frame, None)
+                    yield (frame, path)
 
         buff = io.BytesIO()
         with closing(get_frames()) as frame_iter:
-            writer.save_as_chunk(
-                frame_iter,
-                buff,
-                zip_compress_level=1,
-                # there are likely to be many skips with repeated placeholder frames
-                # in SPECIFIC_FRAMES segments, it makes sense to compress the archive
-            )
+            if isinstance(writer, ZipCompressedChunkWriter):
+                writer.save_as_chunk(frame_iter, buff, zip_compress_level=1)
+            else:
+                writer.save_as_chunk(frame_iter, buff)
 
         buff.seek(0)
         return buff, writer.CHUNK_MIME_TYPE
