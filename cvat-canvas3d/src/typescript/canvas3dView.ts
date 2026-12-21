@@ -2125,7 +2125,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         BOTTOM_VIEWS.forEach((view: ViewType): void => {
             const rotationHelper = cuboid[view].parent.getObjectByName(consts.ROTATION_HELPER_NAME);
             if (rotationHelper) {
-                const position = cuboid.getRotationHelperPosition(view);
+                const position = cuboid.getRotationHelperPosition(view, rotationHelper.scale.x);
                 rotationHelper.position.copy(position);
             }
         });
@@ -2144,6 +2144,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             const rotationObject = scene.children[0]?.getObjectByName(consts.ROTATION_HELPER_NAME);
             if (rotationObject) {
                 rotationObject.scale.set(helperWorldPointsSize, helperWorldPointsSize, helperWorldPointsSize);
+                const cuboid = this.selectedCuboid;
+                if (cuboid) {
+                    rotationObject.position.copy(cuboid.getRotationHelperPosition(viewType, helperWorldPointsSize));
+                }
             }
 
             scene.children[0].children
@@ -2357,10 +2361,12 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 camera.right = (aspectRatio * viewSize) / 2;
                 camera.top = viewSize / 2;
                 camera.bottom = -viewSize / 2;
-                this.updateHelperPointsSize(viewType);
             }
 
             view.renderer.setSize(width, height);
+            if (camera instanceof THREE.OrthographicCamera) {
+                this.updateHelperPointsSize(viewType);
+            }
             this.cameraRayHelpers.forEach((cameraRayHelper) => {
                 if (cameraRayHelper.parent === view.scene) {
                     cameraRayHelper.setResolution(renderer.getDrawingBufferSize(new THREE.Vector2()));

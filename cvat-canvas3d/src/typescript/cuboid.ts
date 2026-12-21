@@ -70,6 +70,8 @@ function resizeHelperPoints(hiddenAxis: number): THREE.Vector3[] {
     return [...corners, ...sidePoints];
 }
 
+const RESIZE_HELPER_POINTS = [resizeHelperPoints(0), resizeHelperPoints(1), resizeHelperPoints(2)];
+
 export const CUBOID_FACES = [
     [0, 1, 3, 2], [4, 5, 7, 6],
     [0, 1, 5, 4], [2, 3, 7, 6],
@@ -181,18 +183,20 @@ export class CuboidModel {
         };
     }
 
-    public getRotationHelperPosition(viewType: ViewType): THREE.Vector3 {
+    public getRotationHelperPosition(viewType: ViewType, helperSize: number): THREE.Vector3 {
+        const mesh = this[viewType];
+        const offset = helperSize * constants.ROTATION_HELPER_OFFSET_FACTOR;
         const position = viewType === ViewType.TOP ?
-            new THREE.Vector3(0, constants.ROTATION_HELPER_OFFSET, 0) :
-            new THREE.Vector3(0, 0, constants.ROTATION_HELPER_OFFSET);
-        return this[viewType].localToWorld(position);
+            new THREE.Vector3(0, mesh.scale.y / 2 + offset, 0) :
+            new THREE.Vector3(0, 0, mesh.scale.z / 2 + offset);
+        return position.applyQuaternion(mesh.quaternion).add(mesh.position);
     }
 
     private getResizeHelperPositions(view: ViewType, hiddenAxis: number): THREE.Vector3[] {
         const mesh = this[view];
         mesh.updateMatrix();
-        return resizeHelperPoints(hiddenAxis)
-            .map((point) => point.multiplyScalar(0.5).applyMatrix4(mesh.matrix));
+        return RESIZE_HELPER_POINTS[hiddenAxis]
+            .map((point) => point.clone().multiplyScalar(0.5).applyMatrix4(mesh.matrix));
     }
 
     public setResizeHelpers(view: ViewType, visible: boolean, depthTest = true): void {
@@ -237,7 +241,7 @@ export class CuboidModel {
         const [hit] = raycaster.intersectObjects(helpers, false);
         if (!hit) return null;
 
-        const signs = resizeHelperPoints(hiddenAxis)[helpers.findIndex((helper) => helper === hit.object)];
+        const signs = RESIZE_HELPER_POINTS[hiddenAxis][helpers.findIndex((helper) => helper === hit.object)];
         let horizontal = signs.x;
         if (view === ViewType.FRONT) {
             horizontal = signs.y;
@@ -256,7 +260,7 @@ export class CuboidModel {
         if (!hit) return null;
 
         const helperIndex = helpers.findIndex((helper) => helper === hit.object);
-        const signs = resizeHelperPoints(hiddenAxis)[helperIndex];
+        const signs = RESIZE_HELPER_POINTS[hiddenAxis][helperIndex];
         const cuboid = this[view];
         const position = cuboid.position.clone();
         const size = cuboid.scale.clone();
@@ -410,7 +414,6 @@ export function removeCuboidEdges(instance: THREE.Mesh): void {
 
 export function createRotationHelper(cuboid: CuboidModel, viewType: ViewType): void {
     if ([ViewType.TOP, ViewType.SIDE, ViewType.FRONT].includes(viewType)) {
-        const helperPosition = cuboid.getRotationHelperPosition(viewType);
         const rotationHelper = new THREE.Sprite(new THREE.SpriteMaterial({
             color: '#33b864',
             opacity: 1,
@@ -418,7 +421,6 @@ export function createRotationHelper(cuboid: CuboidModel, viewType: ViewType): v
         }));
         rotationHelper.renderOrder = Number.MAX_SAFE_INTEGER;
         rotationHelper.name = constants.ROTATION_HELPER_NAME;
-        rotationHelper.position.copy(helperPosition);
         cuboid[viewType].parent.add(rotationHelper);
     }
 }
