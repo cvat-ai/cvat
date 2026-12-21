@@ -88,6 +88,7 @@ export interface Configuration {
     outlinedBorders: string | false;
     selectedShapeOpacity: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     focusedObjectPadding: number;
     orientationVisibility: OrientationVisibility;
     cuboidEditingEnabled: boolean;
@@ -215,6 +216,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
                 selectedShapeOpacity: 60,
                 focusedObjectPadding: 50,
                 controlPointsSize: consts.BASE_POINT_SIZE,
+                pointCloudSizeScale: 1,
                 cuboidEditingEnabled: true,
                 orientationVisibility: {
                     x: false,
@@ -445,6 +447,10 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
 
         if (typeof configuration.controlPointsSize === 'number') {
             this.data.configuration.controlPointsSize = configuration.controlPointsSize;
+        }
+
+        if (typeof configuration.pointCloudSizeScale === 'number') {
+            this.data.configuration.pointCloudSizeScale = configuration.pointCloudSizeScale;
         }
 
         if (typeof configuration.orientationVisibility === 'object') {

@@ -4,6 +4,8 @@
 
 import * as THREE from 'three';
 
+import type { PointCloudPoints } from './utils';
+
 const PROCESSED_PCD_VERSION = 1;
 
 interface StoredAttribute {
@@ -19,7 +21,7 @@ export interface StoredGeometry {
     box: { min: [number, number, number]; max: [number, number, number] };
 }
 
-export function deserializeGeometry(stored: StoredGeometry): THREE.Points | null {
+export function deserializeGeometry(stored: StoredGeometry): PointCloudPoints | null {
     if (stored.version !== PROCESSED_PCD_VERSION) {
         return null;
     }
@@ -37,7 +39,7 @@ export function deserializeGeometry(stored: StoredGeometry): THREE.Points | null
     return new THREE.Points(geometry, new THREE.PointsMaterial({ size: 0.005, vertexColors: true }));
 }
 
-export function serializeGeometry(points: THREE.Points): StoredGeometry | null {
+export function serializeGeometry(points: PointCloudPoints): StoredGeometry | null {
     const { geometry } = points;
     if (!geometry.boundingSphere || !geometry.boundingBox) return null;
 
