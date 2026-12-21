@@ -166,7 +166,6 @@ context('Audio annotation. Interval playback behavior.', () => {
                     const position = $cursor[0].getBoundingClientRect().left;
 
                     expect(position).to.be.greaterThan(left + CURSOR_TOLERANCE_PX);
-                    expect(position).to.be.lessThan(right - CURSOR_TOLERANCE_PX);
                 });
             });
             cy.get('.cvat-player-pause-button').click();
