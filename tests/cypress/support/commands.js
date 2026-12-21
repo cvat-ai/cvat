@@ -112,8 +112,21 @@ Cypress.Commands.add('login', (username = Cypress.env('user'), password = Cypres
 });
 
 Cypress.Commands.add('prepareUserSession', (nextURL = '/tasks') => {
-    cy.visit('/auth/login');
-    cy.headlessLogin({ nextURL });
+    // Sign in before loading the app so its initial requests use the new session.
+    cy.headlessLogout();
+    cy.request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { username: Cypress.env('user'), password: Cypress.env('password') },
+        log: false,
+    });
+
+    cy.intercept('GET', nextURL).as('nextPage');
+    cy.visit(nextURL);
+    cy.wait('@nextPage');
+    cy.url().should('include', nextURL);
+    cy.get('.cvat-spinner').should('not.exist');
+    return cy.window().its('cvat').then((cvat) => cvat.users.get({ self: true })).then(([user]) => user);
 });
 
 Cypress.Commands.add('logout', () => {
@@ -485,8 +498,18 @@ Cypress.Commands.add('headlessCreateUser', (userSpec) => {
 });
 
 Cypress.Commands.add('headlessLogout', () => {
-    // currently it is supposed that headlessLogout does not need core initialized to perform its logic
-    // this may be improved in the future, but now this behaviour is enough
+    // A pending response can restore the session cookie after cleanup. Invalidate it on the server first.
+    cy.getCookies({ log: false }).then((cookies) => {
+        const csrfToken = cookies.find((cookie) => cookie.name === 'csrftoken');
+        if (csrfToken && cookies.some((cookie) => cookie.name === 'sessionid')) {
+            cy.request({
+                method: 'POST',
+                url: '/api/auth/logout',
+                headers: { 'X-CSRFToken': csrfToken.value },
+                log: false,
+            });
+        }
+    });
     cy.clearCookies();
 });
 
