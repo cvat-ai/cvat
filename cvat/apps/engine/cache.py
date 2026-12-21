@@ -1041,10 +1041,7 @@ class MediaCache:
 
         buff = io.BytesIO()
         with closing(get_frames()) as frame_iter:
-            if isinstance(writer, ZipCompressedChunkWriter):
-                writer.save_as_chunk(frame_iter, buff, zip_compress_level=1)
-            else:
-                writer.save_as_chunk(frame_iter, buff)
+            writer.save_as_chunk(frame_iter, buff)
 
         buff.seek(0)
         return buff, writer.CHUNK_MIME_TYPE
