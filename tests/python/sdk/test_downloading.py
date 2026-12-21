@@ -16,7 +16,9 @@ from .util import make_pbar, run_http_server
 
 # Regression test for https://github.com/cvat-ai/cvat/issues/11482
 @pytest.mark.parametrize("header", [None, "Accept-Encoding", "accept-encoding"])
-def test_download_requests_identity_without_changing_defaults(tmp_path: Path, header: str | None) -> None:
+def test_download_requests_identity_without_changing_defaults(
+    tmp_path: Path, header: str | None
+) -> None:
     archive = gzip.compress(b"annotations")
     received = []
 
