@@ -2482,19 +2482,23 @@ class TestTaskData(TestTasksBase):
             )
             assert job_meta.frame_filter == getattr(task_spec, "frame_filter", "")
 
-            frame_selection_method = task_spec.validation_params.frame_selection_method.value
-            if frame_selection_method == "random_uniform":
-                validation_frames_count = task_spec.validation_params.frame_count
-            elif frame_selection_method == "random_per_job":
-                frames_per_job_count = task_spec.validation_params.frames_per_job_count
-                validation_frames_count = (
-                    task_spec.size // task_spec.segment_size * frames_per_job_count
-                    + min(task_spec.size % task_spec.segment_size, frames_per_job_count)
-                )
-            elif frame_selection_method == "manual":
-                validation_frames_count = len(task_spec.validation_params.frames)
+            if task_spec.manual_gt_frames is not None:
+                assert job_meta.included_frames == task_spec.manual_gt_frames
+                validation_frames_count = len(task_spec.manual_gt_frames)
             else:
-                raise NotImplementedError(frame_selection_method)
+                frame_selection_method = task_spec.validation_params.frame_selection_method.value
+                if frame_selection_method == "random_uniform":
+                    validation_frames_count = task_spec.validation_params.frame_count
+                elif frame_selection_method == "random_per_job":
+                    frames_per_job_count = task_spec.validation_params.frames_per_job_count
+                    validation_frames_count = (
+                        task_spec.size // task_spec.segment_size * frames_per_job_count
+                        + min(task_spec.size % task_spec.segment_size, frames_per_job_count)
+                    )
+                elif frame_selection_method == "manual":
+                    validation_frames_count = len(task_spec.validation_params.frames)
+                else:
+                    raise NotImplementedError(frame_selection_method)
 
             assert job_meta.size == validation_frames_count
 
@@ -2664,7 +2668,10 @@ class TestTaskData(TestTasksBase):
                 if job_meta.included_frames:
                     assert len(job_meta.included_frames) == job_meta.size
 
-                if task_spec.source_data_type == SourceDataType.images:
+                if (
+                    job.type == "ground_truth"
+                    or task_spec.source_data_type == SourceDataType.images
+                ):
                     assert job.data_original_chunk_type == "imageset"
                     assert job.data_compressed_chunk_type == "imageset"
                 elif task_spec.source_data_type == SourceDataType.video:
@@ -2715,7 +2722,11 @@ class TestTaskData(TestTasksBase):
                             chunk_id * job_meta.chunk_size : (chunk_id + 1) * job_meta.chunk_size
                         ]
 
-                for quality, chunk_id in product(["original", "compressed"], job_chunk_ids):
+                chunk_types = {
+                    "original": job.data_original_chunk_type,
+                    "compressed": job.data_compressed_chunk_type,
+                }
+                for (quality, chunk_type), chunk_id in product(chunk_types.items(), job_chunk_ids):
                     expected_chunk_abs_frame_ids = get_expected_chunk_abs_frame_ids(chunk_id)
 
                     kwargs = {}
@@ -2734,8 +2745,11 @@ class TestTaskData(TestTasksBase):
                         _parse_response=False,
                     )
 
+                    assert response.status == HTTPStatus.OK
                     chunk_file = io.BytesIO(response.data)
                     if zipfile.is_zipfile(chunk_file):
+                        assert chunk_type == "imageset"
+                        assert response.headers["Content-Type"] == "application/zip"
                         with zipfile.ZipFile(chunk_file, "r") as chunk_archive:
                             chunk_images = {
                                 int(os.path.splitext(name)[0]): np.array(
@@ -2745,6 +2759,8 @@ class TestTaskData(TestTasksBase):
                             }
                             chunk_images = dict(sorted(chunk_images.items(), key=lambda e: e[0]))
                     else:
+                        assert chunk_type == "video"
+                        assert response.headers["Content-Type"] == "video/mp4"
                         chunk_images = dict(enumerate(read_video_file(chunk_file)))
 
                     assert sorted(chunk_images.keys()) == list(
