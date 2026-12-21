@@ -257,6 +257,7 @@ Cypress.Commands.add('deleteProjectViaActions', (projectName) => {
     cy.get('.cvat-modal-confirm-remove-project').within(() => {
         cy.contains('button', 'Delete').click();
     });
+    cy.location('pathname').should('equal', '/projects');
     cy.contains('.cvat-projects-project-item-title', projectName).should('not.exist');
 });
 

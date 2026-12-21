@@ -293,7 +293,9 @@ context('Basic manipulations with consensus job replicas', () => {
             cy.get('.ant-notification-notice').should('not.exist');
 
             cy.contains('.cvat-header .cvat-resource-breadcrumb a', taskSpec.name).click();
-            cy.get('.cvat-clear-filters-button').click();
+            cy.location('pathname').should('equal', `/tasks/${consensusTaskId}`);
+            cy.get('.cvat-clear-filters-button').should('be.disabled');
+            cy.get('.cvat-tag-replica').should('have.length', initialReplicas);
         });
 
         it('Create annotations and check that job replicas merge correctly', () => {
