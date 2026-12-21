@@ -311,8 +311,8 @@ class SegmentAudioProvider(IAudioProvider):
                 chunk_type = db_data.get_chunk_type(quality)
                 return FileChunkLoader(
                     reader_factory=self._READER_FACTORIES[chunk_type],
-                    get_chunk_path_callback=lambda chunk_idx: db_data.get_static_segment_chunk_path(
-                        chunk_idx, segment_id=db_segment.id, quality=quality
+                    get_chunk_path_callback=lambda chunk_idx: db_segment.get_static_chunk_path(
+                        chunk_idx, quality
                     ),
                 )
 
