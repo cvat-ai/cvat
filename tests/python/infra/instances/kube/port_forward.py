@@ -6,6 +6,7 @@ import re
 import subprocess
 from time import monotonic, sleep
 
+import pytest
 from infra.config import RuntimeContext
 
 from .kubectl import Kubectl
@@ -16,6 +17,7 @@ class Forwards:
 
     def __init__(self, kube: Kubectl) -> None:
         self.kube = kube
+        self.endpoints: dict[str, int] = {}
         self.active: dict[str, tuple[subprocess.Popen, int]] = {}
 
     @staticmethod
@@ -31,12 +33,25 @@ class Forwards:
         for process, _ in self.active.values():
             self.stop(process)
         self.active.clear()
+        self.endpoints.clear()
+
+    def endpoint(self, service: str, remote: int) -> int:
+        self.endpoints[service] = remote
+        return self.port(service, remote)
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_setup(self) -> None:
+        # Existing clients retain their URLs. Recover between tests without
+        # replaying any request that was interrupted by a lost tunnel.
+        for service, remote in self.endpoints.items():
+            self.port(service, remote)
 
     def port(self, service: str, remote: int) -> int:
         active = self.active.get(service)
         if active and active[0].poll() is None:
             return active[1]
 
+        local = active[1] if active and service in self.endpoints else ""
         path = RuntimeContext.get_run_dir() / f"{service}.forward.log"
         for _ in range(3):
             with path.open("ab") as log:
@@ -47,7 +62,7 @@ class Forwards:
                         "port-forward",
                         "--address=127.0.0.1",
                         f"service/{service}",
-                        f":{remote}",
+                        f"{local}:{remote}",
                     ],
                     stdout=log,
                     stderr=subprocess.STDOUT,

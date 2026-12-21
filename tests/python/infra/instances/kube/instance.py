@@ -93,10 +93,11 @@ class KubeInstance(InfraInstance):
             self.cluster.store.save_state(state)
             deploy(self.cluster, self.kube, self.deps.cvat_root_dir, request.profile)
 
-        ports = {"http_port": self.forwards.port("cvat-traefik", 80)}
+        ports = {"http_port": self.forwards.endpoint("cvat-traefik", 80)}
         if request.profile != InfraProfile.SIMPLE:
-            ports["moto_port"] = self.forwards.port("moto", 9000)
+            ports["moto_port"] = self.forwards.endpoint("moto", 9000)
         configure_runtime_env(request.run_prefix, ports)
+        self.config.pluginmanager.register(self.forwards)
         if request.keep_data or request.no_services:
             health.wait_for_services(self.deps.waiting_time)
             self.cluster.check_migrations(self.restorer.applied_migrations())

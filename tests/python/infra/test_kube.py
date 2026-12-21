@@ -155,3 +155,35 @@ def test_storage_seed_stops_if_reset_fails(tmp_path: Path) -> None:
 
     assert post.call_args.args[1] == "http://127.0.0.1:12345/moto-api/reset"
     assert all("python" not in call.args for call in kube.run.call_args_list)
+
+
+@pytest.mark.parametrize("remote", [80, 9000])
+def test_endpoint_recovery_preserves_client_url(
+    cluster: Cluster, tmp_path: Path, remote: int
+) -> None:
+    kube = Kubectl(cluster)
+    script = tmp_path / "endpoint.py"
+    script.write_text("""
+import os
+import signal
+import sys
+
+local, remote = sys.argv[-1].split(":")
+print(f"Forwarding from 127.0.0.1:{local or os.getpid()} -> {remote}", flush=True)
+signal.pause()
+""")
+    kube.command = [sys.executable, str(script)]
+    forwards = Forwards(kube)
+    try:
+        port = forwards.endpoint("example", remote)
+        process, _ = forwards.active["example"]
+        process.terminate()
+        process.wait(timeout=5)
+
+        forwards.pytest_runtest_setup()
+
+        replacement, new_port = forwards.active["example"]
+        assert replacement.poll() is None
+        assert new_port == port
+    finally:
+        forwards.close()
