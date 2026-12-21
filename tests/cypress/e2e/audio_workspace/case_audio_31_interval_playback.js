@@ -161,7 +161,7 @@ context('Audio annotation. Interval playback behavior.', () => {
             cy.get('.cvat-audio-region-item').first()
                 .find('.cvat-audio-interval-header-index').dblclick();
             cy.get('.cvat-player-pause-button').should('exist');
-            getIntervalBounds().then(({ left, right }) => {
+            getIntervalBounds().then(({ left }) => {
                 cy.getAudioWaveformCursor().should(($cursor) => {
                     const position = $cursor[0].getBoundingClientRect().left;
 
