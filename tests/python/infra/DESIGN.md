@@ -166,7 +166,10 @@ connections and queue contents and skip the Kubernetes adapter.
 `~/.local/state/cvat-pytest/kube/<prefix>` for the session. The private
 kubeconfig and state file identify one randomly named Minikube profile.
 The runtime checks the live CPU and memory configuration before reusing it.
-A successful seed marks the cluster ready for attachment.
+A successful seed records the applied Django migrations and marks the cluster
+ready for attachment. Reuse compares this record with the live database after
+startup, before any fixture can restore an older schema. Normal seeding resets
+the dedicated Moto server before loading objects on standard and full.
 
 [Deployment](instances/kube/helm.py) copies the CVAT chart into a temporary
 directory, loads local images and installs releases into the `internal`
@@ -181,6 +184,13 @@ ones. [Port forwarding](instances/kube/port_forward.py) binds ephemeral
 loopback ports for Traefik, Moto when enabled, PostgreSQL, Redis and Kvrocks.
 Database fixtures check the tunnel processes before reuse. Replacing a tunnel
 refreshes the database clients without replaying an interrupted restore.
+Before each test, pytest restarts exited Traefik and Moto forwards on their
+original local ports so existing clients keep their URLs.
+
+A container restart can erase the extracted data template while the pod name
+stays the same. Each restore checks for a completed extraction and nonempty
+template in the same command that clears the data volume. If missing, pytest
+copies and extracts the archive again on the selected pod before restoring.
 
 ## Expected Flows
 

@@ -105,6 +105,10 @@ pytest tests/python down --platform=kube --run-prefix=review
 ports and closes them on exit. `--no-services` attaches to the seeded cluster
 without deploying or seeding it. `--keep-data` applies image and chart updates
 and skips the initial reset. Test fixtures can still replace data in both modes.
+Both modes check the live Django migration history against the seeded database
+template. If the history differs or the cluster predates this check, run `up`
+with the same prefix and profile to reseed, or use a new prefix to preserve
+the existing data. Reseeding also clears Moto storage on standard and full.
 `down` deletes the dedicated cluster and its volumes. To recover from a forced
 termination, run `down` with the same prefix.
 
