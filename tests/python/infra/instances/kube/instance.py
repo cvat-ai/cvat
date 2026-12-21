@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import requests
 from infra import health
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode, RuntimeRequest
 from infra.instances.base_instance import InfraInstance, InfraPytestPlugin, InstanceConfig
@@ -45,7 +46,12 @@ class KubeInstance(InfraInstance):
     def start(self) -> None:
         try:
             self._run_lifecycle(RuntimeConfig.parse_request(self.config))
-        except (subprocess.CalledProcessError, FileNotFoundError, TimeoutError) as exc:
+        except (
+            subprocess.CalledProcessError,
+            FileNotFoundError,
+            TimeoutError,
+            requests.RequestException,
+        ) as exc:
             pytest.exit(
                 f"Kubernetes lifecycle failed: {exc} See {RuntimeContext.get_run_dir()}",
                 returncode=pytest.ExitCode.TESTS_FAILED,
@@ -95,7 +101,7 @@ class KubeInstance(InfraInstance):
             health.wait_for_services(self.deps.waiting_time)
             self.cluster.check_migrations(self.restorer.applied_migrations())
         else:
-            self._seed(request.profile)
+            self._seed(request.profile, ports)
             state["migrations"] = self.restorer.applied_migrations()
 
         if not request.no_services:
@@ -108,10 +114,10 @@ class KubeInstance(InfraInstance):
                 returncode=0,
             )
 
-    def _seed(self, profile: InfraProfile) -> None:
+    def _seed(self, profile: InfraProfile, ports: dict[str, int]) -> None:
         tests = self.deps.cvat_root_dir / "tests"
         if profile != InfraProfile.SIMPLE:
-            seed_storage(self.kube, tests)
+            seed_storage(self.kube, tests, ports["moto_port"])
         self.exec_cvat_cp(
             tests / "mounted_file_share",
             "/tmp/mounted_file_share",

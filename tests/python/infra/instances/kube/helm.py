@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import requests
 from infra.config import InfraProfile
 
 from .kubectl import Kubectl
@@ -88,7 +89,7 @@ def deploy(cluster: Cluster, kube: Kubectl, root: Path, profile: InfraProfile) -
         )
 
 
-def seed_storage(kube: Kubectl, tests: Path) -> None:
+def seed_storage(kube: Kubectl, tests: Path, moto_port: int) -> None:
     pod = kube.ready_pod("app=moto")
     for path, target in [
         ("init_s3.py", "init_s3.py"),
@@ -98,6 +99,14 @@ def seed_storage(kube: Kubectl, tests: Path) -> None:
         # kubectl cp nests directories when the destination already exists.
         kube.run("exec", pod, "--", "rm", "-rf", f"/mnt/{target}")
         kube.run("cp", str(tests / path), f"{pod}:/mnt/{target}")
+    # Existing Moto pods retain objects even when the fixture files are copied again.
+    with requests.Session() as client:
+        client.trust_env = False
+        response = client.post(
+            f"http://127.0.0.1:{moto_port}/moto-api/reset", timeout=10, allow_redirects=False
+        )
+        if response.status_code != 200:
+            raise requests.HTTPError(f"Moto reset failed with HTTP {response.status_code}")
     kube.run(
         "exec",
         pod,

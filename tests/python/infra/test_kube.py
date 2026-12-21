@@ -8,8 +8,11 @@ import json
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
+import requests
+from infra.instances.kube.helm import seed_storage
 from infra.instances.kube.kubectl import Kubectl
 from infra.instances.kube.minikube import Cluster
 from infra.instances.kube.port_forward import Forwards
@@ -140,3 +143,15 @@ def test_restore_rebuilds_missing_template(
     container_exec_cvat(request, ["rm", "-rf", "/home/django/data/12/artifacts"])
     request.getfixturevalue("restore_cvat_data_per_function")
     container_exec_cvat(request, ["test", "-d", "/home/django/data/12/artifacts"])
+
+
+def test_storage_seed_stops_if_reset_fails(tmp_path: Path) -> None:
+    kube = Mock(spec=Kubectl)
+    kube.ready_pod.return_value = "moto-pod"
+    with patch.object(requests.Session, "post", autospec=True) as post:
+        post.return_value.status_code = 503
+        with pytest.raises(requests.HTTPError, match="Moto reset failed with HTTP 503"):
+            seed_storage(kube, tmp_path, 12345)
+
+    assert post.call_args.args[1] == "http://127.0.0.1:12345/moto-api/reset"
+    assert all("python" not in call.args for call in kube.run.call_args_list)
