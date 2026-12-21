@@ -830,6 +830,19 @@ class TestTasksBase:
             task_id,
         )
 
+    def _create_manual_gt_job(self, task_id: int) -> list[int]:
+        frames = [1, 3]
+        with make_api_client(self._USERNAME) as api_client:
+            api_client.jobs_api.create(
+                {
+                    "task_id": task_id,
+                    "type": "ground_truth",
+                    "frame_selection_method": "manual",
+                    "frames": frames,
+                }
+            )
+        return frames
+
     @fixture(scope="class")
     @parametrize("source_data_type", [SourceDataType.images, SourceDataType.video])
     @parametrize("use_cache", STORAGE_METHODS)
@@ -851,17 +864,7 @@ class TestTasksBase:
             request, frame_count=4, use_cache=use_cache, chunk_size=4, **validation
         )
         if not create_gt_during_upload:
-            frames = [1, 3]
-            with make_api_client(self._USERNAME) as api_client:
-                api_client.jobs_api.create(
-                    {
-                        "task_id": task_id,
-                        "type": "ground_truth",
-                        "frame_selection_method": "manual",
-                        "frames": frames,
-                    }
-                )
-            task_spec.manual_gt_frames = frames
+            task_spec.manual_gt_frames = self._create_manual_gt_job(task_id)
         return task_spec, task_id
 
     @fixture(scope="class")
@@ -988,17 +991,22 @@ class TestTasksBase:
             )
 
     @fixture(scope="class")
+    @parametrize("create_gt_during_upload", [True, False], ids=["during_upload", "after_upload"])
     def fxt_uploaded_pointcloud_task_with_gt(
-        self, request: pytest.FixtureRequest
-    ) -> tuple[ITaskSpec, int]:
-        return self._image_task_fxt_base(
+        self, request: pytest.FixtureRequest, create_gt_during_upload: bool
+    ) -> tuple[ImagesTaskSpec, int]:
+        validation = self._simple_gt_validation_params() if create_gt_during_upload else {}
+        task_spec, task_id = self._image_task_fxt_base(
             request,
             frame_count=None,
             image_files=generate_point_cloud_files(4),
             use_cache=False,
             chunk_size=4,
-            **self._simple_gt_validation_params(),
+            **validation,
         )
+        if not create_gt_during_upload:
+            task_spec.manual_gt_frames = self._create_manual_gt_job(task_id)
+        return task_spec, task_id
 
     _tasks_with_honeypots_cases = [
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments"),

@@ -1970,6 +1970,8 @@ class TestTaskData(TestTasksBase):
     ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800745266
         task_spec, task_id = fxt_uploaded_pointcloud_task_with_gt
+        assert task_spec.use_cache is False
+
         with make_api_client(self._USERNAME) as api_client:
             [job] = get_paginated_collection(
                 api_client.jobs_api.list_endpoint, task_id=task_id, type="ground_truth"
