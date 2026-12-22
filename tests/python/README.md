@@ -115,18 +115,14 @@ termination, run `down` with the same prefix.
 ### Parallel Kubernetes runs
 
 ```shell
-pytest tests/python --platform=kube --parallel=3 --collect-only -q
-pytest tests/python --platform=kube --parallel=3 --kube-cpus=2 --kube-memory=4096 --timeout=30
+pytest tests/python --platform=kube --parallel=2 --collect-only -q
+pytest tests/python --platform=kube --parallel=2 --kube-cpus=2 --kube-memory=5120 --timeout=30
 ```
 
 Each active worker starts a separate Minikube cluster. CPU and memory options
-apply to **each cluster**. Regular and nightly CI use three workers with two CPUs
-and 4 GiB of memory per cluster. The scheduler automatically selects the
-smallest compatible profile for each worker. Use the collection preview to
-see the assignments before starting clusters. The `kubernetes-resources`
-CI artifact records host CPU, available memory, disk space, out-of-memory
-kills and pod restarts during the run.
-
+apply to **each cluster**. Regular and nightly CI each request four CPUs and
+10 GiB in total and run the full profile on both workers. Without an explicit
+profile, each worker starts the smallest profile suitable for its assignment.
 Only fresh runs support parallelism. Omit lifecycle commands, `--keep-data`
 and `--no-services`.
 
