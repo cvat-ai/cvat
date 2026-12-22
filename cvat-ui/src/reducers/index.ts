@@ -1115,7 +1115,15 @@ export interface PlayerSettingsState {
     saturationLevel: number;
 }
 
+export interface RoiSettings {
+    enabled: boolean;
+    radius: number;
+    color: string;
+    thickness: number;
+}
+
 export interface WorkspaceSettingsState {
+    roi: RoiSettings;
     autoSave: boolean;
     autoSaveInterval: number; // in ms
     focusedObjectPadding: number;

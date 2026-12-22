@@ -31,7 +31,7 @@ import {
 } from 'actions/annotation-actions';
 import {
     ActiveControl, ColorBy, CombinedState, ContextMenuType,
-    Workspace, CameraRayPoint,
+    Workspace, CameraRayPoint, RoiSettings,
 } from 'reducers';
 import getHiddenZLayers from 'utils/get-hidden-z-layers';
 import { shallowEqual } from 'utils/redux';
@@ -134,6 +134,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 interface StateToProps {
+    roi: RoiSettings;
     opacity: number;
     selectedOpacity: number;
     outlined: boolean;
@@ -201,6 +202,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 resetZoom,
             },
             workspace: {
+                roi,
                 controlPointsSize,
                 pointCloudSizeScale,
                 focusedObjectPadding,
@@ -227,6 +229,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         outlined,
         outlineColor,
         orientationVisibility,
+        roi,
         controlPointsSize,
         pointCloudSizeScale,
         focusedObjectPadding,
@@ -652,6 +655,7 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
         outlined,
         outlineColor,
         orientationVisibility,
+        roi,
         controlPointsSize,
         pointCloudSizeScale,
         focusedObjectPadding,
@@ -882,6 +886,7 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     useEffect(() => {
         canvasInstance.configure({
             colorBy,
+            roi,
             shapeOpacity: opacity,
             selectedShapeOpacity: selectedOpacity,
             orientationVisibility,
@@ -894,7 +899,7 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     }, [
         opacity, outlined, outlineColor,
         selectedOpacity, colorBy, focusedObjectPadding,
-        orientationVisibility, controlPointsSize, pointCloudSizeScale, workspace,
+        orientationVisibility, controlPointsSize, pointCloudSizeScale, workspace, roi,
     ]);
 
     useEffect(() => {
