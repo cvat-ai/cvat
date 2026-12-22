@@ -3,13 +3,8 @@ cvat:
     worker:
       import:
         replicas: 1
-        additionalVolumeMounts: &share
+        args: ["run", "worker", "import", "export", "chunks", "--with-scheduler"]
+        additionalVolumeMounts:
         - mountPath: /home/django/share
           name: cvat-backend-data
           subPath: share
-      export:
-        replicas: 1
-        additionalVolumeMounts: *share
-      chunks:
-        replicas: 1
-        additionalVolumeMounts: *share

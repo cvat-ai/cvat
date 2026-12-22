@@ -25,6 +25,8 @@ cvat:
       - name: CVAT_ACCESS_TOKEN_STALE_PERIOD
         value: "3153600000" # ~100 years
     worker:
+      livenessProbe:
+        timeoutSeconds: 30
       additionalEnv:
       - name: DJANGO_SETTINGS_MODULE
         value: cvat.settings.testing_rest

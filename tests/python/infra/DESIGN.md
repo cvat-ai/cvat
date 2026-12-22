@@ -176,8 +176,10 @@ directory, loads local images and installs releases into the `internal`
 namespace. Image IDs in pod annotations trigger updates for rebuilt tags.
 The [test chart](../../k8s/test-chart) provides Moto on standard and full
 profiles and the webhook receiver on full. The service name and namespace
-match the seeded `webhooks.internal` URLs. The full profile consolidates
-data and report queues into the utility worker.
+match the seeded `webhooks.internal` URLs. On standard, one import
+worker also serves export and chunk jobs. On full, the utility worker serves
+data and report queues. The test chart allows 30 seconds for worker liveness
+probes so transient contention is less likely to interrupt a job.
 
 [Kubectl](instances/kube/kubectl.py) selects ready pods and ignores terminating
 ones. [Port forwarding](instances/kube/port_forward.py) binds ephemeral
