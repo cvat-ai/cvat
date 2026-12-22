@@ -120,8 +120,8 @@ pytest tests/python --platform=kube --parallel=2 --kube-cpus=2 --kube-memory=512
 ```
 
 Each active worker starts a separate Minikube cluster. CPU and memory options
-apply to **each cluster**. The two-worker CI job requests four CPUs and 10 GiB
-in total and runs the full profile on both workers. Without an explicit
+apply to **each cluster**. Regular and nightly CI each request four CPUs and
+10 GiB in total and run the full profile on both workers. Without an explicit
 profile, each worker starts the smallest profile suitable for its assignment.
 Only fresh runs support parallelism. Omit lifecycle commands, `--keep-data`
 and `--no-services`.

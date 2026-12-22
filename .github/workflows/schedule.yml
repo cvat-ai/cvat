@@ -332,8 +332,12 @@ jobs:
           name: allure-results-e2e-docker-${{ matrix.specs }}
           path: tests/allure-results-e2e
 
+  helm_rest_api_testing:
+    needs: build
+    uses: ./.github/workflows/kubernetes-tests.yml
+
   upload_testops_results:
-    needs: [unit_testing, e2e_testing]
+    needs: [unit_testing, e2e_testing, helm_rest_api_testing]
     if: ${{ !cancelled() }}
     permissions:
       actions: read
