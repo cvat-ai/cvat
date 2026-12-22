@@ -338,10 +338,7 @@ class PolicyEnforcer(BasePermission):
                 if not result.allow:
                     return False
 
-            # Only resources with their own organization context qualify for attribution.
-            if checked_permissions and (
-                isinstance(obj, Organization) or hasattr(obj, "organization_id")
-            ):
+            if checked_permissions and view.basename not in settings.OBJECTS_NOT_RELATED_WITH_ORG:
                 request._request.authorized_iam_context = {
                     "org_id": iam_context["org_id"],
                     "org_slug": iam_context["org_slug"],
