@@ -157,7 +157,30 @@ Before starting, ensure that the following prerequisites are met:
      ```
 
 ### Analytics
-Analytics is enabled by default, to disable set `analytics.enabled: false` in your `values.override.yaml`
+
+Analytics is enabled by default. To disable it, set `analytics.enabled` and
+`clickhouse.enabled` to `false` in `values.override.yaml`.
+
+By default, the chart creates `cvat-analytics-secret` from the ClickHouse
+settings under `analytics`. The Secret name is currently fixed. The backend,
+Vector, Grafana and the bundled ClickHouse all use `cvat-analytics-secret`.
+
+To supply this Secret externally, add the following to `values.override.yaml`.
+
+```yaml
+analytics:
+  secret:
+    create: false
+```
+
+Provide the Secret in the release namespace with the keys `CLICKHOUSE_HOST`,
+`CLICKHOUSE_PORT`, `CLICKHOUSE_DB`, `CLICKHOUSE_USER` and `CLICKHOUSE_PASSWORD`.
+If you use an external ClickHouse instance, also set `clickhouse.enabled` to
+`false`.
+
+If Helm currently manages the Secret, switching `analytics.secret.create` to
+`false` removes it during the upgrade. Prepare your external secret provider
+to recreate it under the same name.
 
 ### Connecting to private cloud storage endpoints
 
