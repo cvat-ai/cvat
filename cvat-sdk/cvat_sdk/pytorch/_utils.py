@@ -39,25 +39,16 @@ def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
 
 
 def draw_mask(shape: models.LabeledShape, image_size: tuple[int, int]) -> np.ndarray:
-    """
-    Rasterize a CVAT shape into a dense full-image boolean mask.
-
-    `image_size` must be a (width, height) tuple. CVAT mask shapes are decoded from
-    their encoded `points` representation; polygon shapes are drawn into a binary
-    PIL image and returned as a writable NumPy array.
-    """
-
+    """Return a writable boolean mask for an image of size (width, height)."""
     shape_type = shape.type.value
 
     if shape_type == "mask":
-        return decode_mask(shape.points, image_width=image_size[0], image_height=image_size[1])
-
-    image = PIL.Image.new("1", image_size)
-    draw = PIL.ImageDraw.Draw(image)
+        width, height = image_size
+        return decode_mask(shape.points, image_width=width, image_height=height)
 
     if shape_type == "polygon":
-        draw.polygon(list(zip(shape.points[0::2], shape.points[1::2])), fill=1)
-    else:
-        raise AssertionError(f"unsupported shape type: {shape_type!r}")
+        image = PIL.Image.new("1", image_size)
+        PIL.ImageDraw.Draw(image).polygon(shape.points, fill=1)
+        return np.array(image)
 
-    return np.array(image)
+    raise AssertionError(f"unsupported shape type: {shape_type!r}")
