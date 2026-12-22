@@ -7,35 +7,43 @@ import PIL.Image
 import PIL.ImageDraw
 
 from cvat_sdk import models
+from cvat_sdk.datasets.common import UnsupportedDatasetError
 from cvat_sdk.masks import decode_mask
 
 
 def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
     """
-    Return the unrotated bounding box of a CVAT shape as (x_min, y_min, x_max, y_max).
-
-    For mask shapes, the bounding box is read from the encoded mask points. CVAT stores
-    the lower-right mask coordinates inclusively, so they are converted to the exclusive
-    coordinates expected by torchvision targets.
+    Return the unrotated bounding box as (x_min, y_min, x_max, y_max).
+    Raise `UnsupportedDatasetError` if the width or height is non-positive in float32.
     """
+    shape_type = shape.type.value
 
-    if shape.type.value == "mask":
+    if shape_type == "mask":
         if len(shape.points) < 5:
             raise ValueError("encoded mask has too few elements")
 
+        # CVAT mask bounds include the last pixel; torchvision bounds exclude it.
         x1, y1, x2, y2 = shape.points[-4:]
-        return x1, y1, x2 + 1, y2 + 1
+        box = x1, y1, x2 + 1, y2 + 1
+    elif shape_type == "ellipse":
+        cx, cy, right, top = shape.points
+        rx, ry = abs(right - cx), abs(top - cy)
+        box = cx - rx, cy - ry, cx + rx, cy + ry
+    elif shape_type in {"rectangle", "polygon", "polyline", "points"}:
+        xs, ys = shape.points[::2], shape.points[1::2]
+        box = min(xs), min(ys), max(xs), max(ys)
+    else:
+        raise AssertionError(f"unsupported shape type: {shape_type!r}")
 
-    if shape.type.value == "ellipse":
-        # Ellipses store the center and the right/top radius endpoints, not box corners.
-        cx, cy, edge_x, edge_y = shape.points
-        rx, ry = abs(edge_x - cx), abs(edge_y - cy)
-        return cx - rx, cy - ry, cx + rx, cy + ry
+    # Distinct coordinates can round to the same value in the float32 target tensor.
+    x1, y1, x2, y2 = map(np.float32, box)
+    if not (x1 < x2 and y1 < y2):
+        raise UnsupportedDatasetError(
+            f"Invalid bounding box {box} for {shape_type} on frame {shape.frame}: "
+            "width and height must be positive in float32"
+        )
 
-    x_coords = shape.points[0::2]
-    y_coords = shape.points[1::2]
-
-    return min(x_coords), min(y_coords), max(x_coords), max(y_coords)
+    return box
 
 
 def draw_mask(shape: models.LabeledShape, image_size: tuple[int, int]) -> np.ndarray:

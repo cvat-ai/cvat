@@ -2,4 +2,5 @@
 
 - \[SDK\] PyTorch `ExtractBoundingBoxes` now includes the full extent of ellipse
   annotations instead of treating their center and radius endpoints as box corners.
-  (<https://github.com/cvat-ai/cvat/issues/11469>)
+  `ExtractBoundingBoxes` and `ExtractInstanceMasks` now raise `UnsupportedDatasetError`
+  for bounding boxes with zero width or height. (<https://github.com/cvat-ai/cvat/pull/11470>)
