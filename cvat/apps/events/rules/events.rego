@@ -35,6 +35,12 @@ allow if {
 
 allow if {
     input.scope == utils.SEND_EVENTS
+    utils.is_sandbox
+}
+
+allow if {
+    input.scope == utils.SEND_EVENTS
+    organizations.has_perm(organizations.WORKER)
 }
 
 allow if {

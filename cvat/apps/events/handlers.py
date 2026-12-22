@@ -784,7 +784,7 @@ def record_request_exception(
 
 
 def handle_client_events_push(request, data: dict):
-    org = request.iam_context["organization"]
+    authorized_iam_context = getattr(request, "authorized_iam_context", None) or {}
 
     working_time_per_ids = compute_working_time_per_ids(data)
 
@@ -793,8 +793,8 @@ def handle_client_events_push(request, data: dict):
             "user_id": request.user.id,
             "user_name": request.user.username,
             "user_email": request.user.email or None,
-            "org_id": getattr(org, "id", None),
-            "org_slug": getattr(org, "slug", None),
+            "org_id": authorized_iam_context.get("org_id"),
+            "org_slug": authorized_iam_context.get("org_slug"),
         }
 
         for ids, working_time in working_time_per_ids.items():
