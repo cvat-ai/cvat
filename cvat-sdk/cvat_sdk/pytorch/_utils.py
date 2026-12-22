@@ -33,15 +33,13 @@ def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
 
 def draw_mask(shape: models.LabeledShape, image_size: tuple[int, int]) -> np.ndarray:
     """Return a writable boolean mask for an image of size (width, height)."""
-    shape_type = shape.type.value
-
-    if shape_type == "mask":
-        width, height = image_size
-        return decode_mask(shape.points, image_width=width, image_height=height)
-
-    if shape_type == "polygon":
-        image = PIL.Image.new("1", image_size)
-        PIL.ImageDraw.Draw(image).polygon(shape.points, fill=1)
-        return np.array(image)
-
-    raise AssertionError(f"unsupported shape type: {shape_type!r}")
+    match shape.type.value:
+        case "mask":
+            width, height = image_size
+            return decode_mask(shape.points, image_width=width, image_height=height)
+        case "polygon":
+            image = PIL.Image.new("1", image_size)
+            PIL.ImageDraw.Draw(image).polygon(shape.points, fill=1)
+            return np.array(image)
+        case _:
+            raise AssertionError(f"unsupported shape type: {shape.type.value!r}")
