@@ -35,18 +35,19 @@ def test_parallel_uses_spare_capacity() -> None:
     assert lanes[0].indices == [0, 2]
 
 
-def test_parallel_preview_after_filtering() -> None:
-    result = collect("--parallel=2", "-m", "integrity_check")
+@pytest.mark.parametrize("platform", ["local", "kube"])
+def test_parallel_preview_after_filtering(platform: str) -> None:
+    result = collect("--parallel=2", f"--platform={platform}", "-m", "integrity_check")
     assert result.returncode == pytest.ExitCode.OK, result.stderr
     assert "gw0: simple" in result.stdout
     assert "gw1: simple" in result.stdout
 
 
-@pytest.mark.parametrize("option", ["--no-services", "--keep-data", "--platform=kube"])
+@pytest.mark.parametrize("option", ["--no-services", "--keep-data"])
 def test_parallel_rejects_shared_runtime(option: str) -> None:
     result = collect("--parallel=2", option)
     assert result.returncode == pytest.ExitCode.USAGE_ERROR
-    assert "fresh managed local test run" in result.stderr
+    assert "fresh managed test run" in result.stderr
 
 
 def test_parallel_rejects_insufficient_profile() -> None:

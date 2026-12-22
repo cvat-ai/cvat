@@ -29,7 +29,7 @@ def pytest_configure(config: pytest.Config) -> None:
     RuntimeContext.initialize(config)
     if hasattr(config, "workerinput"):
         config.pluginmanager.register(parallel)
-    elif request.platform == "local" and not request.collect_only:
+    elif not request.collect_only:
         config.pluginmanager.register(parallel.Durations())
         if request.parallel:
             if config.option.usepdb:

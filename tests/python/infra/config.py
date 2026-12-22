@@ -307,14 +307,9 @@ class RuntimeConfig:
         )
 
         if parallel and (
-            platform != "local"
-            or runtime_mode != RuntimeMode.AUTO
-            or cleanup
-            or no_services
-            or keep_data
-            or rebuild
+            runtime_mode != RuntimeMode.AUTO or cleanup or no_services or keep_data or rebuild
         ):
-            raise pytest.UsageError("Parallel execution requires a fresh managed local test run")
+            raise pytest.UsageError("Parallel execution requires a fresh managed test run")
 
         request = RuntimeRequest(
             platform=platform,
@@ -348,7 +343,7 @@ class RuntimeConfig:
             "--parallel",
             type=int,
             metavar="N",
-            help="Distribute tests among N isolated local Compose projects.",
+            help="Distribute tests among N isolated Compose projects or Minikube clusters.",
         )
         group._addoption(
             "--cleanup",

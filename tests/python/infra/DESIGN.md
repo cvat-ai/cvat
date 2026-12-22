@@ -253,7 +253,7 @@ workers. The controller never acquires a fixture-facing CVAT instance.
 4. Before sending indices, the controller writes each worker's plan and
    registers fallback cleanup. The first test starts the worker's project
    outside the test timeout. Idle workers start no services. Workers use
-   the same local fixtures, restoration and ownership checks as a serial run.
+   the same runtime fixtures, restoration and ownership checks as a serial run.
 5. xdist forwards test reports to the controller. JUnit and pytest-cov use
    their distributed reporting support. Allure results share the requested
    directory. For container coverage, workers copy combined data for each
@@ -263,3 +263,8 @@ workers. The controller never acquires a fixture-facing CVAT instance.
    queued tests could require services absent on other workers. On normal
    exit workers clean up their projects. The controller checks for remaining
    owned projects on shutdown, including after interruption.
+
+Kubernetes workers start independent Minikube profiles. Each records its worker
+directory in the cluster state before starting Minikube. The controller takes
+the prefix lock and checks this ownership record before collecting diagnostics
+and deleting a cluster left by a crashed worker.

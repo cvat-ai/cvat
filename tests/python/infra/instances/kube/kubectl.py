@@ -6,9 +6,8 @@ import base64
 import json
 import logging
 import subprocess
+from pathlib import Path
 from time import monotonic, sleep
-
-from infra.config import RuntimeContext
 
 from .minikube import Cluster
 
@@ -44,8 +43,8 @@ class Kubectl:
         encoded = self.run("get", "secret", name, "-o", f"jsonpath={{.data.{key}}}")
         return base64.b64decode(encoded).decode()
 
-    def diagnostics(self) -> None:
-        output = RuntimeContext.get_run_dir() / "kube-logs"
+    def diagnostics(self, directory: Path) -> None:
+        output = directory / "kube-logs"
         output.mkdir(exist_ok=True)
         commands = {"pods": ["get", "pods", "-o", "wide"], "events": ["get", "events"]}
         try:

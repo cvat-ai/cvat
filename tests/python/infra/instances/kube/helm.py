@@ -72,7 +72,11 @@ def deploy(cluster: Cluster, kube: Kubectl, root: Path, profile: InfraProfile) -
     with TemporaryDirectory() as tmp:
         chart = Path(tmp) / "helm-chart"
         shutil.copytree(root / "helm-chart", chart)
-        subprocess.run(["helm", "dependency", "update", str(chart)], check=True)
+        subprocess.run(
+            ["helm", "dependency", "update", str(chart)],
+            env={**os.environ, "HELM_REPOSITORY_CACHE": str(Path(tmp) / "cache")},
+            check=True,
+        )
         subprocess.run(
             [
                 *install,

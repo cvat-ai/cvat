@@ -62,10 +62,15 @@ class KubeInstance(InfraInstance):
             self.cluster.down()
             pytest.exit("Kubernetes test cluster removed.", returncode=0)
 
+        if request.parallel and self.cluster.state:
+            raise pytest.UsageError(f"Worker prefix {request.run_prefix} already exists")
+
         exists = self.cluster.prepare(
             self.config.getoption("--kube-cpus"), self.config.getoption("--kube-memory")
         )
         state = self.cluster.state
+        if request.parallel:
+            state["worker"] = str(RuntimeContext.get_run_dir())
         if (request.keep_data or request.no_services) and not state.get("ready"):
             raise pytest.UsageError("Kubernetes reuse requires a seeded cluster. Run up first.")
         if state.get("profile"):
@@ -181,6 +186,19 @@ class KubeInstance(InfraInstance):
     def exec_cvat_cp(self, source: Path, target: str, *, cvat_host: str) -> None:
         self.kube.run("cp", "-c", "cvat-backend", str(source), f"{cvat_host}:{target}")
 
+    @staticmethod
+    def cleanup_worker(prefix: str, directory: Path) -> None:
+        """Recover only a cluster started by this worker in this run."""
+        cluster = Cluster(prefix)
+        with cluster.lock:
+            if cluster.state.get("worker") != str(directory):
+                return
+            try:
+                if cluster.kubeconfig.exists():
+                    Kubectl(cluster).diagnostics(directory)
+            finally:
+                cluster.down()
+
     def finish(self) -> None:
         if self.should_collect_failure_logs():
             self.collect_failure_logs()
@@ -188,6 +206,6 @@ class KubeInstance(InfraInstance):
     def collect_failure_logs(self) -> None:
         if self.cluster.kubeconfig.exists():
             try:
-                self.kube.diagnostics()
+                self.kube.diagnostics(RuntimeContext.get_run_dir())
             except (OSError, subprocess.SubprocessError):
                 logging.warning("Cannot collect Kubernetes logs", exc_info=True)

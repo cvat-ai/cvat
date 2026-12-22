@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Plan local Compose projects and dispatch test indices through pytest-xdist."""
+"""Plan isolated runtimes and dispatch test indices through pytest-xdist."""
 
 import json
 import sys
@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from coverage import Coverage
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext
+from infra.instances.kube import KubeInstance
 from infra.instances.local import LocalInstance
 from infra.instances.local.compose import build_local_dc_files
 from infra.instances.local.stack import stop_project_services_best_effort
@@ -101,8 +102,8 @@ def make_plan(
     return lanes
 
 
-class ComposeScheduling(LoadScheduling):
-    """Each worker gets one ordered batch and a single compatible project."""
+class RuntimeScheduling(LoadScheduling):
+    """Each worker gets one ordered batch and a single compatible runtime."""
 
     def schedule(self) -> None:
         if not self._check_nodes_have_same_collection():
@@ -115,26 +116,29 @@ class ComposeScheduling(LoadScheduling):
         if not self.collection or profiles is None:
             return
         lanes = make_plan(self.config, self.collection, [InfraProfile(p) for p in profiles])
+        kube = RuntimeConfig.parse_request(self.config).platform == "kube"
         nodes = sorted(self.nodes, key=lambda node: int(node.gateway.id[2:]))
         for i, node in enumerate(nodes):
             if i < len(lanes):
                 lane = lanes[i]
                 directory = root / node.gateway.id
+                prefix = node.workerinput["cvat_prefix"]
                 (directory / "plan.json").write_text(
                     json.dumps(
                         {
-                            "prefix": node.workerinput["cvat_prefix"],
+                            "prefix": prefix,
                             "profile": lane.profile.value,
                             "tests": [self.collection[j] for j in lane.indices],
                         },
                         indent=2,
                     )
                 )
-                self.config.add_cleanup(
-                    partial(
-                        cleanup_worker, node.workerinput["cvat_prefix"], lane.profile, directory
+                if kube:
+                    self.config.add_cleanup(partial(KubeInstance.cleanup_worker, prefix, directory))
+                else:
+                    self.config.add_cleanup(
+                        partial(cleanup_worker, prefix, lane.profile, directory)
                     )
-                )
                 self.node2pending[node] = lane.indices
                 node.send_runtest_some(lane.indices)
             node.shutdown()
@@ -169,8 +173,8 @@ class Controller:
             f"{prefix}-{node.workerinput['testrunuid'][:10]}-{node.gateway.id}"
         )
 
-    def pytest_xdist_make_scheduler(self, config: pytest.Config) -> ComposeScheduling:
-        return ComposeScheduling(config)
+    def pytest_xdist_make_scheduler(self, config: pytest.Config) -> RuntimeScheduling:
+        return RuntimeScheduling(config)
 
 
 @pytest.hookimpl(tryfirst=True)

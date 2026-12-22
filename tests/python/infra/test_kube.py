@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 import requests
+from infra.instances.kube import KubeInstance
 from infra.instances.kube.helm import seed_storage
 from infra.instances.kube.kubectl import Kubectl
 from infra.instances.kube.minikube import Cluster
@@ -187,3 +188,21 @@ signal.pause()
         assert new_port == port
     finally:
         forwards.close()
+
+
+def test_worker_cleanup_checks_ownership(
+    cluster: Cluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = tmp_path / "gw0"
+    cluster.store.save_state({"cluster": cluster.name, "worker": str(worker)})
+    cluster.lock.close()
+    commands = []
+    monkeypatch.setattr(Cluster, "run", lambda self, *args: commands.append((self.name, args)))
+
+    KubeInstance.cleanup_worker("recovery", tmp_path / "gw1")
+    assert cluster.store.state_file.exists()
+    assert not commands
+
+    KubeInstance.cleanup_worker("recovery", worker)
+    assert commands == [(cluster.name, ("delete",))]
+    assert not cluster.store.state_file.exists()
