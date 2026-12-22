@@ -2,38 +2,40 @@
 #
 # SPDX-License-Identifier: MIT
 
-import pytest
-from infra import options as infra_options
-from infra.config import InfraMode, RuntimeInfraConfig
-from infra.instances import InfraInstance, InstanceConfig
-from infra.version_check import run_sanity_version_check
+import warnings
 
-from shared.fixtures import init as legacy_init
+import pytest
+from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
+from infra.health import run_runtime_sanity_checks
+from infra.instances import InfraInstance, InstanceConfig, kube_legacy
+from pytest_cases import NOT_USED
 
 # Register fixture modules explicitly.
 pytest_plugins = [
+    "shared.fixtures.init",
     "shared.fixtures.data",
+    "shared.fixtures.s3",
     "shared.fixtures.util",
-    "infra.fixtures",
 ]
 
 
 def pytest_configure(config) -> None:
-    RuntimeInfraConfig.initialize(config)
+    RuntimeConfig.parse_request(config)
+    RuntimeContext.initialize(config)
     for plugin_class in _selected_plugin_classes(config):
         plugin_class.configure(config)
 
 
 def pytest_addoption(parser):
-    group = infra_options.add_infra_options(parser)
+    group = RuntimeConfig.add_options(parser)
     InfraInstance.register_all_options(group)
 
 
 def pytest_report_header(config):
     return (
-        f"CVAT pytest runtime directory: {RuntimeInfraConfig.get_runtime_root_dir()}\n"
-        f"CVAT pytest run id: {RuntimeInfraConfig.get_run_id()}\n"
-        f"CVAT pytest run artifacts: {RuntimeInfraConfig.get_run_dir()}"
+        f"CVAT pytest runtime directory: {RuntimeContext.get_runtime_root_dir()}\n"
+        f"CVAT pytest run id: {RuntimeContext.get_run_id()}\n"
+        f"CVAT pytest run artifacts: {RuntimeContext.get_run_dir()}"
     )
 
 
@@ -48,46 +50,13 @@ def pytest_runtestloop(session):
 
 def pytest_sessionstart(session) -> None:
     config = session.config
+    request = RuntimeConfig.parse_request(config)
 
-    infra_mode = RuntimeInfraConfig.parse_infra_mode(config.getoption("--infra"))
-    if infra_mode == InfraMode.AUTO:
-        args = list(config.args)
-        for candidate in (
-            str(InfraMode.UP),
-            str(InfraMode.DOWN),
-            str(InfraMode.RESTORE_DB),
-            str(InfraMode.BUILD_IMAGES),
-        ):
-            if candidate in args:
-                args.remove(candidate)
-                config.args[:] = args
-                infra_mode = RuntimeInfraConfig.parse_infra_mode(candidate)
-                break
+    for warning in request.deprecation_warnings:
+        warnings.warn(warning, DeprecationWarning, stacklevel=2)
 
-    setattr(config, "_cvat_infra_mode", infra_mode)
-
-    cleanup = bool(config.getoption("--cleanup"))
-    dumpdb = bool(config.getoption("--dumpdb"))
-    collect_only = bool(config.getoption("--collect-only"))
-    platform = str(config.getoption("--platform"))
-
-    if collect_only and any(
-        (
-            cleanup,
-            dumpdb,
-            infra_mode
-            in {InfraMode.UP, InfraMode.DOWN, InfraMode.RESTORE_DB, InfraMode.BUILD_IMAGES},
-        )
-    ):
-        raise pytest.UsageError(
-            "--collect-only is not compatible with --cleanup/--dumpdb/"
-            "--infra=up/down/restore-db/build-images"
-        )
-    if platform == "kube" and any((cleanup, dumpdb)):
-        raise pytest.UsageError("--platform=kube does not support --cleanup/--dumpdb")
-
-    if infra_mode == InfraMode.BUILD_IMAGES:
-        cvat_root_dir = RuntimeInfraConfig.get_cvat_root_dir()
+    if request.runtime_mode == RuntimeMode.BUILD:
+        cvat_root_dir = RuntimeConfig.get_cvat_root_dir()
         from infra.system_utils import run_command
 
         run_command(
@@ -106,62 +75,134 @@ def pytest_sessionstart(session) -> None:
         )
         pytest.exit("CVAT images have been rebuilt (cvat/server:dev, cvat/ui:dev)", returncode=0)
 
-    should_run_version_check = (
-        not collect_only
-        and infra_mode
-        not in {InfraMode.UP, InfraMode.DOWN, InfraMode.RESTORE_DB, InfraMode.BUILD_IMAGES}
-        and not any((cleanup, dumpdb))
-        and not bool(config.getoption("--skip-version-check"))
-    )
-    if collect_only:
+    if request.collect_only:
         return
 
-    if platform == "kube":
-        legacy_init.session_start(session)
-        if should_run_version_check:
-            run_sanity_version_check(
-                cvat_root_dir=RuntimeInfraConfig.get_cvat_root_dir(), platform=platform
+    if request.platform == "kube":
+        kube_legacy.session_start(session)
+        if request.should_run_runtime_sanity_checks:
+            run_runtime_sanity_checks(
+                cvat_root_dir=RuntimeConfig.get_cvat_root_dir(), platform=request.platform
             )
         return
 
     instance_config = InstanceConfig(
-        cvat_root_dir=RuntimeInfraConfig.get_cvat_root_dir(),
-        cvat_db_dir=RuntimeInfraConfig.get_cvat_db_dir(),
+        cvat_root_dir=RuntimeConfig.get_cvat_root_dir(),
+        cvat_db_dir=RuntimeConfig.get_cvat_db_dir(),
         waiting_time=300,
         extra_dc_files=None,
     )
     instance = InfraInstance.create(session, instance_config)
     setattr(config, "_cvat_infra_instance", instance)
-    instance.start()
-
-    if should_run_version_check:
-        run_sanity_version_check(
-            cvat_root_dir=RuntimeInfraConfig.get_cvat_root_dir(), platform=platform
-        )
+    try:
+        instance.start()
+        if request.should_run_runtime_sanity_checks:
+            run_runtime_sanity_checks(
+                cvat_root_dir=RuntimeConfig.get_cvat_root_dir(), platform=request.platform
+            )
+    except Exception as exc:
+        # pytest_sessionfinish does not run when session startup fails.
+        if getattr(exc, "returncode", None) != 0:
+            instance.collect_failure_logs()
+        raise
 
 
 def pytest_sessionfinish(session, exitstatus: int) -> None:
-    if session.config.getoption("--collect-only"):
+    request = RuntimeConfig.parse_request(session.config)
+    if request.collect_only:
         return
 
     setattr(session.config, "_cvat_exitstatus", int(exitstatus))
-
-    if session.config.getoption("--platform") == "kube":
-        legacy_init.session_finish(session)
-        return
 
     instance = getattr(session.config, "_cvat_infra_instance", None)
     if instance is not None:
         instance.finish()
 
 
+# Any value that cannot collide with a real parameter index, which pytest numbers from 0.
+_NOT_USED_PARAM_INDEX = -1
+
+
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items) -> None:
+    """
+    Workaround the conflict between pytest_cases.fixture(), pytest_cases.parametrize(),
+    and fixture scope > "function": using them together results in the fixture scope being
+    ignored, so that, e.g., a class-scoped fixture is launched repeatedly for each depending
+    test case.
+
+    The workaround gives deactivated fixture union alternatives a parameter index of their own,
+    so that pytest can group test nodes by the fixtures they actually use, as intended.
+
+    `@parametrize("...", [fixture_ref(...), ...])` builds a fixture union, which puts
+    every alternative into the fixture closure of every test of the class.
+    https://smarie.github.io/python-pytest-cases/unions_theory
+    https://smarie.github.io/python-pytest-cases/pytest_goodies/#parametrize
+
+    For the test nodes where an alternative is not the selected one, pytest-cases
+    deactivates it by parametrizing it with a single dummy `NOT_USED` value:
+    https://github.com/smarie/python-pytest-cases/blob/3.10.1/src/pytest_cases/plugin.py#L1149-L1153
+
+    That dummy is injected as a new single-value parametrization, and `Metafunc.parametrize()`
+    numbers the values it is given from 0, so `callspec.indices` ends up holding 0 both for
+    the real parameter and for the deactivated one. pytest groups test nodes by that index,
+    so it cannot distinguish between these two, and leaves the alternatives interleaved:
+    https://github.com/pytest-dev/pytest/blob/9.0.3/src/_pytest/fixtures.py#L187
+
+    Interleaving is not just a missed optimization. A *parametrized* fixture is cached by
+    pytest under its parameter value, so alternating between the real value and `NOT_USED`
+    invalidates the cache and tears the fixture down between two consecutive uses. A
+    class-scoped parametrized fixture is then re-created for every test in the class - in
+    this suite, one full task creation per test.
+    https://github.com/pytest-dev/pytest/blob/9.0.3/src/_pytest/fixtures.py#L1119-L1120
+
+    Correcting the index is enough: pytest's own `reorder_items()` then groups the nodes and
+    each fixture is set up once per parameter combination. `callspec` is a frozen dataclass,
+    but `indices` is a plain dict, and pytest-cases already writes to it the same way for the
+    function-scoped fixtures it deactivates:
+    https://github.com/smarie/python-pytest-cases/blob/3.10.1/src/pytest_cases/plugin.py#L1167
+    https://github.com/pytest-dev/pytest/blob/9.0.3/src/_pytest/fixtures.py#L217
+
+    The index is also reported as `request.param_index` to the fixture, which is harmless
+    here. A deactivated fixture returns (or yields) `NOT_USED` before its body runs, and the
+    check it does that on reads `request.param`, never the index; pytest likewise keys the
+    fixture cache on `request.param`:
+    https://github.com/smarie/python-pytest-cases/blob/3.10.1/src/pytest_cases/fixture_core2.py#L567-L569
+    https://github.com/smarie/python-pytest-cases/blob/3.10.1/src/pytest_cases/fixture_core1_unions.py#L203-L213
+
+    Unparametrized fixtures are unaffected by the issue. They have no parameter, so their cache key
+    is constant and their scope is already honoured.
+
+    The same defect was reported and fixed for *unparametrized* session- and module-scoped
+    fixtures in pytest-cases 2.1.0, by restricting the dummy-parameter hack to function-scoped
+    fixtures. The neighbouring branch that handles parametrized fixtures never got that scope
+    guard, and cannot trivially get it: a parametrized fixture must carry some parameter
+    value, and any value other than the real one busts the cache key.
+    https://github.com/smarie/python-pytest-cases/issues/120
+    https://github.com/smarie/python-pytest-cases/blob/3.10.1/src/pytest_cases/plugin.py#L1128
+
+    Regrouping these nodes is also what pytest-cases has open as a TODO of its own:
+    https://github.com/smarie/python-pytest-cases/blob/3.10.1/src/pytest_cases/plugin.py#L1523
+
+    `pytest_collection_modifyitems` receives every collected item once the
+    conftest is loaded. It must run before pytest reorders, hence `tryfirst`.
+    https://docs.pytest.org/en/stable/reference/reference.html#pytest.hookspec.pytest_collection_modifyitems
+    """
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        if callspec is None:
+            continue
+
+        for argname, value in callspec.params.items():
+            if value is NOT_USED:
+                callspec.indices[argname] = _NOT_USED_PARAM_INDEX
+
     for plugin_class in _selected_plugin_classes(config):
         plugin_class.collection_modifyitems(config, items)
 
 
 def _selected_runtime_class(config):
-    if config.getoption("--platform") != "local":
+    if RuntimeConfig.parse_request(config).platform != "local":
         return None
 
     selected = getattr(config, "_cvat_runtime_class", None)
@@ -172,7 +213,7 @@ def _selected_runtime_class(config):
 
 
 def _selected_plugin_classes(config):
-    if config.getoption("--platform") != "local":
+    if RuntimeConfig.parse_request(config).platform != "local":
         return []
 
     classes = getattr(config, "_cvat_plugin_classes", None)

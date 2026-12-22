@@ -17,7 +17,7 @@ from shared.utils.config import make_api_client
 from .utils import CollectionSimpleFilterTestBase, export_backup, export_dataset, export_events
 
 
-@pytest.mark.usefixtures("restore_db_per_function", "restore_redis_inmem_per_function")
+@pytest.mark.usefixtures("restore_db_per_function")
 class TestPostAccessToken:
     @pytest.mark.parametrize("user_group", ["admin", "user", "worker"])
     def test_can_create_token(self, users, user_group):
@@ -128,7 +128,7 @@ class TestGetAccessToken:
             == {}
         )
 
-    @pytest.mark.usefixtures("restore_db_per_function", "restore_redis_inmem_per_function")
+    @pytest.mark.usefixtures("restore_db_per_function")
     @pytest.mark.parametrize("token_eol_reason", ["expired", "stale", "revoked"])
     def test_can_only_see_alive_tokens(self, token_eol_reason: str, admin_user):
         with make_api_client(admin_user) as api_client:
@@ -175,12 +175,12 @@ class TestAccessTokenListFilters(CollectionSimpleFilterTestBase):
     def _get_endpoint(self, api_client: ApiClient) -> Endpoint:
         return api_client.auth_api.list_access_tokens_endpoint
 
-    @pytest.mark.parametrize("field", ("name",))
+    @pytest.mark.parametrize("field", ("name", "read_only"))
     def test_can_use_simple_filter_for_object_list(self, field):
         return super()._test_can_use_simple_filter_for_object_list(field)
 
 
-@pytest.mark.usefixtures("restore_db_per_function", "restore_redis_inmem_per_function")
+@pytest.mark.usefixtures("restore_db_per_function")
 class TestPatchAccessToken:
     def test_can_modify_token(self, access_tokens_by_username):
         user, user_tokens = next(iter(access_tokens_by_username.items()))
@@ -251,7 +251,7 @@ class TestPatchAccessToken:
                 )
 
 
-@pytest.mark.usefixtures("restore_db_per_function", "restore_redis_inmem_per_function")
+@pytest.mark.usefixtures("restore_db_per_function")
 class TestDeleteAccessToken:
     def test_can_revoke_own_token(self, access_tokens_by_username):
         user, user_tokens = next(iter(access_tokens_by_username.items()))
@@ -371,7 +371,7 @@ class TestTokenAuthPermissions:
             t for t in access_tokens_by_username[admin_user] if t["read_only"] == is_readonly
         )
 
-        task_id = next(p["id"] for p in tasks if p["size"] > 0)
+        task_id = next(p["id"] for p in tasks if p["size"] > 0 if p["media_type"] != "audio")
 
         with make_api_client(access_token=token["private_key"]) as api_client:
             if export_type in ("annotations", "dataset"):
@@ -391,7 +391,7 @@ class TestTokenAuthPermissions:
             t for t in access_tokens_by_username[admin_user] if t["read_only"] == is_readonly
         )
 
-        job_id = next(p["id"] for p in jobs)
+        job_id = next(p["id"] for p in jobs if p["media_type"] != "audio")
 
         with make_api_client(access_token=token["private_key"]) as api_client:
             if export_type in ("annotations", "dataset"):
@@ -402,7 +402,7 @@ class TestTokenAuthPermissions:
                 export_backup(api_client.jobs_api, id=job_id)
 
 
-@pytest.mark.usefixtures("restore_db_per_function", "restore_redis_inmem_per_function")
+@pytest.mark.usefixtures("restore_db_per_function")
 class TestTokenTracking:
     def test_can_update_last_use(self, access_tokens_by_username):
         _, user_tokens = next(iter(access_tokens_by_username.items()))

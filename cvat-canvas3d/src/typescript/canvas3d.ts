@@ -11,15 +11,22 @@ import {
     DrawData,
     ViewType,
     MouseInteraction,
+    CameraRayData,
     Configuration,
     GroupData,
     SplitData,
     MergeData,
 } from './canvas3dModel';
 import {
-    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction,
+    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView, IssueCuboidResize,
 } from './canvas3dView';
-import { Master } from './master';
+import {
+    cameraRayFromImagePoint, projectCuboid, projectPoint,
+} from './geometry/camera-projection';
+import { CUBOID_EDGES, CUBOID_FACES } from './cuboid';
+import type { CameraCalibration, ProjectedPoint } from './geometry/camera-projection';
+import type { Master } from './master';
+import type { IssueCuboid } from './issueCuboid';
 
 interface Canvas3d {
     html(): ViewsDOM;
@@ -27,7 +34,7 @@ interface Canvas3d {
     isAbleToChangeFrame(): boolean;
     mode(): Mode;
     render(): void;
-    keyControls(keys: KeyboardEvent): void;
+    cameraControl(action: CameraAction): void;
     draw(drawData: DrawData): void;
     cancel(): void;
     dragCanvas(enable: boolean): void;
@@ -36,8 +43,20 @@ interface Canvas3d {
     fitCanvas(): void;
     fit(): void;
     focus(clientID: number): void;
+    setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
+    pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
+    beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
+    selectRegion(enabled: boolean): void;
+    pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
+    projectPosition(position: number[], view: ViewType): [number, number] | null;
+    focusPosition(position: number[]): void;
+    focusOrthographicViews(position: number[]): void;
+    getView(): PerspectiveView | null;
+    restoreView(view: PerspectiveView): void;
+    movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
     group(groupData: GroupData): void;
     merge(mergeData: MergeData): void;
+    setCameraRays(cameraRays: CameraRayData[]): void;
     split(splitData: SplitData): void;
     destroy(): void;
 }
@@ -57,8 +76,8 @@ class Canvas3dImpl implements Canvas3d {
         return this.view.html();
     }
 
-    public keyControls(keys: KeyboardEvent): void {
-        this.view.keyControls(keys);
+    public cameraControl(action: CameraAction): void {
+        this.view.cameraControl(action);
     }
 
     public render(): void {
@@ -89,6 +108,10 @@ class Canvas3dImpl implements Canvas3d {
         this.model.merge(mergeData);
     }
 
+    public setCameraRays(cameraRays: CameraRayData[]): void {
+        this.model.setCameraRays(cameraRays);
+    }
+
     public isAbleToChangeFrame(): boolean {
         return this.model.isAbleToChangeFrame();
     }
@@ -113,6 +136,52 @@ class Canvas3dImpl implements Canvas3d {
         this.view.focusObjectByClientId(clientID, true);
     }
 
+    public setupIssueCuboids(regions: IssueCuboid[], activeID: number | null = null): void {
+        this.view.setupIssueCuboids(regions, activeID);
+    }
+
+    public pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null {
+        return this.view.pickIssueCuboid(clientX, clientY, view);
+    }
+
+    public beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null {
+        return this.view.beginIssueCuboidResize(clientX, clientY, view);
+    }
+
+    public selectRegion(enabled: boolean): void {
+        this.model.mode = enabled ? Mode.SELECT_REGION : Mode.IDLE;
+    }
+
+    public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
+        return this.view.pick(clientX, clientY, view);
+    }
+
+    public projectPosition(position: number[], view: ViewType): [number, number] | null {
+        return this.view.projectPosition(position, view);
+    }
+
+    public focusPosition(position: number[]): void {
+        this.view.focusPosition(position);
+    }
+
+    public focusOrthographicViews(position: number[]): void {
+        this.view.focusOrthographicViews(position);
+    }
+
+    public getView(): PerspectiveView | null {
+        return this.view.getView();
+    }
+
+    public restoreView(view: PerspectiveView): void {
+        this.view.restoreView(view);
+    }
+
+    public movePosition(
+        position: number[], view: ViewType, from: [number, number], to: [number, number],
+    ): number[] | null {
+        return this.view.movePosition(position, view, from, to);
+    }
+
     public fit(): void {
         this.model.fit();
     }
@@ -128,7 +197,12 @@ class Canvas3dImpl implements Canvas3d {
 }
 
 export {
-    Canvas3dImpl as Canvas3d, ViewType, MouseInteraction, CameraAction, Mode as CanvasMode,
+    cameraRayFromImagePoint, CUBOID_EDGES, CUBOID_FACES, projectCuboid, projectPoint, Canvas3dImpl as Canvas3d,
+    ViewType, MouseInteraction, CameraAction, Mode as CanvasMode,
 };
 
-export type { ViewsDOM };
+export type {
+    ViewsDOM, CameraCalibration, CameraRayData, ProjectedPoint, PerspectiveView, IssueCuboidResize,
+};
+
+export { isIssueCuboid, isIssuePoint } from './issueCuboid';

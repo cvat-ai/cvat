@@ -76,10 +76,10 @@ class OrganizationViewSet(
     mixins.DestroyModelMixin,
     PartialUpdateModelMixin,
 ):
-    queryset = Organization.objects.select_related("owner").all()
+    queryset = Organization.objects.all()
     search_fields = ("name", "owner", "slug")
-    filter_fields = list(search_fields) + ["id"]
-    simple_filters = list(search_fields)
+    simple_filters = search_fields
+    filter_fields = (*simple_filters, "id")
     lookup_fields = {"owner": "owner__username"}
     ordering_fields = list(filter_fields)
     ordering = "-id"
@@ -90,8 +90,14 @@ class OrganizationViewSet(
     def get_queryset(self):
         queryset = super().get_queryset()
 
-        permission = OrganizationPermission.create_scope_list(self.request)
-        return permission.filter(queryset)
+        if self.action == "list":
+            queryset = queryset.prefetch_related("owner")
+            permission = OrganizationPermission.create_scope_list(self.request)
+            queryset = permission.filter(queryset)
+        else:
+            queryset = queryset.select_related("owner")
+
+        return queryset
 
     def get_serializer_class(self):
         if self.request.method in SAFE_METHODS:
@@ -145,12 +151,12 @@ class MembershipViewSet(
     PartialUpdateModelMixin,
     viewsets.GenericViewSet,
 ):
-    queryset = Membership.objects.select_related("invitation", "user").all()
+    queryset = Membership.objects.all()
     ordering = "-id"
     http_method_names = ["get", "patch", "delete", "head", "options"]
-    search_fields = ("user", "role")
-    filter_fields = list(search_fields) + ["id"]
-    simple_filters = list(search_fields)
+    search_fields = ("user",)
+    simple_filters = (*search_fields, "role", "is_active")
+    filter_fields = (*simple_filters, "id")
     ordering_fields = list(filter_fields)
     lookup_fields = {"user": "user__username"}
     iam_supports_organization_params = True
@@ -166,8 +172,11 @@ class MembershipViewSet(
         queryset = super().get_queryset()
 
         if self.action == "list":
+            queryset = queryset.prefetch_related("invitation", "user")
             permission = MembershipPermission.create_scope_list(self.request)
             queryset = permission.filter(queryset)
+        else:
+            queryset = queryset.select_related("invitation", "user")
 
         return queryset
 
@@ -184,13 +193,6 @@ class MembershipViewSet(
         summary="List invitations",
         responses={
             "200": InvitationReadSerializer(many=True),
-        },
-    ),
-    partial_update=extend_schema(
-        summary="Update an invitation",
-        request=InvitationWriteSerializer(partial=True),
-        responses={
-            "200": InvitationReadSerializer,  # check InvitationWriteSerializer.to_representation
         },
     ),
     create=extend_schema(
@@ -224,6 +226,7 @@ class MembershipViewSet(
         summary="Decline an invitation",
         responses={
             "204": OpenApiResponse(description="The invitation has been declined"),
+            "400": OpenApiResponse(description="The invitation is already accepted"),
         },
     ),
     resend=extend_schema(
@@ -240,18 +243,17 @@ class InvitationViewSet(
     viewsets.GenericViewSet,
     mixins.RetrieveModelMixin,
     mixins.ListModelMixin,
-    PartialUpdateModelMixin,
     mixins.CreateModelMixin,
     mixins.DestroyModelMixin,
 ):
     queryset = Invitation.objects.all()
-    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    http_method_names = ["get", "post", "delete", "head", "options"]
     iam_supports_organization_params = True
     iam_permission_class = InvitationPermission
 
     search_fields = ("owner",)
-    filter_fields = list(search_fields) + ["user_id", "accepted"]
-    simple_filters = list(search_fields)
+    simple_filters = (*search_fields, "user_id", "accepted")
+    filter_fields = (*simple_filters, "id")
     ordering_fields = list(simple_filters) + ["created_date"]
     ordering = "-created_date"
     lookup_fields = {
@@ -268,11 +270,18 @@ class InvitationViewSet(
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        related = ("owner", "membership__user", "membership__organization")
 
-        permission = InvitationPermission.create_scope_list(self.request)
-        return permission.filter(queryset)
+        if self.action == "list":
+            queryset = queryset.prefetch_related(*related)
+            permission = InvitationPermission.create_scope_list(self.request)
+            queryset = permission.filter(queryset)
+        else:
+            queryset = queryset.select_related(*related)
 
-    def create(self, request):
+        return queryset
+
+    def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -292,12 +301,6 @@ class InvitationViewSet(
             organization=self.request.iam_context["organization"],
             request=self.request,
         )
-
-    def perform_update(self, serializer):
-        if "accepted" in self.request.query_params:
-            serializer.instance.accept()
-        else:
-            super().perform_update(serializer)
 
     @transaction.atomic
     @action(detail=True, methods=["POST"], url_path="accept")
@@ -354,10 +357,18 @@ class InvitationViewSet(
     def decline(self, request, pk):
         try:
             invitation = self.get_object()  # force to call check_object_permissions
-            membership = invitation.membership
-            membership.delete()
-            return Response(status=status.HTTP_204_NO_CONTENT)
         except Invitation.DoesNotExist:
             return Response(
                 status=status.HTTP_404_NOT_FOUND, data="This invitation does not exist."
             )
+
+        deleted_count, _ = Membership.objects.filter(
+            pk=invitation.membership_id,
+            is_active=False,
+        ).delete()
+        if not deleted_count:
+            return Response(
+                status=status.HTTP_400_BAD_REQUEST, data="This invitation is already accepted."
+            )
+
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -4,18 +4,26 @@
 // SPDX-License-Identifier: MIT
 
 import { AnyAction, Store } from 'redux';
-import { ThunkAction, ThunkDispatch } from 'utils/redux';
-import isAbleToChangeFrame from 'utils/is-able-to-change-frame';
-import { CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
 import {
-    RectDrawingMethod, CuboidDrawingMethod, Canvas, CanvasMode as Canvas2DMode,
+    ActionWithPayload, createAction, ThunkAction, ThunkDispatch,
+} from 'utils/redux';
+import { canRemoveAnnotations, canReplayHistoryAction, isAbleToChangeFrame } from 'utils/annotation';
+import getHiddenZLayers from 'utils/get-hidden-z-layers';
+import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
+import { cameraRayFromImagePoint, CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
+import {
+    RectDrawingMethod, CuboidDrawingMethod, Canvas, CanvasMode as Canvas2DMode, CanvasHistorySource,
+    finalizePastedShapePoints,
 } from 'cvat-canvas-wrapper';
 import {
     getCore, MLModel, JobType, Job, QualityConflict,
     ObjectState, ObjectType, ShapeType, JobState, JobValidationLayout,
+    DimensionType, Source, AudioIntervalState, HistoryActions, SerializedData,
 } from 'cvat-core-wrapper';
 import logger, { EventScope } from 'cvat-logger';
 import { getCVATStore } from 'cvat-store';
+import changeObjectOrientation from 'utils/change-object-orientation';
+import { sanitizeSelectedObjectIDs } from 'utils/multi-selection';
 
 import {
     ActiveControl,
@@ -26,9 +34,11 @@ import {
     OpenCVTool,
     Rotation,
     Workspace,
+    isMultiSelectionSupported,
 } from 'reducers';
-import { switchToolsBlockerState } from './settings-actions';
 import { updateJobAsync } from './jobs-actions';
+import { loadAudioDataAsync } from './audio-actions';
+import { reviewActions } from './review-actions';
 
 interface AnnotationsParameters {
     filters: object[];
@@ -43,6 +53,7 @@ interface AnnotationsParameters {
 
 const cvat = getCore();
 let store: null | Store<CombinedState> = null;
+let nextCameraRayID = 0;
 
 function getStore(): Store<CombinedState> {
     if (store === null) {
@@ -80,18 +91,6 @@ export function receiveAnnotationsParameters(): AnnotationsParameters {
     };
 }
 
-export function computeZRange(states: any[]): number[] {
-    const filteredStates = states.filter((state: any): any => state.objectType !== ObjectType.TAG);
-    let minZ = filteredStates.length ? filteredStates[0].zOrder : 0;
-    let maxZ = filteredStates.length ? filteredStates[0].zOrder : 0;
-    filteredStates.forEach((state: any): void => {
-        minZ = Math.min(minZ, state.zOrder);
-        maxZ = Math.max(maxZ, state.zOrder);
-    });
-
-    return [minZ, maxZ];
-}
-
 export enum AnnotationActionTypes {
     GET_JOB = 'GET_JOB',
     GET_JOB_SUCCESS = 'GET_JOB_SUCCESS',
@@ -109,6 +108,10 @@ export enum AnnotationActionTypes {
     UPDATE_CACHED_CHUNKS = 'UPDATE_CACHED_CHUNKS',
 
     UPDATE_ACTIVE_CONTROL = 'UPDATE_ACTIVE_CONTROL',
+    UPDATE_CAMERA_RAYS = 'UPDATE_CAMERA_RAYS',
+    REMOVE_CAMERA_RAY = 'REMOVE_CAMERA_RAY',
+    CLEAR_CONTEXT_IMAGE_CAMERA_RAYS = 'CLEAR_CONTEXT_IMAGE_CAMERA_RAYS',
+    CLEAR_CURRENT_FRAME_CAMERA_RAYS = 'CLEAR_CURRENT_FRAME_CAMERA_RAYS',
 
     COPY_SHAPE = 'COPY_SHAPE',
     PASTE_SHAPE = 'PASTE_SHAPE',
@@ -129,6 +132,8 @@ export enum AnnotationActionTypes {
     COLLAPSE_APPEARANCE = 'COLLAPSE_APPEARANCE',
     COLLAPSE_OBJECT_ITEMS = 'COLLAPSE_OBJECT_ITEMS',
     ACTIVATE_OBJECT = 'ACTIVATE_OBJECT',
+    SELECT_OBJECTS = 'SELECT_OBJECTS',
+    COPY_SELECTION = 'COPY_SELECTION',
     UPDATE_EDITED_STATE = 'UPDATE_EDITED_STATE',
     HIDE_ACTIVE_OBJECT = 'HIDE_ACTIVE_OBJECT',
     REMOVE_OBJECT = 'REMOVE_OBJECT',
@@ -137,6 +142,7 @@ export enum AnnotationActionTypes {
     PROPAGATE_OBJECT_SUCCESS = 'PROPAGATE_OBJECT_SUCCESS',
     PROPAGATE_OBJECT_FAILED = 'PROPAGATE_OBJECT_FAILED',
     SWITCH_PROPAGATE_VISIBILITY = 'SWITCH_PROPAGATE_VISIBILITY',
+    SWITCH_SIMPLIFY_VISIBILITY = 'SWITCH_SIMPLIFY_VISIBILITY',
     SWITCH_SHOWING_STATISTICS = 'SWITCH_SHOWING_STATISTICS',
     SWITCH_SHOWING_FILTERS = 'SWITCH_SHOWING_FILTERS',
     COLLECT_STATISTICS = 'COLLECT_STATISTICS',
@@ -148,6 +154,7 @@ export enum AnnotationActionTypes {
     REMOVE_JOB_ANNOTATIONS_SUCCESS = 'REMOVE_JOB_ANNOTATIONS_SUCCESS',
     REMOVE_JOB_ANNOTATIONS_FAILED = 'REMOVE_JOB_ANNOTATIONS_FAILED',
     UPDATE_CANVAS_CONTEXT_MENU = 'UPDATE_CANVAS_CONTEXT_MENU',
+    UPDATE_CANVAS_HISTORY = 'UPDATE_CANVAS_HISTORY',
     UNDO_ACTION_FAILED = 'UNDO_ACTION_FAILED',
     REDO_ACTION_FAILED = 'REDO_ACTION_FAILED',
     CHANGE_ANNOTATIONS_FILTERS = 'CHANGE_ANNOTATIONS_FILTERS',
@@ -156,7 +163,8 @@ export enum AnnotationActionTypes {
     FETCH_ANNOTATIONS_FAILED = 'FETCH_ANNOTATIONS_FAILED',
     ROTATE_FRAME = 'ROTATE_FRAME',
     SWITCH_Z_LAYER = 'SWITCH_Z_LAYER',
-    ADD_Z_LAYER = 'ADD_Z_LAYER',
+    SHOW_Z_LAYERS = 'SHOW_Z_LAYERS',
+    TOGGLE_Z_LAYERS_VISIBILITY = 'TOGGLE_Z_LAYERS_VISIBILITY',
     SEARCH_ANNOTATIONS_FAILED = 'SEARCH_ANNOTATIONS_FAILED',
     SEARCH_CHAPTERS_FAILED = 'SEARCH_CHAPTERS_FAILED',
     CHANGE_WORKSPACE = 'CHANGE_WORKSPACE',
@@ -177,6 +185,11 @@ export enum AnnotationActionTypes {
     UPDATE_BRUSH_TOOLS_CONFIG = 'UPDATE_BRUSH_TOOLS_CONFIG',
     HIGHLIGHT_CONFLICT = 'HIGHLIGHT_CONFCLICT',
     HOVERED_CHAPTER = 'HOVERED_CHAPTER',
+}
+
+export enum AnnotationSource {
+    DRAW_SIMPLIFIED_POLY = 'draw_simplified_poly',
+    OTHER = 'other',
 }
 
 export function setHoveredChapter(id: number | null): AnyAction {
@@ -234,10 +247,12 @@ export function canvasErrorOccurred(error: Error): AnyAction {
     };
 }
 
-export function addZLayer(): AnyAction {
+export function toggleZLayersVisibility(zOrders: number[]): AnyAction {
     return {
-        type: AnnotationActionTypes.ADD_Z_LAYER,
-        payload: {},
+        type: AnnotationActionTypes.TOGGLE_Z_LAYERS_VISIBILITY,
+        payload: {
+            zOrders,
+        },
     };
 }
 
@@ -246,6 +261,15 @@ export function switchZLayer(cur: number): AnyAction {
         type: AnnotationActionTypes.SWITCH_Z_LAYER,
         payload: {
             cur,
+        },
+    };
+}
+
+export function showZLayers(zOrders: number[]): AnyAction {
+    return {
+        type: AnnotationActionTypes.SHOW_Z_LAYERS,
+        payload: {
+            zOrders,
         },
     };
 }
@@ -259,23 +283,32 @@ export function highlightConflict(conflict: QualityConflict | null): AnyAction {
     };
 }
 
-function wrapAnnotationsInGTJob(states: ObjectState[]): ObjectState[] {
+function presentStatesAsGroundTruth(states: ObjectState[]): ObjectState[] {
     return states.map((state: ObjectState) => new Proxy(state, {
         get(_state, prop) {
+            if (prop === 'source') {
+                return Source.GT;
+            }
+
             if (prop === 'isGroundTruth') {
-                // ground truth objects are not considered as gt objects, relatively to a gt jobs
-                // to avoid extra css styles, or restrictions applied
-                return false;
+                return true;
             }
 
             return Reflect.get(_state, prop);
+        },
+        set(_state, prop, value) {
+            if (prop === 'source') {
+                return true;
+            }
+
+            return Reflect.set(_state, prop, value);
         },
     }));
 }
 
 const userUnlockedInReviewMode = new Set<number>();
 
-function wrapStatesForReviewMode(states: ObjectState[]): ObjectState[] {
+function lockStatesForReviewWorkspace(states: ObjectState[]): ObjectState[] {
     return states.map((state: ObjectState) => new Proxy(state, {
         get(target, prop) {
             if (prop === 'lock') {
@@ -310,9 +343,8 @@ function wrapStatesForReviewMode(states: ObjectState[]): ObjectState[] {
 
 async function fetchAnnotations(predefinedFrame?: number): Promise<{
     states: CombinedState['annotation']['annotations']['states'];
+    intervals: AudioIntervalState[];
     history: CombinedState['annotation']['annotations']['history'];
-    minZ: number;
-    maxZ: number;
 }> {
     const {
         filters, frame, showAllInterpolationTracks, jobInstance,
@@ -322,11 +354,8 @@ async function fetchAnnotations(predefinedFrame?: number): Promise<{
 
     const fetchFrame = typeof predefinedFrame === 'undefined' ? frame : predefinedFrame;
     let states = await jobInstance.annotations.get(fetchFrame, showAllInterpolationTracks, filters);
-    const [minZ, maxZ] = computeZRange(states);
 
-    if (jobInstance.type === JobType.GROUND_TRUTH) {
-        states = wrapAnnotationsInGTJob(states);
-    } else if (showGroundTruth && groundTruthInstance) {
+    if (jobInstance.type !== JobType.GROUND_TRUTH && showGroundTruth && groundTruthInstance) {
         let gtFrame: number | null = fetchFrame;
 
         if (validationLayout) {
@@ -334,43 +363,42 @@ async function fetchAnnotations(predefinedFrame?: number): Promise<{
         }
 
         if (gtFrame !== null) {
-            const gtStates = await groundTruthInstance.annotations.get(gtFrame, showAllInterpolationTracks, filters);
+            let gtStates = await groundTruthInstance.annotations.get(gtFrame, showAllInterpolationTracks, filters);
+
+            if (workspace === Workspace.REVIEW) {
+                gtStates = presentStatesAsGroundTruth(gtStates);
+            }
+
             states.push(...gtStates);
         }
     }
 
     if (workspace === Workspace.REVIEW) {
-        states = wrapStatesForReviewMode(states);
+        states = lockStatesForReviewWorkspace(states);
     }
 
+    const intervals = jobInstance.dimension === DimensionType.DIMENSION_1D ?
+        await jobInstance.annotations.intervals(filters) : [];
     const history = await jobInstance.actions.get();
 
     return {
         states,
+        intervals,
         history,
-        minZ,
-        maxZ,
     };
 }
 
 export function fetchAnnotationsAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch, getState: () => CombinedState): Promise<void> => {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
         try {
-            const {
-                states, history, minZ, maxZ,
-            } = await fetchAnnotations();
+            const { states, intervals, history } = await fetchAnnotations();
 
-            const { workspace } = getState().annotation;
-            const finalStates = workspace === Workspace.REVIEW ?
-                wrapStatesForReviewMode(states) : states;
-
-            dispatch({
+            await dispatch({
                 type: AnnotationActionTypes.FETCH_ANNOTATIONS_SUCCESS,
                 payload: {
-                    states: finalStates,
+                    states,
+                    intervals,
                     history,
-                    minZ,
-                    maxZ,
                 },
             });
         } catch (error) {
@@ -410,6 +438,17 @@ export function updateCanvasContextMenu(
     };
 }
 
+export function updateCanvasHistory(
+    source: CanvasHistorySource,
+    undoAction?: string,
+    redoAction?: string,
+): AnyAction {
+    return {
+        type: AnnotationActionTypes.UPDATE_CANVAS_HISTORY,
+        payload: { source, undoAction, redoAction },
+    };
+}
+
 export function updateCanvasBrushTools(config: {
     visible?: boolean, left?: number, top?: number
 }): AnyAction {
@@ -427,8 +466,8 @@ export function removeAnnotationsAsync(
             const { jobInstance } = receiveAnnotationsParameters();
             await jobInstance.annotations.clear({
                 reload: false,
-                startFrame,
-                stopFrame,
+                from: startFrame,
+                to: stopFrame,
                 delTrackKeyframesOnly,
             });
             await jobInstance.actions.clear();
@@ -505,6 +544,18 @@ export function switchPropagateVisibility(visible: boolean): AnyAction {
     };
 }
 
+export function switchSimplifyVisibility(clientID: number | null): AnyAction {
+    const state = getStore().getState();
+    const objectState = clientID !== null ?
+        state.annotation.annotations.states.find((s: ObjectState) => s.clientID === clientID) || null :
+        null;
+    const originalPoints = objectState?.points ? [...objectState.points] : null;
+    return {
+        type: AnnotationActionTypes.SWITCH_SIMPLIFY_VISIBILITY,
+        payload: { objectState, originalPoints },
+    };
+}
+
 export function propagateObjectAsync(from: number, to: number): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
         const state = getState();
@@ -550,12 +601,19 @@ export function propagateObjectAsync(from: number, to: number): ThunkAction {
 }
 
 export function removeObjectAsync(objectState: ObjectState, force: boolean): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation } = getState();
+        if (!canRemoveAnnotations(annotation)) return;
+
         try {
             const { frame, jobInstance } = receiveAnnotationsParameters();
+            const { selectedStatesID } = annotation.annotations;
             await jobInstance.logger.log(EventScope.deleteObject, { count: 1 });
 
-            const removed = await objectState.delete(frame, force);
+            const objectIsSelected = selectedStatesID.includes(objectState.clientID as number);
+            const removed = objectIsSelected ?
+                (await jobInstance.annotations.removeBatch([objectState], force)).length > 0 :
+                await objectState.delete(frame, force);
             const history = await jobInstance.actions.get();
 
             if (removed) {
@@ -602,18 +660,348 @@ export function copyShape(objectState: any): AnyAction {
     };
 }
 
+export function selectObjects(selectedStatesID: number[]): AnyAction {
+    return {
+        type: AnnotationActionTypes.SELECT_OBJECTS,
+        payload: {
+            selectedStatesID,
+        },
+    };
+}
+
+export function selectObjectsAsync(requestedStatesID: number[]): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const state = getState();
+        if (requestedStatesID.length && !isMultiSelectionSupported(state.annotation.workspace)) {
+            return;
+        }
+        const {
+            annotations: { selectedStatesID: previousSelection },
+            job: { instance: jobInstance },
+            player: { frame: { number: frame } },
+        } = state.annotation;
+        const selectedStatesID = sanitizeSelectedObjectIDs(
+            state.annotation.annotations.states,
+            requestedStatesID,
+            getHiddenZLayers(state),
+            previousSelection,
+        );
+
+        const selectionUnchanged = previousSelection.length === selectedStatesID.length &&
+            previousSelection.every((clientID: number): boolean => selectedStatesID.includes(clientID));
+        const selectionContextMenuVisible = state.annotation.canvas.contextMenu.visible &&
+            state.annotation.canvas.contextMenu.type === ContextMenuType.CANVAS_SELECTION;
+        if (selectionUnchanged && !selectionContextMenuVisible) {
+            return;
+        }
+
+        let history;
+        if (jobInstance && !selectionUnchanged) {
+            await jobInstance.actions.recordSelection(previousSelection, selectedStatesID, frame);
+            history = await jobInstance.actions.get();
+        }
+
+        const { instance: canvasInstance, activeControl } = getState().annotation.canvas;
+        if (!selectionUnchanged && selectedStatesID.length && activeControl === ActiveControl.CURSOR &&
+            canvasInstance instanceof Canvas && canvasInstance.mode() === Canvas2DMode.IDLE) {
+            canvasInstance.selectObjects({ enabled: true });
+            dispatch({
+                type: AnnotationActionTypes.UPDATE_ACTIVE_CONTROL,
+                payload: { activeControl: ActiveControl.SELECT },
+            });
+        }
+
+        dispatch({
+            type: AnnotationActionTypes.SELECT_OBJECTS,
+            payload: { selectedStatesID, history },
+        });
+    };
+}
+
+function snapshotSelectionState(state: ObjectState): SerializedData {
+    const serialized = state.serialize();
+    return {
+        ...serialized,
+        source: Source.MANUAL,
+        attributes: { ...serialized.attributes },
+        descriptions: [...(serialized.descriptions || [])],
+        points: serialized.points ? [...serialized.points] : undefined,
+        elements: state.elements.map(snapshotSelectionState),
+        group: serialized.group ? { ...serialized.group } : undefined,
+        clientID: undefined,
+        serverID: undefined,
+        parentID: undefined,
+        keyframes: undefined,
+        lock: false,
+        hidden: false,
+        pinned: undefined,
+        color: undefined,
+    };
+}
+
+export function copySelection(objectStates: ObjectState[]): AnyAction {
+    const job = getStore().getState().annotation.job.instance;
+    job?.logger.log(EventScope.copyObject, { count: objectStates.length });
+
+    return {
+        type: AnnotationActionTypes.COPY_SELECTION,
+        payload: {
+            copiedStates: objectStates.map(snapshotSelectionState),
+        },
+    };
+}
+
+// removes the whole multi-selection as a single undoable change
+export function removeSelectionAsync(force: boolean): ThunkAction {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation } = getState();
+        if (!canRemoveAnnotations(annotation)) return;
+
+        const {
+            job: { instance: jobInstance },
+            annotations: { states, selectedStatesID },
+        } = annotation;
+
+        const selectedStates = states
+            .filter((state: any) => selectedStatesID.includes(state.clientID));
+        if (!jobInstance || !selectedStates.length) {
+            return;
+        }
+
+        try {
+            const removedIDs: number[] = await jobInstance.annotations.removeBatch(selectedStates, force);
+            if (removedIDs.length) {
+                await jobInstance.logger.log(EventScope.deleteObject, { count: removedIDs.length });
+                const removedIDSet = new Set(removedIDs);
+                dispatch(selectObjects(selectedStatesID.filter((clientID: number): boolean => (
+                    !removedIDSet.has(clientID)
+                ))));
+                await dispatch(fetchAnnotationsAsync());
+            }
+        } catch (error) {
+            dispatch({
+                type: AnnotationActionTypes.REMOVE_OBJECT_FAILED,
+                payload: { error },
+            });
+        }
+    };
+}
+
+function translateSelectionState(
+    state: SerializedData,
+    frame: number,
+    dx: number,
+    dy: number,
+    zOrder: number,
+    geometry?: Canvas['geometry'],
+): SerializedData | null {
+    const offsetPoints = (points: number[] | undefined, shapeType?: ShapeType): number[] | undefined => {
+        if (!points) {
+            return points;
+        }
+        if (shapeType === ShapeType.MASK) {
+            // [...rle, left, top, right, bottom]
+            const shifted = [...points];
+            const n = shifted.length;
+            shifted[n - 4] += dx;
+            shifted[n - 3] += dy;
+            shifted[n - 2] += dx;
+            shifted[n - 1] += dy;
+            return shifted;
+        }
+        return points.map((value, index) => value + (index % 2 === 0 ? dx : dy));
+    };
+
+    const finalizePoints = (points: number[] | undefined): number[] | undefined | null => {
+        if (!points || !geometry || state.shapeType === ShapeType.SKELETON) {
+            return points;
+        }
+
+        if (state.shapeType === ShapeType.MASK) {
+            const croppedPoints = cvat.utils.cropMask(points, geometry.image.width, geometry.image.height);
+            return croppedPoints.length >= 6 ? croppedPoints : null;
+        }
+
+        const canvasPoints = points.map((coordinate: number): number => coordinate + geometry.offset);
+        return finalizePastedShapePoints(
+            state.shapeType as ShapeType,
+            canvasPoints,
+            state.rotation || 0,
+            geometry,
+        );
+    };
+
+    const points = finalizePoints(offsetPoints(state.points, state.shapeType));
+    if (points === null) {
+        return null;
+    }
+
+    return {
+        ...state,
+        attributes: { ...state.attributes },
+        descriptions: [...(state.descriptions || [])],
+        points: state.shapeType === ShapeType.SKELETON ? undefined : points,
+        zOrder,
+        frame,
+        elements: state.elements?.map((element) => translateSelectionState(element, frame, dx, dy, zOrder)) || [],
+    };
+}
+
+function placeCopiedStatesAsync(
+    copiedStates: SerializedData[],
+    dx: number,
+    dy: number,
+    selectCreated: boolean,
+    geometry?: Canvas['geometry'],
+): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        const {
+            job: { instance: jobInstance },
+            player: { frame: { number: frameNumber } },
+            annotations: { zLayer: { cur: currentZOrder } },
+        } = getStore().getState().annotation;
+        if (!jobInstance || !copiedStates.length) {
+            return;
+        }
+
+        const translatedStates = copiedStates.map((state): SerializedData | null => translateSelectionState(
+            state,
+            frameNumber,
+            state.objectType === ObjectType.TAG ? 0 : dx,
+            state.objectType === ObjectType.TAG ? 0 : dy,
+            currentZOrder,
+            state.objectType === ObjectType.TAG ? undefined : geometry,
+        )).filter((state): state is SerializedData => state !== null);
+        const statesToCreate = translatedStates.map((state): ObjectState => new cvat.classes.ObjectState(state));
+        if (!statesToCreate.length) {
+            return;
+        }
+
+        try {
+            const clientIDs: number[] = await jobInstance.annotations.put(statesToCreate);
+            await jobInstance.logger.log(EventScope.pasteObject, { count: clientIDs.length });
+            await dispatch(fetchAnnotationsAsync());
+            if (selectCreated) {
+                dispatch(selectObjects(clientIDs));
+            }
+        } catch (error) {
+            dispatch({
+                type: AnnotationActionTypes.CREATE_ANNOTATIONS_FAILED,
+                payload: { error },
+            });
+        }
+    };
+}
+
+export const ShapeTypeToControl: Record<ShapeType, ActiveControl> = {
+    [ShapeType.RECTANGLE]: ActiveControl.DRAW_RECTANGLE,
+    [ShapeType.POLYLINE]: ActiveControl.DRAW_POLYLINE,
+    [ShapeType.POLYGON]: ActiveControl.DRAW_POLYGON,
+    [ShapeType.POINTS]: ActiveControl.DRAW_POINTS,
+    [ShapeType.CUBOID]: ActiveControl.DRAW_CUBOID,
+    [ShapeType.ELLIPSE]: ActiveControl.DRAW_ELLIPSE,
+    [ShapeType.SKELETON]: ActiveControl.DRAW_SKELETON,
+    [ShapeType.MASK]: ActiveControl.DRAW_MASK,
+};
+
+function startPastePlacementAsync(copiedStates: SerializedData[], selectCreated: boolean): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        const {
+            canvas: { instance: canvasInstance },
+            player: { frame: { number: frameNumber } },
+            annotations: { zLayer: { cur: currentZOrder } },
+        } = getStore().getState().annotation;
+
+        if (!copiedStates.length || !(canvasInstance instanceof Canvas)) {
+            return;
+        }
+
+        const shapes = copiedStates.filter((state): boolean => state.objectType !== ObjectType.TAG);
+        if (!shapes.length) {
+            dispatch(placeCopiedStatesAsync(copiedStates, 0, 0, selectCreated));
+            return;
+        }
+
+        let previewClientID = -1;
+        const withPreviewIDs = (state: SerializedData, parentID: number | null = null): SerializedData => {
+            const clientID = previewClientID--;
+            return {
+                ...state,
+                clientID,
+                parentID,
+                group: state.group || { id: 0, color: '#000000' },
+                elements: state.elements?.map((element) => withPreviewIDs(element, clientID)) || [],
+            };
+        };
+        const initialStates = shapes.map((state): ObjectState => new cvat.classes.ObjectState(withPreviewIDs(
+            translateSelectionState(state, frameNumber, 0, 0, currentZOrder) as SerializedData,
+        )));
+
+        canvasInstance.cancel();
+        dispatch({
+            type: AnnotationActionTypes.PASTE_SHAPE,
+            payload: {
+                activeControl: selectCreated ?
+                    ActiveControl.PASTE_SELECTION :
+                    ShapeTypeToControl[shapes[0].shapeType as ShapeType] || ActiveControl.CURSOR,
+            },
+        });
+        canvasInstance.draw({
+            enabled: true,
+            initialStates,
+            onDrawDone: (
+                { offset }: { offset: { x: number; y: number } },
+                _duration?: number,
+                continueDraw?: boolean,
+            ): void => {
+                dispatch(placeCopiedStatesAsync(
+                    copiedStates,
+                    offset.x,
+                    offset.y,
+                    selectCreated && !continueDraw,
+                    canvasInstance.geometry,
+                ));
+                if (!continueDraw) {
+                    dispatch({
+                        type: AnnotationActionTypes.UPDATE_ACTIVE_CONTROL,
+                        payload: { activeControl: ActiveControl.CURSOR },
+                    });
+                }
+            },
+        });
+    };
+}
+
+export function pasteSelectionAsync(): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        const { copiedStates } = getStore().getState().annotation.drawing;
+        if (copiedStates?.length) {
+            dispatch(startPastePlacementAsync(copiedStates, true));
+        }
+    };
+}
+
 export function activateObject(
     activatedStateID: number | null,
     activatedElementID: number | null,
     activatedAttributeID: number | null,
-): AnyAction {
-    return {
-        type: AnnotationActionTypes.ACTIVATE_OBJECT,
-        payload: {
-            activatedStateID,
-            activatedElementID,
-            activatedAttributeID,
-        },
+): ThunkAction<void> {
+    return (dispatch: ThunkDispatch, getState: () => CombinedState): void => {
+        const state = getState();
+        const lockedClientID = state.annotation.simplify.objectState?.clientID ?? null;
+
+        if (lockedClientID !== null && activatedStateID !== lockedClientID) {
+            return;
+        }
+
+        dispatch({
+            type: AnnotationActionTypes.ACTIVATE_OBJECT,
+            payload: {
+                activatedStateID,
+                activatedElementID,
+                activatedAttributeID,
+            },
+        });
     };
 }
 
@@ -646,6 +1034,15 @@ export function switchPlay(playing: boolean): AnyAction {
         type: AnnotationActionTypes.SWITCH_PLAY,
         payload: {
             playing,
+        },
+    };
+}
+
+export function switchNavigationBlocked(navigationBlocked: boolean): AnyAction {
+    return {
+        type: AnnotationActionTypes.SWITCH_NAVIGATION_BLOCKED,
+        payload: {
+            navigationBlocked,
         },
     };
 }
@@ -695,7 +1092,7 @@ export function updateCachedChunksAsync(): ThunkAction {
             }, []).map(([start, end]) => `${start}:${end}`).join(';');
 
             dispatch(updateCachedChunks(ranges));
-        } catch (error) {
+        } catch (_error) {
             // even if error happens here, do not need to notify the users
         }
     };
@@ -723,6 +1120,7 @@ export function changeFrameAsync(
     fillBuffer?: boolean,
     frameStep?: number,
     forceUpdate?: boolean,
+    skipSelectionHistory?: boolean,
 ): ThunkAction {
     return async (dispatch: ThunkDispatch, getState: () => CombinedState): Promise<void> => {
         const { jobInstance: job, frame } = receiveAnnotationsParameters();
@@ -783,9 +1181,33 @@ export function changeFrameAsync(
                 Math.round(1000 / frameSpeed) - currentTime + (state.annotation.player.frame.changeTime as number),
             );
 
-            const {
-                states, maxZ, minZ, history,
-            } = await fetchAnnotations(toFrame);
+            const { selectedStatesID } = state.annotation.annotations;
+            const { states, history: fetchedHistory } = await fetchAnnotations(toFrame);
+            const selectedTrackIDs = new Set(state.annotation.annotations.states
+                .filter((objectState: ObjectState): boolean => (
+                    objectState.objectType === ObjectType.TRACK &&
+                    selectedStatesID.includes(objectState.clientID as number)
+                ))
+                .map((objectState: ObjectState): number => objectState.clientID as number));
+            const hiddenZLayers = state.annotation.annotations.zLayer.hiddenByFrame.get(toFrame) || new Set<number>();
+            const availableTrackIDs = new Set(states
+                .filter((objectState: ObjectState): boolean => (
+                    objectState.objectType === ObjectType.TRACK && !objectState.outside && !objectState.hidden &&
+                    !hiddenZLayers.has(objectState.zOrder)
+                ))
+                .map((objectState: ObjectState): number => objectState.clientID as number));
+            const nextSelectedStatesID = selectedStatesID.filter((clientID: number): boolean => (
+                selectedTrackIDs.has(clientID) && availableTrackIDs.has(clientID)
+            ));
+            let history = fetchedHistory;
+            const selectionChanged = selectedStatesID.length !== nextSelectedStatesID.length ||
+                selectedStatesID.some((clientID: number): boolean => !nextSelectedStatesID.includes(clientID));
+            // Frame navigation can remove frame-local objects from the visible selection.
+            // Do not let that transient change discard an annotation action waiting in Redo.
+            if (!skipSelectionHistory && selectionChanged && !fetchedHistory.redo.length) {
+                await job.actions.recordSelection(selectedStatesID, nextSelectedStatesID, frame);
+                history = await job.actions.get();
+            }
 
             if (state.annotation.workspace === Workspace.REVIEW) {
                 userUnlockedInReviewMode.clear();
@@ -799,10 +1221,8 @@ export function changeFrameAsync(
                     filename: data.filename,
                     relatedFiles: data.relatedFiles,
                     states,
+                    selectedStatesID: nextSelectedStatesID,
                     history,
-                    minZ,
-                    maxZ,
-                    curZ: maxZ,
                     changeTime: currentTime + delay,
                     delay,
                     changeFrameEvent,
@@ -822,82 +1242,67 @@ export function changeFrameAsync(
     };
 }
 
-export function undoActionAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+function replayHistoryAsync(direction: 'undo' | 'redo'): ThunkAction {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation, review } = getState();
+        const [action] = annotation.annotations.history[direction].slice(-1);
+        const { jobInstance, frame, workspace } = receiveAnnotationsParameters();
+        if (!action || !jobInstance || !canReplayHistoryAction(action[0], workspace)) return;
+
+        const [name, actionFrame] = action;
+        const isIssueEdit = name === HistoryActions.MOVED_ISSUE || name === HistoryActions.EDITED_ISSUE_CUBOID;
+        if (isIssueEdit && (annotation.player.navigationBlocked || review.fetching.issueId !== null)) return;
+
         try {
-            const state = getStore().getState();
-            const { jobInstance, frame } = receiveAnnotationsParameters();
+            let affectedIDs: number[];
+            if (isIssueEdit) dispatch(switchNavigationBlocked(true));
+            try {
+                const actionLog = await jobInstance.logger.log(
+                    direction === 'undo' ? EventScope.undoAction : EventScope.redoAction,
+                    { name, frame: actionFrame, count: 1 },
+                    true,
+                );
+                affectedIDs = await jobInstance.actions[direction]();
+                if (isIssueEdit) {
+                    const history = await jobInstance.actions.get();
+                    if (getState().annotation.job.instance !== jobInstance) return;
+                    dispatch(reviewActions.issueMoveReplayed(history));
+                }
+                await actionLog.close();
+            } finally {
+                if (isIssueEdit && getState().annotation.job.instance === jobInstance) {
+                    dispatch(switchNavigationBlocked(false));
+                }
+            }
 
-            // TODO: use affected IDs as an optimization
-            const [undo] = state.annotation.annotations.history.undo.slice(-1);
-            const undoOnFrame = undo[1];
-            const undoLog = await jobInstance.logger.log(
-                EventScope.undoAction,
-                {
-                    name: undo[0],
-                    frame: undo[1],
-                    count: 1,
-                },
-                true,
-            );
+            if (actionFrame !== null && (frame !== actionFrame || ['Removed frame', 'Restored frame'].includes(name))) {
+                await dispatch(changeFrameAsync(actionFrame, undefined, undefined, true, true));
+            } else if (!isIssueEdit) {
+                await dispatch(fetchAnnotationsAsync());
+            }
 
-            await jobInstance.actions.undo();
-            await undoLog.close();
-
-            if (frame !== undoOnFrame || ['Removed frame', 'Restored frame'].includes(undo[0])) {
-                // the action below fetches annotations
-                dispatch(changeFrameAsync(undoOnFrame, undefined, undefined, true));
-            } else {
-                dispatch(fetchAnnotationsAsync());
+            if ([HistoryActions.CHANGED_SELECTION, HistoryActions.CHANGED_HIDDEN_AND_SELECTION]
+                .includes(name as HistoryActions)) {
+                dispatch(selectObjects(affectedIDs));
+            } else if (direction === 'undo' && name === HistoryActions.REMOVED_SELECTION) {
+                const { selectedStatesID } = getState().annotation.annotations;
+                dispatch(selectObjects([...new Set([...selectedStatesID, ...affectedIDs])]));
             }
         } catch (error) {
             dispatch({
-                type: AnnotationActionTypes.UNDO_ACTION_FAILED,
-                payload: {
-                    error,
-                },
+                type: direction === 'undo' ? AnnotationActionTypes.UNDO_ACTION_FAILED : AnnotationActionTypes.REDO_ACTION_FAILED,
+                payload: { error },
             });
         }
     };
 }
 
+export function undoActionAsync(): ThunkAction {
+    return replayHistoryAsync('undo');
+}
+
 export function redoActionAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
-        try {
-            const state = getStore().getState();
-            const { jobInstance, frame } = receiveAnnotationsParameters();
-
-            // TODO: use affected IDs as an optimization
-            const [redo] = state.annotation.annotations.history.redo.slice(-1);
-            const redoOnFrame = redo[1];
-            const redoLog = await jobInstance.logger.log(
-                EventScope.redoAction,
-                {
-                    name: redo[0],
-                    frame: redo[1],
-                    count: 1,
-                },
-                true,
-            );
-
-            await jobInstance.actions.redo();
-            await redoLog.close();
-
-            if (frame !== redoOnFrame || ['Removed frame', 'Restored frame'].includes(redo[0])) {
-                // the action below fetches annotations
-                dispatch(changeFrameAsync(redoOnFrame, undefined, undefined, true));
-            } else {
-                dispatch(fetchAnnotationsAsync());
-            }
-        } catch (error) {
-            dispatch({
-                type: AnnotationActionTypes.REDO_ACTION_FAILED,
-                payload: {
-                    error,
-                },
-            });
-        }
-    };
+    return replayHistoryAsync('redo');
 }
 
 export function rotateCurrentFrame(rotation: Rotation): AnyAction {
@@ -975,6 +1380,7 @@ export function getJobAsync({
         initialWorkspace: Workspace | null;
         defaultLabel: string | null;
         defaultPointsCount: number | null;
+        defaultRotated: boolean;
     }
 }): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
@@ -1004,10 +1410,10 @@ export function getJobAsync({
             getCore().config.globalObjectsCounter = 0;
             const [job] = await cvat.jobs.get({ jobID });
             let gtJob: Job | null = null;
-            if (job.type === JobType.ANNOTATION || job.type === JobType.CONSENSUS_REPLICA) {
+            if (job.type === JobType.ANNOTATION || job.type === JobType.REPLICA) {
                 try {
                     [gtJob] = await cvat.jobs.get({ taskID, type: JobType.GROUND_TRUTH });
-                } catch (e) {
+                } catch (_e) {
                     // gtJob is not available for workers
                     // do nothing
                 }
@@ -1020,15 +1426,16 @@ export function getJobAsync({
                     { notDeleted: !showDeletedFrames }, job.startFrame, job.stopFrame,
                 )) || job.startFrame;
 
-            const frameData = await job.frames.get(frameNumber);
+            const isAudio = job.dimension === DimensionType.DIMENSION_1D;
+            const frameData = isAudio ? null : await job.frames.get(frameNumber);
             const jobMeta = await cvat.frames.getMeta('job', job.id);
             const frameNumbers = await job.frames.frameNumbers();
-            try {
-                // call first getting of frame data before rendering interface
-                // to load and decode first chunk
-                await frameData.data();
-            } catch (error) {
-                // do nothing, user will be notified when data request is done
+            if (frameData) {
+                try {
+                    await frameData.data();
+                } catch (_error) {
+                    // do nothing, user will be notified when data request is done
+                }
             }
 
             await job.annotations.clear({ reload: true });
@@ -1069,16 +1476,21 @@ export function getJobAsync({
                     issues,
                     conflicts,
                     frameNumber,
-                    frameFilename: frameData.filename,
-                    relatedFiles: frameData.relatedFiles,
+                    frameFilename: frameData?.filename,
+                    relatedFiles: frameData?.relatedFiles ?? 0,
                     frameData,
                     colors,
                     filters,
                 },
             });
 
-            dispatch(fetchAnnotationsAsync());
-            dispatch(changeFrameAsync(frameNumber, false));
+            if (job.dimension === DimensionType.DIMENSION_1D) {
+                dispatch(loadAudioDataAsync(job, jobMeta));
+                dispatch(fetchAnnotationsAsync());
+            } else {
+                dispatch(fetchAnnotationsAsync());
+                dispatch(changeFrameAsync(frameNumber, false));
+            }
         } catch (error) {
             dispatch({
                 type: AnnotationActionTypes.GET_JOB_FAILED,
@@ -1161,6 +1573,7 @@ export function rememberObject(createParams: {
     activeNumOfPoints?: number;
     activeRectDrawingMethod?: RectDrawingMethod;
     activeCuboidDrawingMethod?: CuboidDrawingMethod;
+    activeSimplifyPoly?: boolean;
 }, updateCurrentControl = true): AnyAction {
     return {
         type: AnnotationActionTypes.REMEMBER_OBJECT,
@@ -1168,54 +1581,168 @@ export function rememberObject(createParams: {
     };
 }
 
-export function updateActiveControl(activeControl: ActiveControl): AnyAction {
+export function updateActiveControl(activeControl: ActiveControl, preserveSelection = false): ActionWithPayload<
+    AnnotationActionTypes.UPDATE_ACTIVE_CONTROL, { activeControl: ActiveControl; preserveSelection: boolean }
+> {
+    return createAction(AnnotationActionTypes.UPDATE_ACTIVE_CONTROL, { activeControl, preserveSelection });
+}
+
+export function addCameraRayFromContextImagePoint(
+    relatedImageName: string,
+    pixel: [number, number],
+): ThunkAction<boolean> {
+    return (dispatch: ThunkDispatch, getState: () => CombinedState): boolean => {
+        const state = getState();
+        const { number: frame, data: frameData } = state.annotation.player.frame;
+        const cameraRays = state.annotation.canvas.cameraRays[frame] || [];
+
+        const calibratedRelatedImagesMetadata = frameData?.calibratedRelatedImagesMetadata;
+        if (!calibratedRelatedImagesMetadata || !calibratedRelatedImagesMetadata.length) {
+            return false;
+        }
+
+        const meta = getRelatedImageMetadata(
+            calibratedRelatedImagesMetadata,
+            relatedImageName,
+        );
+        if (!meta) {
+            return false;
+        }
+
+        const cameraRay = cameraRayFromImagePoint(meta, pixel);
+        if (!cameraRay) {
+            return false;
+        }
+
+        const relatedImageIndex = calibratedRelatedImagesMetadata.indexOf(meta);
+        const color = cvat.enums.colors[relatedImageIndex % cvat.enums.colors.length];
+        dispatch({
+            type: AnnotationActionTypes.UPDATE_CAMERA_RAYS,
+            payload: {
+                frame,
+                cameraRays: [...cameraRays, {
+                    id: `camera-ray:${nextCameraRayID++}`,
+                    color,
+                    relatedImageName,
+                    pixel,
+                }],
+            },
+        });
+
+        return true;
+    };
+}
+
+export function removeCameraRay(id: string): AnyAction {
     return {
-        type: AnnotationActionTypes.UPDATE_ACTIVE_CONTROL,
+        type: AnnotationActionTypes.REMOVE_CAMERA_RAY,
         payload: {
-            activeControl,
+            id,
         },
     };
 }
 
-export function updateAnnotationsAsync(statesToUpdate: any[]): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+export function clearContextImageCameraRays(relatedImageName: string): AnyAction {
+    return {
+        type: AnnotationActionTypes.CLEAR_CONTEXT_IMAGE_CAMERA_RAYS,
+        payload: {
+            relatedImageName,
+        },
+    };
+}
+
+export function clearCurrentFrameCameraRays(): AnyAction {
+    return {
+        type: AnnotationActionTypes.CLEAR_CURRENT_FRAME_CAMERA_RAYS,
+    };
+}
+
+function dispatchAnnotationsUpdate(
+    dispatch: ThunkDispatch,
+    states: CombinedState['annotation']['annotations']['states'],
+    history: CombinedState['annotation']['annotations']['history'],
+): void {
+    dispatch({
+        type: AnnotationActionTypes.UPDATE_ANNOTATIONS_SUCCESS,
+        payload: {
+            states,
+            history,
+        },
+    });
+}
+
+async function updateObjectsLayers(
+    dispatch: ThunkDispatch,
+    update: (jobInstance: Job) => Promise<ObjectState[]>,
+): Promise<void> {
+    const { jobInstance, workspace } = receiveAnnotationsParameters();
+    try {
+        let updatedStates = await update(jobInstance);
+        if (!updatedStates.length) {
+            return;
+        }
+
+        if (workspace === Workspace.REVIEW) {
+            updatedStates = lockStatesForReviewWorkspace(updatedStates);
+        }
+
+        dispatch(activateObject(null, null, null));
+        dispatchAnnotationsUpdate(dispatch, updatedStates, await jobInstance.actions.get());
+    } catch (error) {
+        dispatch({
+            type: AnnotationActionTypes.UPDATE_ANNOTATIONS_FAILED,
+            payload: { error },
+        });
+        dispatch(fetchAnnotationsAsync());
+    }
+}
+
+function updateAnnotationStatesAsync(
+    statesToUpdate: ObjectState[],
+    saveBatch?: (job: Job, states: ObjectState[]) => Promise<void>,
+): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
         const { jobInstance, workspace } = receiveAnnotationsParameters();
         try {
-            if (statesToUpdate.some((state: any): boolean => state.updateFlags.zOrder)) {
+            if (statesToUpdate.some((state): boolean => state.updateFlags.zOrder)) {
                 // deactivate object to visualize changes immediately (UX)
                 dispatch(activateObject(null, null, null));
             }
 
-            const promises = statesToUpdate.map((objectState: any): Promise<any> => objectState.save());
-            let states = await Promise.all(promises);
-
-            if (jobInstance.type === JobType.GROUND_TRUTH) {
-                states = wrapAnnotationsInGTJob(states);
+            const statesToSave = statesToUpdate.filter((objectState) => !objectState.isGroundTruth);
+            if (!statesToSave.length) {
+                return;
             }
 
+            if (saveBatch) {
+                await saveBatch(jobInstance, statesToSave);
+                dispatch(fetchAnnotationsAsync());
+                return;
+            }
+
+            const promises = statesToSave.map((objectState) => objectState.save());
+            let states = await Promise.all(promises);
+
             if (workspace === Workspace.REVIEW) {
-                states = wrapStatesForReviewMode(states);
+                states = lockStatesForReviewWorkspace(states);
             }
 
             const needToUpdateAll = states
-                .some((state: any) => state.shapeType === ShapeType.MASK || state.parentID !== null);
+                .some((state) => state.shapeType === ShapeType.MASK || state.parentID !== null);
             if (needToUpdateAll) {
                 dispatch(fetchAnnotationsAsync());
                 return;
             }
 
             const history = await jobInstance.actions.get();
-            const [minZ, maxZ] = computeZRange(states);
-
-            dispatch({
-                type: AnnotationActionTypes.UPDATE_ANNOTATIONS_SUCCESS,
-                payload: {
-                    states,
-                    history,
-                    minZ,
-                    maxZ,
-                },
-            });
+            const currentState = getState();
+            if (currentState.annotation.job.instance !== jobInstance) return;
+            if (states.some((objectState) => objectState.frame !== currentState.annotation.player.frame.number)) {
+                // A background update (such as simplification cleanup) must not replace another frame's track state.
+                await dispatch(fetchAnnotationsAsync());
+                return;
+            }
+            dispatchAnnotationsUpdate(dispatch, states, history);
         } catch (error) {
             dispatch({
                 type: AnnotationActionTypes.UPDATE_ANNOTATIONS_FAILED,
@@ -1223,6 +1750,67 @@ export function updateAnnotationsAsync(statesToUpdate: any[]): ThunkAction {
             });
             dispatch(fetchAnnotationsAsync());
         }
+    };
+}
+
+export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = false): ThunkAction {
+    return updateAnnotationStatesAsync(
+        statesToUpdate,
+        batch ? (job, states) => job.annotations.saveStates(states) : undefined,
+    );
+}
+
+export function updateAnnotationsBatchAsync(statesToUpdate: ObjectState[]): ThunkAction {
+    return updateAnnotationsAsync(statesToUpdate, true);
+}
+
+export function moveAnnotationsAsync(statesToMove: ObjectState[]): ThunkAction {
+    return updateAnnotationStatesAsync(statesToMove, (job, states) => job.annotations.moveStates(states));
+}
+
+export function rotateActiveObjectOrFrame(rotation: Rotation): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        const state: CombinedState = getStore().getState();
+        const {
+            annotation: {
+                annotations: { activatedStateID, states },
+            },
+        } = state;
+
+        const activatedState = states.find((objectState) => objectState.clientID === activatedStateID);
+        const degrees = rotation === Rotation.CLOCKWISE90 ? 90 : -90;
+
+        if (activatedState) {
+            if (!activatedState.isGroundTruth && !activatedState.lock &&
+                changeObjectOrientation(activatedState, degrees)) {
+                dispatch(updateAnnotationsBatchAsync([activatedState]));
+            }
+            return;
+        }
+
+        dispatch(rotateCurrentFrame(rotation));
+    };
+}
+
+export function updateLayerAsync(
+    frame: number,
+    placement: { exact: number } | { before: number } | { after: number },
+    statesToMove: ObjectState[],
+): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        await updateObjectsLayers(
+            dispatch,
+            (jobInstance) => jobInstance.annotations.updateLayer(frame, placement, statesToMove),
+        );
+    };
+}
+
+export function compactLayersAsync(frame: number): ThunkAction {
+    return async (dispatch: ThunkDispatch): Promise<void> => {
+        await updateObjectsLayers(
+            dispatch,
+            (jobInstance) => jobInstance.annotations.compactLayers(frame),
+        );
     };
 }
 
@@ -1244,12 +1832,27 @@ export function changeWorkspaceAsync(workspace: Workspace): ThunkAction {
     };
 }
 
-export function createAnnotationsAsync(statesToCreate: any[]): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+export function createAnnotationsAsync(
+    statesToCreate: (ObjectState | AudioIntervalState)[],
+    source: AnnotationSource = AnnotationSource.OTHER,
+): ThunkAction<Promise<number[]>> {
+    return async (dispatch: ThunkDispatch): Promise<number[]> => {
         try {
             const { jobInstance } = receiveAnnotationsParameters();
-            await jobInstance.annotations.put(statesToCreate);
-            dispatch(fetchAnnotationsAsync());
+            const clientIds = await jobInstance.annotations.put(statesToCreate);
+            // Reveal layers after creation so newly created objects are immediately visible.
+            const createdZLayers = Array.from(new Set(statesToCreate.flatMap((state) => (
+                'zOrder' in state && typeof state.zOrder === 'number' ? [state.zOrder] : []
+            ))));
+            dispatch(showZLayers(createdZLayers));
+            await dispatch(fetchAnnotationsAsync());
+
+            if (source === AnnotationSource.DRAW_SIMPLIFIED_POLY && statesToCreate.length === 1) {
+                const [clientId] = clientIds;
+                dispatch(switchSimplifyVisibility(clientId));
+            }
+
+            return clientIds;
         } catch (error) {
             dispatch({
                 type: AnnotationActionTypes.CREATE_ANNOTATIONS_FAILED,
@@ -1257,6 +1860,7 @@ export function createAnnotationsAsync(statesToCreate: any[]): ThunkAction {
                     error,
                 },
             });
+            return [];
         }
     };
 }
@@ -1285,11 +1889,12 @@ export function resetAnnotationsGroup(): AnyAction {
     };
 }
 
-export function groupAnnotationsAsync(statesToGroup: any[]): ThunkAction {
+export function groupAnnotationsAsync(statesToGroup: any[], resetOverride?: boolean): ThunkAction {
     return async (dispatch: ThunkDispatch): Promise<void> => {
         try {
             const { jobInstance } = receiveAnnotationsParameters();
-            const reset = getStore().getState().annotation.annotations.resetGroupFlag;
+            const reset = typeof resetOverride === 'boolean' ?
+                resetOverride : getStore().getState().annotation.annotations.resetGroupFlag;
 
             // The action below set resetFlag to false
             dispatch({
@@ -1307,6 +1912,23 @@ export function groupAnnotationsAsync(statesToGroup: any[]): ThunkAction {
                 },
             });
         }
+    };
+}
+
+export function groupSelectedAnnotationsAsync(reset = false): ThunkAction {
+    return async (dispatch: ThunkDispatch, getState): Promise<void> => {
+        const { states, selectedStatesID } = getState().annotation.annotations;
+        const selectedIDs = new Set(selectedStatesID);
+        const selectedStates = states.filter((state: ObjectState): boolean => (
+            selectedIDs.has(state.clientID as number)
+        ));
+        if (selectedStates.some((state: ObjectState): boolean => state.isGroundTruth) ||
+            (reset && !selectedStates.some((state: ObjectState): boolean => !!state.group?.id)) ||
+            (!reset && selectedStates.length < 2)) {
+            return;
+        }
+
+        await dispatch(groupAnnotationsAsync(selectedStates, reset));
     };
 }
 
@@ -1461,17 +2083,6 @@ export function searchChaptersAsync(
     };
 }
 
-export const ShapeTypeToControl: Record<ShapeType, ActiveControl> = {
-    [ShapeType.RECTANGLE]: ActiveControl.DRAW_RECTANGLE,
-    [ShapeType.POLYLINE]: ActiveControl.DRAW_POLYLINE,
-    [ShapeType.POLYGON]: ActiveControl.DRAW_POLYGON,
-    [ShapeType.POINTS]: ActiveControl.DRAW_POINTS,
-    [ShapeType.CUBOID]: ActiveControl.DRAW_CUBOID,
-    [ShapeType.ELLIPSE]: ActiveControl.DRAW_ELLIPSE,
-    [ShapeType.SKELETON]: ActiveControl.DRAW_SKELETON,
-    [ShapeType.MASK]: ActiveControl.DRAW_MASK,
-};
-
 export function pasteShapeAsync(): ThunkAction {
     return async (dispatch: ThunkDispatch): Promise<void> => {
         const {
@@ -1546,19 +2157,14 @@ export function repeatDrawShapeAsync(): ThunkAction {
                 activeNumOfPoints,
                 activeRectDrawingMethod,
                 activeCuboidDrawingMethod,
+                activeSimplifyPoly,
             },
         } = getStore().getState().annotation;
 
         let activeControl = ActiveControl.CURSOR;
         if (activeInteractor && activeInteractorParameters && activeLabelID && canvasInstance instanceof Canvas) {
-            if (activeInteractor.kind.includes('tracker')) {
-                canvasInstance.interact({ enabled: true, ...activeInteractorParameters });
-                dispatch(interactWithCanvas(activeInteractor, activeLabelID, activeInteractorParameters));
-                dispatch(switchToolsBlockerState({ buttonVisible: false }));
-            } else {
-                canvasInstance.interact({ enabled: true, ...activeInteractorParameters });
-                dispatch(interactWithCanvas(activeInteractor, activeLabelID, activeInteractorParameters));
-            }
+            canvasInstance.interact({ enabled: true, ...activeInteractorParameters });
+            dispatch(interactWithCanvas(activeInteractor, activeLabelID, activeInteractorParameters));
 
             return;
         }
@@ -1594,6 +2200,7 @@ export function repeatDrawShapeAsync(): ThunkAction {
                 dispatch(createAnnotationsAsync([objectState]));
             }
         } else if (canvasInstance) {
+            const effectiveSimplifyPoly = typeof activeNumOfPoints !== 'undefined' ? false : activeSimplifyPoly;
             canvasInstance.draw({
                 enabled: true,
                 rectDrawingMethod: activeRectDrawingMethod,
@@ -1602,6 +2209,7 @@ export function repeatDrawShapeAsync(): ThunkAction {
                 shapeType: activeShapeType,
                 crosshair: [ShapeType.RECTANGLE, ShapeType.CUBOID, ShapeType.ELLIPSE].includes(activeShapeType),
                 skeletonSVG: activeShapeType === ShapeType.SKELETON ? activeLabel.structure!.svg : undefined,
+                simplifyPoly: effectiveSimplifyPoly,
             });
         }
     };
@@ -1612,6 +2220,7 @@ export function redrawShapeAsync(): ThunkAction {
         const {
             annotations: { activatedStateID, states },
             canvas: { instance: canvasInstance },
+            drawing: { activeRectDrawingMethod },
         } = getStore().getState().annotation;
 
         if (activatedStateID !== null) {
@@ -1634,6 +2243,7 @@ export function redrawShapeAsync(): ThunkAction {
                     enabled: true,
                     redraw: activatedStateID,
                     shapeType: state.shapeType,
+                    rectDrawingMethod: activeRectDrawingMethod,
                     crosshair: [ShapeType.RECTANGLE, ShapeType.CUBOID, ShapeType.ELLIPSE].includes(state.shapeType),
                 });
             }
@@ -1646,15 +2256,6 @@ export function setForceExitAnnotationFlag(forceExit: boolean): AnyAction {
         type: AnnotationActionTypes.SET_FORCE_EXIT_ANNOTATION_PAGE_FLAG,
         payload: {
             forceExit,
-        },
-    };
-}
-
-export function switchNavigationBlocked(navigationBlocked: boolean): AnyAction {
-    return {
-        type: AnnotationActionTypes.SWITCH_NAVIGATION_BLOCKED,
-        payload: {
-            navigationBlocked,
         },
     };
 }
@@ -1743,7 +2344,7 @@ export function restoreFrameAsync(frame: number): ThunkAction {
     };
 }
 
-export function changeHideActiveObjectAsync(hide: boolean): ThunkAction {
+export function changeHideActiveObjectAsync(hide: boolean, save = true): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
         const state = getState();
         const { instance: canvas } = state.annotation.canvas;
@@ -1753,7 +2354,7 @@ export function changeHideActiveObjectAsync(hide: boolean): ThunkAction {
             });
 
             const { objectState } = state.annotation.editing;
-            if (objectState) {
+            if (objectState && save) {
                 objectState.hidden = hide;
                 await dispatch(updateAnnotationsAsync([objectState]));
             }

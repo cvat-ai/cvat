@@ -7,8 +7,10 @@ import { ActionUnion, createAction, ThunkAction } from 'utils/redux';
 import {
     ActiveInference, ModelsQuery,
 } from 'reducers';
-import { getCore, MLModel, RQStatus } from 'cvat-core-wrapper';
-import { filterNull } from 'utils/filter-null';
+import {
+    getCore, MLModel, RQStatus,
+} from 'cvat-core-wrapper';
+import resolveModelPreviewFallback from 'utils/model-preview';
 
 export enum ModelsActionTypes {
     GET_MODELS = 'GET_MODELS',
@@ -102,12 +104,10 @@ export type ModelsActions = ActionUnion<typeof modelsActions>;
 const core = getCore();
 
 export function getModelsAsync(query?: ModelsQuery): ThunkAction {
-    return async (dispatch, getState): Promise<void> => {
+    return async (dispatch): Promise<void> => {
         dispatch(modelsActions.getModels(query));
-
-        const filteredQuery = filterNull(query || getState().models.query);
         try {
-            const result = await core.lambda.list(filteredQuery);
+            const result = await core.lambda.list();
             const { models, count } = result;
             dispatch(modelsActions.getModelsSuccess(models, count));
         } catch (error) {
@@ -234,9 +234,10 @@ export function cancelInferenceAsync(taskID: number): ThunkAction {
 
 export const getModelPreviewAsync = (model: MLModel): ThunkAction => async (dispatch) => {
     dispatch(modelsActions.getModelPreview(model.id));
+    const fallback = resolveModelPreviewFallback(model);
     try {
         const result = await model.preview();
-        dispatch(modelsActions.getModelPreviewSuccess(model.id, result));
+        dispatch(modelsActions.getModelPreviewSuccess(model.id, result || fallback || ''));
     } catch (error) {
         dispatch(modelsActions.getModelPreviewFailed(model.id, error));
     }

@@ -1,13 +1,90 @@
 {
-  "count": 56,
+  "count": 58,
   "next": null,
   "previous": null,
   "results": [
     {
       "assignee": null,
       "assignee_updated_date": null,
+      "bug_tracker": null,
+      "created_date": "2026-05-11T17:25:43.568000Z",
+      "data_chunk_size": 6914,
+      "data_compressed_chunk_type": "audio_mp3",
+      "data_original_chunk_type": "audio_mp3",
+      "dimension": "1d",
+      "frame_count": 6914,
+      "guide_id": null,
+      "id": 65,
+      "issues": {
+        "count": 0,
+        "url": "http://localhost:8080/api/issues?job_id=65"
+      },
+      "labels": {
+        "url": "http://localhost:8080/api/labels?job_id=65"
+      },
+      "media_type": "audio",
+      "mode": "interpolation",
+      "organization": 2,
+      "parent_job_id": null,
+      "project_id": null,
+      "project_name": null,
+      "replicas_count": 0,
+      "source_storage": null,
+      "stage": "annotation",
+      "start_frame": 0,
+      "state": "new",
+      "status": "annotation",
+      "stop_frame": 6913,
+      "target_storage": null,
+      "task_id": 36,
+      "task_name": "task with audio and gt",
+      "type": "ground_truth",
+      "updated_date": "2026-05-11T17:25:43.641000Z",
+      "url": "http://localhost:8080/api/jobs/65"
+    },
+    {
+      "assignee": null,
+      "assignee_updated_date": null,
+      "bug_tracker": null,
+      "created_date": "2026-05-11T17:25:43.509000Z",
+      "data_chunk_size": 6914,
+      "data_compressed_chunk_type": "audio_mp3",
+      "data_original_chunk_type": "audio_mp3",
+      "dimension": "1d",
+      "frame_count": 6914,
+      "guide_id": null,
+      "id": 64,
+      "issues": {
+        "count": 0,
+        "url": "http://localhost:8080/api/issues?job_id=64"
+      },
+      "labels": {
+        "url": "http://localhost:8080/api/labels?job_id=64"
+      },
+      "media_type": "audio",
+      "mode": "interpolation",
+      "organization": 2,
+      "parent_job_id": null,
+      "project_id": null,
+      "project_name": null,
+      "replicas_count": 0,
+      "source_storage": null,
+      "stage": "annotation",
+      "start_frame": 0,
+      "state": "new",
+      "status": "annotation",
+      "stop_frame": 6913,
+      "target_storage": null,
+      "task_id": 36,
+      "task_name": "task with audio and gt",
+      "type": "annotation",
+      "updated_date": "2026-05-11T17:25:43.621000Z",
+      "url": "http://localhost:8080/api/jobs/64"
+    },
+    {
+      "assignee": null,
+      "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2025-11-13T11:32:48.469000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -23,6 +100,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=63"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -54,7 +132,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-08-01T11:44:47.600000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -70,6 +147,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=62"
       },
+      "media_type": "image",
       "mode": "interpolation",
       "organization": 2,
       "parent_job_id": null,
@@ -101,7 +179,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-08-01T11:44:47.551000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -117,6 +194,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=61"
       },
+      "media_type": "image",
       "mode": "interpolation",
       "organization": 2,
       "parent_job_id": null,
@@ -148,7 +226,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-08-01T11:44:47.547000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -164,6 +241,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=60"
       },
+      "media_type": "image",
       "mode": "interpolation",
       "organization": 2,
       "parent_job_id": null,
@@ -195,7 +273,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-08-01T11:44:47.537000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -211,6 +288,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=59"
       },
+      "media_type": "image",
       "mode": "interpolation",
       "organization": 2,
       "parent_job_id": null,
@@ -242,7 +320,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2025-05-05T15:35:00.403000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -258,6 +335,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=58"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -281,7 +359,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2025-05-05T15:35:00.387000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -297,6 +374,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=57"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -320,7 +398,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2025-05-05T15:35:00.380000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -336,6 +413,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=56"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -359,7 +437,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2025-05-05T15:35:00.221000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -375,6 +452,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=55"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -398,7 +476,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2025-05-05T15:35:00.158000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -414,6 +491,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=54"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -437,7 +515,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-27T16:42:31.676000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -453,6 +530,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=53"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": 51,
@@ -476,7 +554,7 @@
       },
       "task_id": 31,
       "task_name": "sandbox task with consensus",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-01-27T16:43:47.462000Z",
       "url": "http://localhost:8080/api/jobs/53"
     },
@@ -484,7 +562,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-27T16:42:31.672000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -500,6 +577,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=52"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": 51,
@@ -523,7 +601,7 @@
       },
       "task_id": 31,
       "task_name": "sandbox task with consensus",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-01-27T16:43:07.696000Z",
       "url": "http://localhost:8080/api/jobs/52"
     },
@@ -531,7 +609,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 2,
       "created_date": "2025-01-27T16:42:31.660000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -547,6 +624,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=51"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -578,7 +656,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.163000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -594,6 +671,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=50"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -625,7 +703,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.103000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -641,6 +718,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=49"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": 46,
@@ -664,7 +742,7 @@
       },
       "task_id": 30,
       "task_name": "task with consensus and honeypots",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-01-14T17:24:51.333000Z",
       "url": "http://localhost:8080/api/jobs/49"
     },
@@ -672,7 +750,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.099000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -688,6 +765,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=48"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": 46,
@@ -711,7 +789,7 @@
       },
       "task_id": 30,
       "task_name": "task with consensus and honeypots",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-01-14T17:19:51.388000Z",
       "url": "http://localhost:8080/api/jobs/48"
     },
@@ -719,7 +797,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.095000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -735,6 +812,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=47"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": 46,
@@ -758,7 +836,7 @@
       },
       "task_id": 30,
       "task_name": "task with consensus and honeypots",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-01-14T17:23:55.551000Z",
       "url": "http://localhost:8080/api/jobs/47"
     },
@@ -766,7 +844,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 3,
       "created_date": "2025-01-14T17:19:04.091000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -782,6 +859,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=46"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -813,7 +891,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.086000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -829,6 +906,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=45"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": 42,
@@ -852,7 +930,7 @@
       },
       "task_id": 30,
       "task_name": "task with consensus and honeypots",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-02-03T15:22:52.241000Z",
       "url": "http://localhost:8080/api/jobs/45"
     },
@@ -860,7 +938,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.082000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -876,6 +953,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=44"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": 42,
@@ -899,7 +977,7 @@
       },
       "task_id": 30,
       "task_name": "task with consensus and honeypots",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-01-14T17:19:51.388000Z",
       "url": "http://localhost:8080/api/jobs/44"
     },
@@ -907,7 +985,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2025-01-14T17:19:04.077000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -923,6 +1000,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=43"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": 42,
@@ -946,7 +1024,7 @@
       },
       "task_id": 30,
       "task_name": "task with consensus and honeypots",
-      "type": "consensus_replica",
+      "type": "replica",
       "updated_date": "2025-02-03T15:25:32.413000Z",
       "url": "http://localhost:8080/api/jobs/43"
     },
@@ -954,7 +1032,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 3,
       "created_date": "2025-01-14T17:19:04.062000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -970,6 +1047,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=42"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1001,7 +1079,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-10-01T12:36:21.511000Z",
       "data_chunk_size": 3,
       "data_compressed_chunk_type": "imageset",
@@ -1017,6 +1094,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=41"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1040,7 +1118,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-10-01T12:36:21.491000Z",
       "data_chunk_size": 3,
       "data_compressed_chunk_type": "imageset",
@@ -1056,6 +1133,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=40"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1079,7 +1157,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-10-01T12:36:21.484000Z",
       "data_chunk_size": 3,
       "data_compressed_chunk_type": "imageset",
@@ -1095,6 +1172,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=39"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1118,7 +1196,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-10-01T12:36:21.476000Z",
       "data_chunk_size": 3,
       "data_compressed_chunk_type": "imageset",
@@ -1134,6 +1211,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=38"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1157,7 +1235,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2024-09-23T21:42:23.045000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1173,6 +1250,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=37"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1204,7 +1282,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-09-23T10:52:04.507000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1220,6 +1297,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=36"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1251,7 +1329,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-09-23T10:51:32.932000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1267,6 +1344,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=35"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1298,7 +1376,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2024-07-15T15:34:53.594000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1314,6 +1391,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=34"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1345,7 +1423,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2024-07-15T15:33:10.549000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1361,6 +1438,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=33"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1392,7 +1470,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-03-21T20:50:05.838000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1408,6 +1485,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=32"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1431,7 +1509,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-03-21T20:50:05.815000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1447,6 +1524,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=31"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1470,7 +1548,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-03-21T20:50:05.811000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1486,6 +1563,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=30"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1509,7 +1587,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2024-03-21T20:50:05.805000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1525,6 +1602,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=29"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1548,7 +1626,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2023-05-26T16:11:23.946000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1564,6 +1641,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=28"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1587,7 +1665,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2023-05-26T16:11:23.880000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1603,6 +1680,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=27"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1626,7 +1704,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2023-03-27T19:08:07.649000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1642,6 +1719,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=26"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1673,7 +1751,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2023-03-27T19:08:07.649000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1689,6 +1766,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=25"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1720,7 +1798,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2023-03-10T11:57:31.614000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1736,6 +1813,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=24"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1767,7 +1845,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2023-03-10T11:56:33.757000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1783,6 +1860,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=23"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -1814,7 +1892,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2023-03-01T15:36:26.668000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1830,6 +1907,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=22"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1861,7 +1939,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2023-02-10T14:05:25.947000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1877,6 +1954,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=21"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1900,7 +1978,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-12-01T12:53:10.425000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1916,6 +1993,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=19"
       },
+      "media_type": "image",
       "mode": "interpolation",
       "organization": null,
       "parent_job_id": null,
@@ -1947,7 +2025,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "https://bugtracker.localhost/task/12345",
-      "consensus_replicas": 0,
       "created_date": "2022-09-22T14:22:25.820000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -1963,6 +2040,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=18"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -1994,7 +2072,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-06-08T08:33:06.505000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2010,6 +2087,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=17"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -2039,7 +2117,6 @@
       },
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-03-05T10:32:19.149000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2055,6 +2132,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=16"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -2086,7 +2164,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-03-05T09:33:10.420000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2102,6 +2179,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=14"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -2125,7 +2203,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-03-05T09:33:10.420000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2141,6 +2218,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=13"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -2164,7 +2242,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-03-05T09:33:10.420000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2180,6 +2257,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=12"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -2209,7 +2287,6 @@
       },
       "assignee_updated_date": null,
       "bug_tracker": "",
-      "consensus_replicas": 0,
       "created_date": "2022-03-05T09:33:10.420000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2225,6 +2302,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=11"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -2254,7 +2332,6 @@
       },
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2022-03-05T08:30:48.612000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2270,6 +2347,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=10"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -2293,7 +2371,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2022-02-21T10:31:52.429000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2309,6 +2386,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=9"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 2,
       "parent_job_id": null,
@@ -2332,7 +2410,6 @@
       "assignee": null,
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2022-02-16T06:26:54.631000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2348,6 +2425,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=8"
       },
+      "media_type": "point_cloud",
       "mode": "annotation",
       "organization": null,
       "parent_job_id": null,
@@ -2377,7 +2455,6 @@
       },
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2022-02-16T06:25:48.168000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2393,6 +2470,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=7"
       },
+      "media_type": "image",
       "mode": "interpolation",
       "organization": null,
       "parent_job_id": null,
@@ -2422,7 +2500,6 @@
       },
       "assignee_updated_date": null,
       "bug_tracker": null,
-      "consensus_replicas": 0,
       "created_date": "2021-12-14T18:50:29.458000Z",
       "data_chunk_size": 72,
       "data_compressed_chunk_type": "imageset",
@@ -2438,6 +2515,7 @@
       "labels": {
         "url": "http://localhost:8080/api/labels?job_id=2"
       },
+      "media_type": "image",
       "mode": "annotation",
       "organization": 1,
       "parent_job_id": null,

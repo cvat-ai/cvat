@@ -6,7 +6,8 @@
 import './styles.scss';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useHistory } from 'react-router';
-import { useDispatch, useSelector, shallowEqual } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import { shallowEqual } from 'utils/redux';
 import Spin from 'antd/lib/spin';
 import { CombinedState, ProjectsQuery, SelectedResourceType } from 'reducers';
 import { getProjectsAsync } from 'actions/projects-actions';
@@ -46,7 +47,7 @@ export default function ProjectsPageComponent(): JSX.Element {
     const isAnySearch = anySearch<ProjectsQuery>(query);
 
     const selectableProjectIds = currentProjects
-        .map((p) => p.id).filter((id) => !deletedProjects[id]);
+        .map((project) => project.id).filter((id) => !(id in deletedProjects));
     const onSelectAll = useCallback(() => {
         dispatch(selectionActions.selectResources(selectableProjectIds, SelectedResourceType.PROJECTS));
     }, [selectableProjectIds]);

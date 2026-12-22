@@ -7,7 +7,7 @@ import { omit } from 'lodash';
 import config from './config';
 import { ArgumentError } from './exceptions';
 import {
-    HistoryActions, JobStage, JobState, JobType,
+    DimensionType, HistoryActions, JobStage, JobState, JobType,
     RQStatus,
 } from './enums';
 import { Task as TaskClass, Job as JobClass } from './session';
@@ -20,20 +20,22 @@ import {
     getCachedChunks,
     getJobFrameNumbers,
     getFramesMeta,
+    hasUnsavedFrameChanges,
     clear as clearFrames,
     findFrame,
     getContextImage,
     patchMeta,
-    decodePreview,
+    resolvePreviewResponse,
 } from './frames';
 import Issue from './issue';
 import {
     SerializedTask, SerializedJobValidationLayout, SerializedTaskValidationLayout,
 } from './server-response-types';
-import { Label } from './labels';
+import { getUpdatedLabels } from './labels';
 import { checkInEnum, checkObjectType } from './common';
 import {
     getCollection, getSaver, clearAnnotations, getAnnotations,
+    getAllIntervals,
     importDataset, exportDataset, clearCache, getHistory,
 } from './annotations';
 import AnnotationGuide from './guide';
@@ -41,6 +43,7 @@ import requestsManager from './requests-manager';
 import { Request } from './request';
 import User from './user';
 import { JobValidationLayout, TaskValidationLayout } from './validation-layout';
+import type ObjectState from './object-state';
 
 // must be called with task/job context
 async function deleteFrameWrapper(jobID, frame): Promise<void> {
@@ -113,8 +116,8 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         value: async function deleteImplementation(
             this: JobClass,
         ): ReturnType<typeof JobClass.prototype.delete> {
-            if (this.type !== JobType.GROUND_TRUTH) {
-                throw new Error('Only ground truth job can be deleted');
+            if (this.type !== JobType.GROUND_TRUTH && this.type !== JobType.REPLICA) {
+                throw new Error('Only ground truth and replica jobs can be deleted');
             }
 
             return serverProxy.jobs.delete(this.id);
@@ -143,6 +146,44 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
                 message,
             });
             return new Issue(result);
+        },
+    });
+
+    Object.defineProperty(Job.prototype.moveIssue, 'implementation', {
+        value: async function moveIssueImplementation(
+            this: JobClass, issue: Issue, position: number[],
+        ): Promise<void> {
+            checkObjectType('issue', issue, null, { cls: Issue, name: 'Issue' });
+            if (issue.job !== this.id || typeof issue.id !== 'number' || !issue.position) {
+                throw new ArgumentError('The issue must be saved in this job');
+            }
+
+            const before = [...issue.position];
+            await issue.move(position);
+            const after = [...issue.position];
+            if (before.length === after.length && before.every((value, index) => value === after[index])) return;
+
+            const isCuboid = this.dimension === DimensionType.DIMENSION_3D && after.length > 3;
+            getHistory(this).do(
+                isCuboid ? HistoryActions.EDITED_ISSUE_CUBOID : HistoryActions.MOVED_ISSUE,
+                () => issue.move(before),
+                () => issue.move(after),
+                [],
+                issue.frame,
+                issue.id,
+            );
+        },
+    });
+
+    Object.defineProperty(Job.prototype.deleteIssue, 'implementation', {
+        value: async function deleteIssueImplementation(this: JobClass, issue: Issue): Promise<void> {
+            checkObjectType('issue', issue, null, { cls: Issue, name: 'Issue' });
+            if (issue.job !== this.id || typeof issue.id !== 'number') {
+                throw new ArgumentError('The issue must be saved in this job');
+            }
+
+            await issue.delete();
+            getHistory(this).forgetIssue(issue.id);
         },
     });
 
@@ -253,6 +294,14 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         },
     });
 
+    Object.defineProperty(Job.prototype.frames.hasUnsavedChanges, 'implementation', {
+        value: function hasUnsavedFrameChangesImplementation(
+            this: JobClass,
+        ): ReturnType<typeof JobClass.prototype.frames.hasUnsavedChanges> {
+            return hasUnsavedFrameChanges(this.id);
+        },
+    });
+
     Object.defineProperty(Job.prototype.frames.cachedChunks, 'implementation', {
         value: function cachedChunksImplementation(
             this: JobClass,
@@ -277,12 +326,9 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
                 return Promise.resolve('');
             }
 
-            return serverProxy.jobs.getPreview(this.id).then((preview) => {
-                if (!preview) {
-                    return Promise.resolve('');
-                }
-                return decodePreview(preview);
-            });
+            return serverProxy.jobs.getPreview(this.id).then(
+                (response) => resolvePreviewResponse(response, this.mediaType),
+            );
         },
     });
 
@@ -362,6 +408,15 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
 
             const annotationsData = await getAnnotations(this, frame, allTracks, filters);
             return annotationsData;
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.intervals, 'implementation', {
+        value: async function intervalsImplementation(
+            this: JobClass,
+            filters: Parameters<typeof JobClass.prototype.annotations.intervals>[0],
+        ): ReturnType<typeof JobClass.prototype.annotations.intervals> {
+            return getAllIntervals(this, filters);
         },
     });
 
@@ -460,6 +515,26 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         },
     });
 
+    Object.defineProperty(Job.prototype.annotations.updateLayer, 'implementation', {
+        value: function updateLayerImplementation(
+            this: JobClass,
+            frame: Parameters<typeof JobClass.prototype.annotations.updateLayer>[0],
+            placement: Parameters<typeof JobClass.prototype.annotations.updateLayer>[1],
+            objectStates: Parameters<typeof JobClass.prototype.annotations.updateLayer>[2],
+        ): ReturnType<typeof JobClass.prototype.annotations.updateLayer> {
+            return Promise.resolve(getCollection(this).updateLayer(frame, placement, objectStates));
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.compactLayers, 'implementation', {
+        value: function compactLayersImplementation(
+            this: JobClass,
+            frame: Parameters<typeof JobClass.prototype.annotations.compactLayers>[0],
+        ): ReturnType<typeof JobClass.prototype.annotations.compactLayers> {
+            return Promise.resolve(getCollection(this).compactLayers(frame));
+        },
+    });
+
     Object.defineProperty(Job.prototype.annotations.hasUnsavedChanges, 'implementation', {
         value: function hasUnsavedChangesImplementation(
             this: JobClass,
@@ -488,6 +563,42 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         },
     });
 
+    Object.defineProperty(Job.prototype.annotations.selectInterval, 'implementation', {
+        value: function selectIntervalAnnotationsImplementation(
+            this: JobClass,
+            intervalStates: Parameters<typeof JobClass.prototype.annotations.selectInterval>[0],
+            position: Parameters<typeof JobClass.prototype.annotations.selectInterval>[1],
+        ): ReturnType<typeof JobClass.prototype.annotations.selectInterval> {
+            return Promise.resolve(getCollection(this).selectInterval(intervalStates, position));
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.splitInterval, 'implementation', {
+        value: function splitIntervalImplementation(
+            this: JobClass,
+            state: Parameters<typeof JobClass.prototype.annotations.splitInterval>[0],
+            position: Parameters<typeof JobClass.prototype.annotations.splitInterval>[1],
+        ): ReturnType<typeof JobClass.prototype.annotations.splitInterval> {
+            return Promise.resolve(getCollection(this).splitInterval(state, position));
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.saveStates, 'implementation', {
+        value: function saveStatesImplementation(
+            this: JobClass,
+            states: Parameters<typeof JobClass.prototype.annotations.saveStates>[0],
+        ): ReturnType<typeof JobClass.prototype.annotations.saveStates> {
+            getCollection(this).saveStates(states);
+            return Promise.resolve();
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.moveStates, 'implementation', {
+        async value(this: JobClass, states: ObjectState[]): Promise<void> {
+            getCollection(this).moveStates(states);
+        },
+    });
+
     Object.defineProperty(Job.prototype.annotations.statistics, 'implementation', {
         value: function statisticsImplementation(
             this: JobClass,
@@ -502,6 +613,16 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
             objectStates: Parameters<typeof JobClass.prototype.annotations.put>[0],
         ): ReturnType<typeof JobClass.prototype.annotations.put> {
             return Promise.resolve(getCollection(this).put(objectStates));
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.removeBatch, 'implementation', {
+        value: function removeBatchAnnotationsImplementation(
+            this: JobClass,
+            objectStates: Parameters<typeof JobClass.prototype.annotations.removeBatch>[0],
+            force: Parameters<typeof JobClass.prototype.annotations.removeBatch>[1],
+        ): ReturnType<typeof JobClass.prototype.annotations.removeBatch> {
+            return Promise.resolve(getCollection(this).removeBatch(objectStates, force ?? false));
         },
     });
 
@@ -578,6 +699,19 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
             count: Parameters<typeof JobClass.prototype.actions.redo>[0],
         ): ReturnType<typeof JobClass.prototype.actions.redo> {
             return getHistory(this).redo(count);
+        },
+    });
+
+    Object.defineProperty(Job.prototype.actions.recordSelection, 'implementation', {
+        value: function recordSelectionActionImplementation(
+            this: JobClass,
+            previousClientIDs: Parameters<typeof JobClass.prototype.actions.recordSelection>[0],
+            nextClientIDs: Parameters<typeof JobClass.prototype.actions.recordSelection>[1],
+            frame: Parameters<typeof JobClass.prototype.actions.recordSelection>[2],
+            mergeWithPrevious: Parameters<typeof JobClass.prototype.actions.recordSelection>[3],
+        ): ReturnType<typeof JobClass.prototype.actions.recordSelection> {
+            getHistory(this).recordSelection(previousClientIDs, nextClientIDs, frame, mergeWithPrevious);
+            return Promise.resolve();
         },
     });
 
@@ -696,8 +830,9 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
                     }),
                 } as Record<string, unknown> & {
                     assignee_id?: { id: number } | null;
-                    labels?: Label[];
                 };
+
+                const updatedLabels = fields?.labels ? getUpdatedLabels(this.labels, fields.labels) : [];
 
                 // TODO: update assignee via "fields" instead
                 // It would be better implementation
@@ -707,7 +842,7 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
                     delete taskData.assignee_id;
                 }
 
-                for await (const label of taskData.labels ?? []) {
+                for await (const label of updatedLabels) {
                     if (label.deleted) {
                         await serverProxy.labels.delete(label.id);
                     } else if (label.patched) {
@@ -716,10 +851,9 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
                 }
 
                 // leave only new labels to create them via task PATCH request
-                const labelsToCreate = (taskData.labels ?? [])
+                const labelsToCreate = updatedLabels
                     .filter((label) => !Number.isInteger(label.id))
                     .map((el) => el.toJSON());
-                delete taskData.labels;
                 this._updateTrigger.reset();
 
                 let serializedTask: SerializedTask = null;
@@ -789,15 +923,15 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
                 taskSpec.source_storage = this.sourceStorage.toJSON();
             }
 
-            if (fields?.consensus_replicas) {
-                taskSpec.consensus_replicas = fields.consensus_replicas;
+            if (fields?.initial_replicas) {
+                taskSpec.initial_replicas = fields.initial_replicas;
             }
 
             const taskDataSpec = {
-                image_quality: this.imageQuality,
-                use_zip_chunks: this.useZipChunks,
-                use_cache: this.useCache,
-                sorting_method: this.sortingMethod,
+                ...(typeof this.imageQuality !== 'undefined' ? { image_quality: this.imageQuality } : {}),
+                ...(typeof this.useZipChunks !== 'undefined' ? { use_zip_chunks: this.useZipChunks } : {}),
+                ...(typeof this.useCache !== 'undefined' ? { use_cache: this.useCache } : {}),
+                ...(typeof this.sortingMethod !== 'undefined' ? { sorting_method: this.sortingMethod } : {}),
                 client_files: fields?.clientFiles ?? [],
                 server_files: fields?.serverFiles ?? [],
                 remote_files: fields?.remoteFiles ?? [],
@@ -967,12 +1101,9 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
                 return Promise.resolve('');
             }
 
-            return serverProxy.tasks.getPreview(this.id).then((preview) => {
-                if (!preview) {
-                    return Promise.resolve('');
-                }
-                return decodePreview(preview);
-            });
+            return serverProxy.tasks.getPreview(this.id).then(
+                (response) => resolvePreviewResponse(response, this.mediaType),
+            );
         },
     });
 
@@ -1021,6 +1152,14 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
             this: TaskClass,
         ): ReturnType<typeof TaskClass.prototype.frames.save> {
             return Promise.all(this.jobs.map((job) => patchMeta(job.id)));
+        },
+    });
+
+    Object.defineProperty(Task.prototype.frames.hasUnsavedChanges, 'implementation', {
+        value: function hasUnsavedFrameChangesImplementation(
+            this: TaskClass,
+        ): ReturnType<typeof TaskClass.prototype.frames.hasUnsavedChanges> {
+            return this.jobs.some((job) => job.frames.hasUnsavedChanges());
         },
     });
 
@@ -1130,6 +1269,15 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
         },
     });
 
+    Object.defineProperty(Task.prototype.annotations.intervals, 'implementation', {
+        value: async function intervalsImplementation(
+            this: TaskClass,
+            filters: Parameters<typeof TaskClass.prototype.annotations.intervals>[0],
+        ): ReturnType<typeof TaskClass.prototype.annotations.intervals> {
+            return getAllIntervals(this, filters);
+        },
+    });
+
     Object.defineProperty(Task.prototype.annotations.search, 'implementation', {
         value: function searchAnnotationsImplementation(
             this: TaskClass,
@@ -1223,6 +1371,26 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
         },
     });
 
+    Object.defineProperty(Task.prototype.annotations.updateLayer, 'implementation', {
+        value: function updateLayerImplementation(
+            this: TaskClass,
+            frame: Parameters<typeof TaskClass.prototype.annotations.updateLayer>[0],
+            placement: Parameters<typeof TaskClass.prototype.annotations.updateLayer>[1],
+            objectStates: Parameters<typeof TaskClass.prototype.annotations.updateLayer>[2],
+        ): ReturnType<typeof TaskClass.prototype.annotations.updateLayer> {
+            return Promise.resolve(getCollection(this).updateLayer(frame, placement, objectStates));
+        },
+    });
+
+    Object.defineProperty(Task.prototype.annotations.compactLayers, 'implementation', {
+        value: function compactLayersImplementation(
+            this: TaskClass,
+            frame: Parameters<typeof TaskClass.prototype.annotations.compactLayers>[0],
+        ): ReturnType<typeof TaskClass.prototype.annotations.compactLayers> {
+            return Promise.resolve(getCollection(this).compactLayers(frame));
+        },
+    });
+
     Object.defineProperty(Task.prototype.annotations.hasUnsavedChanges, 'implementation', {
         value: function hasUnsavedChangesImplementation(
             this: TaskClass,
@@ -1251,6 +1419,42 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
         },
     });
 
+    Object.defineProperty(Task.prototype.annotations.selectInterval, 'implementation', {
+        value: function selectIntervalAnnotationsImplementation(
+            this: TaskClass,
+            intervalStates: Parameters<typeof TaskClass.prototype.annotations.selectInterval>[0],
+            position: Parameters<typeof TaskClass.prototype.annotations.selectInterval>[1],
+        ): ReturnType<typeof TaskClass.prototype.annotations.selectInterval> {
+            return Promise.resolve(getCollection(this).selectInterval(intervalStates, position));
+        },
+    });
+
+    Object.defineProperty(Task.prototype.annotations.splitInterval, 'implementation', {
+        value: function splitIntervalImplementation(
+            this: TaskClass,
+            state: Parameters<typeof TaskClass.prototype.annotations.splitInterval>[0],
+            position: Parameters<typeof TaskClass.prototype.annotations.splitInterval>[1],
+        ): ReturnType<typeof TaskClass.prototype.annotations.splitInterval> {
+            return Promise.resolve(getCollection(this).splitInterval(state, position));
+        },
+    });
+
+    Object.defineProperty(Task.prototype.annotations.saveStates, 'implementation', {
+        value: function saveStatesImplementation(
+            this: TaskClass,
+            states: Parameters<typeof TaskClass.prototype.annotations.saveStates>[0],
+        ): ReturnType<typeof TaskClass.prototype.annotations.saveStates> {
+            getCollection(this).saveStates(states);
+            return Promise.resolve();
+        },
+    });
+
+    Object.defineProperty(Task.prototype.annotations.moveStates, 'implementation', {
+        async value(this: TaskClass, states: ObjectState[]): Promise<void> {
+            getCollection(this).moveStates(states);
+        },
+    });
+
     Object.defineProperty(Task.prototype.annotations.statistics, 'implementation', {
         value: function statisticsImplementation(
             this: TaskClass,
@@ -1265,6 +1469,16 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
             objectStates: Parameters<typeof TaskClass.prototype.annotations.put>[0],
         ): ReturnType<typeof TaskClass.prototype.annotations.put> {
             return Promise.resolve(getCollection(this).put(objectStates));
+        },
+    });
+
+    Object.defineProperty(Task.prototype.annotations.removeBatch, 'implementation', {
+        value: function removeBatchAnnotationsImplementation(
+            this: TaskClass,
+            objectStates: Parameters<typeof TaskClass.prototype.annotations.removeBatch>[0],
+            force: Parameters<typeof TaskClass.prototype.annotations.removeBatch>[1],
+        ): ReturnType<typeof TaskClass.prototype.annotations.removeBatch> {
+            return Promise.resolve(getCollection(this).removeBatch(objectStates, force ?? false));
         },
     });
 
@@ -1341,6 +1555,19 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
             count: Parameters<typeof TaskClass.prototype.actions.redo>[0],
         ): ReturnType<typeof TaskClass.prototype.actions.redo> {
             return getHistory(this).redo(count);
+        },
+    });
+
+    Object.defineProperty(Task.prototype.actions.recordSelection, 'implementation', {
+        value: function recordSelectionActionImplementation(
+            this: TaskClass,
+            previousClientIDs: Parameters<typeof TaskClass.prototype.actions.recordSelection>[0],
+            nextClientIDs: Parameters<typeof TaskClass.prototype.actions.recordSelection>[1],
+            frame: Parameters<typeof TaskClass.prototype.actions.recordSelection>[2],
+            mergeWithPrevious: Parameters<typeof TaskClass.prototype.actions.recordSelection>[3],
+        ): ReturnType<typeof TaskClass.prototype.actions.recordSelection> {
+            getHistory(this).recordSelection(previousClientIDs, nextClientIDs, frame, mergeWithPrevious);
+            return Promise.resolve();
         },
     });
 

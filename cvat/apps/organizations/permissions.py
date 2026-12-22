@@ -3,9 +3,12 @@
 #
 # SPDX-License-Identifier: MIT
 
+from enum import StrEnum
+
 from django.conf import settings
 
-from cvat.apps.iam.permissions import OpenPolicyAgentPermission, StrEnum
+from cvat.apps.engine.permissions import UserPermission
+from cvat.apps.iam.permissions import OpenPolicyAgentPermission
 
 from .models import Membership
 
@@ -16,14 +19,25 @@ class OrganizationPermission(OpenPolicyAgentPermission):
         CREATE = "create"
         DELETE = "delete"
         UPDATE = "update"
+        UPDATE_OWNER = "update:owner"
         VIEW = "view"
 
     @classmethod
     def create(cls, request, view, obj, iam_context):
         permissions = []
+        owner_id = request.data.get("owner_id")
+
         for scope in cls.get_scopes(request, view, obj):
-            self = cls.create_base_perm(request, view, scope, iam_context, obj)
+            params = {}
+            if scope == cls.Scopes.UPDATE_OWNER:
+                params["owner_id"] = owner_id
+
+            self = cls.create_base_perm(request, view, scope, iam_context, obj, **params)
             permissions.append(self)
+
+        if owner_id:
+            perm = UserPermission.create_scope_view(iam_context, owner_id)
+            permissions.append(perm)
 
         return permissions
 
@@ -34,15 +48,32 @@ class OrganizationPermission(OpenPolicyAgentPermission):
     @classmethod
     def _get_scopes(cls, request, view, obj):
         Scopes = cls.Scopes
-        return [
-            {
-                "list": Scopes.LIST,
-                "create": Scopes.CREATE,
-                "destroy": Scopes.DELETE,
-                "partial_update": Scopes.UPDATE,
-                "retrieve": Scopes.VIEW,
-            }[view.action]
-        ]
+        scope = {
+            "list": Scopes.LIST,
+            "create": Scopes.CREATE,
+            "destroy": Scopes.DELETE,
+            "partial_update": Scopes.UPDATE,
+            "retrieve": Scopes.VIEW,
+        }[view.action]
+
+        scopes = []
+        if scope == Scopes.UPDATE:
+            scopes.extend(
+                cls.get_per_field_update_scopes(
+                    request,
+                    {
+                        "slug": Scopes.UPDATE,
+                        "name": Scopes.UPDATE,
+                        "description": Scopes.UPDATE,
+                        "contact": Scopes.UPDATE,
+                        "owner_id": Scopes.UPDATE_OWNER,
+                    },
+                )
+            )
+        else:
+            scopes.append(scope)
+
+        return scopes
 
     def get_resource(self):
         if self.obj:
@@ -56,6 +87,12 @@ class OrganizationPermission(OpenPolicyAgentPermission):
             return {"id": None, "owner": {"id": self.user_id}, "user": {"role": "owner"}}
         else:
             return None
+
+    def get_opa_settings_payload(self):
+        return {
+            **super().get_opa_settings_payload(),
+            "organizations_min_role_to_create": settings.ORGANIZATIONS_MIN_ROLE_TO_CREATE,
+        }
 
 
 class InvitationPermission(OpenPolicyAgentPermission):
@@ -92,9 +129,6 @@ class InvitationPermission(OpenPolicyAgentPermission):
                 "list": Scopes.LIST,
                 "create": Scopes.CREATE,
                 "destroy": Scopes.DELETE,
-                "partial_update": (
-                    Scopes.ACCEPT if "accepted" in request.query_params else Scopes.RESEND
-                ),
                 "retrieve": Scopes.VIEW,
                 "accept": Scopes.ACCEPT,
                 "decline": Scopes.DECLINE,
@@ -116,7 +150,7 @@ class InvitationPermission(OpenPolicyAgentPermission):
                 "owner": {"id": self.user_id},
                 "invitee": {"id": None},  # unknown yet
                 "role": self.role,
-                "organization": {"id": self.org_id} if self.org_id is not None else None,
+                "organization": self.make_id_dict(self.org_id),
             }
 
         return data
@@ -135,7 +169,7 @@ class MembershipPermission(OpenPolicyAgentPermission):
         permissions = []
         for scope in cls.get_scopes(request, view, obj):
             params = {}
-            if scope == "change:role":
+            if scope == cls.Scopes.UPDATE_ROLE:
                 params["role"] = request.data.get("role")
 
             self = cls.create_base_perm(request, view, scope, iam_context, obj, **params)
@@ -177,6 +211,7 @@ class MembershipPermission(OpenPolicyAgentPermission):
         if self.obj:
             return {
                 "role": self.obj.role,
+                "new_role": getattr(self, "role", None),
                 "is_active": self.obj.is_active,
                 "user": {"id": self.obj.user_id},
                 "organization": {"id": self.obj.organization_id},

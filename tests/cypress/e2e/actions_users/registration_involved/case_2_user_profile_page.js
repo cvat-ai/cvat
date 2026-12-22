@@ -6,7 +6,7 @@
 /// <reference types="cypress" />
 
 import {
-    toSnakeCase, aMonthFrom, aYearFrom, parseDatetime, format, prettify,
+    toSnakeCase, aMonthFrom, aYearFrom, parseDatetime, format,
 } from '../../../support/utils';
 import { ClipboardCtx } from '../../../support/const';
 import { projectSpec } from '../../../support/const_project';
@@ -113,9 +113,9 @@ context('User page, password change, token handling', () => {
     const username = 'SecuserCase2';
     const emailAddr = `${username}@local.local`;
     const password = 'GDrb41RguF!';
-    // TODO: check update email and username if/when feature is available
     const firstNameNew = 'Jane';
     const lastNameNew = 'Doe';
+    const usernameNew = 'SecuserC2New';
     const incorrectCurrentPassword = 'gDrb41RguF!';
     const newPassword = 'bYdOk8#eEd';
     const secondNewPassword = 'ndTh48@yVY';
@@ -127,6 +127,7 @@ context('User page, password change, token handling', () => {
     const tokenName3 = 'test3';
     const tokenName4 = 'test4';
     const tokenName5 = 'test5';
+    let currentUsername = username;
 
     // Test resource to update
     const projectName = 'Token project';
@@ -139,14 +140,14 @@ context('User page, password change, token handling', () => {
         cy.visit('auth/login');
         cy.headlessCreateUser(userSpec);
         cy.headlessLogin({ ...userSpec, nextURL: '/tasks' });
-        cy.headlessCreateProject({ ...projectSpec, name: projectName }).then(({ projectID }) => {
-            projectId = projectID;
+        cy.headlessCreateProject({ ...projectSpec, name: projectName }).then(({ projectId: pid }) => {
+            projectId = pid;
         });
     });
 
     after(() => {
         cy.headlessLogin();
-        cy.headlessDeleteUserByUsername(username); // deleting self can be flaky, only admin should delete users
+        cy.headlessDeleteUserByUsername(currentUsername); // deleting self can be flaky, only admin should delete users
         cy.headlessDeleteProject(projectId);
         cy.headlessLogout();
     });
@@ -166,19 +167,15 @@ context('User page, password change, token handling', () => {
 
             it("Change user's personal info. Update is handled correctly", () => {
                 cy.intercept('PATCH', '/api/users/**', (req) => {
-                    const expectedFields = toSnakeCase({ firstName: firstNameNew, lastName: lastNameNew });
-                    assert(
-                        Cypress._.isEqual(req.body, expectedFields),
-                        'Unexpected request fields:\n' +
-                        `${prettify(req.body)} !== ${prettify(expectedFields)}`,
-                    );
+                    const expectedFields = toSnakeCase({
+                        firstName: firstNameNew,
+                        lastName: lastNameNew,
+                        username: usernameNew,
+                    });
+                    assert.deepEqual(req.body, expectedFields, 'Unexpected request fields');
                     req.continue((res) => {
-                        const resFields = Cypress._.pick(res.body, ['first_name', 'last_name']);
-                        assert(
-                            Cypress._.isEqual(expectedFields, resFields),
-                            'Unexpected response fields:\n' +
-                            `${prettify(resFields)} !== ${prettify(expectedFields)}`,
-                        );
+                        const resFields = Cypress._.pick(res.body, ['first_name', 'last_name', 'username']);
+                        assert.deepEqual(resFields, expectedFields, 'Unexpected response fields');
                     });
                 }).as('updateFirstLastName');
 
@@ -186,9 +183,14 @@ context('User page, password change, token handling', () => {
                 cy.get('input[id="firstName"]').type(firstNameNew);
                 cy.get('input[id="lastName"]').clear();
                 cy.get('input[id="lastName"]').type(lastNameNew);
+                cy.get('input[id="username"]').clear();
+                cy.get('input[id="username"]').type(usernameNew);
 
                 cy.contains('button', 'Save changes').click();
                 cy.wait('@updateFirstLastName');
+                currentUsername = usernameNew;
+                cy.get('.cvat-profile-page-welcome').invoke('text').should('include', `Welcome, ${usernameNew}`);
+                cy.get('.cvat-header-menu-user-dropdown-user').should('have.text', usernameNew);
             });
         });
 
@@ -207,7 +209,7 @@ context('User page, password change, token handling', () => {
                         .invoke('text').should('include', 'New password has been saved');
                     cy.closeNotification('.cvat-notification-notice-change-password-success');
                     cy.logout();
-                    cy.login(username, newPassword);
+                    cy.login(emailAddr, newPassword);
                     cy.openProfile();
                     openProfileTab('Security');
                 });

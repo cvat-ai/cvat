@@ -13,9 +13,9 @@ function defaultTaskSpec({
     frameFilter,
     segmentSize,
     validationParams,
-    projectID,
+    projectId,
     chunkSize,
-    consensusReplicas,
+    initialReplicas,
 }) {
     const convertedAttrs = [];
     if (attributes !== undefined) {
@@ -33,7 +33,7 @@ function defaultTaskSpec({
     const taskSpec = {
         labels: [{ name: labelName, attributes: convertedAttrs, type: labelType || 'any' }],
         name: taskName,
-        project_id: projectID || null,
+        project_id: projectId || null,
         source_storage: { location: 'local' },
         target_storage: { location: 'local' },
     };
@@ -93,8 +93,8 @@ function defaultTaskSpec({
         extras.validation_params = convertedParams;
     }
 
-    if (consensusReplicas) {
-        extras.consensus_replicas = consensusReplicas;
+    if (initialReplicas) {
+        extras.initial_replicas = initialReplicas;
     }
 
     return {
