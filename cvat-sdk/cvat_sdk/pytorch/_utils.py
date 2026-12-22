@@ -14,7 +14,8 @@ from cvat_sdk.masks import decode_mask
 def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
     """
     Return the unrotated bounding box as (x_min, y_min, x_max, y_max).
-    Raise `UnsupportedDatasetError` if the width or height is non-positive in float32.
+    Raise `UnsupportedDatasetError` for non-finite coordinates or non-positive dimensions
+    in float32.
     """
     shape_type = shape.type.value
 
@@ -35,12 +36,13 @@ def shape_bbox(shape: models.LabeledShape) -> tuple[float, float, float, float]:
     else:
         raise AssertionError(f"unsupported shape type: {shape_type!r}")
 
-    # Distinct coordinates can round to the same value in the float32 target tensor.
-    x1, y1, x2, y2 = map(np.float32, box)
-    if not (x1 < x2 and y1 < y2):
+    # Coordinates can overflow or round to the same value in the float32 target tensor.
+    with np.errstate(over="ignore"):
+        x1, y1, x2, y2 = map(np.float32, box)
+    if not (-np.inf < x1 < x2 < np.inf and -np.inf < y1 < y2 < np.inf):
         raise UnsupportedDatasetError(
             f"Invalid bounding box {box} for {shape_type} on frame {shape.frame}: "
-            "width and height must be positive in float32"
+            "expected finite coordinates and positive width and height in float32"
         )
 
     return box

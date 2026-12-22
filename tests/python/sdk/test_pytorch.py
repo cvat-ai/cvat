@@ -625,9 +625,13 @@ class TestBoundingBoxTransforms:
     @pytest.mark.parametrize(
         "points, expected",
         [
+            # Reflect the right and top edges across the center to get the left and bottom edges.
             ([10.0, 20.0, 14.0, 17.0], [6.0, 17.0, 14.0, 23.0]),
+            # Accept zero minima when the ellipse touches the top and left image edges.
             ([4.0, 3.0, 8.0, 0.0], [0.0, 0.0, 8.0, 6.0]),
+            # Preserve subpixel radii instead of rounding the box to a single point.
             ([5.0, 5.0, 5.25, 4.875], [4.75, 4.875, 5.25, 5.125]),
+            # Compute all four edges without rounding the fractional center.
             ([10.25, 20.5, 12.75, 19.25], [7.75, 19.25, 12.75, 21.75]),
         ],
     )
@@ -660,16 +664,17 @@ class TestBoundingBoxTransforms:
     @pytest.mark.parametrize(
         "shape_type, points",
         [
-            ("points", [3.0, 4.0]),
-            ("polyline", [1.0, 2.0, 5.0, 2.0]),
-            ("polyline", [1.0, 2.0, 1.0, 7.0]),
-            ("ellipse", [5.0, 5.0, 5.0, 2.0]),
-            ("ellipse", [5.0, 5.0, 7.0, 5.0]),
-            ("ellipse", [5.0, 5.0, 5.0, 5.0]),
-            ("rectangle", [10.0, 12.0, 10.0000001, 15.0]),  # Zero width in float32.
+            ("points", [3.0, 4.0]),  # A single point has no width or height.
+            ("polyline", [1.0, 2.0, 5.0, 2.0]),  # Horizontal line: zero height.
+            ("polyline", [1.0, 2.0, 1.0, 7.0]),  # Vertical line: zero width.
+            ("ellipse", [5.0, 5.0, 5.0, 2.0]),  # The horizontal radius is zero.
+            ("ellipse", [5.0, 5.0, 7.0, 5.0]),  # The vertical radius is zero.
+            ("ellipse", [5.0, 5.0, 5.0, 5.0]),  # Both radii are zero.
+            ("ellipse", [10.0, 2e38, 15.0, 0.0]),  # The bottom edge (4e38) overflows float32.
+            ("rectangle", [10.0, 12.0, 10.0000001, 15.0]),  # Both x values round to 10 in float32.
         ],
     )
-    def test_rejects_degenerate_boxes(self, shape_type: str, points: list[float]) -> None:
+    def test_rejects_invalid_boxes(self, shape_type: str, points: list[float]) -> None:
         target = self._make_target(self._make_shape(shape_type, points))
 
         with pytest.raises(

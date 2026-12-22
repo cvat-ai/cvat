@@ -269,7 +269,7 @@ Then returns a dictionary with the following string keys
     Each element is the index of the label of the corresponding shape.
 
 The transform raises `UnsupportedDatasetError` if a selected shape is rotated
-or its bounding box has non-positive width or height.
+or its bounding box has non-finite coordinates or non-positive dimensions in float32.
 For example, a single point cannot form a box with positive area.
 
 Example:
@@ -308,7 +308,7 @@ and `H` and `W` are the image height and width):
     CVAT mask annotations are decoded from their encoded `points` representation.
 
 The transform raises `UnsupportedDatasetError` if a selected shape is rotated
-or its bounding box has non-positive width or height.
+or its bounding box has non-finite coordinates or non-positive dimensions in float32.
 
 Example:
 
