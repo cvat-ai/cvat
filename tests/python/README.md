@@ -120,12 +120,16 @@ pytest tests/python --platform=kube --parallel=3 --kube-cpus=2 --kube-memory=409
 ```
 
 Each active worker starts a separate Minikube cluster. CPU and memory options
-apply to **each cluster**. Regular and nightly CI use three workers with two CPUs
-and 4 GiB of memory per cluster. The scheduler automatically selects the
+apply to **each cluster**. Regular and nightly CI request two CPUs and 4 GiB
+per cluster for three workers. The scheduler automatically selects the
 smallest compatible profile for each worker. Use the collection preview to
-see the assignments before starting clusters. The `kubernetes-resources`
-CI artifact records host CPU, available memory, disk space, out-of-memory
-kills and pod restarts during the run.
+see the assignments before starting clusters.
+
+CI caches test durations from successful Kubernetes runs to balance later
+assignments. A cold cache uses profile-based estimates. The
+`kubernetes-resources` artifact records host CPU, available memory, disk
+space, out-of-memory kills and pod restarts. On cgroup v2 hosts it also
+samples CPU limits, usage, throttling, pressure and memory for each node.
 
 Only fresh runs support parallelism. Omit lifecycle commands, `--keep-data`
 and `--no-services`.

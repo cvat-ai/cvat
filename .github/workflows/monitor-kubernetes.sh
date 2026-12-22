@@ -15,6 +15,10 @@ while true; do
     for config in "$HOME/.local/state/cvat-pytest/kube/${RUN_PREFIX}"-*-gw*/config; do
         cluster=$(jq -er .cluster "${config%/*}/state.json" 2>/dev/null) || continue
         echo "$cluster (${config%/*})"
+        # Read the node container's cgroup v2 counters before Minikube removes it.
+        timeout 3 docker exec "$cluster" grep -H . /sys/fs/cgroup/cpu.max \
+            /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/cpu.pressure \
+            /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current 2>/dev/null
         kubectl --kubeconfig="$config" --context="$cluster" --namespace=internal \
             --request-timeout=3s get pods -o json 2>/dev/null |
             jq -r '"\(.items | length) pods", (.items[] | .metadata.name as $pod | .status.containerStatuses[]?

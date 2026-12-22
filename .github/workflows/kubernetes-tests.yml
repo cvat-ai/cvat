@@ -56,6 +56,13 @@ jobs:
       - name: Download OpenH264
         run: python3 -m cvat_cli openh264 install
 
+      - name: Reuse Kubernetes test durations
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .pytest_cache/v/cvat/durations
+          key: kube-durations-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kube-durations-v1-
+
       - name: Kubernetes REST API and SDK tests
         run: |
           setsid bash .github/workflows/monitor-kubernetes.sh > "$RUNNER_TEMP/kubernetes-resources.log" &
