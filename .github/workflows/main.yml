@@ -520,14 +520,19 @@ jobs:
       - name: Kubernetes REST API and SDK tests
         run: |
           pytest tests/python --timeout 30 --platform=kube --run-prefix="$RUN_PREFIX" \
-            --infra-profile=full --log-level INFO --alluredir=tests/python/allure-results
+            --parallel=2 --kube-cpus=2 --kube-memory=5120 --infra-profile=full \
+            --log-level INFO --alluredir=tests/python/allure-results
 
-      - name: Remove test cluster after interrupted runs
+      - name: Remove worker clusters after interrupted runs
         if: always()
         run: |
-          if [ -f "$HOME/.local/state/cvat-pytest/kube/$RUN_PREFIX/state.json" ]; then
-            pytest tests/python down --platform=kube --run-prefix="$RUN_PREFIX"
-          fi
+          status=0
+          for state in "$HOME/.local/state/cvat-pytest/kube/$RUN_PREFIX"-*-gw*/state.json; do
+            [ -f "$state" ] || continue
+            prefix=$(basename "$(dirname "$state")")
+            pytest tests/python down --platform=kube --run-prefix="$prefix" || status=1
+          done
+          exit "$status"
 
       - name: Upload Allure results as an artifact
         if: always()
@@ -542,10 +547,10 @@ jobs:
         with:
           name: helm_rest_api_container_logs
           path: |
-            /tmp/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/*.forward.log
-            /tmp/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/kube-logs/*.log
-            ${{ runner.temp }}/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/*.forward.log
-            ${{ runner.temp }}/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/kube-logs/*.log
+            /tmp/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/gw*/*.forward.log
+            /tmp/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/gw*/kube-logs/*.log
+            ${{ runner.temp }}/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/gw*/*.forward.log
+            ${{ runner.temp }}/cvat_pytest_infra/runs/${{ env.RUN_PREFIX }}-*/gw*/kube-logs/*.log
 
   publish_dev_images:
     if: github.ref == 'refs/heads/develop'

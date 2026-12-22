@@ -112,6 +112,25 @@ the existing data. Reseeding also clears Moto storage on standard and full.
 `down` deletes the dedicated cluster and its volumes. To recover from a forced
 termination, run `down` with the same prefix.
 
+### Parallel Kubernetes runs
+
+```shell
+pytest tests/python --platform=kube --parallel=2 --collect-only -q
+pytest tests/python --platform=kube --parallel=2 --kube-cpus=2 --kube-memory=5120 --timeout=30
+```
+
+Each active worker starts a separate Minikube cluster. CPU and memory options
+apply to **each cluster**. The two-worker CI job requests four CPUs and 10 GiB
+in total and runs the full profile on both workers. Without an explicit
+profile, each worker starts the smallest profile suitable for its assignment.
+Only fresh runs support parallelism. Omit lifecycle commands, `--keep-data`
+and `--no-services`.
+
+Each worker stores its plan, port-forward logs and failure diagnostics in
+its own `gw*` directory under the run directory. If the controller is killed,
+use the prefix in each `plan.json` with `pytest tests/python down --platform=kube
+--run-prefix=<worker-prefix>`.
+
 ### Parallel local runs
 
 ```shell
