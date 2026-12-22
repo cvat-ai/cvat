@@ -140,7 +140,8 @@ def test_restore_rebuilds_missing_template(
     request: pytest.FixtureRequest, restore_cvat_data_per_class: None
 ) -> None:
     # Simulate losing the container filesystem without changing the pod name.
-    container_exec_cvat(request, ["rm", "-rf", "/tmp/cvat_data_template", "/tmp/cvat_data.tar.bz2"])
+    container_exec_cvat(request, ["test", "-f", "/tmp/cvat_data_template/cvat_data.tar.bz2"])
+    container_exec_cvat(request, ["rm", "-rf", "/tmp/cvat_data_template"])
     container_exec_cvat(request, ["rm", "-rf", "/home/django/data/12/artifacts"])
     request.getfixturevalue("restore_cvat_data_per_function")
     container_exec_cvat(request, ["test", "-d", "/home/django/data/12/artifacts"])

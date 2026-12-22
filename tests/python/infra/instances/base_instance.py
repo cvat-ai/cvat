@@ -40,7 +40,6 @@ class InfraPytestPlugin(ABC):
 
 class InfraInstance(ABC):
     plugin_class: type[InfraPytestPlugin]
-    _CVAT_DATA_ARCHIVE_PATH = "/tmp/cvat_data.tar.bz2"
     _CVAT_DATA_TEMPLATE_DIR = "/tmp/cvat_data_template"
     _CVAT_DATA_DIR = "/home/django/data"
     _CVAT_RUNTIME_DIRS = (
@@ -138,18 +137,20 @@ class InfraInstance(ABC):
         if self._cvat_data_template_host == host and self._restore_from_template(host):
             return
 
-        self.exec_cvat_cp(
-            self.deps.cvat_db_dir / "cvat_data.tar.bz2",
-            self._CVAT_DATA_ARCHIVE_PATH,
+        # Docker may copy the archive as root. The CVAT user can unlink it
+        # inside its own directory even when /tmp has the sticky bit set.
+        template = self._CVAT_DATA_TEMPLATE_DIR
+        archive = self.deps.cvat_db_dir / "cvat_data.tar.bz2"
+        self.exec_cvat(
+            ["sh", "-c", f"rm -rf {template} && mkdir -p {template}/data"],
             cvat_host=host,
         )
-        template = self._CVAT_DATA_TEMPLATE_DIR
+        self.exec_cvat_cp(archive, f"{template}/{archive.name}", cvat_host=host)
         self.exec_cvat(
             [
                 "sh",
                 "-c",
-                f"rm -rf {template} && mkdir -p {template}/data "
-                f"&& tar --strip 3 -xjf {self._CVAT_DATA_ARCHIVE_PATH} -C {template}/data "
+                f"tar --strip 3 -xjf {template}/{archive.name} -C {template}/data "
                 f"&& touch {template}/ready",
             ],
             cvat_host=host,
