@@ -83,6 +83,33 @@ def count_frame_uses(data: Sequence[int], *, included_frames: Sequence[int]) -> 
     return use_counts
 
 
+@pytest.fixture
+def fxt_task_id_with_manual_gt_job(admin_user: str, restore_db_per_function: None) -> int:
+    task_id, _ = create_task(
+        admin_user,
+        spec={"name": "Ground Truth with a frame step", "labels": []},
+        data={
+            "image_quality": 70,
+            "start_frame": 2,
+            "frame_filter": "step=3",
+            "client_files": generate_image_files(9),
+        },
+    )
+    with make_api_client(admin_user) as api_client:
+        gt_job, _ = api_client.jobs_api.create(
+            models.JobWriteRequest(
+                task_id=task_id,
+                type="ground_truth",
+                frame_selection_method="manual",
+                frames=[0, 2],
+            )
+        )
+        gt_meta, _ = api_client.jobs_api.retrieve_data_meta(gt_job.id)
+        assert gt_meta.included_frames == [2, 8]
+
+    return task_id
+
+
 @pytest.mark.usefixtures("restore_db_per_class")
 class TestGetTasks:
     def _compute_expected_project_name(
@@ -1168,6 +1195,23 @@ class TestGetTaskDataset:
                     if "size" in related_image:
                         assert tuple(related_image["size"]) > (0, 0)
 
+    @pytest.mark.usefixtures("restore_db_per_function")
+    def test_can_export_3d_task_dataset_after_owner_removal(self, admin_user, tasks):
+        # https://github.com/cvat-ai/cvat/pull/11612
+        task = next(
+            t
+            for t in tasks
+            if t["dimension"] == "3d"
+            and t["size"]
+            and t["owner"]
+            and t["owner"]["username"] != admin_user
+        )
+        with make_api_client(admin_user) as api_client:
+            api_client.users_api.destroy(task["owner"]["id"])
+
+        # "Sly Point Cloud Format 1.0" is the format that writes the owner name
+        self._test_can_export_dataset(admin_user, task["id"], format="Sly Point Cloud Format 1.0")
+
     @pytest.mark.parametrize(
         "get_api,get_id",
         [
@@ -1903,6 +1947,57 @@ class TestTaskBackups:
 
         self._test_can_restore_task_from_backup(task["id"])
 
+    def test_backup_preserves_disabled_validation_frames(
+        self, fxt_task_id_with_manual_gt_job: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11584
+        task_id = fxt_task_id_with_manual_gt_job
+        response = patch_method(
+            self.user, f"tasks/{task_id}/validation_layout", {"disabled_frames": [2]}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["disabled_frames"] == [2]
+        response = patch_method(self.user, f"tasks/{task_id}/data/meta", {"deleted_frames": [1]})
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        restored = self._test_can_restore_task_from_backup(task_id)
+
+        response = get_method(self.user, f"tasks/{restored.id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["validation_frames"] == [0, 2]
+        assert response.json()["disabled_frames"] == [2]
+        response = get_method(self.user, f"tasks/{restored.id}/data/meta")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["deleted_frames"] == [1]
+
+    @pytest.mark.parametrize(
+        "disabled_frames, expected_error",
+        [
+            (2, "Expected a list of disabled validation frames, got 2"),
+            ([0, -1, True], "Invalid values: -1, True"),
+            ([3, 2, 1], "do not belong to the GT job: 1, 3"),
+        ],
+    )
+    def test_backup_import_reports_invalid_disabled_validation_frames(
+        self,
+        fxt_task_id_with_manual_gt_job: int,
+        disabled_frames: int | list[int],
+        expected_error: str,
+    ) -> None:
+        backup = self.tmp_dir / "backup.zip"
+        self.client.tasks.retrieve(fxt_task_id_with_manual_gt_job).download_backup(backup)
+        invalid_backup = self.tmp_dir / "invalid.zip"
+        with zipfile.ZipFile(backup) as source, zipfile.ZipFile(invalid_backup, "w") as target:
+            manifest = json.loads(source.read("task.json"))
+            manifest["data"]["disabled_validation_frames"] = disabled_frames
+            target.writestr("task.json", json.dumps(manifest))
+            for name in source.namelist():
+                if name != "task.json":
+                    target.writestr(name, source.read(name))
+
+        with pytest.raises(BackgroundRequestException, match=expected_error):
+            self.client.tasks.create_from_backup(invalid_backup)
+
     def test_can_import_backup_for_audio_task(self, tasks):
         task_id = next(t for t in tasks if t["media_type"] == "audio")["id"]
         self._test_can_export_backup(task_id)
@@ -2175,6 +2270,24 @@ class TestWorkWithSimpleGtJobTasks:
             assert not annotation_source.shapes
             assert not annotation_source.tracks
 
+    def test_can_exclude_a_relative_frame_from_api_created_ground_truth(
+        self, admin_user: str, fxt_task_id_with_manual_gt_job: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800219743
+        task_id = fxt_task_id_with_manual_gt_job
+        with make_api_client(admin_user) as api_client:
+            layout, _ = api_client.tasks_api.retrieve_validation_layout(task_id)
+            assert layout.validation_frames == [0, 2]
+
+            updated, _ = api_client.tasks_api.partial_update_validation_layout(
+                task_id,
+                patched_task_validation_layout_write_request=(
+                    models.PatchedTaskValidationLayoutWriteRequest(disabled_frames=[0])
+                ),
+            )
+
+            assert updated.disabled_frames == [0]
+
     @parametrize(
         "task, gt_job, annotation_jobs",
         [fixture_ref(fxt_task_with_gt_job), fixture_ref(fxt_task_with_gt_job_and_frame_step)],
@@ -2213,8 +2326,12 @@ class TestWorkWithSimpleGtJobTasks:
         [fixture_ref(fxt_task_with_gt_job), fixture_ref(fxt_task_with_gt_job_and_frame_step)],
     )
     def test_deleting_frames_in_gt_job_does_not_affect_task_or_annotation_job_deleted_frames(
-        self, admin_user, task, gt_job, annotation_jobs
-    ):
+        self,
+        admin_user: str,
+        task: dict[str, Any],
+        gt_job: dict[str, Any],
+        annotation_jobs: list[dict[str, Any]],
+    ) -> None:
         with make_api_client(admin_user) as api_client:
             task_meta, _ = api_client.tasks_api.retrieve_data_meta(task["id"])
             frame_step = parse_frame_step(task_meta.frame_filter)
@@ -2237,15 +2354,17 @@ class TestWorkWithSimpleGtJobTasks:
                     deleted_frames=gt_job_deleted_frames
                 ),
             )
-            assert gt_job_meta.deleted_frames == sorted(
+            gt_frames = sorted(
                 to_rel_frames(
                     gt_job_meta.included_frames,
                     frame_step=frame_step,
                     task_start_frame=task_meta.start_frame,
                 )
             )
+            assert gt_job_meta.deleted_frames == gt_frames
 
             task_validation_layout, _ = api_client.tasks_api.retrieve_validation_layout(task["id"])
+            assert task_validation_layout.validation_frames == gt_frames
             assert task_validation_layout.disabled_frames == gt_job_deleted_frames
 
             for j in annotation_jobs:
