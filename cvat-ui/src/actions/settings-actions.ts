@@ -454,8 +454,6 @@ export function restoreSettingsAsync(): ThunkAction {
         const state: CombinedState = getState();
         const { settings, shortcuts } = state;
 
-        dispatch(shortcutsActions.setDefaultShortcuts(structuredClone(shortcuts.keyMap)));
-
         const settingsString = localStorage.getItem('clientSettings') as string;
         if (!settingsString) return;
 
