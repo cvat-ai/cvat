@@ -499,6 +499,11 @@ export function findIntersection(seg1: Segment, seg2: Segment): [number, number]
     const C2 = -A2 * x3 - B2 * y3;
     const determinant = determinant2D(A1, B1, A2, B2);
     if (determinant === 0) {
+        if ((A1 === 0 && B1 === 0) || (A2 === 0 && B2 === 0)) {
+            // a zero-length segment is a single point, it does not define a line to intersect with
+            return null;
+        }
+
         if (
             determinant2D(A1, C1, A2, C2) === 0 &&
             determinant2D(B1, C1, B2, C2) === 0 &&
