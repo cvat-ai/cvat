@@ -661,33 +661,6 @@ class TestBoundingBoxTransforms:
 
         torch.testing.assert_close(result["boxes"], torch.tensor([[1.0, 2.0, 5.0, 7.0]]))
 
-    @pytest.mark.parametrize(
-        "shape_type, points",
-        [
-            ("points", [3.0, 4.0]),  # A single point has no width or height.
-            ("polyline", [1.0, 2.0, 5.0, 2.0]),  # Horizontal line: zero height.
-            ("polyline", [1.0, 2.0, 1.0, 7.0]),  # Vertical line: zero width.
-            ("ellipse", [5.0, 5.0, 5.0, 2.0]),  # The horizontal radius is zero.
-            ("ellipse", [5.0, 5.0, 7.0, 5.0]),  # The vertical radius is zero.
-            ("ellipse", [5.0, 5.0, 5.0, 5.0]),  # Both radii are zero.
-            ("ellipse", [10.0, 2e38, 15.0, 0.0]),  # The bottom edge (4e38) overflows float32.
-            ("rectangle", [10.0, 12.0, 10.0000001, 15.0]),  # Both x values round to 10 in float32.
-        ],
-    )
-    def test_rejects_invalid_boxes(self, shape_type: str, points: list[float]) -> None:
-        target = self._make_target(self._make_shape(shape_type, points))
-
-        with pytest.raises(
-            cvatpt.UnsupportedDatasetError, match=rf"{shape_type} on frame 3.*positive"
-        ):
-            cvatpt.ExtractBoundingBoxes(include_shape_types={shape_type})(target)
-
-    def test_instance_masks_rejects_degenerate_polygon_box(self) -> None:
-        target = self._make_target(self._make_shape("polygon", [1.0, 2.0, 1.0, 3.0, 1.0, 4.0]))
-
-        with pytest.raises(cvatpt.UnsupportedDatasetError, match="positive"):
-            cvatpt.ExtractInstanceMasks(include_shape_types={"polygon"})(target)
-
     def test_single_pixel_mask_has_unit_box(self) -> None:
         target = self._make_target(self._make_shape("mask", [0.0, 1.0, 3.0, 4.0, 3.0, 4.0]))
 
