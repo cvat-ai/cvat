@@ -58,8 +58,11 @@ jobs:
 
       - name: Kubernetes REST API and SDK tests
         run: |
+          setsid bash .github/workflows/monitor-kubernetes.sh > "$RUNNER_TEMP/kubernetes-resources.log" &
+          monitor=$!
+          trap 'kill -- "-$monitor" 2>/dev/null || true' EXIT
           pytest tests/python --timeout 30 --platform=kube --run-prefix="$RUN_PREFIX" \
-            --parallel=2 --kube-cpus=2 --kube-memory=5120 --infra-profile=full \
+            --parallel=3 --kube-cpus=2 --kube-memory=4096 \
             --log-level INFO --alluredir=tests/python/allure-results
 
       - name: Remove worker clusters after interrupted runs
@@ -79,6 +82,14 @@ jobs:
         with:
           name: allure-results-rest-api-helm
           path: tests/python/allure-results
+
+      - name: Upload Kubernetes resource samples
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kubernetes-resources
+          path: ${{ runner.temp }}/kubernetes-resources.log
+          if-no-files-found: ignore
 
       - name: Upload Kubernetes diagnostics as an artifact
         if: failure()
