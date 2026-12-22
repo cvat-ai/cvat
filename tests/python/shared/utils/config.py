@@ -2,14 +2,12 @@
 #
 # SPDX-License-Identifier: MIT
 
-# Generic test request helpers intentionally rely on pytest/runtime-level timeouts.
+# Generic test request helpers intentionally rely on the timeout configured in pytest.ini.
 # pylint: disable=missing-timeout
 
-import os
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 import requests
 from cvat_sdk.api_client import ApiClient, Configuration
@@ -17,130 +15,20 @@ from cvat_sdk.core.client import Client, Config
 
 ROOT_DIR = next(dir.parent for dir in Path(__file__).parents if dir.name == "utils")
 ASSETS_DIR = (ROOT_DIR / "assets").resolve()
+SHARE_DIR = (ROOT_DIR.parents[1] / "mounted_file_share").resolve()
 # Suppress the warning from Bandit about hardcoded passwords
 USER_PASS = "!Q@W#E$R"  # nosec
 ADMIN_USER = "admin1"
 ADMIN_PASS = USER_PASS
-BASE_URL = os.environ.get("CVAT_BASE_URL", "http://localhost:8080")
+BASE_URL = "http://localhost:8080"
 API_URL = BASE_URL + "/api/"
-LEGACY_BASE_URL = "http://localhost:8080"
+_DEFAULT_BASE_URL = BASE_URL
 
-# MiniIO settings
-MINIO_KEY = "minio_access_key"
-MINIO_SECRET_KEY = "minio_secret_key"  # nosec
-MINIO_ENDPOINT_URL = os.environ.get("CVAT_MINIO_ENDPOINT_URL", "http://localhost:9000")
+# Moto settings
+MOTO_KEY = "moto_access_key"
+MOTO_SECRET_KEY = "moto_secret_key"  # nosec
+MOTO_ENDPOINT_URL = "http://localhost:9000"
 IMPORT_EXPORT_BUCKET_ID = 3
-
-
-def get_runtime_webhook_target_url() -> str:
-    return os.environ.get(
-        "CVAT_TEST_DB_WEBHOOK_RECEIVER_URL",
-        os.environ.get("CVAT_TEST_WEBHOOK_RECEIVER_URL", "http://webhooks.internal"),
-    )
-
-
-def get_runtime_cloud_storage_endpoint_url() -> str:
-    return os.environ.get("CVAT_TEST_DB_MINIO_ENDPOINT_URL", "http://minio:9000")
-
-
-def normalize_runtime_asset_urls(
-    value,
-    *,
-    base_url: str | None = None,
-    webhook_url: str | None = None,
-    minio_url: str | None = None,
-):
-    # Repo-tracked fixtures keep stable localhost/internal URLs. Rewrite them at
-    # load time so the same fixture data works for the active runtime endpoints.
-    base_url = base_url or os.environ.get("CVAT_BASE_URL", LEGACY_BASE_URL)
-    webhook_url = (
-        webhook_url
-        or os.environ.get("CVAT_TEST_DB_WEBHOOK_RECEIVER_URL")
-        or os.environ.get("CVAT_TEST_WEBHOOK_RECEIVER_URL")
-    )
-    # DB-backed fixture payloads already carry the legacy internal webhook/MinIO
-    # URLs used by local tests. Only rewrite them when the runtime provides an
-    # explicit override, otherwise preserve the stored values exactly.
-    minio_url = minio_url or os.environ.get("CVAT_TEST_DB_MINIO_ENDPOINT_URL")
-
-    if isinstance(value, str):
-        value = value.replace(LEGACY_BASE_URL, base_url)
-        value = _rewrite_webhook_url(value, webhook_url=webhook_url)
-        value = _rewrite_cloud_storage_attributes(value, minio_url=minio_url)
-        return value
-
-    if isinstance(value, list):
-        return [
-            normalize_runtime_asset_urls(
-                item, base_url=base_url, webhook_url=webhook_url, minio_url=minio_url
-            )
-            for item in value
-        ]
-
-    if isinstance(value, dict):
-        return {
-            key: normalize_runtime_asset_urls(
-                item, base_url=base_url, webhook_url=webhook_url, minio_url=minio_url
-            )
-            for key, item in value.items()
-        }
-
-    return value
-
-
-def _rewrite_webhook_url(value: str, *, webhook_url: str) -> str:
-    if not webhook_url:
-        return value
-
-    current = urlsplit(value)
-    if current.hostname != "webhooks.internal":
-        return value
-
-    runtime = urlsplit(webhook_url)
-    path = current.path or runtime.path or "/"
-    query = current.query or runtime.query
-    fragment = current.fragment or runtime.fragment
-    return urlunsplit((runtime.scheme, runtime.netloc, path, query, fragment))
-
-
-def _rewrite_cloud_storage_attributes(value: str, *, minio_url: str) -> str:
-    if "endpoint_url=" not in value or not minio_url:
-        return value
-
-    parsed = []
-    runtime = urlsplit(minio_url)
-    for key, attr_value in parse_qsl(value, keep_blank_values=True):
-        if key != "endpoint_url":
-            parsed.append((key, attr_value))
-            continue
-
-        current = urlsplit(unquote(attr_value))
-        if current.hostname != "minio":
-            parsed.append((key, attr_value))
-            continue
-
-        netloc = runtime.hostname or current.hostname or ""
-        if runtime.port:
-            netloc = f"{netloc}:{runtime.port}"
-        elif current.port:
-            netloc = f"{netloc}:{current.port}"
-
-        parsed.append(
-            (
-                key,
-                urlunsplit(
-                    (
-                        runtime.scheme or current.scheme,
-                        netloc,
-                        current.path,
-                        current.query,
-                        current.fragment,
-                    )
-                ),
-            )
-        )
-
-    return urlencode(parsed, doseq=True, quote_via=quote)
 
 
 def _to_query_params(**kwargs):
@@ -155,10 +43,42 @@ def get_api_url(endpoint, **kwargs):
     return API_URL + endpoint + "?" + _to_query_params(**kwargs)
 
 
-def get_method(username, endpoint, *, timeout=None, **kwargs):
-    return requests.get(
-        get_api_url(endpoint, **kwargs), auth=(username, USER_PASS), timeout=timeout
-    )
+def normalize_asset_urls(data):
+    if BASE_URL == _DEFAULT_BASE_URL:
+        return data
+
+    return _replace_base_url(data)
+
+
+def _replace_base_url(value):
+    if isinstance(value, dict):
+        return {key: _replace_base_url(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_base_url(item) for item in value]
+    if isinstance(value, str):
+        return value.replace(_DEFAULT_BASE_URL, BASE_URL)
+    return value
+
+
+def get_method(username, endpoint, **kwargs):
+    return requests.get(get_api_url(endpoint, **kwargs), auth=(username, USER_PASS))
+
+
+def get_paginated_collection(username, endpoint, **kwargs) -> list[dict]:
+    """Follows the `next` link and returns the merged `results` of every page."""
+    kwargs.setdefault("page_size", 500)
+    response = get_method(username, endpoint, **kwargs)
+    response.raise_for_status()
+    data = response.json()
+    results = list(data["results"])
+
+    while data["next"]:
+        response = requests.get(data["next"], auth=(username, USER_PASS))
+        response.raise_for_status()
+        data = response.json()
+        results.extend(data["results"])
+
+    return results
 
 
 def options_method(username, endpoint, **kwargs):

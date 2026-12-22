@@ -17,12 +17,12 @@ from PIL import Image
 from pytest_cases import fixture_ref, parametrize
 
 from shared.fixtures.data import CloudStorageAssets
-from shared.utils.config import IMPORT_EXPORT_BUCKET_ID
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
-pytestmark = [pytest.mark.infra_profile("standard")]
+pytestmark = pytest.mark.infra_profile("standard")
 
 
 class TestProjectUsecases(TestDatasetExport):
@@ -81,6 +81,21 @@ class TestProjectUsecases(TestDatasetExport):
                 "name": "test_project",
                 "labels": [{"name": "car"}, {"name": "person"}],
                 "target_storage": {
+                    "location": Location.CLOUD_STORAGE,
+                    "cloud_storage_id": IMPORT_EXPORT_BUCKET_ID,
+                },
+            },
+        )
+
+        return project
+
+    @pytest.fixture
+    def fxt_new_project_with_source_storage(self):
+        project = self.client.projects.create(
+            spec={
+                "name": "test_project",
+                "labels": [{"name": "car"}, {"name": "person"}],
+                "source_storage": {
                     "location": Location.CLOUD_STORAGE,
                     "cloud_storage_id": IMPORT_EXPORT_BUCKET_ID,
                 },
@@ -187,6 +202,47 @@ class TestProjectUsecases(TestDatasetExport):
             [s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes]
         )
 
+    @pytest.mark.with_external_services
+    def test_can_import_dataset_from_cloud_storage(
+        self,
+        fxt_new_project: Project,
+        fxt_coco_dataset: Path,
+        fxt_uploaded_s3_file,
+        cloud_storages: CloudStorageAssets,
+    ):
+        key = f"sdk_cloud_import/project_{fxt_new_project.id}/coco_dataset.zip"
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages),
+            path=key,
+            data=fxt_coco_dataset.read_bytes(),
+        )
+
+        fxt_new_project.import_dataset(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+        )
+
+        assert fxt_new_project.get_tasks()[0].size == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_dataset_locally_into_project_with_cloud_source_storage(
+        self, fxt_new_project_with_source_storage: Project, fxt_coco_dataset: Path
+    ):
+        # A local import must not read the file
+        # from the project's cloud source storage
+        assert (
+            fxt_new_project_with_source_storage.source_storage.location.value
+            == Location.CLOUD_STORAGE
+        )
+
+        fxt_new_project_with_source_storage.import_dataset("COCO 1.0", fxt_coco_dataset)
+
+        assert fxt_new_project_with_source_storage.get_tasks()[0].size == 1
+        assert self.stdout.getvalue() == ""
+
     def test_can_retrieve_project(self, fxt_new_project: Project):
         project_id = fxt_new_project.id
 
@@ -260,10 +316,28 @@ class TestProjectUsecases(TestDatasetExport):
         [
             (fixture_ref("fxt_new_project"), None),
             (fixture_ref("fxt_new_project"), Location.LOCAL),
-            (fixture_ref("fxt_new_project"), Location.CLOUD_STORAGE),
-            (fixture_ref("fxt_new_project_with_target_storage"), None),
+            (
+                pytest.param(
+                    fixture_ref("fxt_new_project"),
+                    Location.CLOUD_STORAGE,
+                    marks=pytest.mark.with_external_services,
+                )
+            ),
+            (
+                pytest.param(
+                    fixture_ref("fxt_new_project_with_target_storage"),
+                    None,
+                    marks=pytest.mark.with_external_services,
+                )
+            ),
             (fixture_ref("fxt_new_project_with_target_storage"), Location.LOCAL),
-            (fixture_ref("fxt_new_project_with_target_storage"), Location.CLOUD_STORAGE),
+            (
+                pytest.param(
+                    fixture_ref("fxt_new_project_with_target_storage"),
+                    Location.CLOUD_STORAGE,
+                    marks=pytest.mark.with_external_services,
+                )
+            ),
         ],
     )
     def test_can_export_dataset(
@@ -292,3 +366,75 @@ class TestProjectUsecases(TestDatasetExport):
 
         assert width > 0 and height > 0
         assert self.stdout.getvalue() == ""
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+def test_can_get_personal_project_resources_while_client_is_scoped_to_org(
+    admin_user: str,
+    fxt_image_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    with make_sdk_client(admin_user) as client:
+        org = client.organizations.create(models.OrganizationWriteRequest(slug="testorg"))
+
+        client.organization_slug = ""
+        project = client.projects.create(
+            spec=models.ProjectWriteRequest(
+                name="personal project",
+                labels=[models.PatchedLabelRequest(name="car")],
+            )
+        )
+        client.tasks.create_from_data(
+            spec=models.TaskWriteRequest(name="personal task", project_id=project.id),
+            resources=[fxt_image_file],
+            data_params={"image_quality": 80},
+        )
+
+        client.organization_slug = org.slug
+        project = client.projects.retrieve(project.id)
+
+        monkeypatch.setattr(
+            client,
+            "organization_context",
+            lambda *_args, **_kwargs: pytest.fail(
+                "organization_context should not be used for project resource listing"
+            ),
+        )
+
+        tasks = project.get_tasks()
+        labels = project.get_labels()
+
+        assert client.organization_slug == org.slug
+        assert len(tasks) == 1
+        assert tasks[0].project_id == project.id
+        assert {label.name for label in labels} == {"car"}
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+def test_org_maintainer_can_get_project_resources_without_explicit_org_context(
+    fxt_org_resource_hierarchy,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    resources = fxt_org_resource_hierarchy()
+
+    with make_sdk_client(resources.maintainer_username) as maintainer_client:
+        monkeypatch.setattr(
+            maintainer_client.organizations,
+            "retrieve",
+            lambda *_args, **_kwargs: pytest.fail("organization lookup is not expected here"),
+        )
+        monkeypatch.setattr(
+            maintainer_client,
+            "organization_context",
+            lambda *_args, **_kwargs: pytest.fail(
+                "organization_context is not expected for project resource listing"
+            ),
+        )
+        project = maintainer_client.projects.retrieve(resources.project_id)
+        tasks = project.get_tasks()
+        labels = project.get_labels()
+
+        assert maintainer_client.organization_slug is None
+        assert len(tasks) == 1
+        assert tasks[0].project_id == resources.project_id
+        assert {label.name for label in labels} == {"car"}

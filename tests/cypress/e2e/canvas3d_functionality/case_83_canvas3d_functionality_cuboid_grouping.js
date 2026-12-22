@@ -3,8 +3,6 @@
 //
 // SPDX-License-Identifier: MIT
 
-/* eslint-disable cypress/no-unnecessary-waiting */
-
 /// <reference types="cypress" />
 
 import { taskName, labelName } from '../../support/const_canvas3d';
@@ -21,20 +19,20 @@ context('Canvas 3D functionality. Grouping.', () => {
     const secondCuboidCreationParams = {
         objectType: 'Shape',
         labelName,
-        x: 355,
-        y: 150,
+        x: 360,
+        y: 160,
     };
     const thirdCuboidCreationParams = {
         objectType: 'Shape',
         labelName,
-        x: 235,
+        x: 240,
         y: 400,
     };
     const fourthCuboidCreationParams = {
         objectType: 'Shape',
         labelName,
-        x: 495,
-        y: 416,
+        x: 500,
+        y: 420,
     };
     const yellowHex = 'fcbe03';
     const yellowRgb = '252, 190, 3';

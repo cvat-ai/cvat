@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from infra.config import RuntimeInfraConfig
+from infra.config import RuntimeConfig
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,21 @@ class InstanceConfig:
     extra_dc_files: Any  # Optional extra docker-compose override files.
 
 
-class InfraPlugin(ABC):
+def redis_cleanup_command() -> str:
+    keep_keys = (
+        "rq:worker:",
+        "rq:workers",
+        "rq:scheduler_instance:",
+        "rq:scheduler-lock:",
+        "rq:queues:",
+        "cvat:applied_migrations",
+        "cvat:applied_migration:",
+    )
+    patterns = " ".join(f"-e {key}" for key in keep_keys)
+    return f'redis-cli -e --scan --pattern "*" | grep -v {patterns} | xargs -r redis-cli -e del'
+
+
+class InfraPytestPlugin(ABC):
     @classmethod
     def register_options(cls, group) -> None:
         return None
@@ -35,14 +49,9 @@ class InfraPlugin(ABC):
     def runtestloop(cls, session):
         return None
 
-    @classmethod
-    @abstractmethod
-    def can_handle_config(cls, config) -> bool:
-        raise NotImplementedError
-
 
 class InfraInstance(ABC):
-    plugin_class: type[InfraPlugin]
+    plugin_class: type[InfraPytestPlugin]
     _CVAT_DATA_ARCHIVE_PATH = "/tmp/cvat_data.tar.bz2"
     _CVAT_DATA_TEMPLATE_DIR = "/tmp/cvat_data_template"
     _CVAT_DATA_DIR = "/home/django/data"
@@ -69,11 +78,6 @@ class InfraInstance(ABC):
     def can_handle_config(cls, config) -> bool:
         raise NotImplementedError
 
-    @classmethod
-    @abstractmethod
-    def can_handle(cls, session, deps: InstanceConfig) -> bool:
-        raise NotImplementedError
-
     @abstractmethod
     def start(self) -> None:
         raise NotImplementedError
@@ -81,17 +85,15 @@ class InfraInstance(ABC):
     def finish(self) -> None:
         return None
 
+    def collect_failure_logs(self) -> None:
+        return None
+
     def should_collect_failure_logs(self) -> bool:
-        if self.config.getoption("--collect-only"):
+        if RuntimeConfig.parse_request(self.config).collect_only:
             return False
 
         exitstatus = getattr(self.config, "_cvat_exitstatus", 0)
         return int(exitstatus) != 0
-
-    def failure_logs_dir(self) -> Path:
-        path = RuntimeInfraConfig.get_run_dir() / "container-logs"
-        path.mkdir(parents=True, exist_ok=True)
-        return path
 
     def prepare_runtime_db_fixture(self) -> Path:
         return self.deps.cvat_db_dir / "data.json"
@@ -139,13 +141,10 @@ class InfraInstance(ABC):
     def restore_redis_ondisk(self) -> None:
         raise NotImplementedError
 
-    def drain_background_jobs(self, *, timeout_seconds: int = 20) -> None:
+    def exec_cvat(self, command: list[str]):
         raise NotImplementedError
 
-    def exec_cvat(self, command: list[str] | str):
-        raise NotImplementedError
-
-    def exec_redis_inmem(self, command: list[str] | str):
+    def exec_redis_inmem(self, command: list[str]):
         raise NotImplementedError
 
     @abstractmethod
@@ -158,15 +157,15 @@ class InfraInstance(ABC):
 
     @classmethod
     def runtime_candidates(cls):
-        from infra.instances.local_instance import LocalInstance
+        from infra.instances.local import LocalInstance
 
         return (LocalInstance,)
 
     @classmethod
     def plugin_candidates(cls):
-        from infra.instances.local_instance import LocalPlugin
+        from infra.instances.local import LocalPytestPlugin
 
-        return (LocalPlugin,)
+        return (LocalPytestPlugin,)
 
     @classmethod
     def register_all_options(cls, group) -> None:

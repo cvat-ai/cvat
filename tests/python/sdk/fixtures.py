@@ -2,25 +2,37 @@
 #
 # SPDX-License-Identifier: MIT
 
+from collections.abc import Callable
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 from cvat_sdk import Client
+from cvat_sdk.api_client import models
 from cvat_sdk.core.proxies.types import Location
+from cvat_sdk.datasets._video_chunks.openh264.services import load_library
 from PIL import Image
 
-from shared.utils.config import BASE_URL, IMPORT_EXPORT_BUCKET_ID, USER_PASS
+from rest_api.utils import register_new_user
+from shared.utils import config
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, USER_PASS, make_sdk_client
 from shared.utils.helpers import generate_image_file
 
-from .util import generate_coco_json
+from .util import OrgResourceHierarchy, generate_coco_json
+
+
+@pytest.fixture(autouse=True)
+def fxt_clear_openh264_library_cache():
+    load_library.cache_clear()
+    yield
+    load_library.cache_clear()
 
 
 @pytest.fixture
 def fxt_client(fxt_logger):
     logger, _ = fxt_logger
 
-    client = Client(BASE_URL, logger=logger)
+    client = Client(config.BASE_URL, logger=logger)
     api_client = client.api_client
     for k in api_client.configuration.logger:
         api_client.configuration.logger[k] = logger
@@ -51,7 +63,7 @@ def fxt_coco_file(tmp_path: Path, fxt_image_file: Path):
 
 @pytest.fixture(scope="class")
 def fxt_login(admin_user: str, restore_db_per_class):
-    client = Client(BASE_URL)
+    client = Client(config.BASE_URL)
     client.config.status_check_period = 0.01
     user = admin_user
 
@@ -138,3 +150,89 @@ def fxt_new_task_with_target_storage(fxt_image_file: Path, fxt_login: tuple[Clie
     )
 
     yield task
+
+
+@pytest.fixture
+def fxt_new_task_with_source_storage(fxt_image_file: Path, fxt_login: tuple[Client, str]):
+    client, _ = fxt_login
+    task = client.tasks.create_from_data(
+        spec={
+            "name": "test_task",
+            "labels": [{"name": "car"}, {"name": "person"}],
+            "source_storage": {
+                "location": Location.CLOUD_STORAGE,
+                "cloud_storage_id": IMPORT_EXPORT_BUCKET_ID,
+            },
+        },
+        resources=[fxt_image_file],
+        data_params={"image_quality": 80},
+    )
+
+    yield task
+
+
+@pytest.fixture
+def fxt_org_resource_hierarchy(
+    fxt_image_file: Path,
+) -> Callable[..., OrgResourceHierarchy]:
+    def create(
+        *, include_issue: bool = False, include_comment: bool = False
+    ) -> OrgResourceHierarchy:
+        owner = register_new_user("sdkowner")
+        maintainer = register_new_user("sdkmaintainer")
+
+        with make_sdk_client(owner["username"]) as owner_client:
+            org = owner_client.organizations.create(models.OrganizationWriteRequest(slug="sdkorg"))
+            owner_client.organization_slug = org.slug
+            owner_client.api_client.invitations_api.create(
+                models.InvitationWriteRequest(
+                    role="maintainer",
+                    email=maintainer["email"],
+                ),
+            )
+
+            project = owner_client.projects.create(
+                spec=models.ProjectWriteRequest(
+                    name="org project",
+                    labels=[models.PatchedLabelRequest(name="car")],
+                )
+            )
+            task = owner_client.tasks.create_from_data(
+                spec=models.TaskWriteRequest(name="org task", project_id=project.id),
+                resources=[fxt_image_file],
+                data_params={"image_quality": 80},
+            )
+            job = task.get_jobs()[0]
+
+            issue_id = None
+            comment_id = None
+
+            if include_issue or include_comment:
+                issue = owner_client.issues.create(
+                    models.IssueWriteRequest(
+                        frame=0,
+                        position=[2.0, 4.0],
+                        job=job.id,
+                        message="hello",
+                    )
+                )
+                issue_id = issue.id
+
+                if include_comment:
+                    comment = owner_client.comments.create(
+                        models.CommentWriteRequest(issue.id, message="hi!")
+                    )
+                    comment_id = comment.id
+
+        return OrgResourceHierarchy(
+            owner_username=owner["username"],
+            maintainer_username=maintainer["username"],
+            org_slug=org.slug,
+            project_id=project.id,
+            task_id=task.id,
+            job_id=job.id,
+            issue_id=issue_id,
+            comment_id=comment_id,
+        )
+
+    return create

@@ -11,7 +11,7 @@ import logging
 import os
 import random
 import shutil
-import sysconfig
+import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -26,7 +26,7 @@ from itertools import product
 from pathlib import Path, PurePath
 from pprint import pformat
 from time import sleep
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 from unittest import mock
 
 import av
@@ -35,14 +35,14 @@ import numpy as np
 from azure.core.exceptions import HttpResponseError, ServiceRequestError
 from botocore.exceptions import ClientError, EndpointConnectionError
 from django.conf import settings
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.http import FileResponse, HttpResponse
 from django.test import SimpleTestCase, override_settings
 from pdf2image import convert_from_bytes
 from PIL import Image
 from pycocotools import coco as coco_loader
-from pyunpack import Archive
 from rest_framework import status
 from rest_framework.test import APIClient
 from rq.job import Job as RQJob
@@ -51,9 +51,14 @@ from rq.queue import Queue as RQQueue
 from cvat.apps.dataset_manager.tests.utils import TestDir
 from cvat.apps.dataset_manager.util import current_function_name
 from cvat.apps.engine.cache import MediaCache
-from cvat.apps.engine.cloud_provider import AzureBlobCloudStorage, S3CloudStorage, Status
-from cvat.apps.engine.media_extractors import ValidateDimension, sort
+from cvat.apps.engine.cloud_provider import (
+    AzureBlobCloudStorageClient,
+    S3CloudStorageClient,
+    Status,
+)
+from cvat.apps.engine.media_extractors import ValidateDimension, get_mime, sort
 from cvat.apps.engine.models import (
+    AnnotationGuide,
     AttributeSpec,
     AttributeType,
     CloudStorage,
@@ -61,7 +66,9 @@ from cvat.apps.engine.models import (
     DimensionType,
     Job,
     Label,
+    MediaType,
     Project,
+    RelatedFile,
     Segment,
     SortingMethod,
     StageChoice,
@@ -69,6 +76,7 @@ from cvat.apps.engine.models import (
     StorageChoice,
     StorageMethodChoice,
     Task,
+    TaskMode,
 )
 from cvat.apps.engine.tests.utils import (
     ApiTestBase,
@@ -79,6 +87,8 @@ from cvat.apps.engine.tests.utils import (
     generate_video_file,
     get_paginated_collection,
 )
+from cvat.apps.engine.utils import extract_with_patool
+from cvat.apps.iam.models import User
 from cvat.apps.redis_handler.serializers import RequestStatus
 from utils.dataset_manifest import ImageManifestManager, VideoManifestManager
 from utils.dataset_manifest.utils import MemOpenable, PcdReader, find_related_images
@@ -97,20 +107,16 @@ def create_db_users(
     extra: bool = True,
 ):
     if admin:
-        group_admin, _ = Group.objects.get_or_create(name="admin")
         user_admin = User.objects.create_superuser(username="admin", email="", password="admin")
-        user_admin.groups.add(group_admin)
         cls.admin = user_admin
 
     if primary:
-        group_user, _ = Group.objects.get_or_create(name="user")
-        group_annotator, _ = Group.objects.get_or_create(name="worker")
+        group_worker, _ = Group.objects.get_or_create(name="worker")
         user_owner = User.objects.create_user(username="user1", password="user1")
-        user_owner.groups.add(group_user)
         user_assignee = User.objects.create_user(username="user2", password="user2")
-        user_assignee.groups.add(group_annotator)
+        user_assignee.groups.set([group_worker])
         user_annotator = User.objects.create_user(username="user3", password="user3")
-        user_annotator.groups.add(group_annotator)
+        user_annotator.groups.set([group_worker])
         cls.owner = cls.user1 = user_owner
         cls.assignee = cls.user2 = user_assignee
         cls.annotator = cls.user3 = user_annotator
@@ -120,7 +126,6 @@ def create_db_users(
         user_somebody = User.objects.create_user(username="user4", password="user4")
         user_somebody.groups.add(group_somebody)
         user_dummy = User.objects.create_user(username="user5", password="user5")
-        user_dummy.groups.add(group_user)
         cls.somebody = cls.user4 = user_somebody
         cls.user = cls.user5 = user_dummy
 
@@ -209,6 +214,8 @@ def create_dummy_db_tasks(obj, project=None):
         "image_quality": 75,
         "size": 100,
         "project": project,
+        "media_type": MediaType.IMAGE,
+        "mode": TaskMode.ANNOTATION,
     }
     db_task = create_db_task(data)
     tasks.append(db_task)
@@ -221,6 +228,8 @@ def create_dummy_db_tasks(obj, project=None):
         "image_quality": 50,
         "size": 200,
         "project": project,
+        "media_type": MediaType.IMAGE,
+        "mode": TaskMode.ANNOTATION,
     }
     db_task = create_db_task(data)
     tasks.append(db_task)
@@ -234,6 +243,8 @@ def create_dummy_db_tasks(obj, project=None):
         "image_quality": 75,
         "size": 100,
         "project": project,
+        "media_type": MediaType.POINT_CLOUD,
+        "mode": TaskMode.ANNOTATION,
     }
     db_task = create_db_task(data)
     tasks.append(db_task)
@@ -246,6 +257,8 @@ def create_dummy_db_tasks(obj, project=None):
         "image_quality": 95,
         "size": 50,
         "project": project,
+        "media_type": MediaType.IMAGE,
+        "mode": TaskMode.INTERPOLATION,
     }
     db_task = create_db_task(data)
     tasks.append(db_task)
@@ -311,7 +324,7 @@ class JobGetAPITestCase(ApiTestBase):
 
     def _run_api_v2_jobs_id(self, jid, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/jobs/{}".format(jid))
+            response = self.client.get(f"/api/jobs/{jid}")
 
         return response
 
@@ -373,7 +386,7 @@ class JobPartialUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v2_jobs_id(self, jid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch("/api/jobs/{}".format(jid), data=data, format="json")
+            response = self.client.patch(f"/api/jobs/{jid}", data=data, format="json")
 
         return response
 
@@ -458,7 +471,7 @@ class JobUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v2_jobs_id(self, jid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.put("/api/jobs/{}".format(jid), data=data, format="json")
+            response = self.client.put(f"/api/jobs/{jid}", data=data, format="json")
 
         return response
 
@@ -487,9 +500,7 @@ class JobDataMetaPartialUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v1_jobs_data_meta_id(self, jid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch(
-                "/api/jobs/{}/data/meta".format(jid), data=data, format="json"
-            )
+            response = self.client.patch(f"/api/jobs/{jid}/data/meta", data=data, format="json")
 
         return response
 
@@ -532,6 +543,79 @@ class JobDataMetaPartialUpdateAPITestCase(ApiTestBase):
             res2 = self.client.get(f"/api/tasks/{self.task.id}")
             self.assertLess(res.data["updated_date"], res2.data["updated_date"])
 
+    def test_api_v1_jobs_data_meta_contains_calibrated_related_files_metadata(self):
+        task = create_dummy_db_tasks(self)[2]
+        job = Job.objects.get(segment__task=task)
+        frame = task.data.images.create(
+            frame=0,
+            path="frame_0001.pcd",
+            width=0,
+            height=0,
+        )
+        calibrated_related_file = RelatedFile.objects.create(
+            data=task.data,
+            path="related_images/frame_0001_pcd/front.jpg",
+            intrinsic_matrix=[721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1],
+            extrinsic_matrix=[1, 0, 0, 0.2, 0, 1, 0, 0, 0, 0, 1, 1.7],
+        )
+        uncalibrated_related_file = RelatedFile.objects.create(
+            data=task.data,
+            path="related_images/frame_0001_pcd/rear.jpg",
+        )
+        frame.related_files.add(calibrated_related_file, uncalibrated_related_file)
+
+        with ForceLogin(self.admin, self.client):
+            response = self.client.get(f"/api/jobs/{job.id}/data/meta")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["frames"][0]["related_files"], 2)
+        self.assertEqual(
+            response.data["frames"][0]["related_files_metadata"],
+            [
+                {
+                    "name": "related_images/frame_0001_pcd/front.jpg",
+                    "type": "related_image",
+                    "intrinsic_matrix": [
+                        [721.5, 0.0, 609.6],
+                        [0.0, 721.5, 172.9],
+                        [0.0, 0.0, 1.0],
+                    ],
+                    "extrinsic_matrix": [
+                        [1.0, 0.0, 0.0, 0.2],
+                        [0.0, 1.0, 0.0, 0.0],
+                        [0.0, 0.0, 1.0, 1.7],
+                    ],
+                },
+                {
+                    "name": "related_images/frame_0001_pcd/rear.jpg",
+                    "type": "related_image",
+                },
+            ],
+        )
+
+
+class AssetCreateAPITestCase(ApiTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        create_db_users(cls)
+        cls.project = create_db_project({"name": "project", "owner": cls.admin})
+        cls.guide = AnnotationGuide.objects.create(project=cls.project)
+
+    def test_filename_content_type_mismatch(self):
+        asset_file = SimpleUploadedFile("evil.html", b"<script></script>", content_type="image/gif")
+
+        with ForceLogin(self.admin, self.client):
+            response = self.client.post(
+                "/api/assets",
+                data={"guide_id": self.guide.id, "file": asset_file},
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(b"Content-Type does not match", response.content)
+
+        self.assertEqual(self.guide.assets.count(), 0)
+
 
 class ServerAboutAPITestCase(ApiTestBase):
     ACCEPT_HEADER_TEMPLATE = "application/vnd.cvat+json; version={}"
@@ -549,7 +633,7 @@ class ServerAboutAPITestCase(ApiTestBase):
     def _run_api_server_about(self, user, version):
         with ForceLogin(user, self.client):
             response = self.client.get(
-                "/api/server/about", HTTP_ACCEPT=self.ACCEPT_HEADER_TEMPLATE.format(version)
+                "/api/server/about", headers={"Accept": self.ACCEPT_HEADER_TEMPLATE.format(version)}
             )
         return response
 
@@ -705,6 +789,11 @@ class UserAPITestCase(ApiTestBase):
         extra_check("last_login", data)
         extra_check("date_joined", data)
         extra_check("has_analytics_access", data)
+        extra_check("cvat_usage_reason", data)
+        extra_check("primary_role", data)
+        extra_check("planned_activities", data)
+        extra_check("data_types", data)
+        extra_check("discovery_source", data)
 
 
 class UserListAPITestCase(UserAPITestCase):
@@ -772,7 +861,7 @@ class UserSelfAPITestCase(UserAPITestCase):
 class UserGetAPITestCase(UserAPITestCase):
     def _run_api_v2_users_id(self, user, user_id):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/users/{}".format(user_id))
+            response = self.client.get(f"/api/users/{user_id}")
 
         return response
 
@@ -815,7 +904,7 @@ class UserGetAPITestCase(UserAPITestCase):
 class UserPartialUpdateAPITestCase(UserAPITestCase):
     def _run_api_v2_users_id(self, user, user_id, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch("/api/users/{}".format(user_id), data=data, format="json")
+            response = self.client.patch(f"/api/users/{user_id}", data=data, format="json")
 
         return response
 
@@ -860,6 +949,80 @@ class UserPartialUpdateAPITestCase(UserAPITestCase):
         response = self._run_api_v2_users_id(self.user, self.annotator.id, data)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_api_v2_users_id_user_can_update_registration_survey(self):
+        data = {
+            "cvat_usage_reason": "work_project",
+            "primary_role": "ml_engineer",
+            "planned_activities": ["annotate_data", "review_quality"],
+            "data_types": ["images", "video"],
+            "discovery_source": "search_engine",
+        }
+
+        response = self._run_api_v2_users_id(self.user, self.user.id, data)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        for field_name, value in data.items():
+            self.assertEqual(response.data[field_name], value)
+
+        self.user.profile.refresh_from_db()
+        for field_name, value in data.items():
+            self.assertEqual(getattr(self.user.profile, field_name), value)
+
+    def test_api_v2_users_id_user_can_clear_survey_text_fields(self):
+        answers = {
+            "cvat_usage_reason": "work_project",
+            "primary_role": "ml_engineer",
+            "discovery_source": "search_engine",
+        }
+        self.user.profile.refresh_from_db()
+        for field_name, value in answers.items():
+            self.assertEqual(getattr(self.user.profile, field_name), "")
+            setattr(self.user.profile, field_name, value)
+        self.user.profile.save(update_fields=answers.keys())
+
+        data = dict.fromkeys(answers, "")
+        response = self._run_api_v2_users_id(self.user, self.user.id, data)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.profile.refresh_from_db()
+        for field_name in data:
+            self.assertEqual(response.data[field_name], "")
+            self.assertEqual(getattr(self.user.profile, field_name), "")
+
+    def test_api_v2_users_id_rejects_invalid_registration_survey_values(self):
+        invalid_payloads = (
+            {"cvat_usage_reason": None},
+            {"primary_role": None},
+            {"discovery_source": None},
+            {"cvat_usage_reason": "invalid"},
+            {"planned_activities": ["invalid"]},
+            {"data_types": ["not_sure", "images"]},
+            {"data_types": ["Custom one", "Custom two"]},
+            {"discovery_source": "other"},
+            {
+                "cvat_usage_reason": "teaching_or_coursework",
+                "primary_role": "project_manager",
+            },
+        )
+
+        for data in invalid_payloads:
+            with self.subTest(data=data):
+                response = self._run_api_v2_users_id(self.user, self.user.id, data)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_api_v2_users_id_invalid_survey_update_is_atomic(self):
+        old_username = self.user.username
+
+        response = self._run_api_v2_users_id(
+            self.user,
+            self.user.id,
+            {"username": "changed-name", "planned_activities": ["invalid"]},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, old_username)
+
     def test_api_v2_users_id_no_auth_partial(self):
         data = {"username": "user12"}
         response = self._run_api_v2_users_id(None, self.user.id, data)
@@ -869,7 +1032,7 @@ class UserPartialUpdateAPITestCase(UserAPITestCase):
 class UserDeleteAPITestCase(UserAPITestCase):
     def _run_api_v2_users_id(self, user, user_id):
         with ForceLogin(user, self.client):
-            response = self.client.delete("/api/users/{}".format(user_id))
+            response = self.client.delete(f"/api/users/{user_id}")
 
         return response
 
@@ -912,9 +1075,9 @@ class ProjectListAPITestCase(ApiTestBase):
         create_db_users(cls)
         cls.projects = create_dummy_db_projects(cls)
 
-    def _run_api_v2_projects(self, user, params=""):
+    def _run_api_v2_projects(self, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/projects{}".format(params))
+            response = self.client.get("/api/projects")
 
         return response
 
@@ -958,7 +1121,7 @@ class ProjectGetAPITestCase(ApiTestBase):
 
     def _run_api_v2_projects_id(self, pid, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/projects/{}".format(pid))
+            response = self.client.get(f"/api/projects/{pid}")
 
         return response
 
@@ -1005,7 +1168,7 @@ class ProjectDeleteAPITestCase(ApiTestBase):
 
     def _run_api_v2_projects_id(self, pid, user):
         with ForceLogin(user, self.client):
-            response = self.client.delete("/api/projects/{}".format(pid), format="json")
+            response = self.client.delete(f"/api/projects/{pid}", format="json")
 
         return response
 
@@ -1068,7 +1231,8 @@ class ProjectCreateAPITestCase(ApiTestBase):
                 labels_response = list(
                     get_paginated_collection(
                         lambda page: self.client.get(
-                            "/api/labels?project_id=%s&page=%s" % (response.data["id"], page)
+                            "/api/labels",
+                            query_params={"project_id": response.data["id"], "page": page},
                         )
                     )
                 )
@@ -1155,13 +1319,13 @@ class ProjectPartialUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v2_projects_id(self, pid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch("/api/projects/{}".format(pid), data=data, format="json")
+            response = self.client.patch(f"/api/projects/{pid}", data=data, format="json")
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
                     get_paginated_collection(
                         lambda page: self.client.get(
-                            "/api/labels?project_id=%s&page=%s" % (pid, page)
+                            "/api/labels", query_params={"project_id": pid, "page": page}
                         )
                     )
                 )
@@ -1306,13 +1470,13 @@ class ProjectUpdateLabelsAPITestCase(UpdateLabelsAPITestCase):
 
     def _run_api_v2_project_id(self, pid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch("/api/projects/{}".format(pid), data=data, format="json")
+            response = self.client.patch(f"/api/projects/{pid}", data=data, format="json")
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
                     get_paginated_collection(
                         lambda page: self.client.get(
-                            "/api/labels?project_id=%s&page=%s" % (pid, page)
+                            "/api/labels", query_params={"project_id": pid, "page": page}
                         )
                     )
                 )
@@ -1355,7 +1519,7 @@ class ProjectListOfTasksAPITestCase(ApiTestBase):
 
     def _run_api_v2_projects_id_tasks(self, user, pid):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/tasks?project_id={}".format(pid))
+            response = self.client.get("/api/tasks", query_params={"project_id": pid})
 
         return response
 
@@ -1431,17 +1595,12 @@ class ProjectBackupAPITestCase(ExportApiTestBase, ImportApiTestBase):
 
         cls.media_data.append(
             {
-                **{
-                    "image_quality": 75,
-                    "copy_data": True,
-                    "start_frame": 2,
-                    "stop_frame": 9,
-                    "frame_filter": "step=2",
-                },
-                **{
-                    "server_files[{}]".format(i): imagename_pattern.format(i)
-                    for i in range(image_count)
-                },
+                "image_quality": 75,
+                "copy_data": True,
+                "start_frame": 2,
+                "stop_frame": 9,
+                "frame_filter": "step=2",
+                **{f"server_files[{i}]": imagename_pattern.format(i) for i in range(image_count)},
             }
         )
 
@@ -1505,19 +1664,12 @@ class ProjectBackupAPITestCase(ExportApiTestBase, ImportApiTestBase):
         cls.media["files"].append(manifest_path)
         cls.media_data.append(
             {
-                **{
-                    "image_quality": 70,
-                    "copy_data": True,
-                    "use_cache": True,
-                    "frame_filter": "step=2",
-                    "server_files[0]": "manifest.jsonl",
-                },
-                **{
-                    **{
-                        "server_files[{}]".format(i): imagename_pattern.format(i)
-                        for i in range(1, 8)
-                    },
-                },
+                "image_quality": 70,
+                "copy_data": True,
+                "use_cache": True,
+                "frame_filter": "step=2",
+                "server_files[0]": "manifest.jsonl",
+                **{f"server_files[{i}]": imagename_pattern.format(i) for i in range(1, 8)},
             }
         )
 
@@ -1558,7 +1710,7 @@ class ProjectBackupAPITestCase(ExportApiTestBase, ImportApiTestBase):
             for media in media_data.values():
                 if isinstance(media, io.BytesIO):
                     media.seek(0)
-            response = cls.client.post("/api/tasks/{}/data".format(tid), data=media_data)
+            response = cls.client.post(f"/api/tasks/{tid}/data", data=media_data)
             assert response.status_code == status.HTTP_202_ACCEPTED, response.status_code
             rq_id = response.json()["rq_id"]
 
@@ -1568,7 +1720,7 @@ class ProjectBackupAPITestCase(ExportApiTestBase, ImportApiTestBase):
             rqjob_status, msg = response_json["status"], response_json["message"]
             assert rqjob_status == "finished", f"{rqjob_status=}\n{msg=}"
 
-            response = cls.client.get("/api/tasks/{}".format(tid))
+            response = cls.client.get(f"/api/tasks/{tid}")
             data_id = response.data["data"]
             cls.tasks.append(
                 {
@@ -1729,13 +1881,13 @@ class ProjectBackupAPITestCase(ExportApiTestBase, ImportApiTestBase):
 
     def _run_api_v2_projects_id(self, pid, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/projects/{}".format(pid), format="json")
+            response = self.client.get(f"/api/projects/{pid}", format="json")
 
         return response.data
 
     def _get_tasks_for_project(self, user, pid):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/tasks?project_id={}".format(pid))
+            response = self.client.get("/api/tasks", query_params={"project_id": pid})
 
         return sorted(response.data["results"], key=lambda task: task["name"])
 
@@ -1857,7 +2009,7 @@ class _CloudStorageTestBase(ApiTestBase):
 
     @classmethod
     def _start_aws_patch(cls):
-        class MockS3(S3CloudStorage):
+        class MockS3Client(S3CloudStorageClient):
             _files = {}
 
             def get_status(self):
@@ -1879,7 +2031,7 @@ class _CloudStorageTestBase(ApiTestBase):
                 return Status.AVAILABLE if key in self._files else Status.NOT_FOUND
 
             def _download_range_of_bytes(self, key: str, /, *, stop_byte: int, start_byte: int):
-                return self._files[key][start_byte:stop_byte]
+                return self._files[key][start_byte : stop_byte + 1]
 
             def _download_fileobj_to_stream(self, key: str, stream: BinaryIO, /):
                 stream.write(self._files[key])
@@ -1887,14 +2039,52 @@ class _CloudStorageTestBase(ApiTestBase):
             def upload_file(self, file_path: Path, key: str | None = None, /) -> None:
                 self._files[key] = file_path.read_bytes()
 
+            def get_file_stream(self, key: str, /, *, offset: int) -> tuple[BytesIO, int]:
+                stream = io.BytesIO(self._files[key])
+                stream.seek(offset)
+                return stream, len(self._files[key])
+
             def bulk_delete(self, files: Sequence[str]) -> None:
                 for key in files:
                     del self._files[key]
 
-        cls._aws_patch = mock.patch("cvat.apps.engine.cloud_provider.S3CloudStorage", MockS3)
+            def _list_raw_content_on_one_page(
+                self,
+                prefix: str = "",
+                *,
+                next_token: str | None = None,
+                page_size: int = settings.BUCKET_CONTENT_MAX_PAGE_SIZE,
+            ) -> dict:
+                start = int(next_token or 0)
+                entries = []
+                seen_directories = set()
+
+                for key in sorted(k for k in self._files if k.startswith(prefix)):
+                    suffix = key[len(prefix) :]
+                    match suffix.split("/", maxsplit=1):
+                        case [dirname, _]:
+                            directory = prefix + dirname + "/"
+                            if directory not in seen_directories:
+                                entries.append(directory)
+                                seen_directories.add(directory)
+                        case _:
+                            entries.append(key)
+
+                page = entries[start : start + page_size]
+                next_page_start = start + page_size
+
+                return {
+                    "files": [name for name in page if not name.endswith("/")],
+                    "directories": [name for name in page if name.endswith("/")],
+                    "next": str(next_page_start) if next_page_start < len(entries) else None,
+                }
+
+        cls._aws_patch = mock.patch(
+            "cvat.apps.engine.cloud_provider.S3CloudStorageClient", MockS3Client
+        )
         cls._aws_patch.start()
 
-        return MockS3
+        return MockS3Client
 
     @classmethod
     def _stop_aws_patch(cls):
@@ -1907,9 +2097,9 @@ class _CloudStorageTestBase(ApiTestBase):
             "resource": "test",
             "display_name": "Bucket",
             "credentials_type": "KEY_SECRET_KEY_PAIR",
-            "key": "minio_access_key",
-            "secret_key": "minio_secret_key",
-            "specific_attributes": "endpoint_url=http://minio:9000",
+            "key": "moto_access_key",
+            "secret_key": "moto_secret_key",
+            "specific_attributes": "endpoint_url=http://moto:9000",
             "description": "Some description",
             "manifests": [],
         }
@@ -1928,13 +2118,604 @@ class _CloudStorageTestBase(ApiTestBase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
             tid = response.data["id"]
 
-            response = self.client.post("/api/tasks/%s/data" % tid, data=image_data)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=image_data)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+            rq_id = response.data["rq_id"]
 
-            response = self.client.get("/api/tasks/%s" % tid)
+            response = self.client.get(f"/api/requests/{rq_id}")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(
+                response.data["status"], "finished", "Message: " + response.data["message"]
+            )
+
+            response = self.client.get(f"/api/tasks/{tid}")
             task = response.data
 
         return task
+
+
+class CloudStorageTestCase(_CloudStorageTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        create_db_users(cls)
+        cls.client = APIClient()
+        cls.mock_aws.create_file("../manifest.jsonl", b"evil manifest")
+
+    def test_add_with_unsafe_manifest_path(self):
+        data = {
+            "provider_type": "AWS_S3_BUCKET",
+            "resource": "test",
+            "display_name": "Bucket",
+            "credentials_type": "ANONYMOUS_ACCESS",
+            "manifests": ["../manifest.jsonl"],
+        }
+
+        with ForceLogin(self.owner, self.client):
+            response = self.client.post("/api/cloudstorages", data=data, format="json")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn(b"'..' segment", response.content)
+
+    def test_update_with_unsafe_manifest_path(self):
+        cloud_storage_id = self._create_cloud_storage()
+        with ForceLogin(self.owner, self.client):
+            response = self.client.patch(
+                f"/api/cloudstorages/{cloud_storage_id}",
+                data={"manifests": ["/manifest.jsonl"]},
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn(b"not relative", response.content)
+
+    def test_contents_with_unsafe_manifest_path(self):
+        cloud_storage_id = self._create_cloud_storage()
+
+        with ForceLogin(self.owner, self.client):
+            response = self.client.get(
+                f"/api/cloudstorages/{cloud_storage_id}/content-v2",
+                data={"manifest_path": "../manifest.jsonl"},
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn(b"'..' segment", response.content)
+
+
+class TaskCloudStorageTestCase(_CloudStorageTestBase, ExportApiTestBase, ImportApiTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        create_db_users(cls)
+        cls.client = APIClient()
+        cls.mock_aws.create_file("a/test.jpg", generate_image_file("test.jpg", (8, 8)).read())
+        cls.mock_aws.create_file("a/../evil.jpg", generate_image_file("evil.jpg", (8, 8)).read())
+
+    def _upload_pointcloud_pcd_dataset(
+        self,
+        prefix: str = "",
+        *,
+        include_auxiliary_file: bool = True,
+    ):
+        with zipfile.ZipFile(ASSETS_DIR / "test_pointcloud_pcd.zip") as archive:
+            for entry in archive.infolist():
+                if entry.is_dir() or (
+                    not include_auxiliary_file and entry.filename.endswith(".json")
+                ):
+                    continue
+
+                path = f"{prefix}/{entry.filename}" if prefix else entry.filename
+                self.mock_aws.create_file(path, archive.read(entry))
+
+    def _upload_image_manifest(self, path: str, entries: Sequence[dict[str, object]]) -> None:
+        self.mock_aws.create_file(
+            path,
+            "\n".join(
+                json.dumps(entry, separators=(",", ":"))
+                for entry in (
+                    {"version": "1.1"},
+                    {"type": "images"},
+                    *entries,
+                )
+            ).encode(),
+        )
+
+    def _get_related_image_metadata(self, task_id, frame_name, related_image_path):
+        jobs_response = self._get_request(
+            "/api/jobs",
+            self.owner,
+            query_params={"task_id": task_id},
+        )
+        self.assertEqual(jobs_response.status_code, status.HTTP_200_OK)
+
+        for job in jobs_response.data["results"]:
+            meta_response = self._get_request(f"/api/jobs/{job['id']}/data/meta", self.owner)
+            self.assertEqual(meta_response.status_code, status.HTTP_200_OK)
+
+            for frame in meta_response.data["frames"]:
+                if frame["name"] != frame_name:
+                    continue
+
+                related_files_metadata = {
+                    related_file_metadata["name"]: related_file_metadata
+                    for related_file_metadata in frame.get("related_files_metadata", [])
+                }
+                self.assertIn(related_image_path, related_files_metadata)
+                return related_files_metadata[related_image_path]
+
+        self.fail(
+            f"Related image metadata for {related_image_path} was not found in frame {frame_name}"
+        )
+
+    @override_settings(MEDIA_CACHE_ALLOW_STATIC_CACHE=True)
+    def test_create_local_3d_task_with_calibrated_related_image(self):
+        self._upload_pointcloud_pcd_dataset()
+
+        cloud_storage_id = self._create_cloud_storage()
+        task = self._create_task(
+            {"name": "3D task with calibration"},
+            {
+                "server_files[0]": "test_pointcloud_pcd/",
+                "image_quality": 100,
+                "cloud_storage_id": cloud_storage_id,
+            },
+        )
+
+        db_data = Task.objects.get(pk=task["id"]).require_data()
+
+        self.assertEqual(db_data.storage_method, StorageMethodChoice.FILE_SYSTEM)
+        self.assertTrue(
+            (
+                db_data.get_upload_dirname()
+                / "test_pointcloud_pcd/related_images/000001_pcd/000001.png.json"
+            ).is_file()
+        )
+        related_file_metadata = self._get_related_image_metadata(
+            task["id"],
+            "test_pointcloud_pcd/pointcloud/000001.pcd",
+            "test_pointcloud_pcd/related_images/000001_pcd/000001.png",
+        )
+        self.assertEqual(
+            related_file_metadata["intrinsic_matrix"],
+            [[721.5, 0.0, 609.6], [0.0, 721.5, 172.9], [0.0, 0.0, 1.0]],
+        )
+        self.assertEqual(
+            related_file_metadata["extrinsic_matrix"],
+            [[1.0, 0.0, 0.0, 0.2], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.7]],
+        )
+
+    def test_create_cached_3d_task_with_calibrated_related_image(self):
+        self._upload_pointcloud_pcd_dataset()
+
+        cloud_storage_id = self._create_cloud_storage()
+        task = self._create_task(
+            {"name": "Cached 3D task with calibration"},
+            {
+                "server_files[0]": "test_pointcloud_pcd/",
+                "image_quality": 100,
+                "cloud_storage_id": cloud_storage_id,
+                "use_cache": True,
+            },
+        )
+
+        db_data = Task.objects.get(pk=task["id"]).require_data()
+        self.assertEqual(db_data.storage_method, StorageMethodChoice.CACHE)
+        self.assertFalse(
+            (
+                db_data.get_upload_dirname()
+                / "test_pointcloud_pcd/related_images/000001_pcd/000001.png.json"
+            ).exists()
+        )
+        related_file_metadata = self._get_related_image_metadata(
+            task["id"],
+            "test_pointcloud_pcd/pointcloud/000001.pcd",
+            "test_pointcloud_pcd/related_images/000001_pcd/000001.png",
+        )
+        self.assertEqual(
+            related_file_metadata["intrinsic_matrix"],
+            [[721.5, 0.0, 609.6], [0.0, 721.5, 172.9], [0.0, 0.0, 1.0]],
+        )
+        self.assertEqual(
+            related_file_metadata["extrinsic_matrix"],
+            [[1.0, 0.0, 0.0, 0.2], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.7]],
+        )
+        manifest = ImageManifestManager(db_data.get_manifest_path())
+        manifest_entry = next(iter(manifest))[1]
+        self.assertEqual(
+            manifest_entry["meta"]["auxiliary_files"],
+            ["test_pointcloud_pcd/related_images/000001_pcd/000001.png.json"],
+        )
+
+    def test_import_cloud_3d_task_backup_with_calibration(self):
+        self._upload_pointcloud_pcd_dataset()
+        cloud_storage_id = self._create_cloud_storage()
+        pointcloud_path = "test_pointcloud_pcd/pointcloud/000001.pcd"
+        sidecar_path = "test_pointcloud_pcd/related_images/000001_pcd/000001.png.json"
+        related_image_path = sidecar_path.removesuffix(".json")
+        manifest_intrinsic_matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        sidecar_intrinsic_matrix = [721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1]
+        self._upload_image_manifest(
+            "manifest.jsonl",
+            [
+                {
+                    "name": "test_pointcloud_pcd/pointcloud/000001",
+                    "extension": ".pcd",
+                    "width": 100,
+                    "height": 1,
+                    "meta": {
+                        "related_images": [related_image_path],
+                        "auxiliary_files": [sidecar_path],
+                        "related_image_metadata": {
+                            related_image_path: {
+                                "intrinsic_matrix": manifest_intrinsic_matrix,
+                                "extrinsic_matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1.7],
+                            },
+                        },
+                    },
+                },
+            ],
+        )
+
+        task = self._create_task(
+            {"name": "Cached 3D task with calibration"},
+            {
+                "server_files[0]": "manifest.jsonl",
+                "server_files[1]": "test_pointcloud_pcd/",
+                "image_quality": 100,
+                "cloud_storage_id": cloud_storage_id,
+                "use_cache": True,
+            },
+        )
+
+        source_related_file_metadata = self._get_related_image_metadata(
+            task["id"],
+            pointcloud_path,
+            related_image_path,
+        )
+        self.assertEqual(
+            source_related_file_metadata["intrinsic_matrix"],
+            [
+                sidecar_intrinsic_matrix[index : index + 3]
+                for index in range(0, len(sidecar_intrinsic_matrix), 3)
+            ],
+        )
+
+        for lightweight in (True, False):
+            with self.subTest(lightweight=lightweight):
+                response = self._export_task_backup(
+                    self.owner,
+                    task["id"],
+                    query_params={"lightweight": lightweight},
+                )
+                backup_file = io.BytesIO(b"".join(response.streaming_content))
+                with zipfile.ZipFile(backup_file) as backup_zip:
+                    self.assertEqual(
+                        f"data/{sidecar_path}" in backup_zip.namelist(),
+                        not lightweight,
+                    )
+                backup_file.seek(0)
+                backup_file.name = "task-backup.zip"
+                restored_task_id = self._import_task_backup(self.owner, backup_file)
+
+                restored_related_file_metadata = self._get_related_image_metadata(
+                    restored_task_id,
+                    pointcloud_path,
+                    related_image_path,
+                )
+                self.assertEqual(
+                    restored_related_file_metadata["intrinsic_matrix"],
+                    source_related_file_metadata["intrinsic_matrix"],
+                )
+
+    def test_import_lightweight_cloud_3d_task_backup_with_manifest_sidecar(self):
+        self._upload_pointcloud_pcd_dataset()
+        cloud_storage_id = self._create_cloud_storage()
+        pointcloud_path = "test_pointcloud_pcd/pointcloud/000001.pcd"
+        related_image_path = "test_pointcloud_pcd/related_images/000001_pcd/000001.png"
+        sidecar_path = f"{related_image_path}.json"
+        calibration = {
+            "intrinsic_matrix": [721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1],
+            "extrinsic_matrix": [1, 0, 0, 0.2, 0, 1, 0, 0, 0, 0, 1, 1.7],
+        }
+        self._upload_image_manifest(
+            "manifest.jsonl",
+            [
+                {
+                    "name": "test_pointcloud_pcd/pointcloud/000001",
+                    "extension": ".pcd",
+                    "width": 100,
+                    "height": 1,
+                    "meta": {
+                        "related_images": [related_image_path],
+                        "auxiliary_files": [sidecar_path],
+                    },
+                },
+            ],
+        )
+        task = self._create_task(
+            {"name": "Cached 3D task with manifest sidecar"},
+            {
+                "server_files[0]": "manifest.jsonl",
+                "server_files[1]": "test_pointcloud_pcd/",
+                "image_quality": 100,
+                "cloud_storage_id": cloud_storage_id,
+                "use_cache": True,
+            },
+        )
+        source_related_file_metadata = self._get_related_image_metadata(
+            task["id"],
+            pointcloud_path,
+            related_image_path,
+        )
+        self.assertEqual(
+            source_related_file_metadata["intrinsic_matrix"],
+            [
+                calibration["intrinsic_matrix"][index : index + 3]
+                for index in range(0, len(calibration["intrinsic_matrix"]), 3)
+            ],
+        )
+        self.assertEqual(
+            source_related_file_metadata["extrinsic_matrix"],
+            [
+                calibration["extrinsic_matrix"][index : index + 4]
+                for index in range(0, len(calibration["extrinsic_matrix"]), 4)
+            ],
+        )
+
+        response = self._export_task_backup(
+            self.owner,
+            task["id"],
+            query_params={"lightweight": True},
+        )
+        backup_file = io.BytesIO(b"".join(response.streaming_content))
+        with zipfile.ZipFile(backup_file) as backup_zip:
+            self.assertNotIn(f"data/{sidecar_path}", backup_zip.namelist())
+        backup_file.seek(0)
+        backup_file.name = "task-backup.zip"
+        restored_task_id = self._import_task_backup(self.owner, backup_file)
+
+        restored_related_file_metadata = self._get_related_image_metadata(
+            restored_task_id,
+            pointcloud_path,
+            related_image_path,
+        )
+        self.assertEqual(restored_related_file_metadata, source_related_file_metadata)
+
+    @override_settings(MEDIA_CACHE_ALLOW_STATIC_CACHE=True)
+    def test_create_3d_task_with_calibration_referenced_by_manifest(self):
+        class ManifestCase(NamedTuple):
+            name: str
+            prefix: str
+            include_calibration: bool
+            include_auxiliary_file: bool
+            selection: str
+            use_cache: bool
+
+        calibration = {
+            "intrinsic_matrix": [721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1],
+            "extrinsic_matrix": [1, 0, 0, 0.2, 0, 1, 0, 0, 0, 0, 1, 1.7],
+        }
+
+        def upload_dataset(
+            prefix: str,
+            *,
+            include_calibration: bool,
+            include_auxiliary_file: bool,
+        ) -> tuple[str, str, str]:
+            self._upload_pointcloud_pcd_dataset(
+                prefix,
+                include_auxiliary_file=include_auxiliary_file,
+            )
+
+            related_image_path = "test_pointcloud_pcd/related_images/000001_pcd/000001.png"
+            auxiliary_file_path = f"{related_image_path}.json"
+            unrelated_json_path = "test_pointcloud_pcd/unrelated.json"
+            metadata = {
+                "related_images": [related_image_path],
+            }
+            if include_auxiliary_file:
+                metadata["auxiliary_files"] = [auxiliary_file_path]
+            if include_calibration:
+                metadata["related_image_metadata"] = {related_image_path: calibration}
+
+            self._upload_image_manifest(
+                f"{prefix}/manifest.jsonl" if prefix else "manifest.jsonl",
+                [
+                    {
+                        "name": "test_pointcloud_pcd/pointcloud/000001",
+                        "extension": ".pcd",
+                        "width": 100,
+                        "height": 1,
+                        "meta": metadata,
+                    },
+                ],
+            )
+            self.mock_aws.create_file(
+                f"{prefix}/{unrelated_json_path}" if prefix else unrelated_json_path,
+                b"{}",
+            )
+
+            return related_image_path, auxiliary_file_path, unrelated_json_path
+
+        cloud_storage_id = self._create_cloud_storage()
+        cases = (
+            ManifestCase("cached root manifest calibration", "", True, False, "manifest", True),
+            ManifestCase(
+                "static manifest calibration in a subdirectory",
+                "static-manifest-calibration",
+                True,
+                False,
+                "directory",
+                False,
+            ),
+            ManifestCase(
+                "static manifest sidecar",
+                "static-manifest-sidecar",
+                False,
+                True,
+                "directory",
+                False,
+            ),
+            ManifestCase(
+                "cached manifest sidecar in a directory",
+                "cached-manifest-sidecar-directory",
+                False,
+                True,
+                "directory",
+                True,
+            ),
+            ManifestCase(
+                "cached manifest sidecar selected explicitly",
+                "cached-manifest-sidecar-explicit",
+                False,
+                True,
+                "explicit",
+                True,
+            ),
+            ManifestCase(
+                "static manifest skips unrelated explicitly selected JSON",
+                "static-manifest-unrelated-json",
+                False,
+                True,
+                "explicit-unrelated-json",
+                False,
+            ),
+        )
+
+        for case in cases:
+            with self.subTest(case.name):
+                related_image_path, auxiliary_file_path, unrelated_json_path = upload_dataset(
+                    case.prefix,
+                    include_calibration=case.include_calibration,
+                    include_auxiliary_file=case.include_auxiliary_file,
+                )
+                prefix = case.prefix
+                manifest_path = f"{prefix}/manifest.jsonl" if prefix else "manifest.jsonl"
+                server_files = [manifest_path]
+                if case.selection == "directory":
+                    server_files.append(f"{prefix}/")
+                elif case.selection.startswith("explicit"):
+                    server_files.extend(
+                        [
+                            f"{prefix}/test_pointcloud_pcd/pointcloud/000001.pcd",
+                            f"{prefix}/{related_image_path}",
+                            f"{prefix}/{auxiliary_file_path}",
+                        ]
+                    )
+                    if case.selection == "explicit-unrelated-json":
+                        server_files.append(f"{prefix}/{unrelated_json_path}")
+                image_data = {
+                    f"server_files[{index}]": server_file
+                    for index, server_file in enumerate(server_files)
+                }
+                image_data.update(
+                    {
+                        "image_quality": 100,
+                        "cloud_storage_id": cloud_storage_id,
+                    }
+                )
+                if case.use_cache:
+                    image_data["use_cache"] = True
+
+                task = self._create_task({"name": case.name}, image_data)
+                db_data = Task.objects.get(pk=task["id"]).require_data()
+                expected_related_image_path = (
+                    f"{prefix}/{related_image_path}" if prefix else related_image_path
+                )
+                expected_pointcloud_path = (
+                    f"{prefix}/test_pointcloud_pcd/pointcloud/000001.pcd"
+                    if prefix
+                    else "test_pointcloud_pcd/pointcloud/000001.pcd"
+                )
+                expected_auxiliary_file_path = (
+                    f"{prefix}/{auxiliary_file_path}" if prefix else auxiliary_file_path
+                )
+
+                self.assertEqual(
+                    db_data.storage_method,
+                    (
+                        StorageMethodChoice.CACHE
+                        if case.use_cache
+                        else StorageMethodChoice.FILE_SYSTEM
+                    ),
+                )
+                related_file_metadata = self._get_related_image_metadata(
+                    task["id"],
+                    expected_pointcloud_path,
+                    expected_related_image_path,
+                )
+                self.assertEqual(
+                    related_file_metadata["intrinsic_matrix"],
+                    [
+                        calibration["intrinsic_matrix"][index : index + 3]
+                        for index in range(0, len(calibration["intrinsic_matrix"]), 3)
+                    ],
+                )
+                self.assertEqual(
+                    related_file_metadata["extrinsic_matrix"],
+                    [
+                        calibration["extrinsic_matrix"][index : index + 4]
+                        for index in range(0, len(calibration["extrinsic_matrix"]), 4)
+                    ],
+                )
+
+                manifest_entry = next(iter(ImageManifestManager(db_data.get_manifest_path())))[1]
+                if case.include_auxiliary_file:
+                    self.assertEqual(
+                        manifest_entry["meta"]["auxiliary_files"],
+                        [expected_auxiliary_file_path],
+                    )
+                if case.include_calibration:
+                    self.assertEqual(
+                        manifest_entry["meta"]["related_image_metadata"],
+                        {expected_related_image_path: calibration},
+                    )
+                if case.use_cache:
+                    self.assertFalse(
+                        (db_data.get_upload_dirname() / expected_auxiliary_file_path).exists()
+                    )
+                elif case.include_auxiliary_file:
+                    self.assertTrue(
+                        (db_data.get_upload_dirname() / expected_auxiliary_file_path).is_file()
+                    )
+                if not case.use_cache:
+                    expected_unrelated_json_path = (
+                        f"{prefix}/{unrelated_json_path}" if prefix else unrelated_json_path
+                    )
+                    self.assertFalse(
+                        (db_data.get_upload_dirname() / expected_unrelated_json_path).exists()
+                    )
+
+    def test_unsafe_paths_in_directory(self):
+        cloud_storage_id = self._create_cloud_storage()
+
+        tid = self._create_task(
+            {"name": "test task"},
+            {
+                "server_files[0]": "a/",
+                "image_quality": 75,
+                "cloud_storage_id": cloud_storage_id,
+            },
+        )["id"]
+
+        with ForceLogin(self.owner, self.client):
+            response = self.client.get(f"/api/tasks/{tid}/data/meta")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(response.data["frames"]), 1)
+            self.assertEqual(response.data["frames"][0]["name"], "a/test.jpg")
+
+    def test_unsafe_paths_in_pattern_expansion(self):
+        cloud_storage_id = self._create_cloud_storage()
+
+        tid = self._create_task(
+            {"name": "test task"},
+            {
+                "filename_pattern": "a/*",
+                "image_quality": 75,
+                "cloud_storage_id": cloud_storage_id,
+            },
+        )["id"]
+
+        with ForceLogin(self.owner, self.client):
+            response = self.client.get(f"/api/tasks/{tid}/data/meta")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(response.data["frames"]), 1)
+            self.assertEqual(response.data["frames"][0]["name"], "a/test.jpg")
 
 
 @override_settings(MEDIA_CACHE_ALLOW_STATIC_CACHE=False)
@@ -1952,10 +2733,12 @@ class ProjectCloudBackupAPINoStaticChunksTestCase(ProjectBackupAPITestCase, _Clo
         if cls.MAKE_LIGHTWEIGHT_BACKUP or settings.MEDIA_CACHE_ALLOW_STATIC_CACHE:
             # should not load anything from CS anymore
 
-            def disabled(*args):
+            def disabled(*args, **kwargs):
                 raise RuntimeError("Disabled!")
 
             cls.mock_aws._download_fileobj_to_stream = disabled
+            cls.mock_aws._download_range_of_bytes = disabled
+            cls.mock_aws.get_file_stream = disabled
 
     def _compare_tasks(self, original_task, imported_task):
         super()._compare_tasks(original_task, imported_task)
@@ -2061,7 +2844,7 @@ class ProjectExportAPITestCase(ExportApiTestBase):
 
     def _run_api_v2_tasks_id_delete(self, tid, user):
         with ForceLogin(user, self.client):
-            response = self.client.delete("/api/tasks/{}".format(tid), format="json")
+            response = self.client.delete(f"/api/tasks/{tid}", format="json")
         return response
 
     def _check_tasks_count(self, project, expected_result):
@@ -2111,21 +2894,15 @@ class ProjectImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
         cls.media_data = [
             {
                 **{
-                    **{
-                        f"client_files[{i}]": generate_random_image_file(f"test_{i}.jpg")[1]
-                        for i in range(10)
-                    },
+                    f"client_files[{i}]": generate_random_image_file(f"test_{i}.jpg")[1]
+                    for i in range(10)
                 },
-                **{
-                    "image_quality": 75,
-                },
+                "image_quality": 75,
             },
             {
                 **{
-                    **{
-                        f"client_files[{i}]": generate_random_image_file(f"test_{i}.jpg")[1]
-                        for i in range(10)
-                    },
+                    f"client_files[{i}]": generate_random_image_file(f"test_{i}.jpg")[1]
+                    for i in range(10)
                 },
                 "image_quality": 75,
             },
@@ -2142,7 +2919,7 @@ class ProjectImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
             for media in media_data.values():
                 if isinstance(media, io.BytesIO):
                     media.seek(0)
-            response = self.client.post("/api/tasks/{}/data".format(tid), data=media_data)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=media_data)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
             rq_id = response.json()["rq_id"]
 
@@ -2152,7 +2929,7 @@ class ProjectImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
             rqjob_status, msg = response_json["status"], response_json["message"]
             self.assertEqual(rqjob_status, "finished", f"Message: {msg}")
 
-            response = self.client.get("/api/tasks/{}".format(tid))
+            response = self.client.get(f"/api/tasks/{tid}")
             data_id = response.data["data"]
             self.tasks.append(
                 {
@@ -2256,9 +3033,9 @@ class TaskListAPITestCase(ApiTestBase):
         create_db_users(cls)
         cls.tasks = create_dummy_db_tasks(cls)
 
-    def _run_api_v2_tasks(self, user, params=""):
+    def _run_api_v2_tasks(self, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/tasks{}".format(params))
+            response = self.client.get("/api/tasks")
 
         return response
 
@@ -2296,12 +3073,14 @@ class TaskGetAPITestCase(ApiTestBase):
 
     def _run_api_v2_tasks_id(self, tid, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/tasks/{}".format(tid))
+            response = self.client.get(f"/api/tasks/{tid}")
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
                     get_paginated_collection(
-                        lambda page: self.client.get("/api/labels?task_id=%s&page=%s" % (tid, page))
+                        lambda page: self.client.get(
+                            "/api/labels", query_params={"task_id": tid, "page": page}
+                        )
                     )
                 )
                 response.data["labels"] = labels_response
@@ -2321,7 +3100,8 @@ class TaskGetAPITestCase(ApiTestBase):
         self.assertEqual(response_assignee, assignee)
         self.assertEqual(response.data["overlap"], db_task.overlap)
         self.assertEqual(response.data["segment_size"], db_task.segment_size)
-        self.assertEqual(response.data["image_quality"], db_task.data.image_quality)
+        if db_task.data.size:
+            self.assertEqual(response.data["image_quality"], db_task.data.image_quality)
         self.assertEqual(response.data["status"], db_task.status)
         self.assertListEqual(
             [label.name for label in db_task.label_set.all()],
@@ -2359,7 +3139,7 @@ class TaskDeleteAPITestCase(ApiTestBase):
 
     def _run_api_v2_tasks_id(self, tid, user):
         with ForceLogin(user, self.client):
-            response = self.client.delete("/api/tasks/{}".format(tid), format="json")
+            response = self.client.delete(f"/api/tasks/{tid}", format="json")
 
         return response
 
@@ -2406,7 +3186,7 @@ class TaskUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v2_tasks_id(self, tid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.put("/api/tasks/{}".format(tid), data=data, format="json")
+            response = self.client.put(f"/api/tasks/{tid}", data=data, format="json")
 
         return response
 
@@ -2474,12 +3254,14 @@ class TaskPartialUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v2_tasks_id(self, tid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch("/api/tasks/{}".format(tid), data=data, format="json")
+            response = self.client.patch(f"/api/tasks/{tid}", data=data, format="json")
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
                     get_paginated_collection(
-                        lambda page: self.client.get("/api/labels?task_id=%s&page=%s" % (tid, page))
+                        lambda page: self.client.get(
+                            "/api/labels", query_params={"task_id": tid, "page": page}
+                        )
                     )
                 )
                 response.data["labels"] = labels_response
@@ -2599,9 +3381,7 @@ class TaskDataMetaPartialUpdateAPITestCase(ApiTestBase):
 
     def _run_api_v1_task_data_meta_id(self, tid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch(
-                "/api/tasks/{}/data/meta".format(tid), data=data, format="json"
-            )
+            response = self.client.patch(f"/api/tasks/{tid}/data/meta", data=data, format="json")
 
         return response
 
@@ -2656,7 +3436,13 @@ class TaskUpdateLabelsAPITestCase(UpdateLabelsAPITestCase):
                             "mutable": True,
                             "input_type": AttributeType.CHECKBOX,
                             "default_value": "true",
-                        }
+                        },
+                        {
+                            "name": "second_bool_attribute",
+                            "mutable": True,
+                            "input_type": AttributeType.CHECKBOX,
+                            "default_value": "false",
+                        },
                     ],
                 },
                 {
@@ -2673,14 +3459,27 @@ class TaskUpdateLabelsAPITestCase(UpdateLabelsAPITestCase):
         response = self._run_api_v2_task_id(self.task.id, self.admin, data)
         self._check_response(response, self.task, data)
 
+    @staticmethod
+    def _attribute_data(attribute, *, name):
+        return {
+            "id": attribute.id,
+            "name": name,
+            "mutable": attribute.mutable,
+            "input_type": attribute.input_type,
+            "default_value": attribute.default_value,
+            "values": [],
+        }
+
     def _run_api_v2_task_id(self, tid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.patch("/api/tasks/{}".format(tid), data=data, format="json")
+            response = self.client.patch(f"/api/tasks/{tid}", data=data, format="json")
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
                     get_paginated_collection(
-                        lambda page: self.client.get("/api/labels?task_id=%s&page=%s" % (tid, page))
+                        lambda page: self.client.get(
+                            "/api/labels", query_params={"task_id": tid, "page": page}
+                        )
                     )
                 )
                 response.data["labels"] = labels_response
@@ -2712,6 +3511,103 @@ class TaskUpdateLabelsAPITestCase(UpdateLabelsAPITestCase):
     def test_api_v2_tasks_delete_label(self):
         data = {"labels": [{"id": 2, "name": "Label for deletion", "deleted": True}]}
         self._check_api_v2_task(data)
+
+    def test_api_v2_tasks_reject_attribute_name_swap(self):
+        label = self.task.label_set.get(name="car")
+        other_label = self.task.label_set.get(name="person")
+        first_attribute = label.attributespec_set.get(name="bool_attribute")
+        second_attribute = label.attributespec_set.get(name="second_bool_attribute")
+
+        data = {
+            "labels": [
+                {
+                    "id": other_label.id,
+                    "name": "updated person",
+                },
+                {
+                    "id": label.id,
+                    "name": label.name,
+                    "attributes": [
+                        self._attribute_data(first_attribute, name=second_attribute.name),
+                        self._attribute_data(second_attribute, name=first_attribute.name),
+                    ],
+                },
+            ],
+        }
+
+        response = self._run_api_v2_task_id(self.task.id, self.admin, data)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Cannot swap attribute names", str(response.data))
+        self.assertIn("bool_attribute", str(response.data))
+        self.assertIn("second_bool_attribute", str(response.data))
+        self.assertEqual(self.task.label_set.get(id=other_label.id).name, "person")
+        self.assertEqual(
+            label.attributespec_set.get(id=first_attribute.id).name,
+            "bool_attribute",
+        )
+        self.assertEqual(
+            label.attributespec_set.get(id=second_attribute.id).name,
+            "second_bool_attribute",
+        )
+
+    def test_api_v2_tasks_reject_attribute_name_conflict_with_database(self):
+        label = self.task.label_set.get(name="car")
+        first_attribute = label.attributespec_set.get(name="bool_attribute")
+        second_attribute = label.attributespec_set.get(name="second_bool_attribute")
+
+        data = {
+            "labels": [
+                {
+                    "id": label.id,
+                    "name": label.name,
+                    "attributes": [
+                        self._attribute_data(first_attribute, name=second_attribute.name),
+                    ],
+                }
+            ],
+        }
+
+        response = self._run_api_v2_task_id(self.task.id, self.admin, data)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Attribute names are already used by this label", str(response.data))
+        self.assertIn("second_bool_attribute", str(response.data))
+        self.assertEqual(
+            label.attributespec_set.get(id=first_attribute.id).name,
+            "bool_attribute",
+        )
+        self.assertEqual(
+            label.attributespec_set.get(id=second_attribute.id).name,
+            "second_bool_attribute",
+        )
+
+    def test_api_v2_tasks_allow_attribute_rename_to_deleted_attribute_name(self):
+        label = self.task.label_set.get(name="car")
+        first_attribute = label.attributespec_set.get(name="bool_attribute")
+        second_attribute = label.attributespec_set.get(name="second_bool_attribute")
+
+        data = {
+            "labels": [
+                {
+                    "id": label.id,
+                    "name": label.name,
+                    "attributes": [
+                        {"id": second_attribute.id, "deleted": True},
+                        self._attribute_data(first_attribute, name=second_attribute.name),
+                    ],
+                }
+            ],
+        }
+
+        response = self._run_api_v2_task_id(self.task.id, self.admin, data)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            label.attributespec_set.get(id=first_attribute.id).name,
+            "second_bool_attribute",
+        )
+        self.assertFalse(label.attributespec_set.filter(id=second_attribute.id).exists())
 
 
 class TaskMoveAPITestCase(ApiTestBase):
@@ -2807,7 +3703,7 @@ class TaskMoveAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": cls.task.label_set.first().id,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -2816,7 +3712,7 @@ class TaskMoveAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": cls.task.label_set.first().id,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -2836,7 +3732,7 @@ class TaskMoveAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": cls.task.label_set.first().id,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [
                         {
@@ -2870,14 +3766,14 @@ class TaskMoveAPITestCase(ApiTestBase):
 
     def _run_api_v2_tasks_id(self, tid, data):
         with ForceLogin(self.admin, self.client):
-            response = self.client.patch("/api/tasks/{}".format(tid), data=data, format="json")
+            response = self.client.patch(f"/api/tasks/{tid}", data=data, format="json")
 
         return response
 
     def _run_api_v2_job_id_annotation(self, jid, data):
         with ForceLogin(self.admin, self.client):
             response = self.client.patch(
-                "/api/jobs/{}/annotations?action=create".format(jid), data=data, format="json"
+                f"/api/jobs/{jid}/annotations?action=create", data=data, format="json"
             )
 
         return response
@@ -2935,7 +3831,8 @@ class TaskCreateAPITestCase(ApiTestBase):
                 labels_response = list(
                     get_paginated_collection(
                         lambda page: self.client.get(
-                            "/api/labels?task_id=%s&page=%s" % (response.data["id"], page)
+                            "/api/labels",
+                            query_params={"task_id": response.data["id"], "page": page},
                         )
                     )
                 )
@@ -3067,10 +3964,7 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
             "start_frame": 2,
             "stop_frame": 9,
             "frame_filter": "step=2",
-            **{
-                "server_files[{}]".format(i): imagename_pattern.format(i)
-                for i in range(image_count)
-            },
+            **{f"server_files[{i}]": imagename_pattern.format(i) for i in range(image_count)},
         }
         use_cache_data = {
             **data,
@@ -3163,9 +4057,7 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
                         root_dir=temp_dir,
                     )
 
-                cls.media_data[-1]["server_files[1]"] = os.path.join(
-                    settings.SHARE_ROOT, manifest_path.name
-                )
+                cls.media_data[-1]["server_files[1]"] = manifest_path.name
 
         filename = os.path.join("videos", "test_video_1.mp4")
         path = share_root / filename
@@ -3197,19 +4089,12 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
         )
         cls.media_data.append(
             {
-                **{
-                    "image_quality": 70,
-                    "copy_data": True,
-                    "use_cache": True,
-                    "frame_filter": "step=2",
-                    "server_files[0]": "manifest.jsonl",
-                },
-                **{
-                    **{
-                        "server_files[{}]".format(i): imagename_pattern.format(i)
-                        for i in range(1, 8)
-                    },
-                },
+                "image_quality": 70,
+                "copy_data": True,
+                "use_cache": True,
+                "frame_filter": "step=2",
+                "server_files[0]": "manifest.jsonl",
+                **{f"server_files[{i}]": imagename_pattern.format(i) for i in range(1, 8)},
             }
         )
 
@@ -3323,7 +4208,7 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
             for media in media_data.values():
                 if isinstance(media, io.BytesIO):
                     media.seek(0)
-            response = self.client.post("/api/tasks/{}/data".format(tid), data=media_data)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=media_data)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
             rq_id = response.json()["rq_id"]
 
@@ -3333,7 +4218,7 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
             rqjob_status, msg = response_json["status"], response_json["message"]
             self.assertEqual(rqjob_status, "finished", f"Message: {msg}")
 
-            response = self.client.get("/api/tasks/{}".format(tid))
+            response = self.client.get(f"/api/tasks/{tid}")
             data_id = response.data["data"]
             self.tasks.append(
                 {
@@ -3402,9 +4287,22 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
 
     def _run_api_v2_tasks_id(self, tid, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/tasks/{}".format(tid), format="json")
+            response = self.client.get(f"/api/tasks/{tid}", format="json")
 
         return response.data
+
+    @staticmethod
+    def _get_related_image_calibrations(task_id):
+        task_data = Task.objects.get(pk=task_id).require_data()
+
+        return {
+            related_file.path: (
+                list(related_file.intrinsic_matrix),
+                list(related_file.extrinsic_matrix),
+            )
+            for related_file in RelatedFile.objects.filter(data=task_data)
+            if related_file.intrinsic_matrix and related_file.extrinsic_matrix
+        }
 
     def _run_api_v2_tasks_id_export_import(self, user):
         if user:
@@ -3463,6 +4361,51 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
                         ),
                     )
 
+                    original_calibrations = self._get_related_image_calibrations(tid)
+                    if original_calibrations:
+                        self.assertEqual(
+                            self._get_related_image_calibrations(created_task_id),
+                            original_calibrations,
+                        )
+                        expected_job_calibrations = {
+                            path: {
+                                "intrinsic_matrix": [
+                                    intrinsic_matrix[index : index + 3]
+                                    for index in range(0, len(intrinsic_matrix), 3)
+                                ],
+                                "extrinsic_matrix": [
+                                    extrinsic_matrix[index : index + 4]
+                                    for index in range(0, len(extrinsic_matrix), 4)
+                                ],
+                            }
+                            for path, (
+                                intrinsic_matrix,
+                                extrinsic_matrix,
+                            ) in original_calibrations.items()
+                        }
+
+                        restored_job = Job.objects.get(segment__task_id=created_task_id)
+                        with ForceLogin(user, self.client):
+                            response = self.client.get(f"/api/jobs/{restored_job.id}/data/meta")
+
+                        self.assertEqual(response.status_code, status.HTTP_200_OK)
+                        self.assertEqual(
+                            {
+                                related_file_metadata["name"]: {
+                                    "intrinsic_matrix": related_file_metadata["intrinsic_matrix"],
+                                    "extrinsic_matrix": related_file_metadata["extrinsic_matrix"],
+                                }
+                                for frame in response.data["frames"]
+                                for related_file_metadata in frame.get("related_files_metadata", [])
+                                if (
+                                    related_file_metadata["type"] == "related_image"
+                                    and "intrinsic_matrix" in related_file_metadata
+                                    and "extrinsic_matrix" in related_file_metadata
+                                )
+                            },
+                            expected_job_calibrations,
+                        )
+
     def test_api_v2_tasks_id_export_admin(self):
         self._run_api_v2_tasks_id_export_import(self.admin)
 
@@ -3479,10 +4422,7 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
         self._run_api_v2_tasks_id_export_import(None)
 
     def test_can_remove_export_cache_automatically_after_successful_export(self):
-        from cvat.apps.dataset_manager.cron import (
-            cleanup_export_cache_directory,
-            clear_export_cache,
-        )
+        from cvat.apps.dataset_manager.cron import ExportCacheDirectoryCleaner
 
         self._create_tasks()
         task_id = self.tasks[0]["id"]
@@ -3496,13 +4436,8 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
                 mock.patch(
                     "cvat.apps.dataset_manager.views.TTL_CONSTS", new={"task": TASK_CACHE_TTL}
                 ),
-                mock.patch(
-                    "cvat.apps.dataset_manager.cron.clear_export_cache",
-                    side_effect=clear_export_cache,
-                ) as mock_clear_export_cache,
             ):
-                cleanup_export_cache_directory()
-                mock_clear_export_cache.assert_not_called()
+                self.assertEqual(ExportCacheDirectoryCleaner().cron_cleanup(), 0)
 
                 self._export_task_backup(
                     user,
@@ -3528,8 +4463,7 @@ class TaskImportExportAPITestCase(ExportApiTestBase, ImportApiTestBase):
                         new={"task": timedelta(seconds=0)},
                     ),
                 ):
-                    cleanup_export_cache_directory()
-                    mock_clear_export_cache.assert_called_once()
+                    self.assertEqual(ExportCacheDirectoryCleaner().cron_cleanup(), 1)
                 self.assertFalse(os.path.exists(file_path))
                 queue.finished_job_registry.remove(rq_job_ids[0], delete_job=True)
 
@@ -3558,7 +4492,7 @@ def generate_zip_archive_file(filename, count):
     zip_buf = BytesIO()
     with zipfile.ZipFile(zip_buf, "w") as zip_chunk:
         for idx in range(count):
-            image_name = "image_{:6d}.jpg".format(idx)
+            image_name = f"image_{idx:6d}.jpg"
             size, image_buf = generate_random_image_file(image_name)
             image_sizes.append(size)
             zip_chunk.writestr(image_name, image_buf.getvalue())
@@ -3600,7 +4534,7 @@ def generate_manifest_file(
     else:
         assert root_dir
 
-        scenes, related_images = find_related_images(sources, root_path=root_dir)
+        scenes, related_images, _, _ = find_related_images(sources, root_path=root_dir)
 
         manifest = ImageManifestManager(manifest_path, create_index=False)
         manifest.link(
@@ -3708,6 +4642,16 @@ class TaskDataAPITestCase(ApiTestBase):
                 image_sizes.append((int(pcd_properties["WIDTH"]), int(pcd_properties["HEIGHT"])))
 
         cls._share_image_sizes[filename] = image_sizes
+
+        pointcloud_share_files = [
+            "test_pointcloud_pcd/pointcloud/000001.pcd",
+            "test_pointcloud_pcd/related_images/000001_pcd/000001.png",
+            "test_pointcloud_pcd/related_images/000001_pcd/000001.png.json",
+        ]
+        with zipfile.ZipFile(ASSETS_DIR / filename) as zip_file:
+            for pointcloud_share_file in pointcloud_share_files:
+                zip_file.extract(pointcloud_share_file, share_root)
+        cls._share_files.extend(pointcloud_share_files)
 
         filename = "test_rar.rar"
         source_path = ASSETS_DIR / filename
@@ -3829,20 +4773,13 @@ class TaskDataAPITestCase(ApiTestBase):
 
     def _run_api_v2_tasks_id_data_post(self, tid, user, data, *, headers=None):
         with ForceLogin(user, self.client):
-            response = self.client.post(
-                "/api/tasks/{}/data".format(tid),
-                data=data,
-                **{"HTTP_" + k: v for k, v in (headers or {}).items()},
-            )
+            response = self.client.post(f"/api/tasks/{tid}/data", data=data, headers=headers)
 
         return response
 
     def _get_task_creation_status(self, tid, user, *, headers=None):
         with ForceLogin(user, self.client):
-            response = self.client.get(
-                "/api/tasks/{}/status".format(tid),
-                **{"HTTP_" + k: v for k, v in (headers or {}).items()},
-            )
+            response = self.client.get(f"/api/tasks/{tid}/status", headers=headers)
 
         return response
 
@@ -3853,21 +4790,21 @@ class TaskDataAPITestCase(ApiTestBase):
 
     def _get_task(self, user, tid):
         with ForceLogin(user, self.client):
-            return self.client.get("/api/tasks/{}".format(tid))
+            return self.client.get(f"/api/tasks/{tid}")
 
     def _run_api_v2_task_id_data_get(
         self, tid, user, data_type, data_quality=None, data_number=None
     ):
-        url = "/api/tasks/{}/data?type={}".format(tid, data_type)
+        query_params = {"type": data_type}
         if data_quality is not None:
-            url += "&quality={}".format(data_quality)
+            query_params["quality"] = data_quality
         if data_number is not None:
-            url += "&number={}".format(data_number)
+            query_params["number"] = data_number
         with ForceLogin(user, self.client):
-            return self.client.get(url)
+            return self.client.get(f"/api/tasks/{tid}/data", query_params=query_params)
 
     def _get_preview(self, tid, user):
-        url = "/api/tasks/{}/preview".format(tid)
+        url = f"/api/tasks/{tid}/preview"
         with ForceLogin(user, self.client):
             return self.client.get(url)
 
@@ -3897,8 +4834,7 @@ class TaskDataAPITestCase(ApiTestBase):
     @staticmethod
     def _extract_rar_archive(archive):
         with tempfile.TemporaryDirectory(dir=settings.TMP_FILES_ROOT) as archive_dir:
-            patool_path = os.path.join(sysconfig.get_path("scripts"), "patool")
-            Archive(archive).extractall_patool(archive_dir, patool_path)
+            extract_with_patool(archive, archive_dir)
 
             images = [
                 (image, Image.open(os.path.join(archive_dir, image)))
@@ -3932,6 +4868,7 @@ class TaskDataAPITestCase(ApiTestBase):
         *,
         send_data_callback=None,
         get_status_callback=None,
+        expected_related_image_calibrations=None,
     ):
         if send_data_callback is None:
             send_data_callback = self._run_api_v2_tasks_id_data_post
@@ -3990,6 +4927,23 @@ class TaskDataAPITestCase(ApiTestBase):
             db_data = Task.objects.get(pk=task_id).require_data()
             self.assertEqual(expected_storage_method, db_data.storage_method)
             self.assertEqual(expected_uploaded_data_location, db_data.storage)
+            if expected_related_image_calibrations is not None:
+                related_files = {
+                    related_file.path: related_file
+                    for related_file in RelatedFile.objects.filter(data=db_data)
+                }
+                for path, calibration in expected_related_image_calibrations.items():
+                    with self.subTest(path=path):
+                        related_file = related_files.get(path)
+                        self.assertIsNotNone(related_file)
+                        self.assertEqual(
+                            related_file.intrinsic_matrix,
+                            calibration["intrinsic_matrix"],
+                        )
+                        self.assertEqual(
+                            related_file.extrinsic_matrix,
+                            calibration["extrinsic_matrix"],
+                        )
             # check if used share without copying inside and files doesn`t exist in ../raw/ and exist in share
             if expected_uploaded_data_location is StorageChoice.SHARE:
                 filename = next((v for k, v in data.items() if k.startswith("server_files[")), None)
@@ -4057,7 +5011,8 @@ class TaskDataAPITestCase(ApiTestBase):
             self.assertEqual(len(images), min(task["data_chunk_size"], len(expected_image_sizes)))
 
             if task["data_original_chunk_type"] == self.ChunkType.IMAGESET:
-                server_files = [img for key, img in data.items() if key.startswith("server_files")]
+                # don't include server_files_exclude key
+                server_files = [img for key, img in data.items() if key.startswith("server_files[")]
                 client_files = [img for key, img in data.items() if key.startswith("client_files")]
 
                 _name_key = lambda x: getattr(x, "name", x)
@@ -4073,6 +5028,19 @@ class TaskDataAPITestCase(ApiTestBase):
                 source_files = [
                     _add_prefix(f) for f in source_files if not _name_key(f).endswith("jsonl")
                 ]
+
+                expanded_source_files = []
+                for source_file in source_files:
+                    if isinstance(source_file, str) and os.path.isdir(source_file):
+                        # Match task creation, which expands selected shared directories.
+                        expanded_source_files.extend(
+                            os.fspath(path)
+                            for path in Path(source_file).rglob("*")
+                            if get_mime(path) == "image"
+                        )
+                    else:
+                        expanded_source_files.append(source_file)
+                source_files = expanded_source_files
 
                 # Load images
                 source_images = {}
@@ -4093,6 +5061,9 @@ class TaskDataAPITestCase(ApiTestBase):
                     elif isinstance(f, IOBase) and getattr(f, "name", "").endswith(".pdf"):
                         for i, frame in enumerate(convert_from_bytes(f.getvalue(), fmt="png")):
                             source_images[f"frame_{i}"] = frame
+                    elif isinstance(f, str) and f.endswith(".pcd"):
+                        with open(f, "rb") as pointcloud_file:
+                            source_images[f] = pointcloud_file.read()
                     elif isinstance(f, str) and not f.endswith(".jsonl"):
                         source_images[f] = Image.open(f)
                     elif isinstance(f, IOBase) and not f.name.endswith(".jsonl"):
@@ -4413,6 +5384,46 @@ class TaskDataAPITestCase(ApiTestBase):
             self.ChunkType.IMAGESET,
             image_sizes,
         )
+
+    def test_irregular_files_are_deleted(self):
+        _, image_file = generate_random_image_file("image.jpg")
+
+        archive_file = BytesIO()
+        with tarfile.open(fileobj=archive_file, mode="w") as tar:
+            image_info = tarfile.TarInfo("image.jpg")
+            image_info.size = len(image_file.getbuffer())
+            tar.addfile(image_info, image_file)
+
+            symlink_info = tarfile.TarInfo("symlink.jpg")
+            symlink_info.type = tarfile.SYMTYPE
+            symlink_info.linkname = "image.jpg"
+            tar.addfile(symlink_info)
+
+            fifo_info = tarfile.TarInfo("pipe.jpg")
+            fifo_info.type = tarfile.FIFOTYPE
+            tar.addfile(fifo_info)
+
+        archive_file.name = "test.tar"
+        archive_file.seek(0)
+
+        response = self._create_task(self.admin, {"name": "symlink test"})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        task_id = response.data["id"]
+
+        response = self._run_api_v2_tasks_id_data_post(
+            task_id,
+            self.admin,
+            {"client_files[0]": archive_file, "image_quality": 75},
+        )
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+
+        response = self._get_task_creation_status(task_id, self.admin)
+        self.assertEqual(response.data["state"], "Finished")
+
+        upload_dir = Data.objects.get(task__id=task_id).get_upload_dirname()
+        jpegs = list(upload_dir.glob("*.jpg"))
+        self.assertEqual(len(jpegs), 1)
+        self.assertEqual(jpegs[0].name, "image.jpg")
 
     def _test_api_v2_tasks_id_data_create_can_use_cached_server_video(self, user):
         task_spec = {
@@ -4759,6 +5770,12 @@ class TaskDataAPITestCase(ApiTestBase):
                 self.ChunkType.IMAGESET,
                 image_sizes,
                 dimension=DimensionType.DIM_3D,
+                expected_related_image_calibrations={
+                    "test_pointcloud_pcd/related_images/000001_pcd/000001.png": {
+                        "intrinsic_matrix": [721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1],
+                        "extrinsic_matrix": [1, 0, 0, 0.2, 0, 1, 0, 0, 0, 0, 1, 1.7],
+                    },
+                },
             )
 
     def _test_api_v2_tasks_id_data_create_can_use_local_pcd_kitti(self, user):
@@ -5431,6 +6448,181 @@ class TaskDataAPITestCase(ApiTestBase):
         response = self._create_task(None, data)
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_api_v2_tasks_id_data_unsafe_server_files(self):
+        response = self._create_task(self.admin, {"name": "my task"})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        task_id = response.data["id"]
+
+        response = self._run_api_v2_tasks_id_data_post(
+            task_id, self.admin, data={"server_files[0]": "../test.jpg"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        assert b"'..' segment" in response.content
+
+    def test_api_v2_tasks_id_data_unsafe_server_files_exclude(self):
+        response = self._create_task(self.admin, {"name": "my task"})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        task_id = response.data["id"]
+
+        response = self._run_api_v2_tasks_id_data_post(
+            task_id,
+            self.admin,
+            data={"server_files[0]": "test/", "server_files_exclude[0]": "test/./test.jpg"},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        assert b"not in canonical form" in response.content
+
+    def test_api_v2_tasks_id_data_does_not_read_excluded_calibration_sidecar_from_share(self):
+        pointcloud_path = "test_pointcloud_pcd/pointcloud/000001.pcd"
+        related_image_path = "test_pointcloud_pcd/related_images/000001_pcd/000001.png"
+        self._test_api_v2_tasks_id_data_spec(
+            self.admin,
+            {"name": "3D task with excluded calibration"},
+            {
+                "server_files[0]": pointcloud_path,
+                "server_files[1]": related_image_path,
+                "copy_data": False,
+                "image_quality": 100,
+            },
+            self.ChunkType.IMAGESET,
+            self.ChunkType.IMAGESET,
+            self._share_image_sizes["test_pointcloud_pcd.zip"],
+            expected_uploaded_data_location=StorageChoice.SHARE,
+            dimension=DimensionType.DIM_3D,
+            expected_related_image_calibrations={
+                related_image_path: {
+                    "intrinsic_matrix": [],
+                    "extrinsic_matrix": [],
+                },
+            },
+        )
+
+    def test_api_v2_tasks_id_data_reads_calibration_sidecar_from_selected_share_directory(self):
+        related_image_path = "test_pointcloud_pcd/related_images/000001_pcd/000001.png"
+        self._test_api_v2_tasks_id_data_spec(
+            self.admin,
+            {"name": "3D task with selected calibration"},
+            {
+                "server_files[0]": "test_pointcloud_pcd/",
+                "copy_data": False,
+                "image_quality": 100,
+            },
+            self.ChunkType.IMAGESET,
+            self.ChunkType.IMAGESET,
+            self._share_image_sizes["test_pointcloud_pcd.zip"],
+            expected_uploaded_data_location=StorageChoice.SHARE,
+            dimension=DimensionType.DIM_3D,
+            expected_related_image_calibrations={
+                related_image_path: {
+                    "intrinsic_matrix": [721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1],
+                    "extrinsic_matrix": [1, 0, 0, 0.2, 0, 1, 0, 0, 0, 0, 1, 1.7],
+                },
+            },
+        )
+
+    @override_settings(MEDIA_CACHE_ALLOW_STATIC_CACHE=False)
+    def test_use_cache_false_falls_back_to_cache(self):
+        task_spec = {
+            "name": "task falls back to cache",
+            "owner_id": self.user.id,
+            "assignee_id": self.user.id,
+            "overlap": 0,
+            "segment_size": 100,
+            "labels": [
+                {"name": "car"},
+                {"name": "person"},
+            ],
+        }
+
+        images = copy.deepcopy(self._client_images["images"])
+        n = 3
+        image_sizes = self._client_images["image_sizes"][:n]
+        task_data = {
+            **{f"client_files[{i}]": images[i] for i in range(n)},
+            "image_quality": 75,
+            "use_cache": False,
+        }
+        self._test_api_v2_tasks_id_data_spec(
+            self.user,
+            task_spec,
+            task_data,
+            self.ChunkType.IMAGESET,
+            self.ChunkType.IMAGESET,
+            image_sizes,
+            expected_storage_method=StorageMethodChoice.CACHE.value,
+        )
+
+    def _create_task_from_local_pdf(self, user, **data_params) -> dict:
+        task_spec = {
+            "name": "pdf task with frame range",
+        }
+        response = self._create_task(user, task_spec)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        task_id = response.data["id"]
+
+        task_data = {
+            "client_files[0]": copy.deepcopy(self._client_pdf["pdf"]),
+            "image_quality": 70,
+            **data_params,
+        }
+        response = self._run_api_v2_tasks_id_data_post(task_id, user, task_data)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED, response.reason_phrase)
+
+        response = self._get_task_creation_status(task_id, user)
+        self.assertEqual(response.data["state"], "Finished", response.data.get("message"))
+
+        with ForceLogin(user, self.client):
+            response = self.client.get(f"/api/tasks/{task_id}/data/meta")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return response.json()
+
+    def test_can_create_task_from_pdf_without_stop_frame(self):
+        page_count = len(self._client_pdf["image_sizes"])
+
+        data_meta = self._create_task_from_local_pdf(self.admin)
+
+        self.assertEqual(data_meta["size"], page_count)
+        self.assertEqual(len(data_meta["frames"]), page_count)
+
+    def test_can_create_task_from_pdf_with_stop_frame(self):
+        # Check for regressions on https://github.com/cvat-ai/cvat/issues/11175
+
+        page_count = len(self._client_pdf["image_sizes"])
+
+        for stop_frame in [1, 4]:
+            assert stop_frame < page_count
+
+            with self.subTest(stop_frame=stop_frame):
+                data_meta = self._create_task_from_local_pdf(self.admin, stop_frame=stop_frame)
+
+                self.assertEqual(data_meta["size"], stop_frame + 1)
+                self.assertEqual(len(data_meta["frames"]), stop_frame + 1)
+                self.assertEqual(data_meta["stop_frame"], stop_frame)
+
+    def test_can_create_task_from_pdf_with_zero_stop_frame(self):
+        # Like for other media types, an explicit 0 means "up to the last frame"
+        page_count = len(self._client_pdf["image_sizes"])
+
+        data_meta = self._create_task_from_local_pdf(self.admin, stop_frame=0)
+
+        self.assertEqual(data_meta["size"], page_count)
+        self.assertEqual(data_meta["stop_frame"], page_count - 1)
+
+    def test_can_create_task_from_pdf_with_stop_frame_beyond_last_page(self):
+        page_count = len(self._client_pdf["image_sizes"])
+
+        data_meta = self._create_task_from_local_pdf(self.admin, stop_frame=page_count + 5)
+
+        self.assertEqual(data_meta["size"], page_count)
+        self.assertEqual(data_meta["stop_frame"], page_count - 1)
+
+    def test_can_create_task_from_pdf_with_start_and_stop_frame(self):
+        data_meta = self._create_task_from_local_pdf(self.admin, start_frame=1, stop_frame=3)
+
+        self.assertEqual(data_meta["size"], 3)
+        self.assertEqual(data_meta["start_frame"], 1)
+        self.assertEqual(data_meta["stop_frame"], 3)
+
 
 class JobAnnotationAPITestCase(ApiTestBase):
     @classmethod
@@ -5654,7 +6846,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                     "image_quality": 100,
                 }
 
-            response = self.client.post("/api/tasks/{}/data".format(tid), data=images)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=images)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
 
             rq_id = response.data["rq_id"]
@@ -5662,21 +6854,24 @@ class JobAnnotationAPITestCase(ApiTestBase):
             rqjob_status, msg = response.data["status"], response.data["message"]
             self.assertEqual(rqjob_status, "finished", f"Message: {msg}")
 
-            response = self.client.get("/api/tasks/{}".format(tid))
+            response = self.client.get(f"/api/tasks/{tid}")
             task = response.data
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
                     get_paginated_collection(
                         lambda page: self.client.get(
-                            "/api/labels?task_id=%s&page=%s" % (response.data["id"], page)
+                            "/api/labels",
+                            query_params={"task_id": response.data["id"], "page": page},
                         )
                     )
                 )
                 response.data["labels"] = labels_response
 
             jobs = get_paginated_collection(
-                lambda page: self.client.get("/api/jobs?task_id={}&page={}".format(tid, page))
+                lambda page: self.client.get(
+                    "/api/jobs", query_params={"task_id": tid, "page": page}
+                )
             )
 
         return (task, jobs)
@@ -5704,28 +6899,29 @@ class JobAnnotationAPITestCase(ApiTestBase):
 
     def _put_api_v2_jobs_id_data(self, jid, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.put(
-                "/api/jobs/{}/annotations".format(jid), data=data, format="json"
-            )
+            response = self.client.put(f"/api/jobs/{jid}/annotations", data=data, format="json")
 
         return response
 
     def _get_api_v2_jobs_id_data(self, jid, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/jobs/{}/annotations".format(jid))
+            response = self.client.get(f"/api/jobs/{jid}/annotations")
 
         return response
 
     def _delete_api_v2_jobs_id_data(self, jid, user):
         with ForceLogin(user, self.client):
-            response = self.client.delete("/api/jobs/{}/annotations".format(jid), format="json")
+            response = self.client.delete(f"/api/jobs/{jid}/annotations", format="json")
 
         return response
 
     def _patch_api_v2_jobs_id_data(self, jid, user, action, data):
         with ForceLogin(user, self.client):
             response = self.client.patch(
-                "/api/jobs/{}/annotations?action={}".format(jid, action), data=data, format="json"
+                f"/api/jobs/{jid}/annotations",
+                query_params={"action": action},
+                data=data,
+                format="json",
             )
 
         return response
@@ -5756,7 +6952,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -5765,7 +6961,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -5785,7 +6981,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 2,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [],
@@ -5798,7 +6994,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [
                         {
@@ -5833,7 +7029,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 2,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -5880,7 +7076,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -5889,7 +7085,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -5909,7 +7105,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [],
@@ -5922,7 +7118,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [
                         {
@@ -5957,7 +7153,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -6021,7 +7217,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": 11010101,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -6030,7 +7226,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -6050,7 +7246,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 1,
                     "label_id": 1212121,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [],
@@ -6063,7 +7259,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 0,
                     "label_id": 0,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -6097,7 +7293,7 @@ class JobAnnotationAPITestCase(ApiTestBase):
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -6146,28 +7342,29 @@ class JobAnnotationAPITestCase(ApiTestBase):
 class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotationAPITestCase):
     def _put_api_v2_tasks_id_annotations(self, pk, user, data):
         with ForceLogin(user, self.client):
-            response = self.client.put(
-                "/api/tasks/{}/annotations".format(pk), data=data, format="json"
-            )
+            response = self.client.put(f"/api/tasks/{pk}/annotations", data=data, format="json")
 
         return response
 
     def _get_api_v2_tasks_id_annotations(self, pk, user):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/tasks/{}/annotations".format(pk))
+            response = self.client.get(f"/api/tasks/{pk}/annotations")
 
         return response
 
     def _delete_api_v2_tasks_id_annotations(self, pk, user):
         with ForceLogin(user, self.client):
-            response = self.client.delete("/api/tasks/{}/annotations".format(pk), format="json")
+            response = self.client.delete(f"/api/tasks/{pk}/annotations", format="json")
 
         return response
 
     def _patch_api_v2_tasks_id_annotations(self, pk, user, action, data):
         with ForceLogin(user, self.client):
             response = self.client.patch(
-                "/api/tasks/{}/annotations?action={}".format(pk, action), data=data, format="json"
+                f"/api/tasks/{pk}/annotations",
+                query_params={"action": action},
+                data=data,
+                format="json",
             )
 
         return response
@@ -6194,7 +7391,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -6203,7 +7400,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -6223,7 +7420,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [],
@@ -6236,7 +7433,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [
                         {
@@ -6271,7 +7468,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -6318,7 +7515,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -6327,7 +7524,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -6347,7 +7544,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [],
@@ -6360,7 +7557,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [
                         {
@@ -6395,7 +7592,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -6459,7 +7656,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": 11010101,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                 }
@@ -6468,7 +7665,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": task["labels"][0]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [
@@ -6488,7 +7685,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 1,
                     "label_id": 1212121,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "score": 1.0,
                     "attributes": [],
@@ -6501,7 +7698,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 0,
                     "label_id": 0,
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -6535,7 +7732,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 {
                     "frame": 1,
                     "label_id": task["labels"][1]["id"],
-                    "group": None,
+                    "group": 0,
                     "source": "manual",
                     "attributes": [],
                     "shapes": [
@@ -7289,7 +8486,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
                 ]
                 annotations["shapes"] += skeleton_wo_attrs
             else:
-                raise Exception("Unknown format {}".format(annotation_format))
+                raise Exception(f"Unknown format {annotation_format}")
 
             return annotations
 
@@ -7328,6 +8525,7 @@ class TaskAnnotationAPITestCase(ExportApiTestBase, ImportApiTestBase, JobAnnotat
 
         # Rare and buggy formats that are not crucial for testing
         formats.pop("Market-1501 1.0")  # Issue: https://github.com/cvat-ai/datumaro/issues/99
+        formats.pop("Generic TSV 1.0")  # Requires an audio task, checked in other test suite
 
         for export_format, import_format in formats.items():
             with self.subTest(export_format=export_format, import_format=import_format):
@@ -7557,7 +8755,7 @@ class ServerShareAPITestCase(ApiTestBase):
 
     def _run_api_v2_server_share(self, user, directory):
         with ForceLogin(user, self.client):
-            response = self.client.get("/api/server/share?directory={}".format(directory))
+            response = self.client.get("/api/server/share", query_params={"directory": directory})
 
         return response
 
@@ -7622,13 +8820,15 @@ class ServerShareAPITestCase(ApiTestBase):
         self._test_api_v2_server_share(self.owner)
 
     def test_api_v2_server_share_assignee(self):
-        self._test_api_v2_server_share(self.assignee)
+        response = self._run_api_v2_server_share(self.assignee, "/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_api_v2_server_share_user(self):
         self._test_api_v2_server_share(self.user)
 
     def test_api_v2_server_share_annotator(self):
-        self._test_api_v2_server_share(self.annotator)
+        response = self._run_api_v2_server_share(self.annotator, "/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_api_v2_server_share_somebody(self):
         self._test_api_v2_server_share(self.somebody)
@@ -7659,7 +8859,7 @@ class ServerShareDifferentTypesAPITestCase(ApiTestBase):
 
     def _run_api_v2_server_share(self, directory):
         with ForceLogin(self.user, self.client):
-            response = self.client.get("/api/server/share?directory={}".format(directory))
+            response = self.client.get("/api/server/share", query_params={"directory": directory})
 
         return response
 
@@ -7669,9 +8869,9 @@ class ServerShareDifferentTypesAPITestCase(ApiTestBase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
             tid = response.data["id"]
 
-            response = self.client.post("/api/tasks/%s/data" % tid, data=image_data)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=image_data)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
-            response = self.client.get("/api/tasks/%s" % tid)
+            response = self.client.get(f"/api/tasks/{tid}")
             task = response.data
 
         return task
@@ -7692,10 +8892,10 @@ class ServerShareDifferentTypesAPITestCase(ApiTestBase):
         response = self._run_api_v2_server_share("/data1")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-        shared_images = [img for img in shared_images if os.path.dirname(img) != "/data1/subdir"]
-        shared_images.append("/data1/subdir/")
-        shared_images.append("/data1/")
-        remote_files = {"server_files[%d]" % i: shared_images[i] for i in range(len(shared_images))}
+        shared_images = [img for img in shared_images if os.path.dirname(img) != "data1/subdir"]
+        shared_images.append("data1/subdir/")
+        shared_images.append("data1/")
+        remote_files = {f"server_files[{i}]": shared_images[i] for i in range(len(shared_images))}
 
         task = {
             "name": "task combined image and directory extractors",
@@ -7720,7 +8920,7 @@ class ServerShareDifferentTypesAPITestCase(ApiTestBase):
         image_data.update(remote_files)
         # create task with server
         task = self._create_task(task, image_data)
-        response = self._get_request("/api/tasks/%s/data/meta" % task["id"], self.user)
+        response = self._get_request(f"/api/tasks/{task['id']}/data/meta", self.user)
         self.assertEqual(len(response.data["frames"]), images_count)
 
 
@@ -7747,10 +8947,10 @@ class TaskAnnotation2DContext(ApiTestBase):
             self.assertEqual(response.status_code, status.HTTP_201_CREATED)
             tid = response.data["id"]
 
-            response = self.client.post("/api/tasks/%s/data" % tid, data=image_data)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=image_data)
             self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
 
-            response = self.client.get("/api/tasks/%s" % tid)
+            response = self.client.get(f"/api/tasks/{tid}")
             task = response.data
 
         return task
@@ -7788,7 +8988,7 @@ class TaskAnnotation2DContext(ApiTestBase):
 
                 task_id = task["id"]
 
-                response = self._get_request("/api/tasks/%s/data/meta" % task_id, self.admin)
+                response = self._get_request(f"/api/tasks/{task_id}/data/meta", self.admin)
                 for frame in response.data["frames"]:
                     self.assertEqual(context_img_data[frame["name"]], frame["has_related_context"])
 
@@ -7810,7 +9010,7 @@ class TaskAnnotation2DContext(ApiTestBase):
             task_id = task["id"]
             query_params = {"quality": "original", "type": "context_image", "number": 0}
             response = self._get_request(
-                "/api/tasks/%s/data" % task_id, self.admin, query_params=query_params
+                f"/api/tasks/{task_id}/data", self.admin, query_params=query_params
             )
             self.assertEqual(response.status_code, status.HTTP_200_OK)
 
@@ -7864,8 +9064,10 @@ class TaskChangeCloudStorageTestCase(_CloudStorageTestBase):
             self.client.get(f"/api/tasks/{task_id}/preview")
             for quality in ["compressed", "original"]:
                 for frame in range(task["size"]):
-                    url = f"/api/tasks/{task_id}/data?type=frame&quality={quality}&number={frame}"
-                    self.client.get(url)
+                    self.client.get(
+                        f"/api/tasks/{task_id}/data",
+                        query_params={"type": "frame", "quality": quality, "number": frame},
+                    )
 
             self.assertGreater(len(get_cache_keys()), 0)
 
@@ -7919,8 +9121,9 @@ class TaskChangeCloudStorageTestCase(_CloudStorageTestBase):
             )
 
 
-class TaskBackingCloudStorageTestCase(_CloudStorageTestBase):
+class TaskBackingCloudStorageTestCase(_CloudStorageTestBase, ExportApiTestBase):
     _IMAGE_PATHS = ["test_1.jpg", "test_2.jpg", "related_images/test_1_jpg/context_1.jpg"]
+    _VIDEO_PATH = "test.mp4"
 
     @classmethod
     def setUpTestData(cls):
@@ -7928,7 +9131,7 @@ class TaskBackingCloudStorageTestCase(_CloudStorageTestBase):
         cls.client = APIClient()
         cls.cloud_storage_id = cls._create_cloud_storage()
 
-    def _create_local_task(self):
+    def _create_local_task(self, *, mode=TaskMode.ANNOTATION):
         data = {
             "name": "my local task #1",
             "owner_id": self.owner.id,
@@ -7937,61 +9140,91 @@ class TaskBackingCloudStorageTestCase(_CloudStorageTestBase):
             "labels": [{"name": "person"}],
         }
 
-        f = io.BytesIO()
-        with zipfile.ZipFile(f, "w") as zip_file:
-            for p in self._IMAGE_PATHS:
-                zip_file.writestr(p, generate_random_image_file(p)[1].getbuffer())
+        if mode == TaskMode.ANNOTATION:
+            media_file = io.BytesIO()
+            with zipfile.ZipFile(media_file, "w") as zip_file:
+                for p in self._IMAGE_PATHS:
+                    zip_file.writestr(p, generate_random_image_file(p)[1].getbuffer())
 
-        f.seek(0)
-        f.name = "test.zip"
+            media_file.seek(0)
+            media_file.name = "test.zip"
+        else:
+            self.assertEqual(mode, TaskMode.INTERPOLATION)
+            media_file = generate_video_file(self._VIDEO_PATH)[1]
 
-        image_data = {"client_files[0]": f, "image_quality": 75}
+        image_data = {"client_files[0]": media_file, "image_quality": 75}
         return self._create_task(data, image_data)
 
     def test_can_move_to_backing_cs(self):
-        # Set up task.
-        task = self._create_local_task()
+        for mode in (TaskMode.ANNOTATION, TaskMode.INTERPOLATION):
+            with self.subTest(mode=mode):
+                # Set up task.
+                task = self._create_local_task(mode=mode)
+                task_id = task["id"]
+
+                data = Data.objects.get(task__id=task_id)
+                upload_dir = data.get_upload_dirname()
+
+                def local_path(rel_path):
+                    return upload_dir / rel_path
+
+                def cloud_key(rel_path):
+                    return PurePath(f"data/{data.id}/raw", rel_path).as_posix()
+
+                if mode == TaskMode.ANNOTATION:
+                    self.assertTrue(data.images.exists())
+                    self.assertTrue(data.related_files.exists())
+                    media = [(p, local_path(p).read_bytes()) for p in self._IMAGE_PATHS]
+                else:
+                    self.assertTrue(hasattr(data, "video"))
+                    media = [(self._VIDEO_PATH, local_path(self._VIDEO_PATH).read_bytes())]
+
+                self.assertTrue(local_path(Data.MANIFEST_FILENAME).exists())
+
+                # Move the task to backing cloud storage.
+                with self.captureOnCommitCallbacks(execute=True):
+                    data.move_to_backing_cs(CloudStorage.objects.get(id=self.cloud_storage_id))
+
+                self.assertEqual(data.local_storage_backing_cs_id, self.cloud_storage_id)
+
+                for media_rel_path, media_bytes in media:
+                    self.assertFalse(local_path(media_rel_path).exists())
+                    self.assertEqual(
+                        self.mock_aws.retrieve_file(cloud_key(media_rel_path)), media_bytes
+                    )
+
+                self.assertFalse(local_path("related_images").exists())
+
+                # The manifest should still be in the local FS.
+                self.assertTrue(local_path(Data.MANIFEST_FILENAME).exists())
+                self.assertFalse(self.mock_aws.file_exists(cloud_key(Data.MANIFEST_FILENAME)))
+
+                # Move the task back.
+                with self.captureOnCommitCallbacks(execute=True):
+                    data.move_from_backing_cs()
+
+                self.assertEqual(data.local_storage_backing_cs_id, None)
+
+                for media_rel_path, media_bytes in media:
+                    self.assertEqual(local_path(media_rel_path).read_bytes(), media_bytes)
+                    self.assertFalse(self.mock_aws.file_exists(cloud_key(media_rel_path)))
+
+    def test_creation_with_default_backing_cs(self):
+        with (
+            self.captureOnCommitCallbacks(execute=True),
+            self.settings(DEFAULT_BACKING_CS_ID=self.cloud_storage_id),
+        ):
+            task = self._create_local_task()
+
         task_id = task["id"]
 
         data = Data.objects.get(task__id=task_id)
-        upload_dir = data.get_upload_dirname()
-
-        self.assertTrue(data.images.exists())
-        self.assertTrue(data.related_files.exists())
-
-        def local_path(rel_path):
-            return upload_dir / rel_path
-
-        def cloud_key(rel_path):
-            return PurePath(f"data/{data.id}/raw", rel_path).as_posix()
-
-        images = [(p, local_path(p).read_bytes()) for p in self._IMAGE_PATHS]
-        self.assertTrue(local_path(Data.MANIFEST_FILENAME).exists())
-
-        # Move the task to backing cloud storage.
-        with self.captureOnCommitCallbacks(execute=True):
-            data.move_to_backing_cs(CloudStorage.objects.get(id=self.cloud_storage_id))
 
         self.assertEqual(data.local_storage_backing_cs_id, self.cloud_storage_id)
 
-        for image_rel_path, image_bytes in images:
-            self.assertFalse(local_path(image_rel_path).exists())
-            self.assertEqual(self.mock_aws.retrieve_file(cloud_key(image_rel_path)), image_bytes)
-        self.assertFalse(local_path("related_images").exists())
-
-        # The manifest should still be in the local FS.
-        self.assertTrue(local_path(Data.MANIFEST_FILENAME).exists())
-        self.assertFalse(self.mock_aws.file_exists(cloud_key(Data.MANIFEST_FILENAME)))
-
-        # Move the task back.
-        with self.captureOnCommitCallbacks(execute=True):
-            data.move_from_backing_cs()
-
-        self.assertEqual(data.local_storage_backing_cs_id, None)
-
-        for image_rel_path, image_bytes in images:
-            self.assertEqual(local_path(image_rel_path).read_bytes(), image_bytes)
-            self.assertFalse(self.mock_aws.file_exists(cloud_key(image_rel_path)))
+        image_path = self._IMAGE_PATHS[0]
+        self.assertFalse((data.get_upload_dirname() / image_path).exists())
+        self.assertTrue(self.mock_aws.file_exists(f"data/{data.id}/raw/{image_path}"))
 
     def test_deletion_with_backing_cs(self):
         task = self._create_local_task()
@@ -8016,6 +9249,36 @@ class TaskBackingCloudStorageTestCase(_CloudStorageTestBase):
 
         for p in self._IMAGE_PATHS:
             self.assertFalse(self.mock_aws.file_exists(cloud_key(p)))
+
+    def test_backup_task_without_manifest(self):
+        task = self._create_local_task()
+        task_id = task["id"]
+
+        data = Data.objects.get(task__id=task_id)
+        manifest_path = data.get_manifest_path()
+
+        # Simulate a task that was created before we started generating manifests in every task.
+        self.assertTrue(manifest_path.exists())
+        manifest_path.unlink()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            data.move_to_backing_cs(CloudStorage.objects.get(id=self.cloud_storage_id))
+
+        response = self._export_task_backup(self.owner, task_id)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        backup_file = io.BytesIO(response.getvalue())
+        with zipfile.ZipFile(backup_file) as backup_zip:
+            backup_members = frozenset(backup_zip.namelist())
+            self.assertNotIn("data/manifest.jsonl", backup_members)
+            for image_path in self._IMAGE_PATHS:
+                self.assertIn(f"data/{image_path}", backup_members)
+
+            task_info = json.loads(backup_zip.read("task.json"))
+
+        self.assertNotIn("start_frame", task_info["data"])
+        self.assertNotIn("stop_frame", task_info["data"])
+        self.assertNotIn("frame_filter", task_info["data"])
 
     def test_move_to_backing_cs_with_cli(self):
         task = self._create_local_task()
@@ -8046,6 +9309,20 @@ class TaskBackingCloudStorageTestCase(_CloudStorageTestBase):
                 call_command("movetasktobackingcs", f"@{task_ids_path}", str(self.cloud_storage_id))
 
         # The command fails due to an invalid task ID, but the valid task should still be moved.
+        data = Data.objects.get(task__id=task_id)
+        assert data.local_storage_backing_cs_id == self.cloud_storage_id
+
+    def test_move_to_backing_cs_with_cli_default(self):
+        task = self._create_local_task()
+        task_id = task["id"]
+
+        with self.settings(DEFAULT_BACKING_CS_ID=None):
+            with self.assertRaises(CommandError):
+                call_command("movetasktobackingcs", str(task_id))
+
+        with self.settings(DEFAULT_BACKING_CS_ID=self.cloud_storage_id):
+            call_command("movetasktobackingcs", str(task_id))
+
         data = Data.objects.get(task__id=task_id)
         assert data.local_storage_backing_cs_id == self.cloud_storage_id
 
@@ -8098,15 +9375,15 @@ class TaskJobLimitAPITestCase(ApiTestBase):
     def setUpTestData(cls):
         create_db_users(cls)
 
-    def _create_task(self, segment_size: int, img_size: int, consensus_replicas: int | None = None):
+    def _create_task(self, segment_size: int, img_size: int, initial_replicas: int | None = None):
         data = {
             "name": "test_for_job_limit",
             "labels": [{"name": "car"}],
             "segment_size": segment_size,
         }
 
-        if consensus_replicas:
-            data["consensus_replicas"] = consensus_replicas
+        if initial_replicas:
+            data["initial_replicas"] = initial_replicas
 
         image_files = {}
         for i in range(img_size):
@@ -8189,7 +9466,7 @@ class TaskJobLimitAPITestCase(ApiTestBase):
         response = self._create_task(
             segment_size=10,
             img_size=100,
-            consensus_replicas=2,
+            initial_replicas=2,
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["status"], RequestStatus.FINISHED)
@@ -8203,7 +9480,7 @@ class TaskJobLimitAPITestCase(ApiTestBase):
         response = self._create_task(
             segment_size=10,
             img_size=100,
-            consensus_replicas=2,
+            initial_replicas=2,
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["status"], RequestStatus.FAILED)
@@ -8216,7 +9493,7 @@ class TaskJobLimitAPITestCase(ApiTestBase):
 
 class TestCloudStorageS3Status(SimpleTestCase):
     def setUp(self):
-        self.storage = S3CloudStorage(
+        self.storage = S3CloudStorageClient(
             bucket="test-bucket",
             access_key_id="test-key",
             secret_key="test-secret",
@@ -8255,7 +9532,7 @@ class TestCloudStorageS3Status(SimpleTestCase):
 
 class TestCloudStorageAzureStatus(SimpleTestCase):
     def setUp(self):
-        self.storage = AzureBlobCloudStorage(
+        self.storage = AzureBlobCloudStorageClient(
             container="test-container",
             account_name="test-account",
             sas_token="test-sas-token",

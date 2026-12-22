@@ -34,8 +34,12 @@ import { resetErrors, resetMessages } from 'actions/notification-actions';
 import { getInvitationsAsync } from 'actions/invitations-actions';
 import { getRequestsAsync } from 'actions/requests-async-actions';
 import { getServerAPISchemaAsync } from 'actions/server-actions';
+import { getGrowthDataAsync, updateGrowthDataAsync } from 'actions/growth-actions';
 import { navigationActions } from 'actions/navigation-actions';
-import { CombinedState, NotificationsState, PluginsState } from './reducers';
+import { UserGrowthDataModifiableFields } from 'cvat-core-wrapper';
+import {
+    CombinedState, GrowthState, NotificationsState, PluginsState,
+} from './reducers';
 import './utils/dayjs-wrapper';
 
 createCVATStore(createRootReducer);
@@ -53,6 +57,7 @@ dayjs.extend(duration);
 
 interface StateToProps {
     pluginsInitialized: boolean;
+    whatsNewEnabled: boolean;
     pluginsFetching: boolean;
     modelsInitialized: boolean;
     modelsFetching: boolean;
@@ -68,6 +73,7 @@ interface StateToProps {
     userAgreementsFetching: boolean;
     notifications: NotificationsState;
     user: any;
+    growth: GrowthState;
     pluginComponents: PluginsState['components'];
     invitationsFetching: boolean;
     invitationsInitialized: boolean;
@@ -92,12 +98,14 @@ interface DispatchToProps {
     initInvitations: () => void;
     initRequests: () => void;
     loadServerAPISchema: () => void;
+    loadGrowthData: () => void;
+    updateGrowthData: (fields: UserGrowthDataModifiableFields) => void;
     onChangeLocation: (from: string, to: string) => void;
 }
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
-        plugins, auth, formats, about, userAgreements, models, organizations, invitations, serverAPI, requests,
+        plugins, auth, formats, about, userAgreements, models, organizations, invitations, serverAPI, requests, growth,
     } = state;
 
     return {
@@ -106,6 +114,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         organizationFetching: organizations.fetching,
         organizationInitialized: organizations.initialized,
         pluginsInitialized: plugins.initialized,
+        whatsNewEnabled: plugins.list.WHATS_NEW,
         pluginsFetching: plugins.fetching,
         modelsInitialized: models.initialized,
         modelsFetching: models.fetching,
@@ -117,6 +126,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         userAgreementsFetching: userAgreements.fetching,
         notifications: state.notifications,
         user: auth.user,
+        growth,
         pluginComponents: plugins.components,
         invitationsFetching: invitations.fetching,
         invitationsInitialized: invitations.initialized,
@@ -143,6 +153,10 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         initInvitations: (): void => dispatch(getInvitationsAsync({}, true)),
         initRequests: (): void => dispatch(getRequestsAsync()),
         loadServerAPISchema: (): void => dispatch(getServerAPISchemaAsync()),
+        loadGrowthData: (): void => dispatch(getGrowthDataAsync()),
+        updateGrowthData: (fields: UserGrowthDataModifiableFields): void => (
+            dispatch(updateGrowthDataAsync(fields))
+        ),
         onChangeLocation: (from: string, to: string): void => dispatch(navigationActions.changeLocation(from, to)),
     };
 }

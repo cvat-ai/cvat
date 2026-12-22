@@ -1,0 +1,105 @@
+# Copyright (C) CVAT.ai Corporation
+#
+# SPDX-License-Identifier: MIT
+
+from pathlib import Path
+from time import monotonic, sleep
+
+import psycopg
+from infra.config import InfraProfile, RuntimeConfig
+from redis import Redis
+
+from .docker import project_service_port_map
+from .environment import running_project_port_config
+from .profiles import DISABLED_QUEUES
+
+_RESET_RQ = Path(__file__).with_name("reset_rq.lua").read_text(encoding="utf-8")
+
+
+class LocalRestorer:
+    """Session clients for the selected pytest project's published services."""
+
+    def __init__(self, profile: InfraProfile) -> None:
+        self._postgres: psycopg.Connection | None = None
+        # State files may be missing or stale during --no-services runs.
+        project = RuntimeConfig.get_local_runtime_config().project_name
+        ports = running_project_port_config(project_service_port_map(project, profile=profile))
+        if ports is None:
+            raise RuntimeError(
+                f"Cannot discover test services on {project}. Start the stack with pytest tests/python up."
+            )
+
+        self._disabled_queues = DISABLED_QUEUES[profile]
+        self._db_port = ports["db_port"]
+        self._redis = Redis(host="127.0.0.1", port=ports["redis_inmem_port"], protocol=2)
+        self._cache = Redis(host="127.0.0.1", port=ports["redis_inmem_port"], db=1, protocol=2)
+        self._ondisk = Redis(host="127.0.0.1", port=ports["redis_ondisk_port"], protocol=2)
+
+    def close(self) -> None:
+        if self._postgres is not None:
+            self._postgres.close()
+        self._redis.close()
+        self._cache.close()
+        self._ondisk.close()
+
+    def _connection(self) -> psycopg.Connection:
+        if self._postgres is not None and not self._postgres.closed:
+            try:
+                self._postgres.execute("SELECT 1")
+            except psycopg.OperationalError:
+                self._postgres.close()
+        if self._postgres is None or self._postgres.closed:
+            # libpq can otherwise route an explicit host via an inherited PGHOSTADDR.
+            self._postgres = psycopg.connect(
+                host="127.0.0.1",
+                hostaddr="127.0.0.1",
+                port=self._db_port,
+                user="root",
+                dbname="postgres",
+                autocommit=True,
+                connect_timeout=5,
+            )
+        return self._postgres
+
+    @staticmethod
+    def _disconnect_source(conn: psycopg.Connection, database: str) -> None:
+        sessions = conn.execute(
+            "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = %s",
+            (database,),
+        )
+        if not all(stopped for (stopped,) in sessions):
+            raise RuntimeError(f"Could not disconnect all sessions from {database}")
+
+    def create_baseline(self) -> None:
+        conn = self._connection()
+        self._disconnect_source(conn, "cvat")
+        conn.execute("DROP DATABASE IF EXISTS test_db WITH (FORCE)")
+        conn.execute("CREATE DATABASE test_db TEMPLATE cvat ALLOW_CONNECTIONS false")
+
+    def restore_db(self) -> None:
+        self.drain_jobs()
+        conn = self._connection()
+        # Older stacks may have an accessible template. Fence it before dropping
+        # the working database so a missing or busy source fails safely.
+        conn.execute("ALTER DATABASE test_db ALLOW_CONNECTIONS false")
+        self._disconnect_source(conn, "test_db")
+        conn.execute("DROP DATABASE IF EXISTS cvat WITH (FORCE)")
+        conn.execute("CREATE DATABASE cvat TEMPLATE test_db ALLOW_CONNECTIONS true")
+
+    def drain_jobs(self, *, reset: bool = False, timeout: float = 10) -> None:
+        """Wait for runnable work to finish, then discard pending test retries and dependencies."""
+        deadline = monotonic() + timeout
+        while True:
+            busy = self._redis.eval(_RESET_RQ, 0, int(reset), *self._disabled_queues)
+            if not busy:
+                return
+            if monotonic() >= deadline:
+                raise RuntimeError(f"RQ did not become idle before restore: {busy!r}")
+            sleep(0.05)
+
+    def restore_redis_inmem(self) -> None:
+        self.drain_jobs(reset=True)
+        self._cache.flushdb()
+
+    def restore_redis_ondisk(self) -> None:
+        self._ondisk.flushall()

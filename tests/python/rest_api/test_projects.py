@@ -27,8 +27,8 @@ from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 from PIL import Image
 
+from shared.utils import config as server_config
 from shared.utils.config import (
-    BASE_URL,
     USER_PASS,
     get_method,
     make_api_client,
@@ -192,6 +192,7 @@ class TestProjectsListFilters(CollectionSimpleFilterTestBase):
         return super()._test_can_use_simple_filter_for_object_list(field)
 
 
+@pytest.mark.infra_profile("standard")
 class TestGetPostProjectBackup:
 
     @pytest.fixture(autouse=True)
@@ -254,8 +255,8 @@ class TestGetPostProjectBackup:
 
         self._test_cannot_get_project_backup(user["username"], project["id"])
 
-    # Org worker that in [project:owner, project:assignee] can get project backup.
-    def test_org_worker_can_get_project_backup(
+    # Org worker that does not own the project cannot get project backup.
+    def test_org_worker_cannot_get_project_backup_without_ownership(
         self,
         find_users,
         is_project_staff,
@@ -266,12 +267,13 @@ class TestGetPostProjectBackup:
         user, project = next(
             (user, project)
             for user, project in product(users, self.projects)
-            if is_project_staff(user["id"], project["id"])
+            if project["owner"]["id"] != user["id"]
+            and is_project_staff(user["id"], project["id"])
             and project["organization"]
-            and is_org_member(user["id"], project["organization"])
+            and is_org_member(user["id"], project["organization"], role="worker")
         )
 
-        self._test_can_get_project_backup(user["username"], project["id"])
+        self._test_cannot_get_project_backup(user["username"], project["id"])
 
     # Org supervisor that in [project:owner, project:assignee] can get project backup.
     def test_org_supervisor_can_get_project_backup(
@@ -441,7 +443,8 @@ class TestPostProjects:
     def test_if_org_role_can_create_project(self, role, admin_user):
         # We can hit org or user limits here, so we create a new org and users
         user = self._create_user(
-            ApiClient(configuration=Configuration(BASE_URL)), email="test_org_roles@localhost"
+            ApiClient(configuration=Configuration(server_config.BASE_URL)),
+            email="test_org_roles@localhost",
         )
 
         if role != "owner":
@@ -583,6 +586,7 @@ def _check_cvat_for_video_project_annotations_meta(content, values_to_be_checked
 @pytest.mark.usefixtures("restore_db_per_function")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
+@pytest.mark.infra_profile("standard")
 class TestImportExportDatasetProject:
 
     @pytest.fixture(autouse=True)
@@ -1179,6 +1183,40 @@ class TestPatchProjectLabel:
         resulting_labels = self._get_project_labels(project["id"], admin_user)
         assert DeepDiff(resulting_labels, project_labels, ignore_order=True) == {}
 
+    def test_can_delete_attribute(self, admin_user):
+        spec = {
+            "name": "test delete project label attribute",
+            "labels": [
+                {
+                    "name": "car",
+                    "attributes": [
+                        {
+                            "name": "model",
+                            "mutable": False,
+                            "input_type": "text",
+                            "default_value": "mazda",
+                            "values": ["mazda"],
+                        }
+                    ],
+                }
+            ],
+        }
+        response = post_method(admin_user, "projects", spec)
+        assert response.status_code == HTTPStatus.CREATED, response.content
+        project = response.json()
+        label = self._get_project_labels(project["id"], admin_user)[0]
+        attribute = label["attributes"][0]
+
+        response = patch_method(
+            admin_user,
+            f'projects/{project["id"]}',
+            {"labels": [{"id": label["id"], "attributes": [{**attribute, "deleted": True}]}]},
+        )
+
+        assert response.status_code == HTTPStatus.OK, response.content
+        label = self._get_project_labels(project["id"], admin_user)[0]
+        assert label["attributes"] == []
+
     def test_can_rename_label(self, projects_wlc, labels, admin_user):
         project = [p for p in projects_wlc if p["labels"]["count"] > 0][0]
         project_labels = deepcopy([l for l in labels if l.get("project_id") == project["id"]])
@@ -1331,6 +1369,7 @@ class TestPatchProjectLabel:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestGetProjectPreview:
     def _test_response_200(self, username, project_id, **kwargs):
         with make_api_client(username) as api_client:

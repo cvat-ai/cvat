@@ -2,12 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
+import argparse
 import json
 import logging
 import os
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -18,26 +19,16 @@ import pytest
 _LOGGER = logging.getLogger(__name__)
 
 _CVAT_ROOT_DIR = next(dir.parent for dir in Path(__file__).parents if dir.name == "tests")
-_CVAT_DB_DIR = _CVAT_ROOT_DIR / "tests/python/shared/assets/cvat_db"
-_CLICKHOUSE_INIT_SCRIPT = "components/analytics/clickhouse/init.py"
-_DEFAULT_PROJECT_NAME = "test"
-_DEFAULT_INFRA_MODE = "auto"
-_PROJECT_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+_DEFAULT_RUN_PREFIX = "test"
 _RUNTIME_ROOT_DIR = Path(tempfile.gettempdir()) / "cvat_pytest_infra"
-_RUNS_ROOT_DIR = _RUNTIME_ROOT_DIR / "runs"
-_RUN_CONTEXT_FILE_NAME = "run-context.json"
-
-
-class InfraMode(str, Enum):
-    AUTO = "auto"
-    UP = "up"
-    DOWN = "down"
-    RESTORE_DB = "restore-db"
-    BUILD_IMAGES = "build-images"
-    REUSE = "reuse"
-
-    def __str__(self) -> str:
-        return self.value
+_DEFAULT_LOCAL_PORT_CONFIG = {
+    "http_port": 8080,
+    "logs_port": 8090,
+    "db_port": 15432,
+    "redis_inmem_port": 16379,
+    "redis_ondisk_port": 16666,
+    "moto_port": 9000,
+}
 
 
 class InfraProfile(str, Enum):
@@ -45,113 +36,61 @@ class InfraProfile(str, Enum):
     STANDARD = "standard"
     FULL = "full"
 
+    @property
+    def rank(self) -> int:
+        return tuple(InfraProfile).index(self)
+
+    @classmethod
+    def required_for(cls, item: pytest.Item) -> "InfraProfile":
+        required = cls.SIMPLE
+        for marker in item.iter_markers("infra_profile"):
+            if len(marker.args) != 1 or marker.kwargs or marker.args[0] not in tuple(cls):
+                raise pytest.UsageError(
+                    f"{item.nodeid}: infra_profile requires one of "
+                    + ", ".join(profile.value for profile in cls)
+                )
+            profile = cls(marker.args[0])
+            if profile.rank > required.rank:
+                required = profile
+        return required
+
+
+class RuntimeMode(str, Enum):
+    AUTO = "auto"
+    UP = "up"
+    DOWN = "down"
+    BUILD = "build"
+    DUMPDB = "dumpdb"
+
     def __str__(self) -> str:
         return self.value
 
 
-_INFRA_MODES = tuple(str(mode) for mode in InfraMode)
-_DEFAULT_INFRA_PROFILE = str(InfraProfile.SIMPLE)
-_INFRA_PROFILES = tuple(str(profile) for profile in InfraProfile)
-_INFRA_PROFILE_RANK = {
-    str(InfraProfile.SIMPLE): 0,
-    str(InfraProfile.STANDARD): 1,
-    str(InfraProfile.FULL): 2,
-}
-_PROFILE_BASE_DC_FILES = {
-    str(InfraProfile.SIMPLE): [
-        "tests/docker-compose.file_share.yml",
-        "tests/docker-compose.pat_settings.yml",
-    ],
-    str(InfraProfile.STANDARD): [
-        "tests/docker-compose.file_share.yml",
-        "tests/docker-compose.minio.yml",
-        "tests/docker-compose.pat_settings.yml",
-    ],
-    str(InfraProfile.FULL): [
-        "tests/docker-compose.file_share.yml",
-        "tests/docker-compose.minio.yml",
-        "tests/docker-compose.pat_settings.yml",
-        "tests/docker-compose.test_servers.yml",
-    ],
-}
-_PROFILE_DC_FILES = {
-    str(InfraProfile.SIMPLE): ["tests/docker-compose.simple.profile.yml"],
-    str(InfraProfile.STANDARD): ["tests/docker-compose.standard.profile.yml"],
-    str(InfraProfile.FULL): [],
-}
-
-
-def _validate_project_name(name: str) -> str:
-    if not _PROJECT_NAME_PATTERN.match(name):
+def _validate_run_prefix(name: str) -> str:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
         raise pytest.UsageError(
-            "Invalid project name. Use lowercase letters, digits, '_' or '-', and start with a letter or digit."
+            "Invalid run prefix. Use lowercase letters, digits, '_' or '-', and start with a letter or digit."
         )
 
     return name
 
 
 @dataclass(frozen=True)
-class ProjectInfraConfig:
-    project_name: str
-    cvat_root_dir: Path = _CVAT_ROOT_DIR
+class RuntimeStateStore:
+    name: str
     runtime_root_dir: Path = _RUNTIME_ROOT_DIR
 
     @property
     def runtime_dir(self) -> Path:
-        return self.runtime_root_dir / self.project_name
+        return self.runtime_root_dir / self.name
 
     @property
     def state_file(self) -> Path:
         return self.runtime_dir / "state.json"
 
     @property
-    def generated_compose_files(self) -> list[Path]:
-        return [
-            self.runtime_dir / "docker-compose.tests.yml",
-            self.runtime_dir / "docker-compose.dev.yml",
-        ]
-
-    @property
-    def dc_files(self) -> list[Path]:
-        return self.generated_compose_files
-
-    @property
-    def host_http_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("http_port", 8080))
-
-    @property
-    def host_logs_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("logs_port", 8090))
-
-    @property
-    def host_db_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("db_port", 15432))
-
-    @property
-    def host_redis_inmem_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("redis_inmem_port", 16379))
-
-    @property
-    def host_redis_ondisk_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("redis_ondisk_port", 16666))
-
-    @property
-    def host_minio_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("minio_port", 9000))
-
-    @property
-    def host_minio_console_port(self) -> int:
-        state = self.load_state() or {}
-        return int(state.get("minio_console_port", 9001))
-
-    def prefixed_container_name(self, container: str) -> str:
-        return f"{self.project_name}_{container}_1"
+    def context_file(self) -> Path:
+        return self.runtime_dir / "run-context.json"
 
     def load_state(self) -> dict | None:
         if not self.state_file.exists():
@@ -159,7 +98,7 @@ class ProjectInfraConfig:
         try:
             with open(self.state_file) as f:
                 return json.load(f)
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):
             _LOGGER.warning("Ignoring unreadable runtime state file: %s", self.state_file)
             return None
 
@@ -173,22 +112,365 @@ class ProjectInfraConfig:
     def delete_state(self) -> None:
         self.state_file.unlink(missing_ok=True)
 
+
+@dataclass(frozen=True)
+class LocalRuntimeConfig:
+    run_prefix: str
+    cvat_root_dir: Path = _CVAT_ROOT_DIR
+    runtime_root_dir: Path = _RUNTIME_ROOT_DIR
+
+    @property
+    def project_name(self) -> str:
+        if self.run_prefix == _DEFAULT_RUN_PREFIX:
+            return self.run_prefix
+        return f"cvat-pytest-{self.run_prefix}"
+
+    @property
+    def state_store(self) -> RuntimeStateStore:
+        return RuntimeStateStore(name=self.run_prefix, runtime_root_dir=self.runtime_root_dir)
+
+    @property
+    def runtime_dir(self) -> Path:
+        return self.state_store.runtime_dir
+
+    @property
+    def ownership_file(self) -> Path:
+        return self.runtime_dir / "docker-compose.ownership.yml"
+
+    @property
+    def generated_compose_files(self) -> list[Path]:
+        return [
+            self.runtime_dir / "docker-compose.tests.yml",
+            self.runtime_dir / "docker-compose.dev.yml",
+        ]
+
+    def compose_ports(self) -> dict[str, int]:
+        if self.run_prefix == _DEFAULT_RUN_PREFIX:
+            return _DEFAULT_LOCAL_PORT_CONFIG.copy()
+
+        # Keep the bindings of existing fixed-port projects when reusing their
+        # data. For new projects Docker reserves each published port atomically.
+        state = self.load_state() or {}
+        if state.get("http_port") and not state.get("dynamic_ports"):
+            return {key: int(state.get(key, 0)) for key in _DEFAULT_LOCAL_PORT_CONFIG}
+        return dict.fromkeys(_DEFAULT_LOCAL_PORT_CONFIG, 0)
+
+    def prefixed_container_name(self, container: str) -> str:
+        return f"{self.project_name}_{container}_1"
+
+    def load_state(self) -> dict | None:
+        return self.state_store.load_state()
+
+    def save_state(self, state: dict) -> None:
+        self.state_store.save_state(state)
+
+    def delete_state(self) -> None:
+        self.state_store.delete_state()
+
+
+@dataclass(frozen=True)
+class RuntimeRequest:
+    platform: str
+    parallel: int
+    profile: InfraProfile
+    automatic_profile: bool
+    runtime_mode: RuntimeMode
+    run_prefix: str
+    collect_only: bool
+    cleanup: bool
+    no_services: bool
+    rebuild: bool
+    keep_data: bool
+    no_coverage_collection: bool
+    deprecation_warnings: tuple[str, ...]
+    should_run_runtime_sanity_checks: bool
+
+
+class RuntimeConfig:
     @classmethod
-    def from_config(cls, config, *, cvat_root_dir: Path = _CVAT_ROOT_DIR) -> "ProjectInfraConfig":
-        return cls(
-            project_name=_validate_project_name(config.getoption("--run-prefix")),
-            cvat_root_dir=cvat_root_dir,
+    def parse_request(cls, config) -> RuntimeRequest:
+        request = getattr(config, "_cvat_runtime_request", None)
+        if request is not None:
+            return request
+
+        runtime_mode = cls.parse_runtime_mode(config.getoption("--infra"))
+        explicit_runtime_mode = runtime_mode != RuntimeMode.AUTO
+        args = list(getattr(config, "args", ()) or ())
+        lifecycle_commands = tuple(str(mode) for mode in RuntimeMode if mode != RuntimeMode.AUTO)
+        requested_lifecycle_commands = [arg for arg in args if arg in lifecycle_commands]
+
+        if len(requested_lifecycle_commands) > 1:
+            raise pytest.UsageError(
+                "Only one lifecycle command can be used at a time: "
+                f"{', '.join(requested_lifecycle_commands)}"
+            )
+        if explicit_runtime_mode and requested_lifecycle_commands:
+            raise pytest.UsageError(
+                f"--infra={runtime_mode} cannot be combined with lifecycle command "
+                f"{requested_lifecycle_commands[0]}"
+            )
+        if requested_lifecycle_commands:
+            args.remove(requested_lifecycle_commands[0])
+            if hasattr(config, "args"):
+                config.args[:] = args
+            runtime_mode = cls.parse_runtime_mode(requested_lifecycle_commands[0])
+
+        no_services = bool(config.getoption("--no-services"))
+        start_services = bool(config.getoption("--start-services"))
+        stop_services = bool(config.getoption("--stop-services"))
+        rebuild = bool(config.getoption("--rebuild"))
+        cleanup = bool(config.getoption("--cleanup"))
+        dumpdb = bool(config.getoption("--dumpdb"))
+        collect_only = bool(config.getoption("--collect-only"))
+        platform = str(config.getoption("--platform"))
+        requested_profile = config.getoption("--infra-profile")
+        profile = InfraProfile(requested_profile or InfraProfile.FULL)
+        if platform == "kube" and profile != InfraProfile.FULL:
+            raise pytest.UsageError("Reduced infrastructure profiles require --platform=local")
+        skip_runtime_sanity_checks = bool(config.getoption("--skip-version-check"))
+        run_prefix = _validate_run_prefix(config.getoption("--run-prefix"))
+        worker = getattr(config, "workerinput", None)
+        parallel = config.getoption("--parallel")
+        if worker:
+            parallel = worker["workercount"]
+            run_prefix = worker["cvat_prefix"]
+        elif config.getoption("numprocesses", default=None):
+            if parallel is not None:
+                raise pytest.UsageError("Choose either --parallel or -n")
+            parallel = len(config.option.tx)
+        elif config.getoption("dist", default="no") != "no":
+            raise pytest.UsageError("Use --parallel=N for local CVAT workers")
+        if parallel is not None and parallel < 1:
+            raise pytest.UsageError("--parallel must be positive")
+        if parallel and not config.pluginmanager.hasplugin("xdist"):
+            raise pytest.UsageError("Parallel execution requires pytest-xdist")
+
+        deprecation_warnings = []
+        if start_services:
+            deprecation_warnings.append(
+                "--start-services is deprecated; use pytest tests/python up"
+            )
+        if stop_services:
+            deprecation_warnings.append(
+                "--stop-services is deprecated; use pytest tests/python down"
+            )
+        if rebuild:
+            deprecation_warnings.append("--rebuild is deprecated; use pytest tests/python build")
+        if dumpdb:
+            deprecation_warnings.append("--dumpdb is deprecated; use pytest tests/python dumpdb")
+
+        if start_services and stop_services:
+            raise pytest.UsageError("--start-services and --stop-services are incompatible")
+        if runtime_mode != RuntimeMode.AUTO and any(
+            (start_services, stop_services, rebuild, dumpdb)
+        ):
+            raise pytest.UsageError(
+                "--start-services/--stop-services/--rebuild/--dumpdb cannot be combined "
+                "with --infra modes or lifecycle commands"
+            )
+        if start_services:
+            runtime_mode = RuntimeMode.UP
+        elif stop_services:
+            runtime_mode = RuntimeMode.DOWN
+        elif dumpdb:
+            runtime_mode = RuntimeMode.DUMPDB
+
+        if rebuild and (
+            cleanup or collect_only or no_services or platform == "kube" or stop_services or dumpdb
+        ):
+            raise pytest.UsageError("--rebuild requires a local test run or --start-services")
+        if cleanup and runtime_mode != RuntimeMode.AUTO:
+            raise pytest.UsageError("--cleanup cannot be combined with lifecycle commands")
+        if platform == "kube" and (runtime_mode != RuntimeMode.AUTO or cleanup):
+            raise pytest.UsageError("Lifecycle commands and --cleanup require --platform=local")
+        if collect_only and (cleanup or runtime_mode != RuntimeMode.AUTO):
+            raise pytest.UsageError(
+                "--collect-only cannot be combined with lifecycle commands or --cleanup"
+            )
+
+        keep_data = config.getoption("--keep-data")
+        if no_services and (runtime_mode != RuntimeMode.AUTO or cleanup or keep_data):
+            raise pytest.UsageError(
+                "--no-services cannot be combined with lifecycle commands or --keep-data"
+            )
+        if keep_data and (runtime_mode not in (RuntimeMode.AUTO, RuntimeMode.UP) or cleanup):
+            raise pytest.UsageError("--keep-data requires auto or up")
+
+        should_run_runtime_sanity_checks = (
+            not no_services
+            and not collect_only
+            and runtime_mode == RuntimeMode.AUTO
+            and not cleanup
+            and not skip_runtime_sanity_checks
+        )
+
+        if parallel and (
+            platform != "local"
+            or runtime_mode != RuntimeMode.AUTO
+            or cleanup
+            or no_services
+            or keep_data
+            or rebuild
+        ):
+            raise pytest.UsageError("Parallel execution requires a fresh managed local test run")
+
+        request = RuntimeRequest(
+            platform=platform,
+            parallel=parallel or 0,
+            profile=profile,
+            automatic_profile=requested_profile is None
+            and runtime_mode == RuntimeMode.AUTO
+            and platform == "local",
+            runtime_mode=runtime_mode,
+            run_prefix=run_prefix,
+            collect_only=collect_only,
+            cleanup=cleanup,
+            no_services=no_services,
+            rebuild=rebuild,
+            keep_data=keep_data,
+            no_coverage_collection=config.getoption("--no-coverage-collection"),
+            deprecation_warnings=tuple(deprecation_warnings),
+            should_run_runtime_sanity_checks=should_run_runtime_sanity_checks,
+        )
+        setattr(config, "_cvat_runtime_request", request)
+        setattr(config, "_cvat_runtime_mode", request.runtime_mode)
+        return request
+
+    @classmethod
+    def set_profile(cls, config: pytest.Config, profile: InfraProfile) -> None:
+        request = cls.parse_request(config)
+        setattr(config, "_cvat_runtime_request", replace(request, profile=profile))
+
+    @classmethod
+    def add_options(cls, parser):
+        group = parser.getgroup("CVAT REST API testing options")
+        group.addoption(
+            "--parallel",
+            type=int,
+            metavar="N",
+            help="Distribute tests among N isolated local Compose projects.",
+        )
+        group._addoption(
+            "--cleanup",
+            action="store_true",
+            help=("Delete generated test Compose files and exit. " "(default: %(default)s)"),
+        )
+
+        group._addoption(
+            "--dumpdb",
+            action="store_true",
+            help=argparse.SUPPRESS,
+        )
+
+        group._addoption(
+            "--platform",
+            action="store",
+            default="local",
+            choices=("kube", "local"),
+            help="Platform identifier - 'kube' or 'local'. (default: %(default)s)",
+        )
+        group._addoption(
+            "--infra-profile",
+            choices=tuple(profile.value for profile in InfraProfile),
+            help="Use a specific local stack. By default tests select their minimum profile and up starts full.",
+        )
+        group._addoption(
+            "--no-services",
+            action="store_true",
+            help="Use externally managed services without starting, seeding or stopping them.",
+        )
+        group._addoption(
+            "--keep-data",
+            action="store_true",
+            help="Skip session-level data restoration.",
+        )
+        group._addoption(
+            "--no-coverage-collection",
+            action="store_true",
+            help="Skip collecting coverage from containers at session end.",
+        )
+        group._addoption(
+            "--run-prefix",
+            action="store",
+            default=cls.get_default_run_prefix(),
+            help=(
+                "Prefix used for a test run identity. "
+                "Named stacks use the Compose project cvat-pytest-<prefix> "
+                "(default: 'test')."
+            ),
+        )
+        group._addoption(
+            "--infra",
+            action="store",
+            default=str(RuntimeMode.AUTO),
+            choices=tuple(str(mode) for mode in RuntimeMode),
+            help=(
+                "Infrastructure mode: auto (default behavior), up (start services and exit), "
+                "down (stop services and exit), build (rebuild cvat/server:dev and cvat/ui:dev "
+                "and exit), dumpdb (update data.json from a running stack and exit)."
+            ),
+        )
+        group._addoption(
+            "--skip-version-check",
+            action="store_true",
+            default=False,
+            help=(
+                "Skip startup sanity check for sdk/cli/server image versions. "
+                "(default: %(default)s)"
+            ),
+        )
+        group._addoption("--start-services", action="store_true", help=argparse.SUPPRESS)
+        group._addoption("--stop-services", action="store_true", help=argparse.SUPPRESS)
+        group._addoption("--rebuild", action="store_true", help=argparse.SUPPRESS)
+        return group
+
+    @classmethod
+    def get_cvat_root_dir(cls) -> Path:
+        return _CVAT_ROOT_DIR
+
+    @classmethod
+    def get_cvat_db_dir(cls) -> Path:
+        return _CVAT_ROOT_DIR / "tests/python/shared/assets/cvat_db"
+
+    @classmethod
+    def get_default_run_prefix(cls) -> str:
+        return _DEFAULT_RUN_PREFIX
+
+    @classmethod
+    def get_clickhouse_init_script(cls) -> str:
+        return "/opt/cvat/components/analytics/clickhouse/init.py"
+
+    @classmethod
+    def parse_runtime_mode(cls, value: str) -> RuntimeMode:
+        try:
+            return RuntimeMode(value)
+        except ValueError as ex:
+            allowed_modes = ", ".join(str(mode) for mode in RuntimeMode)
+            raise pytest.UsageError(
+                f"Unknown runtime mode {value!r}. Allowed: {allowed_modes}"
+            ) from ex
+
+    @classmethod
+    def get_state_store(cls, name_arg: str | None = None) -> RuntimeStateStore:
+        return RuntimeStateStore(
+            name=_validate_run_prefix(
+                name_arg or os.environ.get("CVAT_TEST_RUN_PREFIX", _DEFAULT_RUN_PREFIX)
+            ),
         )
 
     @classmethod
-    def from_env(cls, *, cvat_root_dir: Path = _CVAT_ROOT_DIR) -> "ProjectInfraConfig":
-        return cls(
-            project_name=os.environ.get("CVAT_TEST_RUN_PREFIX", _DEFAULT_PROJECT_NAME),
+    def get_local_runtime_config(
+        cls, run_prefix: str | None = None, *, cvat_root_dir: Path = _CVAT_ROOT_DIR
+    ) -> LocalRuntimeConfig:
+        return LocalRuntimeConfig(
+            run_prefix=_validate_run_prefix(
+                run_prefix or os.environ.get("CVAT_TEST_RUN_PREFIX", _DEFAULT_RUN_PREFIX)
+            ),
             cvat_root_dir=cvat_root_dir,
         )
 
 
-class RuntimeInfraConfig:
+class RuntimeContext:
     _run_id: str | None = None
     _run_dir: Path | None = None
 
@@ -197,11 +479,16 @@ class RuntimeInfraConfig:
         if cls._run_id and cls._run_dir:
             return
 
-        runs_root_dir = _RUNS_ROOT_DIR
+        request = RuntimeConfig.parse_request(config)
+        if hasattr(config, "workerinput"):
+            cls._run_dir = Path(config.workerinput["cvat_run"]) / config.workerinput["workerid"]
+            cls._run_dir.mkdir()
+            cls._run_id = cls._run_dir.name
+            return
+        runs_root_dir = _RUNTIME_ROOT_DIR / "runs"
         runs_root_dir.mkdir(parents=True, exist_ok=True)
 
-        run_prefix = cls.get_run_prefix_from_config(config)
-        base_run_id = f"{run_prefix}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+        base_run_id = f"{request.run_prefix}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
         run_id = base_run_id
         suffix = 2
         while (runs_root_dir / run_id).exists():
@@ -216,13 +503,13 @@ class RuntimeInfraConfig:
     @classmethod
     def get_run_id(cls) -> str:
         if not cls._run_id:
-            raise RuntimeError("RuntimeInfraConfig is not initialized")
+            raise RuntimeError("RuntimeContext is not initialized")
         return cls._run_id
 
     @classmethod
     def get_run_dir(cls) -> Path:
         if cls._run_dir is None:
-            raise RuntimeError("RuntimeInfraConfig is not initialized")
+            raise RuntimeError("RuntimeContext is not initialized")
         return cls._run_dir
 
     @classmethod
@@ -230,110 +517,23 @@ class RuntimeInfraConfig:
         return _RUNTIME_ROOT_DIR
 
     @classmethod
-    def get_runs_root_dir(cls) -> Path:
-        return _RUNS_ROOT_DIR
-
-    @classmethod
-    def get_cvat_root_dir(cls) -> Path:
-        return _CVAT_ROOT_DIR
-
-    @classmethod
-    def get_cvat_db_dir(cls) -> Path:
-        return _CVAT_DB_DIR
-
-    @classmethod
-    def get_default_project_name(cls) -> str:
-        return _DEFAULT_PROJECT_NAME
-
-    @classmethod
-    def get_default_infra_mode(cls) -> str:
-        return _DEFAULT_INFRA_MODE
-
-    @classmethod
-    def get_default_infra_profile(cls) -> str:
-        return _DEFAULT_INFRA_PROFILE
-
-    @classmethod
-    def get_infra_modes(cls) -> tuple[str, ...]:
-        return _INFRA_MODES
-
-    @classmethod
-    def get_infra_profiles(cls) -> tuple[str, ...]:
-        return _INFRA_PROFILES
-
-    @classmethod
-    def get_infra_profile_rank(cls, profile: str) -> int:
-        normalized = str(cls.parse_infra_profile(profile))
-        return _INFRA_PROFILE_RANK[normalized]
-
-    @classmethod
-    def get_base_dc_files(cls, profile: str) -> list[str]:
-        normalized = str(cls.parse_infra_profile(profile))
-        return list(_PROFILE_BASE_DC_FILES[normalized])
-
-    @classmethod
-    def get_profile_dc_files(cls) -> dict[str, list[str]]:
-        return {profile: list(files) for profile, files in _PROFILE_DC_FILES.items()}
-
-    @classmethod
-    def get_clickhouse_init_script(cls) -> str:
-        return _CLICKHOUSE_INIT_SCRIPT
-
-    @classmethod
-    def parse_infra_mode(cls, value: str) -> InfraMode:
-        try:
-            return InfraMode(value)
-        except ValueError as ex:
-            raise pytest.UsageError(
-                f"Unknown infra mode {value!r}. Allowed: {', '.join(_INFRA_MODES)}"
-            ) from ex
-
-    @classmethod
-    def parse_infra_profile(cls, value: str) -> InfraProfile:
-        try:
-            return InfraProfile(value)
-        except ValueError as ex:
-            raise pytest.UsageError(
-                f"Unknown infra profile {value!r}. Allowed: {', '.join(_INFRA_PROFILES)}"
-            ) from ex
-
-    @classmethod
-    def get_infra_profile(cls) -> str:
-        profile = os.environ.get("CVAT_TEST_INFRA_PROFILE", _DEFAULT_INFRA_PROFILE)
-        return str(cls.parse_infra_profile(profile))
-
-    @classmethod
     def get_server_url(cls, endpoint: str, **kwargs) -> str:
         query = urlencode(kwargs)
-        return f"{cls.get_base_url()}/{endpoint}" + (f"?{query}" if query else "")
+        return f"{cls.get_base_url().rstrip('/')}/{endpoint}" + (f"?{query}" if query else "")
 
     @classmethod
     def get_base_url(cls) -> str:
-        return os.environ.get("CVAT_BASE_URL", "http://localhost:8080")
+        if base_url := os.environ.get("CVAT_BASE_URL"):
+            return base_url
+
+        # Helm CI rewrites the shared test config to cvat.local instead of localhost.
+        from shared.utils import config as shared_config
+
+        return getattr(shared_config, "BASE_URL", "http://localhost:8080")
 
     @classmethod
-    def get_run_prefix_from_config(cls, config) -> str:
-        return _validate_project_name(config.getoption("--run-prefix"))
-
-    @classmethod
-    def get_project_config(
-        cls, project_name_arg: str | None = None, *, cvat_root_dir: Path = _CVAT_ROOT_DIR
-    ) -> ProjectInfraConfig:
-        return ProjectInfraConfig(
-            project_name=project_name_arg
-            or os.environ.get("CVAT_TEST_RUN_PREFIX", _DEFAULT_PROJECT_NAME),
-            cvat_root_dir=cvat_root_dir,
-        )
-
-    @classmethod
-    def get_prefixed_container_name(
-        cls, container: str, *, project_name_arg: str | None = None
-    ) -> str:
-        return cls.get_project_config(project_name_arg).prefixed_container_name(container)
-
-    @classmethod
-    def write_context_for_project(cls, project_name_arg: str) -> None:
-        context_file = cls.context_file_for_project(project_name_arg)
+    def write_runtime_context(cls, runtime_name: str) -> None:
+        context_file = RuntimeConfig.get_state_store(runtime_name).context_file
         context_file.parent.mkdir(parents=True, exist_ok=True)
 
         payload = {
@@ -344,7 +544,3 @@ class RuntimeInfraConfig:
         with open(tmp_file, "w") as f:
             json.dump(payload, f, indent=2, sort_keys=True)
         tmp_file.replace(context_file)
-
-    @classmethod
-    def context_file_for_project(cls, project_name_arg: str) -> Path:
-        return cls.get_project_config(project_name_arg).runtime_dir / _RUN_CONTEXT_FILE_NAME

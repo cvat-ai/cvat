@@ -3,28 +3,33 @@
 # SPDX-License-Identifier: MIT
 
 import io
+import json
 import os.path as osp
+import re
 import zipfile
 from logging import Logger
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from cvat_sdk import Client, models
 from cvat_sdk.api_client import exceptions
 from cvat_sdk.api_client.rest import RESTClientObject
 from cvat_sdk.core.exceptions import BackgroundRequestException
+from cvat_sdk.core.filters import F
 from cvat_sdk.core.proxies.tasks import ResourceType, Task
 from cvat_sdk.core.proxies.types import Location
 from PIL import Image
 from pytest_cases import fixture_ref, parametrize
 
 from shared.fixtures.data import CloudStorageAssets
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 from shared.utils.helpers import generate_image_files
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
-pytestmark = [pytest.mark.infra_profile("standard")]
+pytestmark = pytest.mark.infra_profile("standard")
 
 
 class TestTaskUsecases(TestDatasetExport):
@@ -171,7 +176,7 @@ class TestTaskUsecases(TestDatasetExport):
 
         task = self.client.tasks.create(
             {
-                "name": f"test task",
+                "name": "test task",
             }
         )
 
@@ -212,6 +217,72 @@ class TestTaskUsecases(TestDatasetExport):
         assert any(t.id == task_id for t in tasks)
         assert self.stdout.getvalue() == ""
 
+    def test_can_list_tasks_with_simple_filter(self, fxt_new_task: Task):
+        from cvat_sdk.core.proxies import model_proxy
+
+        task_name = f"test_task_filter_{fxt_new_task.id}"
+        fxt_new_task.update(models.PatchedTaskWriteRequest(name=task_name))
+
+        with mock.patch.object(
+            model_proxy,
+            "get_paginated_collection",
+            wraps=model_proxy.get_paginated_collection,
+        ) as spy:
+            tasks = self.client.tasks.list(name=task_name)
+
+        # a plain field lookup is forwarded as-is and must not be turned into a complex `filter`
+        assert spy.call_args.kwargs["name"] == task_name
+        assert "filter" not in spy.call_args.kwargs
+
+        assert [t.id for t in tasks] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_can_list_tasks_with_json_logic_filter(self, fxt_new_task: Task):
+        tasks = self.client.tasks.list(filter={"==": [{"var": "id"}, fxt_new_task.id]})
+
+        assert [t.id for t in tasks] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_can_list_tasks_with_json_logic_filter_string(self, fxt_new_task: Task):
+        filter_value = json.dumps({"==": [{"var": "id"}, fxt_new_task.id]})
+
+        tasks = self.client.tasks.list(filter=filter_value)
+
+        assert [t.id for t in tasks] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_can_list_tasks_with_dsl_filter(self, fxt_new_task: Task):
+        tasks = self.client.tasks.list(filter=F.id == fxt_new_task.id)
+
+        assert [t.id for t in tasks] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_can_list_tasks_with_keyword_lookup(self, fxt_new_task: Task):
+        tasks = self.client.tasks.list(id__in=[fxt_new_task.id])
+
+        assert [t.id for t in tasks] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_dsl_filter_matches_raw_filter(self, fxt_new_task: Task):
+        dsl = self.client.tasks.list(filter=F.id == fxt_new_task.id)
+        raw = self.client.tasks.list(filter={"==": [{"var": "id"}, fxt_new_task.id]})
+
+        assert [t.id for t in dsl] == [t.id for t in raw] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_can_combine_keyword_lookup_and_dsl_filter(self, fxt_new_task: Task):
+        task_name = f"test_combined_filter_{fxt_new_task.id}"
+        fxt_new_task.update(models.PatchedTaskWriteRequest(name=task_name))
+
+        tasks = self.client.tasks.list(id__in=[fxt_new_task.id], filter=F.name == task_name)
+
+        assert [t.id for t in tasks] == [fxt_new_task.id]
+        assert self.stdout.getvalue() == ""
+
+    def test_list_tasks_rejects_unknown_filter_parameter(self):
+        with pytest.raises(exceptions.ApiTypeError):
+            self.client.tasks.list(unknown_filter=True)
+
     def test_can_update_task(self, fxt_new_task: Task):
         fxt_new_task.update(models.PatchedTaskWriteRequest(name="foo"))
 
@@ -246,10 +317,28 @@ class TestTaskUsecases(TestDatasetExport):
         [
             (fixture_ref("fxt_new_task"), None),
             (fixture_ref("fxt_new_task"), Location.LOCAL),
-            (fixture_ref("fxt_new_task"), Location.CLOUD_STORAGE),
-            (fixture_ref("fxt_new_task_with_target_storage"), None),
+            (
+                pytest.param(
+                    fixture_ref("fxt_new_task"),
+                    Location.CLOUD_STORAGE,
+                    marks=pytest.mark.with_external_services,
+                )
+            ),
+            (
+                pytest.param(
+                    fixture_ref("fxt_new_task_with_target_storage"),
+                    None,
+                    marks=pytest.mark.with_external_services,
+                )
+            ),
             (fixture_ref("fxt_new_task_with_target_storage"), Location.LOCAL),
-            (fixture_ref("fxt_new_task_with_target_storage"), Location.CLOUD_STORAGE),
+            (
+                pytest.param(
+                    fixture_ref("fxt_new_task_with_target_storage"),
+                    Location.CLOUD_STORAGE,
+                    marks=pytest.mark.with_external_services,
+                )
+            ),
         ],
     )
     def test_can_export_dataset(
@@ -402,8 +491,87 @@ class TestTaskUsecases(TestDatasetExport):
 
         imported_annotations = fxt_new_task.get_jobs()[0].get_annotations()
         assert all(
-            [s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes]
+            s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes
         )
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_from_cloud_storage(
+        self,
+        fxt_new_task: Task,
+        fxt_coco_file: Path,
+        fxt_uploaded_s3_file,
+        cloud_storages: CloudStorageAssets,
+    ):
+        key = f"sdk_cloud_import/{fxt_new_task.id}/coco.json"
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages), path=key, data=fxt_coco_file.read_bytes()
+        )
+
+        fxt_new_task.import_annotations(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            import_mode="replace",
+        )
+
+        assert len(fxt_new_task.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_locally_into_task_with_cloud_source_storage(
+        self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
+    ):
+        # A local import must not read the file
+        # from the task's cloud source storage
+        assert (
+            fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
+        )
+
+        fxt_new_task_with_source_storage.import_annotations("COCO 1.0", fxt_coco_file)
+
+        assert len(fxt_new_task_with_source_storage.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_import_annotations_from_cloud_storage_reports_missing_file(self, fxt_new_task: Task):
+        key = "sdk_cloud_import/no_such_file.json"
+
+        with pytest.raises(
+            BackgroundRequestException, match=re.escape(f"'{key}' not found on the cloud storage")
+        ):
+            fxt_new_task.import_annotations(
+                "COCO 1.0",
+                key,
+                location=Location.CLOUD_STORAGE,
+                cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            )
+
+    def test_cannot_import_annotations_from_cloud_storage_without_id(self, fxt_new_task: Task):
+        with pytest.raises(ValueError, match="Cloud storage ID must be specified"):
+            fxt_new_task.import_annotations(
+                "COCO 1.0", "coco.json", location=Location.CLOUD_STORAGE
+            )
+
+    def test_import_annotations_rejects_unknown_location(
+        self, fxt_new_task: Task, fxt_coco_file: Path
+    ):
+        with pytest.raises(ValueError, match="is not a valid Location"):
+            fxt_new_task.import_annotations("COCO 1.0", fxt_coco_file, location="s3")
+
+    @pytest.mark.parametrize("location", [None, Location.LOCAL])
+    def test_cannot_import_annotations_with_cloud_storage_id_and_non_cloud_location(
+        self, fxt_new_task: Task, fxt_coco_file: Path, location: Location | None
+    ):
+        with pytest.raises(ValueError, match="Cloud storage ID can only be specified"):
+            fxt_new_task.import_annotations(
+                "COCO 1.0",
+                fxt_coco_file,
+                location=location,
+                cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            )
+
+        assert not fxt_new_task.get_annotations().shapes
 
     def _test_can_create_from_backup(self, fxt_new_task: Task, fxt_backup_file: Path):
         pbar_out = io.StringIO()
@@ -572,3 +740,20 @@ class TestTaskUsecases(TestDatasetExport):
         assert len(anns.tracks) == 1
         assert len(anns.tags) == 1
         assert self.stdout.getvalue() == ""
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+def test_org_maintainer_can_get_task_resources_without_explicit_org_context(
+    fxt_org_resource_hierarchy,
+):
+    resources = fxt_org_resource_hierarchy()
+
+    with make_sdk_client(resources.maintainer_username) as maintainer_client:
+        task = maintainer_client.tasks.retrieve(resources.task_id)
+        jobs = task.get_jobs()
+        labels = task.get_labels()
+
+        assert maintainer_client.organization_slug is None
+        assert len(jobs) == 1
+        assert jobs[0].id == resources.job_id
+        assert {label.name for label in labels} == {"car"}
