@@ -738,9 +738,7 @@ def record_request_exception(
         return
 
     try:
-        org = None
-        with suppress(Exception):
-            org = request.iam_context["organization"]
+        authorized_iam_context = getattr(django_request, "authorized_iam_context", None) or {}
 
         user_info = {"user_id": None, "user_name": None, "user_email": None}
         with suppress(Exception):
@@ -772,8 +770,8 @@ def record_request_exception(
             scope="send:exception",
             request_info=request_info(django_request),
             count=1,
-            org_id=getattr(org, "id", None),
-            org_slug=getattr(org, "slug", None),
+            org_id=authorized_iam_context.get("org_id"),
+            org_slug=authorized_iam_context.get("org_slug"),
             payload=payload,
             **user_info,
         )

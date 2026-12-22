@@ -429,12 +429,23 @@ class PolicyEnforcer(iam_permissions.PolicyEnforcer):
 
         return True
 
-    def _check_permission(self, request, view, obj):
-        allow, checked_permissions = super()._check_permission(request, view, obj)
+    def _check_permission(
+        self, request: ExtendedRequest, view: ViewSet, obj: Any
+    ) -> tuple[bool, list[OpenPolicyAgentPermission]]:
+        def cleanup() -> None:
+            request._request.authorized_iam_context = None
 
+        allow, checked_permissions = super()._check_permission(request, view, obj)
         if allow:
-            allow = self._check_permission_plugins(
-                request=request, view=view, obj=obj, checked_permissions=checked_permissions
-            )
+            try:
+                allow = self._check_permission_plugins(
+                    request=request, view=view, obj=obj, checked_permissions=checked_permissions
+                )
+            except Exception:
+                cleanup()
+                raise
+
+            if not allow:
+                cleanup()
 
         return allow, checked_permissions
