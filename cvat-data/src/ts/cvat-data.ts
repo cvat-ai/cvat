@@ -19,8 +19,9 @@ export enum ChunkQuality {
 }
 
 export enum DimensionType {
-    DIMENSION_3D = '3d',
+    DIMENSION_1D = '1d',
     DIMENSION_2D = '2d',
+    DIMENSION_3D = '3d',
 }
 
 export function decodeContextImages(
@@ -49,7 +50,9 @@ export function decodeContextImages(
                 }
 
                 const { data, fileName } = event.data;
-                result[fileName.split('.')[0]] = data;
+                const extensionIndex = fileName.lastIndexOf('.');
+                const imageName = extensionIndex === -1 ? fileName : fileName.slice(0, extensionIndex);
+                result[imageName] = data;
                 decoded++;
 
                 if (decoded === end) {
@@ -407,7 +410,7 @@ export class FrameDecoder {
                     dimension2D: DimensionType.DIMENSION_2D,
                 });
             }
-        } catch (error) {
+        } catch (_error) {
             this.chunkIsBeingDecoded = null;
             release();
         }

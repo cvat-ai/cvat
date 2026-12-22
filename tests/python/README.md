@@ -38,45 +38,145 @@ which are used by containers for the testing system.
 - Run all REST API tests:
 
   ```shell
-  pytest ./tests/python
+  pytest tests/python
   ```
 
   This command will automatically start all necessary docker containers.
   See the [contributing guide](../../site/content/en/docs/contributing/running-tests.md)
   to get more information about tests running.
 
-### Kubernetes runs
+**Service profiles**
 
-The Python test runtime also supports `--platform=kube`.
+For Compose and Kubernetes, pytest starts the smallest profile that meets the
+requirements of all selected tests. It chooses once after applying filters
+such as `-k` and `-m`. Use `--collect-only` to preview the minimum without
+starting Docker. The entire suite and a standalone `up` use `full` by default.
 
-Prerequisites on the host:
-- `minikube`
-- `kubectl`
-- `helm`
-- Docker
+| Profile | Services | Example selection |
+| --- | --- | --- |
+| `simple` | Server, PostgreSQL, Redis, Kvrocks, OPA and Traefik | `tests/python/rest_api/test_server.py` |
+| `standard` | Simple plus Moto, bucket initialization, import, export and chunk workers | `tests/python/sdk/test_annotation_import.py` |
+| `full` | All services including analytics, UI, webhook receiver and all workers | `tests/python` |
 
-Example lifecycle:
+Compose runs one server process and one process per enabled worker in both reduced profiles.
+Tests that need webhook delivery, report generation or consensus merging
+require `full`.
 
 ```shell
-# Start minikube if needed, load images, deploy Helm releases, and prepare test dependencies
-pytest ./tests/python --platform kube --run-prefix k1 --infra-profile full up
-
-# Run tests against the same kube runtime
-pytest ./tests/python --platform kube --run-prefix k1
-
-# Tear everything down
-pytest ./tests/python --platform kube --run-prefix k1 down
+pytest tests/python/rest_api/test_server.py
+pytest tests/python -k test_task_data --collect-only
+pytest tests/python up --infra-profile=standard --run-prefix=storage
+pytest tests/python/sdk/test_annotation_import.py --run-prefix=storage --no-services
+pytest tests/python down --run-prefix=storage
 ```
 
-Notes:
-- Kube runs support the same `simple`, `standard`, and `full` profiles as local runs.
-- If `--infra-profile` is not provided, pytest selects the smallest sufficient profile from
-  explicit `@pytest.mark.infra_profile(...)` markers.
-- Use `--kube-cpus` and `--kube-memory` to size the Minikube VM.
-- Use `--kube-server-image`, `--kube-frontend-image`, and `--kube-image-tag` to point the
-  runtime at non-default images.
-- If `--kube-namespace` is not provided, pytest derives a per-run namespace from `--run-prefix`.
-- Run artifacts and kube diagnostics are written under `/tmp/cvat_pytest_infra/runs/<run-id>/`.
+An existing larger stack can serve a smaller selection. To force a specific
+stack, use `--infra-profile=simple`, `standard` or `full`. An explicit profile
+must match any existing project and support every selected test. An
+insufficient profile fails before tests run. To change profiles, choose
+a new `--run-prefix` or run `down` first if you can discard the project's volumes.
+
+### Kubernetes runs
+
+Use a POSIX host with Docker, Minikube, kubectl and Helm on the search path.
+Build the CVAT images with `pytest tests/python build` or set `CVAT_VERSION`
+to the tag of your local `cvat/server` and `cvat/ui` images. Helm downloads
+the chart dependencies during managed startup.
+
+```shell
+pytest tests/python --platform=kube --timeout=30
+```
+
+Pytest creates a dedicated Minikube profile with the Docker driver. By default
+it requests four CPUs and 8192 MiB. Use `--kube-cpus` and `--kube-memory`
+(in MiB) to change those values at creation. A conflicting request on reuse
+fails before deployment. Use a separate prefix for each concurrent session.
+
+A normal run removes the cluster it creates, including on failure. To reuse
+a cluster between sessions, run the following commands from the repository root.
+
+```shell
+pytest tests/python up --platform=kube --run-prefix=review --infra-profile=standard
+pytest tests/python/sdk/test_annotation_import.py --platform=kube --run-prefix=review --no-services
+pytest tests/python down --platform=kube --run-prefix=review
+```
+
+`up` leaves the cluster running. Each pytest process opens its own loopback
+ports and closes them on exit. `--no-services` attaches to the seeded cluster
+without deploying or seeding it. `--keep-data` applies image and chart updates
+and skips the initial reset. Test fixtures can still replace data in both modes.
+Both modes check the live Django migration history against the seeded database
+template. If the history differs or the cluster predates this check, run `up`
+with the same prefix and profile to reseed, or use a new prefix to preserve
+the existing data. Reseeding also clears Moto storage on standard and full.
+`down` deletes the dedicated cluster and its volumes. To recover from a forced
+termination, run `down` with the same prefix.
+
+### Parallel local runs
+
+```shell
+pytest tests/python --parallel=2 --collect-only -q
+pytest tests/python --parallel=2 --run-prefix=local
+pytest tests/python -n 2 --cov --cov-report=json --alluredir=tests/python/allure-results
+```
+
+Start with two workers. Each active worker runs its own complete Compose
+project, including a database and both Redis stores. Increase the count
+only if the host has enough memory, CPU and disk throughput. A forced
+`--infra-profile=full` starts the full service set on every active worker.
+
+The preview shows each worker's profile and test count. The scheduler
+learns test durations from successful local runs in pytest's cache.
+It can split a class across projects, so its class fixtures may run more
+than once. A shared class fixture must be able to initialize independently.
+
+Use pytest-xdist's `-n N` spelling with `--cov` so pytest-cov sees the
+worker count at startup. Both spellings use the same CVAT scheduler.
+With a coverage-enabled server image and `COVERAGE_PROCESS_START=.coveragerc`,
+the controller also writes `coverage_containers.json` across workers.
+
+Parallel runs manage fresh local projects. Leave out `--no-services`,
+`--keep-data`, `--rebuild`, lifecycle commands and Kubernetes options.
+The run prefix is extended with a unique ID and worker name. The run
+directory printed by pytest contains each worker's `plan.json` with its
+project prefix, profile and test IDs. Failed workers save container logs
+in the same worker directory. If the controller is killed before it can
+clean up, use `pytest tests/python down --run-prefix=<worker-prefix>`
+for each leftover project identified in the plans.
+
+**Declaring test requirements**
+
+Unmarked tests require only `simple`. Mark a function, class, parameter
+or module with its minimum requirement. Pytest uses the strongest applicable
+marker, so a method can raise the requirement of its class.
+
+```python
+@pytest.mark.infra_profile("standard")
+class TestData:
+    def test_import(self):
+        ...
+
+    @pytest.mark.infra_profile("full")
+    def test_generate_quality_report(self):
+        ...
+```
+
+Read `shared.utils.config.BASE_URL` at test or fixture execution time because
+endpoints are assigned after collection.
+
+**Compose lifecycle commands**
+
+- `pytest tests/python build` rebuilds the CVAT server and UI development images.
+- `pytest tests/python up` starts the managed test stack, restores test state, and exits.
+- `pytest tests/python down` stops the managed test stack and removes its volumes.
+- `pytest tests/python dumpdb` updates `tests/python/shared/assets/cvat_db/data.json`
+  from a running managed test stack without restoring state first.
+
+Local restore fixtures use the PostgreSQL and Redis clients from
+`tests/python/requirements.txt`. Refresh these dependencies when upgrading.
+Use a dedicated pytest-managed project for each concurrent run. Even with
+`--no-services`, fixture resets require the project's published database and
+Redis ports and can replace test data. See [local state restoration](infra/DESIGN.md#state-restoration).
 
 ## How to upgrade testing assets?
 
@@ -84,9 +184,9 @@ When you have a new use case which cannot be expressed using objects already
 available in the system like comments, users, issues, please use the following
 procedure to add them:
 
-1. Run a clean CVAT instance and restore DB and data volume
+1. Run a clean CVAT instance and restore the test runtime state
    ```console
-   pytest tests/python/ --start-services
+   pytest tests/python up
    ```
 1. Add new objects (e.g. issues, comments, tasks, projects)
 1. Backup DB and data volume using commands below
@@ -115,16 +215,12 @@ for i, color in enumerate(colormap):
 To backup DB and data volume, please use commands below.
 
 ```console
-cd tests/python
-docker exec test_cvat_server_1 python manage.py dumpdata --indent 2 --natural-foreign \
-    --exclude=admin --exclude=auth.permission --exclude=authtoken --exclude=contenttypes \
-    --exclude=django_rq --exclude=sessions \
-    > shared/assets/cvat_db/data.json
-docker exec test_cvat_server_1 tar --exclude "/home/django/data/cache" -cjv /home/django/data > shared/assets/cvat_db/cvat_data.tar.bz2
+pytest tests/python dumpdb
+docker exec test_cvat_server_1 tar --exclude "/home/django/data/cache" -cjv /home/django/data > tests/python/shared/assets/cvat_db/cvat_data.tar.bz2
 ```
 
-> Note: if you won't be use --indent options or will be use with other value
-> it potentially will lead to problems with merging of this file with other branch.
+> Note: `dumpdb` uses `--indent 2`. If you dump `data.json` manually without
+> this option or with another value, it can lead to merge problems.
 
 ## How to update *.json files in the assets directory?
 
@@ -132,9 +228,8 @@ If you have updated the test database and want to update the assets/*.json
 files as well, run the appropriate script:
 
 ```
-cd tests/python
-pytest ./ --start-services
-python shared/utils/dump_objects.py
+pytest tests/python up
+python tests/python/shared/utils/dump_objects.py
 ```
 
 ## How to restore DB and data volume?
@@ -142,8 +237,8 @@ python shared/utils/dump_objects.py
 To restore DB and data volume, please use commands below.
 
 ```console
-cat shared/assets/cvat_db/data.json | docker exec -i test_cvat_server_1 python manage.py loaddata --format=json -
-cat shared/assets/cvat_db/cvat_data.tar.bz2 | docker exec -i test_cvat_server_1 tar --strip 3 -C /home/django/data/ -xj
+cat tests/python/shared/assets/cvat_db/data.json | docker exec -i test_cvat_server_1 python manage.py loaddata_sorted
+cat tests/python/shared/assets/cvat_db/cvat_data.tar.bz2 | docker exec -i test_cvat_server_1 tar --strip 3 -C /home/django/data/ -xj
 ```
 
 ## Assets directory structure

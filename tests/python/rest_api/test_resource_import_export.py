@@ -27,7 +27,7 @@ from shared.utils.s3 import make_client as make_s3_client
 
 from .utils import create_task
 
-pytestmark = [pytest.mark.infra_profile("standard")]
+pytestmark = pytest.mark.infra_profile("standard")
 
 
 class _S3ResourceTest(_CloudStorageResourceTest):

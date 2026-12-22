@@ -4,13 +4,12 @@
 
 import {
     ChunkType,
-    DimensionType, JobStage, JobState, JobType, ProjectStatus,
+    DimensionType, JobStage, JobState, JobType, MediaType, ProjectStatus,
     ShapeType, StorageLocation, LabelType,
     ShareFileType, Source, TaskMode, TaskStatus,
-    CloudStorageCredentialsType, CloudStorageProviderType, ObjectType,
+    CloudStorageCredentialsType, CloudStorageProviderType,
     DataStorageLocation, RQStatus,
 } from './enums';
-import { Camelized, CamelizedV2 } from './type-utils';
 
 export interface SerializedAnnotationImporter {
     name: string;
@@ -27,32 +26,6 @@ export interface SerializedAnnotationFormats {
     exporters: SerializedAnnotationExporter[];
 }
 
-export interface APICommonFilterParams {
-    page?: number;
-    page_size?: number | 'all';
-    filter?: string;
-    sort?: string;
-    org_id?: number;
-    org?: string;
-    search?: string;
-}
-
-export interface ProjectsFilter extends APICommonFilterParams {
-    id?: number;
-}
-
-export interface APIApiTokensFilter extends APICommonFilterParams {
-    id?: number;
-    owner?: number;
-    created_date?: string;
-    updated_date?: string;
-    expiry_date?: string;
-    last_used_date?: string;
-    read_only?: boolean;
-    name?: string;
-}
-export type ApiTokensFilter = CamelizedV2<APIApiTokensFilter>;
-
 export interface SerializedUser {
     url: string;
     id: number;
@@ -68,6 +41,22 @@ export interface SerializedUser {
     date_joined?: string;
     email_verification_required: boolean;
     has_analytics_access: boolean;
+    cvat_usage_reason?: string;
+    primary_role?: string;
+    planned_activities?: string[];
+    data_types?: string[];
+    discovery_source?: string;
+}
+
+export interface SerializedUserGrowthData {
+    id: number;
+    owner: SerializedUser;
+    github_prompt_shown: boolean;
+    github_prompt_support_clicked: boolean;
+    github_prompt_enabled: boolean;
+    promotion_notifications_allowed: boolean;
+    last_seen_release_notes_version: string;
+    last_seen_announcements_date: string | null;
 }
 
 interface SerializedStorage {
@@ -95,12 +84,6 @@ export interface SerializedProject {
     status: ProjectStatus;
 }
 
-export type TasksFilter = ProjectsFilter & { ordering?: string; }; // TODO: Need to clarify how "ordering" is used
-export type JobsFilter = ProjectsFilter & {
-    task_id?: number;
-    type?: JobType;
-};
-
 export interface SerializedTask {
     assignee: SerializedUser | null;
     bug_tracker: string;
@@ -110,7 +93,8 @@ export interface SerializedTask {
     data_compressed_chunk_type: ChunkType
     data_original_chunk_type: ChunkType;
     data_cloud_storage_id: number | null;
-    dimension: DimensionType;
+    dimension?: DimensionType;
+    media_type?: MediaType;
     id: number;
     image_quality: number;
     jobs: {
@@ -120,7 +104,7 @@ export interface SerializedTask {
         validation: number;
     };
     labels: { count: number; url: string; };
-    mode: TaskMode | '';
+    mode?: TaskMode;
     name: string;
     organization_id: number | null;
     overlap: number | null;
@@ -129,6 +113,7 @@ export interface SerializedTask {
     project_name: string | null;
     guide_id: number | null;
     segment_size: number;
+    initial_replicas: number;
     size: number;
     source_storage: SerializedStorage | null;
     target_storage: SerializedStorage | null;
@@ -136,7 +121,6 @@ export interface SerializedTask {
     subset: string;
     updated_date: string;
     url: string;
-    consensus_enabled: boolean;
 }
 
 export interface SerializedJob {
@@ -145,6 +129,7 @@ export interface SerializedJob {
     data_chunk_size: number | null;
     data_compressed_chunk_type: ChunkType
     dimension: DimensionType;
+    media_type: MediaType;
     id: number;
     issues: { count: number; url: string };
     labels: { count: number; url: string };
@@ -177,6 +162,7 @@ export interface SerializedAttribute {
     default_value: string;
     values: string[];
     id?: number;
+    deleted?: boolean;
 }
 
 export interface SerializedLabel {
@@ -256,126 +242,7 @@ export interface SerializedOrganization {
     contact?: SerializedOrganizationContact;
 }
 
-export interface APIQualitySettingsFilter extends APICommonFilterParams {
-    task_id?: number;
-    project_id?: number;
-    parent_type?: string;
-}
-
-export type QualitySettingsFilter = Camelized<APIQualitySettingsFilter>;
-
-export interface APIConsensusSettingsFilter extends APICommonFilterParams {
-    task_id?: number;
-}
-
-export type ConsensusSettingsFilter = Camelized<APIConsensusSettingsFilter>;
-
-export interface SerializedQualitySettingsData {
-    id?: number;
-    task_id?: number;
-    target_metric?: string;
-    target_metric_threshold?: number;
-    max_validations_per_job?: number;
-    iou_threshold?: number;
-    oks_sigma?: number;
-    point_size_base?: string;
-    line_thickness?: number;
-    low_overlap_threshold?: number;
-    compare_line_orientation?: boolean;
-    line_orientation_threshold?: number;
-    compare_groups?: boolean;
-    group_match_threshold?: number;
-    check_covered_annotations?: boolean;
-    object_visibility_threshold?: number;
-    panoptic_comparison?: boolean;
-    compare_attributes?: boolean;
-    empty_is_annotated?: boolean;
-    descriptions?: Record<string, string>;
-    inherit?: boolean;
-    job_filter?: string;
-}
-
-export interface APIQualityConflictsFilter extends APICommonFilterParams {
-    report_id?: number;
-}
-export type QualityConflictsFilter = Camelized<APIQualityConflictsFilter>;
-
-export interface SerializedAnnotationConflictData {
-    job_id?: number;
-    obj_id?: number;
-    type?: ObjectType;
-    shape_type?: string | null;
-    conflict_type?: string;
-    severity?: string;
-}
-
-export interface SerializedQualityConflictData {
-    id?: number;
-    frame?: number;
-    type?: string;
-    annotation_ids?: SerializedAnnotationConflictData[];
-    data?: string;
-    severity?: string;
-    description?: string;
-}
-
-export interface APIQualityReportsFilter extends APICommonFilterParams {
-    parent_id?: number;
-    peoject_id?: number;
-    task_id?: number;
-    job_id?: number;
-    target?: string;
-}
-export type QualityReportsFilter = Camelized<APIQualityReportsFilter>;
-
-export interface SerializedQualityReportData {
-    id?: number;
-    parent_id?: number;
-    task_id?: number;
-    job_id?: number;
-    target: string;
-    created_date?: string;
-    gt_last_updated?: string;
-    assignee?: SerializedUser | null;
-    summary?: {
-        accuracy: number;
-        precision: number;
-        recall: number;
-        total_frames: number;
-        validation_frames: number;
-        validation_frame_share: number;
-        conflict_count: number;
-        valid_count: number;
-        ds_count: number;
-        gt_count: number;
-        total_count: number;
-        error_count: number;
-        warning_count: number;
-        conflicts_by_type: {
-            extra_annotation: number;
-            missing_annotation: number;
-            mismatching_label: number;
-            low_overlap: number;
-            mismatching_direction: number;
-            mismatching_attributes: number;
-            mismatching_groups: number;
-            covered_annotation: number;
-        }
-        tasks?: {
-            total: number;
-            custom: number;
-            not_configured: number;
-            excluded: number;
-            included: number;
-        }
-        jobs?: {
-            total: number;
-            excluded: number;
-            not_checkable: number;
-            included: number;
-        }
-    };
-}
+export * from './quality/server-response-types';
 
 export interface SerializedConsensusSettingsData {
     id?: number;
@@ -383,19 +250,6 @@ export interface SerializedConsensusSettingsData {
     iou_threshold?: number;
     descriptions?: Record<string, string>;
 }
-
-export interface APIAnalyticsEventsFilter {
-    from?: string;
-    to?: string;
-    filename?: string;
-    org_id?: number;
-    user_id?: number;
-    project_id?: number;
-    task_id?: number;
-    job_id?: number;
-}
-
-export type AnalyticsEventsFilter = CamelizedV2<APIAnalyticsEventsFilter>;
 
 export interface SerializedInvitationData {
     created_date: string;
@@ -418,6 +272,8 @@ export interface SerializedApiToken {
     value?: string;
 }
 
+export type SerializedAttributes = { spec_id: number; value: string }[];
+
 export interface SerializedShape {
     id?: number;
     clientID?: number;
@@ -426,7 +282,7 @@ export interface SerializedShape {
     frame: number;
     source: Source;
     score?: number;
-    attributes: { spec_id: number; value: string }[];
+    attributes: SerializedAttributes;
     elements: Omit<SerializedShape, 'elements'>[];
     occluded: boolean;
     outside: boolean;
@@ -443,7 +299,7 @@ export interface SerializedTrack {
     group: number;
     frame: number;
     source: Source;
-    attributes: { spec_id: number; value: string }[];
+    attributes: SerializedAttributes;
     shapes: {
         attributes: SerializedTrack['attributes'];
         id?: number;
@@ -465,14 +321,26 @@ export interface SerializedTag {
     frame: number;
     group: number;
     source: Source;
-    attributes: { spec_id: number; value: string }[];
+    attributes: SerializedAttributes;
+}
+
+export interface SerializedInterval {
+    id?: number;
+    clientID?: number;
+    label_id: number;
+    start: number;
+    stop: number | null;
+    group: number;
+    source: Source;
+    score?: number;
+    attributes: SerializedAttributes;
 }
 
 export interface SerializedCollection {
     tags: SerializedTag[];
     shapes: SerializedShape[];
     tracks: SerializedTrack[];
-    version: number;
+    intervals: SerializedInterval[];
 }
 
 export interface SerializedCloudStorage {
@@ -507,6 +375,22 @@ export interface SerializedChapter {
     metadata: SerializedChapterMetaData;
 }
 
+export interface SerializedFileMetadata {
+    name: string;
+    type: 'file';
+}
+
+export interface SerializedRelatedImageMetadata {
+    name: string;
+    type: 'related_image';
+    intrinsic_matrix?: number[][]; // 3x3 matrix: camera coordinates to pixel coordinates
+    extrinsic_matrix?: number[][]; // 3x4 matrix: LiDAR coordinates to camera coordinates
+}
+
+export type SerializedRelatedFileMetadata =
+    | SerializedFileMetadata
+    | SerializedRelatedImageMetadata;
+
 export interface SerializedFramesMetaData {
     chunk_size: number;
     chapters: SerializedChapter[] | null
@@ -515,10 +399,11 @@ export interface SerializedFramesMetaData {
     frame_filter: string;
     chunks_updated_date: string;
     frames: {
-        width: number;
-        height: number;
+        width?: number;
+        height?: number;
         name: string;
         related_files: number;
+        related_files_metadata?: SerializedRelatedFileMetadata[];
     }[];
     image_quality: number;
     size: number;
@@ -607,6 +492,3 @@ export interface SerializedTaskValidationLayout extends SerializedJobValidationL
     validation_frames?: number[];
     disabled_frames?: number[];
 }
-
-export interface APIOrganizationMembersFilter extends APICommonFilterParams {}
-export type OrganizationMembersFilter = Camelized<APIOrganizationMembersFilter>;

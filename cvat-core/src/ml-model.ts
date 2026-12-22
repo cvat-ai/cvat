@@ -34,10 +34,6 @@ export default class MLModel {
         return this.serialized.supported_shape_types;
     }
 
-    public get version(): number {
-        return this.serialized.version;
-    }
-
     public get description(): string {
         return this.serialized.description;
     }
@@ -85,8 +81,12 @@ export default class MLModel {
         return this.serialized?.provider || ModelProviders.CVAT;
     }
 
+    public get isSelectable(): boolean {
+        return false;
+    }
+
     public get isDeletable(): boolean {
-        return this.provider !== ModelProviders.CVAT;
+        return false;
     }
 
     public get createdDate(): string | undefined {
@@ -120,8 +120,8 @@ Object.defineProperties(MLModel.prototype.preview, {
     implementation: {
         writable: false,
         enumerable: false,
-        value: async function implementation(): Promise<string | null> {
-            return null;
+        value: async function implementation(): Promise<string> {
+            return '';
         },
     },
 });

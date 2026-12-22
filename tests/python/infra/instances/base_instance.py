@@ -2,16 +2,14 @@
 #
 # SPDX-License-Identifier: MIT
 
-import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from infra.config import RuntimeInfraConfig
-from infra.rq_cleanup import BackgroundJobCleaner
-
-from shared.utils.config import normalize_runtime_asset_urls
+from infra import health as infra_health
+from infra.config import InfraProfile, RuntimeConfig
+from infra.instances.restore import Restorer
 
 
 @dataclass(frozen=True)
@@ -22,7 +20,7 @@ class InstanceConfig:
     extra_dc_files: Any  # Optional extra docker-compose override files.
 
 
-class InfraPlugin(ABC):
+class InfraPytestPlugin(ABC):
     @classmethod
     def register_options(cls, group) -> None:
         return None
@@ -39,14 +37,9 @@ class InfraPlugin(ABC):
     def runtestloop(cls, session):
         return None
 
-    @classmethod
-    @abstractmethod
-    def can_handle_config(cls, config) -> bool:
-        raise NotImplementedError
-
 
 class InfraInstance(ABC):
-    plugin_class: type[InfraPlugin]
+    plugin_class: type[InfraPytestPlugin]
     _CVAT_DATA_ARCHIVE_PATH = "/tmp/cvat_data.tar.bz2"
     _CVAT_DATA_TEMPLATE_DIR = "/tmp/cvat_data_template"
     _CVAT_DATA_DIR = "/home/django/data"
@@ -65,18 +58,11 @@ class InfraInstance(ABC):
         self.session = session
         self.config = session.config
         self.deps = deps
-        self._cvat_data_archive_host: str | None = None
         self._cvat_data_template_host: str | None = None
-        self._background_job_cleaner: BackgroundJobCleaner | None = None
 
     @classmethod
     @abstractmethod
     def can_handle_config(cls, config) -> bool:
-        raise NotImplementedError
-
-    @classmethod
-    @abstractmethod
-    def can_handle(cls, session, deps: InstanceConfig) -> bool:
         raise NotImplementedError
 
     @abstractmethod
@@ -86,77 +72,114 @@ class InfraInstance(ABC):
     def finish(self) -> None:
         return None
 
+    def collect_failure_logs(self) -> None:
+        return None
+
     def should_collect_failure_logs(self) -> bool:
-        if self.config.getoption("--collect-only"):
+        if RuntimeConfig.parse_request(self.config).collect_only:
             return False
 
         exitstatus = getattr(self.config, "_cvat_exitstatus", 0)
         return int(exitstatus) != 0
 
-    def failure_logs_dir(self) -> Path:
-        path = RuntimeInfraConfig.get_run_dir() / "container-logs"
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
     def prepare_runtime_db_fixture(self) -> Path:
-        source_path = self.deps.cvat_db_dir / "data.json"
-        runtime_path = RuntimeInfraConfig.get_run_dir() / "data.runtime.json"
-        with open(source_path) as source_file:
-            payload = json.load(source_file)
-        with open(runtime_path, "w") as runtime_file:
-            json.dump(normalize_runtime_asset_urls(payload), runtime_file, indent=2, sort_keys=True)
-        return runtime_path
+        return self.deps.cvat_db_dir / "data.json"
 
-    def restore_db(self) -> None:
+    @property
+    @abstractmethod
+    def restorer(self) -> Restorer:
         raise NotImplementedError
 
-    def restore_cvat_data(self) -> None:
-        cvat_host = self._get_cvat_host()
-        if self._cvat_data_template_host != cvat_host:
-            if self._cvat_data_archive_host != cvat_host:
-                self.exec_cvat_cp(
-                    self.deps.cvat_db_dir / "cvat_data.tar.bz2",
-                    self._CVAT_DATA_ARCHIVE_PATH,
-                    cvat_host=cvat_host,
-                )
-                self._cvat_data_archive_host = cvat_host
-
-            self.exec_cvat(
-                [
-                    "sh",
-                    "-c",
-                    f"rm -rf {self._CVAT_DATA_TEMPLATE_DIR} && mkdir -p {self._CVAT_DATA_TEMPLATE_DIR} "
-                    f"&& tar --strip 3 -xjf {self._CVAT_DATA_ARCHIVE_PATH} -C {self._CVAT_DATA_TEMPLATE_DIR}",
-                ]
-            )
-            self._cvat_data_template_host = cvat_host
-
+    def restore_runtime_state_from_assets(self) -> None:
+        infra_health.wait_for_services(self.deps.waiting_time)
+        self.restorer.drain_jobs()
+        self.restore_cvat_data()
+        self.exec_cvat_cp(
+            self.prepare_runtime_db_fixture(),
+            "/tmp/data.json",
+            cvat_host=self._get_cvat_host(),
+        )
         self.exec_cvat(
             [
                 "sh",
                 "-c",
-                f"find {self._CVAT_DATA_DIR} -mindepth 1 -delete "
-                f"&& cp -r {self._CVAT_DATA_TEMPLATE_DIR}/. {self._CVAT_DATA_DIR}/ "
-                f"&& mkdir -p {' '.join(self._CVAT_RUNTIME_DIRS)}",
+                "./manage.py flush --no-input && ./manage.py loaddata_sorted /tmp/data.json",
+            ]
+        )
+        self.restorer.create_baseline()
+        if RuntimeConfig.parse_request(self.config).profile == InfraProfile.FULL:
+            self.restore_clickhouse_db()
+        self.restore_redis_inmem()
+        self.restore_redis_ondisk()
+        infra_health.wait_for_auth_login_ready()
+
+    def restore_db(self) -> None:
+        self.restorer.restore_db()
+
+    def restore_clickhouse_db(self) -> None:
+        if RuntimeConfig.parse_request(self.config).profile != InfraProfile.FULL:
+            raise RuntimeError("ClickHouse requires --infra-profile=full")
+        self.exec_cvat(
+            [
+                "/bin/sh",
+                "-c",
+                f'python "{RuntimeConfig.get_clickhouse_init_script()}" --clear',
             ]
         )
 
-    def restore_clickhouse_db(self) -> None:
-        raise NotImplementedError
-
     def restore_redis_inmem(self) -> None:
-        raise NotImplementedError
+        self.restorer.restore_redis_inmem()
 
     def restore_redis_ondisk(self) -> None:
+        self.restorer.restore_redis_ondisk()
+
+    def restore_cvat_data(self) -> None:
+        host = self._get_cvat_host()
+        if self._cvat_data_template_host == host and self._restore_from_template(host):
+            return
+
+        self.exec_cvat_cp(
+            self.deps.cvat_db_dir / "cvat_data.tar.bz2",
+            self._CVAT_DATA_ARCHIVE_PATH,
+            cvat_host=host,
+        )
+        template = self._CVAT_DATA_TEMPLATE_DIR
+        self.exec_cvat(
+            [
+                "sh",
+                "-c",
+                f"rm -rf {template} && mkdir -p {template}/data "
+                f"&& tar --strip 3 -xjf {self._CVAT_DATA_ARCHIVE_PATH} -C {template}/data "
+                f"&& touch {template}/ready",
+            ],
+            cvat_host=host,
+        )
+        if not self._restore_from_template(host):
+            raise RuntimeError(f"Missing data template after extraction on {host}")
+        self._cvat_data_template_host = host
+
+    def _restore_from_template(self, host: str) -> bool:
+        # A container restart can discard /tmp without changing the pod name.
+        # Check and replace in one exec so a restart cannot split these operations.
+        template = self._CVAT_DATA_TEMPLATE_DIR
+        result = self.exec_cvat(
+            [
+                "sh",
+                "-c",
+                f'if [ -f {template}/ready ] && [ -n "$(ls -A {template}/data)" ]; then '
+                f"find {self._CVAT_DATA_DIR} -mindepth 1 -delete "
+                f"&& cp -r {template}/data/. {self._CVAT_DATA_DIR}/ "
+                f"&& mkdir -p {' '.join(self._CVAT_RUNTIME_DIRS)}; "
+                "else echo missing; fi",
+            ],
+            cvat_host=host,
+        )
+        return result != "missing"
+
+    def exec_cvat(self, command: list[str], *, cvat_host: str | None = None) -> str:
         raise NotImplementedError
 
-    def drain_background_jobs(self, *, timeout_seconds: int = 20) -> None:
-        raise NotImplementedError
-
-    def exec_cvat(self, command: list[str] | str):
-        raise NotImplementedError
-
-    def exec_redis_inmem(self, command: list[str] | str):
+    def exec_redis_inmem(self, command: list[str]):
         raise NotImplementedError
 
     @abstractmethod
@@ -169,17 +192,14 @@ class InfraInstance(ABC):
 
     @classmethod
     def runtime_candidates(cls):
-        from infra.instances.kube_instance import KubeInstance
-        from infra.instances.local_instance import LocalInstance
+        from infra.instances.kube import KubeInstance
+        from infra.instances.local import LocalInstance
 
         return (LocalInstance, KubeInstance)
 
     @classmethod
     def plugin_candidates(cls):
-        from infra.instances.kube_instance import KubePlugin
-        from infra.instances.local_instance import LocalPlugin
-
-        return (LocalPlugin, KubePlugin)
+        return tuple(candidate.plugin_class for candidate in cls.runtime_candidates())
 
     @classmethod
     def register_all_options(cls, group) -> None:

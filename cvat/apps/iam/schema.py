@@ -7,8 +7,9 @@ import re
 import textwrap
 
 from drf_spectacular.authentication import BasicScheme, SessionScheme, TokenScheme
-from drf_spectacular.extensions import OpenApiAuthenticationExtension
+from drf_spectacular.extensions import OpenApiAuthenticationExtension, OpenApiFilterExtension
 from drf_spectacular.openapi import AutoSchema
+from drf_spectacular.utils import PolymorphicProxySerializer
 from rest_framework import serializers
 
 
@@ -88,6 +89,23 @@ class SessionAuthenticationScheme(SessionScheme):
         return [sessionid_schema, csrftoken_cookie_schema, csrftoken_header_schema]
 
 
+class SimpleFilterExtension(OpenApiFilterExtension):
+    """
+    Preserve CVAT's existing OpenAPI schema for SimpleFilter backends.
+
+    drf-spectacular's DjangoFilterExtension matches DjangoFilterBackend subclasses since
+    tfranzel/drf-spectacular@d4d16ac.
+    Increase the priority to select this extension over DjangoFilterExtension.
+    """
+
+    target_class = "cvat.apps.engine.filters.SimpleFilter"
+    match_subclasses = True
+    priority = 1
+
+    def get_schema_operation_parameters(self, auto_schema, *args, **kwargs):
+        return self.target.get_schema_operation_parameters(auto_schema.view)
+
+
 class CustomAutoSchema(AutoSchema):
     def get_operation_id(self):
         # Change style of operation ids to [viewset _ action _ object]
@@ -113,12 +131,17 @@ class CustomAutoSchema(AutoSchema):
     def _get_request_for_media_type(self, serializer, *args, **kwargs):
         # Enables support for required=False serializers in request body specification
         # in drf-spectacular. Doesn't block other extensions on the target serializer.
-        # This is supported by OpenAPI and by SDK generator, but not by drf-spectacular
+        # This is supported by OpenAPI and by the SDK generator, but not by drf-spectacular.
 
         schema, required = super()._get_request_for_media_type(serializer, *args, **kwargs)
 
         if isinstance(serializer, serializers.Serializer):
             if not serializer.required:
                 required = False
+            elif isinstance(serializer, PolymorphicProxySerializer):
+                # PolymorphicProxySerializer has no fields of its own (they live in the wrapped
+                # serializers), so drf-spectacular makes the body optional, even if
+                # serializer.required=True.
+                required = True
 
         return schema, required

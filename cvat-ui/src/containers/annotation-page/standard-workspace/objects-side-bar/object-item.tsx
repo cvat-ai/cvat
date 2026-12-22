@@ -15,11 +15,13 @@ import {
     copyShape as copyShapeAction,
     activateObject as activateObjectAction,
     switchPropagateVisibility as switchPropagateVisibilityAction,
+    switchSimplifyVisibility as switchSimplifyVisibilityAction,
     removeObject as removeObjectAction,
     collapseObjectItems,
+    selectObjectsAsync,
 } from 'actions/annotation-actions';
 import {
-    ActiveControl, CombinedState, ColorBy,
+    ActiveControl, CombinedState, ColorBy, isMultiSelectionSupported,
 } from 'reducers';
 import { openAnnotationsActionModal } from 'components/annotation-page/annotations-actions/annotations-actions-modal';
 import ObjectStateItemComponent from 'components/annotation-page/standard-workspace/objects-side-bar/object-item';
@@ -33,19 +35,30 @@ import { Canvas, CanvasMode } from 'cvat-canvas-wrapper';
 import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { filterApplicableLabels } from 'utils/filter-applicable-labels';
 import { toClipboard } from 'utils/to-clipboard';
+import changeObjectOrientation, { type OrientationAngle } from 'utils/change-object-orientation';
+import { focusObject } from 'utils/annotation';
 
 interface OwnProps {
-    clientID: number;
-    objectStates: ObjectState[];
+    objectState: ObjectState;
+    visibleObjectIDs: number[];
+    visibleSkeletonElements?: Record<number, number[]>;
+    zLayerDragProps?: React.HTMLAttributes<HTMLElement>;
+    zLayerDragging?: boolean;
+    partsExpanded?: boolean;
+    onPartsExpandedChange?(clientID: number, expanded: boolean): void;
+    onFocusObject?(objectState: ObjectState): void;
 }
 
 interface StateToProps {
-    objectState: ObjectState;
+    editingStateID: number | null;
     labels: Label[];
     attributes: Attribute[];
     jobInstance: Job;
     frameNumber: number;
     activated: boolean;
+    multiSelected: boolean;
+    multiSelectionSupported: boolean;
+    selectedStatesID: number[];
     colorBy: ColorBy;
     ready: boolean;
     activeControl: ActiveControl;
@@ -63,9 +76,11 @@ interface DispatchToProps {
     removeObject: (objectState: ObjectState) => void;
     copyShape: (objectState: ObjectState) => void;
     switchPropagateVisibility: (visible: boolean) => void;
+    switchSimplifyVisibility: (clientID: number | null) => void;
     changeGroupColor(group: number, color: string): void;
     updateActiveControl(activeControl: ActiveControl): void;
     expandObject(objectState: ObjectState): void;
+    selectObjects(selectedStatesID: number[]): void;
 }
 
 function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
@@ -73,6 +88,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         annotation: {
             annotations: {
                 activatedStateID,
+                selectedStatesID,
                 zLayer: { min: minZLayer, max: maxZLayer },
             },
             job: { attributes: jobAttributes, instance: jobInstance, labels },
@@ -80,6 +96,8 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
                 frame: { number: frameNumber },
             },
             canvas: { instance: canvasInstance, ready, activeControl },
+            editing: { objectState: editingState },
+            workspace,
         },
         settings: {
             shapes: { colorBy },
@@ -88,13 +106,13 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         shortcuts: { normalizedKeyMap },
     } = state;
 
-    const { objectStates: states, clientID } = own;
-    const stateIDs = states.map((_state: any): number => _state.clientID);
-    const index = stateIDs.indexOf(clientID);
+    const { objectState, visibleObjectIDs } = own;
+    const clientID = objectState.clientID as number;
+    const multiSelectionSupported = !!visibleObjectIDs.length && isMultiSelectionSupported(workspace);
 
     return {
-        objectState: states[index],
-        attributes: jobAttributes[states[index].label.id as number],
+        editingStateID: editingState?.clientID ?? null,
+        attributes: jobAttributes[objectState.label.id as number],
         labels,
         ready,
         activeControl,
@@ -102,6 +120,9 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         jobInstance,
         frameNumber,
         activated: activatedStateID === clientID,
+        multiSelected: multiSelectionSupported && selectedStatesID.includes(clientID),
+        multiSelectionSupported,
+        selectedStatesID,
         minZLayer,
         maxZLayer,
         normalizedKeyMap,
@@ -115,8 +136,8 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         changeFrame(frame: number): void {
             dispatch(changeFrameAsync(frame));
         },
-        updateState(state: any): void {
-            dispatch(updateAnnotationsAsync([state]));
+        updateState(state: any): Promise<void> {
+            return dispatch(updateAnnotationsAsync([state]));
         },
         activateObject(activatedStateID: number | null): void {
             dispatch(activateObjectAction(activatedStateID, null, null));
@@ -131,6 +152,9 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         switchPropagateVisibility(visible: boolean): void {
             dispatch(switchPropagateVisibilityAction(visible));
         },
+        switchSimplifyVisibility(clientID: number | null): void {
+            dispatch(switchSimplifyVisibilityAction(clientID));
+        },
         changeGroupColor(group: number, color: string): void {
             dispatch(changeGroupColorAsync(group, color));
         },
@@ -140,13 +164,15 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         expandObject(objectState: ObjectState): void {
             dispatch(collapseObjectItems([objectState], false));
         },
+        selectObjects(selectedStatesID: number[]): void {
+            dispatch(selectObjectsAsync(selectedStatesID));
+        },
     };
 }
 
 type Props = StateToProps & DispatchToProps & OwnProps;
 interface State {
     labels: Label[];
-    elements: number[];
 }
 
 class ObjectItemContainer extends React.PureComponent<Props, State> {
@@ -154,7 +180,6 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
         super(props);
         this.state = {
             labels: props.labels,
-            elements: props.objectState.elements.map((el: ObjectState) => el.clientID as number),
         };
     }
 
@@ -184,13 +209,15 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
 
     private edit = (): void => {
         const {
-            objectState, canvasInstance, updateActiveControl,
+            objectState, editingStateID, canvasInstance, updateActiveControl,
         } = this.props;
 
         if (canvasInstance instanceof Canvas &&
             [ShapeType.POLYGON, ShapeType.MASK].includes(objectState.shapeType)
         ) {
-            if (canvasInstance.mode() !== CanvasMode.IDLE) {
+            const mode = canvasInstance.mode();
+            const isEditingSameObject = mode === CanvasMode.EDIT && editingStateID === objectState.clientID;
+            if (mode !== CanvasMode.IDLE && !isEditingSameObject) {
                 canvasInstance.cancel();
             }
 
@@ -218,6 +245,11 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
                 clientID: objectState.clientID as number,
             });
         }
+    };
+
+    private requestSimplification = (): void => {
+        const { objectState, switchSimplifyVisibility } = this.props;
+        switchSimplifyVisibility(objectState.clientID as number);
     };
 
     private remove = (): void => {
@@ -268,6 +300,13 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
         }
     };
 
+    private changeOrientation = (degrees: OrientationAngle): void => {
+        const { objectState } = this.props;
+        if (changeObjectOrientation(objectState, degrees)) {
+            this.commit();
+        }
+    };
+
     private toBackground = (): void => {
         const { objectState, minZLayer } = this.props;
 
@@ -296,6 +335,13 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
         this.commit();
     };
 
+    private readonly toSpecificLayer = (zOrder: number): void => {
+        const { objectState } = this.props;
+
+        objectState.zOrder = zOrder;
+        this.commit();
+    };
+
     private activate = (activeElementID?: number): void => {
         const {
             objectState, ready, activeControl, activateObject,
@@ -309,19 +355,74 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
         }
     };
 
-    private focusAndExpand = (): void => {
+    private activateSingle = (): void => {
         const {
-            objectState, canvasInstance, focusedObjectPadding, expandObject,
+            objectState, ready, activeControl, activateObject, selectObjects,
+            updateActiveControl, canvasInstance,
         } = this.props;
+        if (!ready) return;
 
-        if (objectState.objectType !== ObjectType.TAG) {
-            if (canvasInstance instanceof Canvas) {
-                canvasInstance.focus(objectState.clientID as number, focusedObjectPadding);
-            } else if (canvasInstance instanceof Canvas3d) {
-                canvasInstance.focus(objectState.clientID as number);
-            }
+        if (canvasInstance instanceof Canvas && activeControl === ActiveControl.SELECT) {
+            canvasInstance.selectObjects({ enabled: false });
+            updateActiveControl(ActiveControl.CURSOR);
+        }
+        selectObjects([]);
+        activateObject(objectState.clientID, null);
+    };
+
+    private toggleSelection = (): void => {
+        const {
+            objectState, selectedStatesID, selectObjects,
+        } = this.props;
+        if (objectState.objectType === ObjectType.TAG) return;
+        const clientID = objectState.clientID as number;
+        const nextSelection = selectedStatesID.includes(clientID) ?
+            selectedStatesID.filter((selectedClientID: number): boolean => selectedClientID !== clientID) :
+            [...selectedStatesID, clientID];
+
+        selectObjects(nextSelection);
+    };
+
+    private selectRange = (): void => {
+        const {
+            objectState, selectedStatesID, visibleObjectIDs, selectObjects,
+        } = this.props;
+        if (objectState.objectType === ObjectType.TAG) return;
+        const clientID = objectState.clientID as number;
+        const anchorID = [...selectedStatesID].reverse().find(
+            (id: number): boolean => visibleObjectIDs.includes(id),
+        );
+
+        if (typeof anchorID !== 'number') {
+            selectObjects([...selectedStatesID, clientID]);
+            return;
         }
 
+        const from = visibleObjectIDs.indexOf(anchorID);
+        const to = visibleObjectIDs.indexOf(clientID);
+        if (from === -1 || to === -1) {
+            selectObjects([...selectedStatesID, clientID]);
+            return;
+        }
+        const range = visibleObjectIDs.slice(Math.min(from, to), Math.max(from, to) + 1);
+        const nextSelection = [...new Set([
+            ...selectedStatesID.filter((id: number): boolean => id !== clientID),
+            ...range.filter((id: number): boolean => id !== clientID),
+            clientID,
+        ])];
+        selectObjects(nextSelection);
+    };
+
+    private focusAndExpand = (): void => {
+        const {
+            objectState, canvasInstance, focusedObjectPadding, expandObject, onFocusObject,
+        } = this.props;
+
+        if (onFocusObject) {
+            onFocusObject(objectState);
+        } else {
+            focusObject(objectState, canvasInstance, focusedObjectPadding);
+        }
         expandObject(objectState);
     };
 
@@ -402,20 +503,43 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
     }
 
     public render(): JSX.Element {
-        const { labels, elements } = this.state;
+        const { labels } = this.state;
         const {
             objectState,
             attributes,
             activated,
+            multiSelected,
+            multiSelectionSupported,
+            selectedStatesID,
             colorBy,
             normalizedKeyMap,
             jobInstance,
+            zLayerDragProps,
+            zLayerDragging,
+            visibleSkeletonElements = {},
+            partsExpanded,
+            onPartsExpandedChange,
         } = this.props;
+        const visibleElementsIds = visibleSkeletonElements[objectState.clientID as number];
+        const { elements: allElements } = objectState;
+        let elements = allElements;
+        if (visibleElementsIds && elements.length) {
+            const elementsByID = new Map(elements.map((element) => [element.clientID, element]));
+            elements = visibleElementsIds
+                .map((clientID) => elementsByID.get(clientID))
+                .filter((element): element is ObjectState => !!element);
+        }
 
         return (
             <ObjectStateItemComponent
+                objectState={objectState}
                 jobInstance={jobInstance}
+                zLayerDragProps={zLayerDragProps}
+                zLayerDragging={zLayerDragging}
                 activated={activated}
+                multiSelected={multiSelected}
+                selectionActive={multiSelectionSupported && selectedStatesID.length > 0}
+                multiSelectionSupported={multiSelectionSupported}
                 objectType={objectState.objectType}
                 shapeType={objectState.shapeType}
                 clientID={objectState.clientID as number}
@@ -426,24 +550,33 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
                 color={getObjectStateColor(objectState, colorBy).rgbComponents()}
                 attributes={attributes}
                 elements={elements}
+                partsExpanded={partsExpanded}
+                onPartsExpandedChange={onPartsExpandedChange}
                 normalizedKeyMap={normalizedKeyMap}
                 labels={labels}
                 colorBy={colorBy}
                 activate={this.activate}
+                activateSingle={this.activateSingle}
+                toggleSelection={this.toggleSelection}
+                selectRange={this.selectRange}
                 focusAndExpand={this.focusAndExpand}
                 remove={this.remove}
                 copy={this.copy}
                 createURL={this.createURL}
                 propagate={this.propagate}
                 switchOrientation={this.switchOrientation}
+                changeOrientation={this.changeOrientation}
                 toBackground={this.toBackground}
                 toForeground={this.toForeground}
                 toOneLayerBackward={this.toOneLayerBackward}
                 toOneLayerForward={this.toOneLayerForward}
+                toSpecificLayer={this.toSpecificLayer}
+                zOrder={objectState.zOrder}
                 changeColor={this.changeColor}
                 changeLabel={this.changeLabel}
                 edit={this.edit}
                 slice={this.slice}
+                simplify={this.requestSimplification}
                 resetCuboidPerspective={this.resetCuboidPerspective}
                 runAnnotationAction={this.runAnnotationAction}
             />

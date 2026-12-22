@@ -14,14 +14,14 @@ description: 'Instructions on how to run all existence tests.'
              -f docker-compose.yml \
              -f docker-compose.dev.yml \
              -f components/serverless/docker-compose.serverless.yml \
-             -f tests/docker-compose.minio.yml \
+             -f tests/docker-compose.moto.yml \
              -f tests/docker-compose.file_share.yml up -d
    ```
 1. Add test user in CVAT:
    ```shell
    docker exec -i cvat_server \
              /bin/bash -c \
-             "echo \"from django.contrib.auth.models import User; User.objects.create_superuser('admin', 'admin@localhost.company', '12qwaszx')\" | python3 ~/manage.py shell"
+             "echo \"from django.contrib.auth import get_user_model; get_user_model().objects.create_superuser('admin', 'admin@localhost.company', '12qwaszx')\" | python3 ~/manage.py shell"
    ```
 1. Install npm dependencies:
    ```bash
@@ -60,63 +60,57 @@ which are used by containers for the testing system.
 Run all REST API tests:
 
 ```bash
-pytest ./tests/python
+pytest tests/python
 ```
 
 This command will automatically start all necessary docker containers.
 
-Kubernetes runs use the same pytest entrypoint with `--platform=kube`.
+To run the Python suite in Kubernetes, install Minikube, kubectl and Helm
+on a POSIX host with Docker. Build the local images with `pytest tests/python build`,
+then run `pytest tests/python --platform=kube --timeout=30`. Pytest creates
+a dedicated Minikube cluster and removes it when the run finishes.
+See the [test README](https://github.com/cvat-ai/cvat/blob/develop/tests/python/README.md#kubernetes-runs)
+for cluster reuse and resource options.
 
-Prerequisites on the host:
-- `minikube`
-- `kubectl`
-- `helm`
-- Docker
+Use these commands to manage the local test runtime:
 
-Typical kube lifecycle:
+| Command | Behavior |
+| --- | --- |
+| `pytest tests/python build` | Rebuild CVAT server and UI images and exit. |
+| `pytest tests/python up` | Start test services, restore runtime state from test assets, and exit. |
+| `pytest tests/python down` | Stop and remove test services and volumes. |
+| `pytest tests/python dumpdb` | Update `tests/python/shared/assets/cvat_db/data.json` from a running stack and exit. |
 
-```bash
-# Start minikube if needed, load images, deploy Helm releases, and prepare kube-only test dependencies
-pytest ./tests/python --platform kube --run-prefix k1 --infra-profile full up
+The explicit `--infra=build`, `--infra=up`, `--infra=down`, and `--infra=dumpdb`
+forms are equivalent to the short commands.
 
-# Run tests against the same kube runtime
-pytest ./tests/python --platform kube --run-prefix k1
+The default `pytest tests/python` command applies image and Compose changes, restores runtime
+state from test assets, runs tests, and tears down services it started automatically.
+Use `up` when you want to keep the stack running for repeated work and `down` when
+you want to remove it.
 
-# Tear everything down
-pytest ./tests/python --platform kube --run-prefix k1 down
-```
+Use the same `--run-prefix` for every command that targets a named stack. For example,
+`pytest tests/python up --run-prefix=review` starts the Compose project `cvat-pytest-review`.
+Named stacks leave the default stack's ports available. Pytest refuses to manage
+resources without its ownership labels, including stacks created by older versions.
+Use a fresh prefix if you encounter a conflict.
+Run `pytest tests/python down --run-prefix=review` to remove it and its volumes.
 
-Notes:
-- `simple`, `standard`, and `full` are supported on kube as well as local.
-- If `--infra-profile` is omitted, pytest selects the smallest sufficient profile from
-  explicit `@pytest.mark.infra_profile(...)` markers.
-- Use `--kube-cpus` and `--kube-memory` to size the Minikube VM.
-- If `--kube-namespace` is not provided, pytest derives a per-run namespace from `--run-prefix`.
-- Use `--kube-delete-profile` with `down` if you want the Minikube profile removed instead
-  of kept warm.
-- Run artifacts and kube diagnostics are written under `/tmp/cvat_pytest_infra/runs/<run-id>/`.
+- `--keep-data` skips the initial data reset. Use it with a previously seeded stack.
+- `--no-services` leaves startup, seeding and shutdown to the caller. Per-test
+  fixtures still restore data in the running test containers. For a named stack,
+  pytest discovers the live ports from Docker and stops if they are unavailable.
+- `--no-coverage-collection` skips copying coverage from containers at session end.
+  This lets multiple pytest sessions share one coverage run.
+- `--collect-only` lists tests without starting services.
 
-If you want to start/stop these containers without running tests
-use special options for it:
-
-```bash
-pytest ./tests/python --start-services
-pytest ./tests/python --stop-services
-```
-
-If you need to rebuild your CVAT images add `--rebuild` option:
-```bash
-pytest ./tests/python --rebuild
-```
-
-If you need to persist data volumes across test sessions add `--keep-data` option
-```bash
-pytest ./tests/python --start-services --keep-data
-```
+Pytest prints the run directory in its session header. Failed local test runs save
+container logs there before cleanup.
 
 If you want to get a code coverage report, use special option for it:
 ```bash
-COVERAGE_PROCESS_START=.coveragerc pytest ./tests/python --rebuild --cov --cov-report xml
+COVERAGE_PROCESS_START=.coveragerc pytest tests/python build
+COVERAGE_PROCESS_START=.coveragerc pytest tests/python --cov --cov-report xml
 ```
 
 **Debugging**
@@ -131,7 +125,8 @@ To debug a server deployed with Docker, you need to do the following:
 - Rebuild the images and start the test containers:
 
 ```bash
-CVAT_DEBUG_ENABLED=yes pytest --rebuild --start-services tests/python
+CVAT_DEBUG_ENABLED=yes pytest tests/python build
+CVAT_DEBUG_ENABLED=yes pytest tests/python up
 ```
 
 Now, you can use VS Code tasks to attach to the running server containers.

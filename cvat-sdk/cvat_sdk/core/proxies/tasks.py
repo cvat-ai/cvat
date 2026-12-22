@@ -32,6 +32,7 @@ from cvat_sdk.core.proxies.model_proxy import (
     ModelUpdateMixin,
     build_model_bases,
 )
+from cvat_sdk.core.proxies.types import Location
 from cvat_sdk.core.uploading import AnnotationUploader, DataUploader, Uploader
 from cvat_sdk.core.utils import filter_dict
 
@@ -152,14 +153,32 @@ class Task(
         filename: StrPath,
         *,
         conv_mask_to_poly: bool | None = None,
+        import_mode: str | None = None,
         status_check_period: int | None = None,
         pbar: ProgressReporter | None = None,
+        location: Location | None = None,
+        cloud_storage_id: int | None = None,
     ):
         """
-        Upload annotations for a task in the specified format (e.g. 'YOLO 1.1').
-        """
+        Import annotations for a task in the specified format (e.g. 'YOLO 1.1').
+        By default, the file is uploaded from the local machine,
+        regardless of the task's source storage.
+        To import a file from a specific cloud storage, use the `location` and `cloud_storage_id`
+        arguments.
 
-        filename = Path(filename)
+        Args:
+            filename: For local imports, the path to the annotation file.
+                For cloud storage imports, the file key in the cloud storage.
+            pbar: Can be used to show a progress when uploading file locally.
+            location: Location from which the file will be imported.
+                Can be `Location.LOCAL` or `Location.CLOUD_STORAGE`.
+            cloud_storage_id: ID of cloud storage from which the file should be imported.
+
+        Raises:
+            ValueError: If location is `Location.CLOUD_STORAGE` but no `cloud_storage_id`
+                is passed, if `cloud_storage_id` is passed with another location,
+                or if location is unknown
+        """
 
         AnnotationUploader(self._client).upload_file_and_wait(
             self.api.create_annotations_endpoint,
@@ -167,11 +186,19 @@ class Task(
             format_name,
             url_params={"id": self.id},
             conv_mask_to_poly=conv_mask_to_poly,
+            import_mode=import_mode,
             pbar=pbar,
             status_check_period=status_check_period,
+            location=location,
+            cloud_storage_id=cloud_storage_id,
         )
 
-        self._client.logger.info(f"Annotation file '{filename}' for task #{self.id} uploaded")
+        how = (
+            f"imported from cloud storage #{cloud_storage_id}"
+            if location == Location.CLOUD_STORAGE
+            else "uploaded"
+        )
+        self._client.logger.info(f"Annotation file '{filename}' for task #{self.id} {how}")
 
     def get_frame(
         self,
@@ -247,7 +274,9 @@ class Task(
         return [
             Job(self._client, model=m)
             for m in get_paginated_collection(
-                self._client.api_client.jobs_api.list_endpoint, task_id=self.id
+                self._client.api_client.jobs_api.list_endpoint,
+                org_id=self.organization,
+                task_id=self.id,
             )
         ]
 
@@ -257,7 +286,9 @@ class Task(
 
     def get_labels(self) -> list[models.ILabel]:
         return get_paginated_collection(
-            self._client.api_client.labels_api.list_endpoint, task_id=self.id
+            self._client.api_client.labels_api.list_endpoint,
+            org_id=self.organization,
+            task_id=self.id,
         )
 
     def get_frames_info(self) -> list[models.IFrameMeta]:

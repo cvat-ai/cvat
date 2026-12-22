@@ -7,14 +7,14 @@
 
 // The test is disabled for Firefox because the "Cypress Real Events" plugin work only in the chromium-based browser.
 context('Paste labels from one task to another.', { browser: '!firefox' }, () => {
-    const caseID = '117';
+    const caseId = '117';
     let copiedLabels = '';
     const task = {
-        name: `Case ${caseID}`,
+        name: `Case ${caseId}`,
         label: 'Tree',
         attrName: 'Kind',
         attrValue: 'Oak',
-        nameSecond: `Case ${caseID} second`,
+        nameSecond: `Case ${caseId} second`,
         labelSecond: 'Car',
         attrNameSecond: 'Color',
         attrValueSecond: 'Red',
@@ -62,7 +62,7 @@ context('Paste labels from one task to another.', { browser: '!firefox' }, () =>
         });
     });
 
-    describe(`Testing "Case ${caseID}"`, () => {
+    describe(`Testing "Case ${caseId}"`, () => {
         it('Copying a label from a task via the raw editor.', () => {
             cy.openTask(task.name);
             cy.contains('[role="tab"]', 'Raw').click();
@@ -82,19 +82,17 @@ context('Paste labels from one task to another.', { browser: '!firefox' }, () =>
             pasteIntoRawLabels(copiedLabels);
             cy.get('.cvat-raw-labels-viewer').invoke('val').should('not.contain', '"id":');
             cy.intercept('PATCH', '/api/tasks/**').as('patchTaskLabels');
-            cy.contains('button', 'Done').click();
+            cy.contains('button', 'Save').click();
             cy.get('.cvat-modal-confirm-remove-existing-labels').should('be.visible').within(() => {
                 cy.get('.cvat-modal-confirm-content-remove-existing-labels').should('have.text', task.labelSecond);
                 cy.get('.cvat-modal-confirm-content-remove-existing-attributes')
-                    .should('have.text', task.attrNameSecond);
+                    .should('have.text', `${task.labelSecond}: ${task.attrNameSecond}`);
                 cy.contains('button', 'Delete existing data').click();
             });
             cy.wait('@patchTaskLabels').its('response.statusCode').should('equal', 200);
             cy.get('.cvat-modal-confirm-remove-existing-labels').should('not.exist');
             cy.get('.cvat-spinner').should('not.exist');
-            cy.get('.cvat-raw-labels-viewer').then((raw) => {
-                expect(raw.text()).contain('"id":');
-            });
+            cy.get('.cvat-raw-labels-viewer').invoke('val').should('contain', '"id":');
             cy.contains('[role="tab"]', 'Constructor').click();
             cy.get('.cvat-constructor-viewer-item').should('have.length', 1);
             cy.contains('.cvat-constructor-viewer-item', task.label).should('exist');

@@ -3,17 +3,17 @@
 // SPDX-License-Identifier: MIT
 
 /* eslint-disable
-    import/no-extraneous-dependencies,
     security/detect-non-literal-fs-filename,
     no-use-before-define
 */
 
 exports.createZipArchive = createZipArchive;
 
+const { pipeline } = require('node:stream/promises');
 const archiver = require('archiver');
 const fs = require('fs-extra');
 
-function createZipArchive(args) {
+async function createZipArchive(args) {
     const { directoryToArchive, archivePath } = args;
     const { level } = args;
     const output = fs.createWriteStream(archivePath);
@@ -22,14 +22,9 @@ function createZipArchive(args) {
         zlib: { level },
     });
 
-    archive.on('error', (err) => {
-        throw err;
-    });
-
-    archive.pipe(output);
-
+    const write = pipeline(archive, output);
     archive.directory(`${directoryToArchive}/`, false);
-    archive.finalize();
 
-    return fs.pathExists(archivePath);
+    await Promise.all([write, archive.finalize()]);
+    return true;
 }

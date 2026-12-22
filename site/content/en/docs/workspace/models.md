@@ -6,15 +6,18 @@ aliases:
   - /docs/manual/advanced/models/
 ---
 
-To deploy the models, you will need to install the necessary components using
+The Models page contains a list of AI models
+deployed for semi-automatic and automatic annotation.
+In CVAT Online and Enterprise, select **Add your own model** to open setup instructions for an AI agent.
+The dialog links to the model zoo and shows how to deploy with the local CLI, Docker Compose, or Kubernetes.
+To deploy models with Nuclio, install the necessary components using the
 {{< ilink "/docs/administration/community/advanced/installation_automatic_annotation"
   "Semi-automatic and Automatic Annotation guide" >}}.
-To learn how to deploy the model, read
-{{< ilink "/docs/guides/serverless-tutorial" "Serverless tutorial" >}}.
+Consult {{< ilink "/docs/annotation/auto-annotation/ai-models" >}}
+for more information on sources of models and ways of adding them.
 
-The Models page contains a list of deep learning (DL) models deployed for semi-automatic and automatic annotation.
 To open the Models page, click the Models button on the navigation bar.
-The list of models is presented in the form of a table. The parameters indicated for each model are the following:
+Models appear as cards. Select a model to see its details.
 
 - `Framework` the model is based on
 - model `Name`

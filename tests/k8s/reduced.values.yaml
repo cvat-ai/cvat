@@ -1,0 +1,13 @@
+analytics:
+  enabled: false
+clickhouse:
+  enabled: false
+cvat:
+  frontend:
+    replicas: 0
+  backend:
+    worker:
+      utils:
+        replicas: 0
+      webhooks:
+        replicas: 0

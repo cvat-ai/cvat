@@ -1,10 +1,32 @@
 name: linters
 on: pull_request
+permissions:
+  contents: read
 jobs:
-  bandit:
+  zizmor:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run checks
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          config: .zizmor.yml
+          online-audits: false
+          version: 1.33.1
+
+  bandit:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run checks
         run: |
@@ -14,9 +36,12 @@ jobs:
           bandit -a file --ini .bandit --recursive .
 
   black:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run checks
         run: |
@@ -27,9 +52,12 @@ jobs:
           black --check --diff .
 
   hadolint:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run checks
         env:
@@ -43,9 +71,12 @@ jobs:
           git ls-files -z 'Dockerfile*' '*/Dockerfile*' | xargs -0 "$HADOLINT" -t "$VERIFICATION_LEVEL"
 
   isort:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run checks
         run: |
@@ -56,9 +87,12 @@ jobs:
           isort --check --diff --resolve-all-configs .
 
   pylint:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - id: setup-pipx
         shell: bash
@@ -76,7 +110,7 @@ jobs:
           echo "python_version=$(python3 --version)" >> $GITHUB_OUTPUT
 
       - id: cache-pipx
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.setup-pipx.outputs.cache_home_dir }}
@@ -105,21 +139,27 @@ jobs:
           pylint -j0 .
 
   regal:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Regal
-        uses: StyraInc/setup-regal@33a142b1189004e0f14bf42b15972c67eecce776
+        uses: open-policy-agent/setup-regal@761188c3b435761fa254beca508a44875619648f # v2.0.0
         with:
           version: v0.21.3
 
       - run: regal lint --format=github cvat/apps/*/rules
 
   spellcheck:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run checks
         run: |
@@ -129,11 +169,14 @@ jobs:
           typos
 
   eslint:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: ./.github/actions/setup-yarn
+      - uses: $/.github/actions/setup-yarn
         with:
           node-version: 22.x
           node-modules-path: |
@@ -149,11 +192,14 @@ jobs:
           yarn run eslint .
 
   typescript:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: ./.github/actions/setup-yarn
+      - uses: $/.github/actions/setup-yarn
         with:
           node-version: 22.x
 
@@ -161,11 +207,14 @@ jobs:
         run: yarn run type-check
 
   remark:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: ./.github/actions/setup-yarn
+      - uses: $/.github/actions/setup-yarn
         with:
           node-version: 22.x
 
@@ -175,11 +224,14 @@ jobs:
           npx remark --quiet --frail -i .remarkignore .
 
   stylelint:
+    if: vars.SKIP_DEPENDABOT_CI != 'true' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: ./.github/actions/setup-yarn
+      - uses: $/.github/actions/setup-yarn
         with:
           node-version: 22.x
 

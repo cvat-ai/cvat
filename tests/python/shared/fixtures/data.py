@@ -5,12 +5,18 @@
 import json
 import operator
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from shared.utils.config import ASSETS_DIR, normalize_runtime_asset_urls
+from shared.utils.config import ASSETS_DIR, SHARE_DIR, normalize_asset_urls
+
+
+def _load_asset_json(name: str):
+    with open(ASSETS_DIR / name) as f:
+        return normalize_asset_urls(json.load(f))
 
 
 class Container:
@@ -38,34 +44,24 @@ class Container:
         return self.map_data[key]
 
 
-def _load_asset(filename: str, root_key: str = "results"):
-    with open(ASSETS_DIR / filename) as f:
-        data = json.load(f)
-
-    if root_key is None:
-        return normalize_runtime_asset_urls(data)
-
-    return normalize_runtime_asset_urls(data[root_key])
-
-
 @pytest.fixture(scope="session")
 def users():
-    return Container(_load_asset("users.json"))
+    return Container(_load_asset_json("users.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def organizations():
-    return Container(_load_asset("organizations.json"))
+    return Container(_load_asset_json("organizations.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def memberships():
-    return Container(_load_asset("memberships.json"))
+    return Container(_load_asset_json("memberships.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def tasks():
-    return Container(_load_asset("tasks.json"))
+    return Container(_load_asset_json("tasks.json")["results"])
 
 
 def filter_assets(resources: Iterable, **kwargs):
@@ -147,7 +143,7 @@ def tasks_wlc(labels, tasks):  # tasks with labels count
 
 @pytest.fixture(scope="session")
 def projects():
-    return Container(_load_asset("projects.json"))
+    return Container(_load_asset_json("projects.json")["results"])
 
 
 @pytest.fixture(scope="session")
@@ -166,7 +162,13 @@ def projects_wlc(projects, labels):  # projects with labels count
 
 @pytest.fixture(scope="session")
 def jobs():
-    return Container(_load_asset("jobs.json"))
+    return Container(_load_asset_json("jobs.json")["results"])
+
+
+@pytest.fixture(scope="session")
+def tasks_with_replicas(tasks, jobs):
+    task_ids = {j["task_id"] for j in jobs if j["type"] == "replica"}
+    return Container([t for t in tasks if t["id"] in task_ids])
 
 
 @pytest.fixture(scope="session")
@@ -180,12 +182,12 @@ def jobs_wlc(jobs, tasks_wlc):  # jobs with labels count
 
 @pytest.fixture(scope="session")
 def invitations():
-    return Container(_load_asset("invitations.json"), key="key")
+    return Container(_load_asset_json("invitations.json")["results"], key="key")
 
 
 @pytest.fixture(scope="session")
 def annotations():
-    return _load_asset("annotations.json", root_key=None)
+    return _load_asset_json("annotations.json")
 
 
 CloudStorageAssets = Container
@@ -193,47 +195,47 @@ CloudStorageAssets = Container
 
 @pytest.fixture(scope="session")
 def cloud_storages() -> CloudStorageAssets:
-    return Container(_load_asset("cloudstorages.json"))
+    return Container(_load_asset_json("cloudstorages.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def issues():
-    return Container(_load_asset("issues.json"))
+    return Container(_load_asset_json("issues.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def comments():
-    return Container(_load_asset("comments.json"))
+    return Container(_load_asset_json("comments.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def webhooks():
-    return Container(_load_asset("webhooks.json"))
+    return Container(_load_asset_json("webhooks.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def labels():
-    return Container(_load_asset("labels.json"))
+    return Container(_load_asset_json("labels.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def quality_reports():
-    return Container(_load_asset("quality_reports.json"))
+    return Container(_load_asset_json("quality_reports.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def quality_conflicts():
-    return Container(_load_asset("quality_conflicts.json"))
+    return Container(_load_asset_json("quality_conflicts.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def quality_settings():
-    return Container(_load_asset("quality_settings.json"))
+    return Container(_load_asset_json("quality_settings.json")["results"])
 
 
 @pytest.fixture(scope="session")
 def consensus_settings():
-    return Container(_load_asset("consensus_settings.json"))
+    return Container(_load_asset_json("consensus_settings.json")["results"])
 
 
 @pytest.fixture(scope="session")
@@ -583,7 +585,7 @@ def access_tokens(access_tokens_by_username):
 
 @pytest.fixture(scope="session")
 def raw_access_tokens_by_username():
-    return _load_asset("access_tokens.json", root_key="user")
+    return _load_asset_json("access_tokens.json")["user"]
 
 
 @pytest.fixture(scope="session")
@@ -612,3 +614,8 @@ def access_tokens_by_username(raw_access_tokens_by_username):
         data[username] = extended_user_tokens
 
     return data
+
+
+@pytest.fixture(scope="session")
+def fxt_local_audio_file_path() -> Generator[Path, None, None]:
+    yield SHARE_DIR / "audio" / "sample1.mp3"
