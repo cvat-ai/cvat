@@ -202,6 +202,9 @@ export class EditHandlerImpl implements EditHandler {
             return;
         }
 
+        // A click anywhere on the handle must preserve the original vertex.
+        linePoints[linePoints.length - 1] = oldPoints[stopPointID];
+
         const cutIndexes1 = oldPoints.reduce(
             (acc: number[], _: string, i: number): number[] => (i >= stop || i <= start ? [...acc, i] : acc),
             [],
@@ -473,6 +476,10 @@ export class EditHandlerImpl implements EditHandler {
 
             const paintHandler = this.editLine.remember('_paintHandler');
             for (const point of paintHandler.set.members) {
+                if (this.editData.state.shapeType === 'polygon') {
+                    // Redrawn preview circles must not intercept clicks on edit handles.
+                    point.attr('pointer-events', 'none');
+                }
                 point.attr('stroke-width', `${consts.POINTS_STROKE_WIDTH / geometry.scale}`);
                 point.attr('r', `${this.controlPointsSize / geometry.scale}`);
             }

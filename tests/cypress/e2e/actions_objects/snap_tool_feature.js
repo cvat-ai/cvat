@@ -215,11 +215,18 @@ context('Snap tool feature.', () => {
                     cy.get('.cvat-canvas-container').click(350, 310);
                     if (traceContour) {
                         cy.get('.cvat-canvas-container').click(500, 350);
+                        // Enter the contour preview radius before reaching the edit handle.
+                        cy.get('#cvat_canvas_shape_1').trigger('mousemove', 6, 1, { force: true });
+                        cy.get('.cvat_canvas_shape_drawing').should('have.attr', 'points')
+                            .and('include', `${rectanglePoints[0]},${rectanglePoints[1]}`);
                     }
-                    cy.get('.cvat-canvas-container').click(400, 350);
+                    cy.get('.cvat-canvas-container').click(402, 352);
 
                     cy.get('.cvat_canvas_shape_drawing').should('not.exist');
-                    getShapeCoord('polygon', '#cvat_canvas_shape_3').should('have.length', traceContour ? 5 : 4);
+                    getShapeCoord('polygon', '#cvat_canvas_shape_3').should((points) => {
+                        expect(points).to.have.length(traceContour ? 5 : 4);
+                        expect(points[traceContour ? 3 : 2]).to.equal(`${rectanglePoints[0]},${rectanglePoints[1]}`);
+                    });
                 });
             });
 
