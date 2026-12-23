@@ -13,7 +13,7 @@ from cvat_sdk.api_client.api_client import Endpoint
 from cvat_sdk.core.helpers import get_paginated_collection
 
 from shared.fixtures.data import Container
-from shared.fixtures.init import exec_redis_inmem
+from infra.fixtures import exec_redis_inmem
 from shared.utils.config import make_api_client
 from shared.utils.helpers import generate_image_files
 
