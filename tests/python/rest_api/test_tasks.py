@@ -1621,14 +1621,17 @@ class TestTaskBackups:
         }
         data_spec = {
             "image_quality": 75,
-            "server_files": [f"images/image_{i}.jpg" for i in range(0, 6)],
+            "server_files": ["images/with_related/"],
+            "copy_data": False,
             "start_frame": 1,
-            "stop_frame": 4,
+            "stop_frame": 2,
             "frame_filter": "step=2",
         }
         task_id, _ = create_task(self.user, task_spec, data_spec)
 
         task = self.client.tasks.retrieve(task_id)
+        task_meta = json.loads(task.api.retrieve_data_meta(task.id)[1].data)
+        assert task_meta["storage"] == "share"
 
         filename = self.tmp_dir / f"share_task_{task.id}_backup.zip"
         task.download_backup(filename)
@@ -1638,9 +1641,13 @@ class TestTaskBackups:
                 name.removeprefix("data/") for name in zf.namelist() if name.startswith("data/")
             }
 
-        assert files_in_data == {"manifest.jsonl", "images/image_1.jpg", "images/image_3.jpg"}
+        assert files_in_data == {
+            "manifest.jsonl",
+            "images/with_related/image_1.png",
+            "images/with_related/related_images/image_1_png/30.png",
+        }
 
-        self._test_can_restore_task_from_backup(task_id)
+        self._test_can_restore_task_from_backup(task_id, backup_file=filename)
 
     @pytest.mark.timeout(20)
     @pytest.mark.with_external_services
