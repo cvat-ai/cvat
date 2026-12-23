@@ -63,7 +63,7 @@ dj-pagination==2.5.0
     # via -r cvat/requirements/base.in
 dj-rest-auth[with-social]==7.2.0
     # via -r cvat/requirements/base.in
-django==5.2.18
+django==5.2.20
     # via
     #   -r cvat/requirements/base.in
     #   dj-rest-auth

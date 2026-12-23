@@ -14,14 +14,13 @@ from unittest.mock import Mock, call, patch
 import pytest
 import requests
 from infra.config import InfraProfile, RuntimeMode
+from infra.fixtures import container_exec_cvat
 from infra.instances import InstanceConfig
 from infra.instances.kube import KubeInstance
 from infra.instances.kube.helm import KubeDeployment, seed_storage
 from infra.instances.kube.kubectl import Kubectl
 from infra.instances.kube.minikube import Cluster
 from infra.instances.kube.port_forward import Forwards
-
-from infra.fixtures import container_exec_cvat
 
 from .test_profile_selection import collect
 

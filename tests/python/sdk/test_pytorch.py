@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: MIT
 
+from __future__ import annotations
+
 import io
 import itertools
 import os
@@ -30,17 +32,20 @@ from shared.utils.helpers import generate_image_files, generate_video_file
 
 from .util import restrict_api_requests
 
-pytestmark = pytest.mark.infra_profile("standard")
+pytestmark = [
+    pytest.mark.infra_profile("standard"),
+    pytest.mark.skipif(cvatpt is None, reason="PyTorch dependencies are not installed"),
+]
 
 
-@pytest.fixture(autouse=True)
-def _common_setup(
+@pytest.fixture
+def fxt_dataset_client(
     tmp_path: Path,
     fxt_login: tuple[Client, str],
     fxt_logger: tuple[Logger, io.StringIO],
-    restore_redis_ondisk_per_function,
-    restore_redis_inmem_per_function,
-):
+    restore_redis_ondisk_per_function: None,
+    restore_redis_inmem_per_function: None,
+) -> Client:
     logger = fxt_logger[0]
     client = fxt_login[0]
     client.logger = logger
@@ -50,16 +55,17 @@ def _common_setup(
     for k in api_client.configuration.logger:
         api_client.configuration.logger[k] = logger
 
+    return client
 
-@pytest.mark.skipif(cvatpt is None, reason="PyTorch dependencies are not installed")
+
 class TestTaskVisionDataset:
     @pytest.fixture(autouse=True)
     def setup(
         self,
         tmp_path: Path,
-        fxt_login: tuple[Client, str],
-    ):
-        self.client = fxt_login[0]
+        fxt_dataset_client: Client,
+    ) -> None:
+        self.client = fxt_dataset_client
         self.images = generate_image_files(10)
 
         image_dir = tmp_path / "images"
@@ -445,15 +451,14 @@ class TestTaskVisionDataset:
         assert dataset[5][1].annotations.tags[0].label_id == self.label_ids[1]
 
 
-@pytest.mark.skipif(cvatpt is None, reason="PyTorch dependencies are not installed")
 class TestProjectVisionDataset:
     @pytest.fixture(autouse=True)
     def setup(
         self,
         tmp_path: Path,
-        fxt_login: tuple[Client, str],
-    ):
-        self.client = fxt_login[0]
+        fxt_dataset_client: Client,
+    ) -> None:
+        self.client = fxt_dataset_client
 
         self.project = self.client.projects.create(
             models.ProjectWriteRequest(
@@ -598,3 +603,97 @@ class TestProjectVisionDataset:
         cached_samples = list(dataset)
 
         assert fresh_samples == cached_samples
+
+
+class TestBoundingBoxTransforms:
+    def _make_shape(
+        self, shape_type: str, points: list[float], *, label_id: int = 7, rotation: float = 0
+    ) -> models.LabeledShape:
+        return models.LabeledShape(
+            frame=3,
+            label_id=label_id,
+            type=models.ShapeType(shape_type),
+            points=points,
+            rotation=rotation,
+        )
+
+    def _make_target(self, *shapes: models.LabeledShape) -> cvatpt.Target:
+        return cvatpt.Target(
+            annotations=cvatpt.FrameAnnotations(shapes=list(shapes)),
+            label_id_to_index={7: 2, 19: 5},
+            image_size=(64, 48),
+        )
+
+    # Regression for https://github.com/cvat-ai/cvat/issues/11469
+    @pytest.mark.parametrize(
+        "points, expected",
+        [
+            # Reflect the right and top edges across the center to get the left and bottom edges.
+            ([10.0, 20.0, 14.0, 17.0], [6.0, 17.0, 14.0, 23.0]),
+            # Accept zero minima when the ellipse touches the top and left image edges.
+            ([4.0, 3.0, 8.0, 0.0], [0.0, 0.0, 8.0, 6.0]),
+            # Preserve subpixel radii instead of rounding the box to a single point.
+            ([5.0, 5.0, 5.25, 4.875], [4.75, 4.875, 5.25, 5.125]),
+            # Compute all four edges without rounding the fractional center.
+            ([10.25, 20.5, 12.75, 19.25], [7.75, 19.25, 12.75, 21.75]),
+        ],
+    )
+    def test_ellipse_uses_full_extents(self, points: list[float], expected: list[float]) -> None:
+        shape = self._make_shape("ellipse", points.copy())
+        target = self._make_target(shape)
+
+        result = cvatpt.ExtractBoundingBoxes(include_shape_types={"ellipse"})(target)
+
+        torch.testing.assert_close(result["boxes"], torch.tensor([expected]))
+        torch.testing.assert_close(result["labels"], torch.tensor([2]))
+        assert shape.points == points
+
+    @pytest.mark.parametrize(
+        "shape_type, points",
+        [
+            ("rectangle", [1.0, 2.0, 5.0, 7.0]),
+            ("polygon", [1.0, 3.0, 5.0, 2.0, 3.0, 7.0]),
+            ("polyline", [3.0, 4.0, 1.0, 2.0, 5.0, 7.0]),
+            ("points", [5.0, 2.0, 1.0, 7.0]),
+        ],
+    )
+    def test_vertex_bounds(self, shape_type: str, points: list[float]) -> None:
+        target = self._make_target(self._make_shape(shape_type, points))
+
+        result = cvatpt.ExtractBoundingBoxes(include_shape_types={shape_type})(target)
+
+        torch.testing.assert_close(result["boxes"], torch.tensor([[1.0, 2.0, 5.0, 7.0]]))
+
+    def test_single_pixel_mask_has_unit_box(self) -> None:
+        target = self._make_target(self._make_shape("mask", [0.0, 1.0, 3.0, 4.0, 3.0, 4.0]))
+
+        result = cvatpt.ExtractInstanceMasks(include_shape_types={"mask"})(target)
+
+        torch.testing.assert_close(result["boxes"], torch.tensor([[3.0, 4.0, 4.0, 5.0]]))
+
+    def test_mixed_annotations_keep_order_labels_and_filtering(self) -> None:
+        target = self._make_target(
+            self._make_shape("ellipse", [10.0, 20.0, 14.0, 17.0], label_id=19),
+            self._make_shape("points", [3.0, 4.0]),
+            self._make_shape("rectangle", [1.0, 2.0, 5.0, 7.0]),
+        )
+
+        result = cvatpt.ExtractBoundingBoxes(include_shape_types={"ellipse", "rectangle"})(target)
+
+        torch.testing.assert_close(
+            result["boxes"], torch.tensor([[6.0, 17.0, 14.0, 23.0], [1.0, 2.0, 5.0, 7.0]])
+        )
+        torch.testing.assert_close(result["labels"], torch.tensor([5, 2]))
+
+    @pytest.mark.parametrize("shape_type", ["skeleton", "cuboid"])
+    def test_rejects_unsupported_shape_types(self, shape_type: str) -> None:
+        with pytest.raises(ValueError):
+            cvatpt.ExtractBoundingBoxes(include_shape_types={shape_type})
+
+    def test_rejects_rotated_ellipse(self) -> None:
+        target = self._make_target(
+            self._make_shape("ellipse", [10.0, 20.0, 14.0, 17.0], rotation=30)
+        )
+
+        with pytest.raises(cvatpt.UnsupportedDatasetError, match="Rotated shapes"):
+            cvatpt.ExtractBoundingBoxes(include_shape_types={"ellipse"})(target)

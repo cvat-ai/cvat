@@ -1329,11 +1329,16 @@ class JobReadSerializer(serializers.ModelSerializer):
     def get_project_name(self, instance: models.Job) -> str | None:
         return instance.segment.task.project.name if self._can_see_project(instance) else None
 
-    def to_representation(self, instance: models.Job):
+    def to_representation(self, instance: models.Job) -> dict[str, Any]:
         data = super().to_representation(instance)
 
         if instance.segment.type == models.SegmentType.SPECIFIC_FRAMES:
-            data["data_compressed_chunk_type"] = models.DataChoice.IMAGESET
+            data["data_original_chunk_type"] = instance.segment.get_chunk_type(
+                models.FrameQuality.ORIGINAL
+            )
+            data["data_compressed_chunk_type"] = instance.segment.get_chunk_type(
+                models.FrameQuality.COMPRESSED
+            )
 
         if "replicas_count" in self.fields:
             data["replicas_count"] = getattr(instance, "child_jobs__count", 0)
@@ -1653,7 +1658,14 @@ class GroundTruthJobCreateSerializer(BaseJobCreateSerializer):
         job.make_dirs()
 
         task.data.update_validation_layout(
-            models.ValidationLayout(mode=models.ValidationMode.GT, frames=frames)
+            models.ValidationLayout(
+                mode=models.ValidationMode.GT,
+                frames=(
+                    list(map(TaskFrameProvider(task).get_rel_frame_number, frames))
+                    if frames
+                    else []
+                ),
+            )
         )
 
         return job
@@ -2034,7 +2046,6 @@ class JobValidationLayoutWriteSerializer(serializers.Serializer):
         initial_chunks_updated_date = db_segment.chunks_updated_date
         db_task = db_segment.task
         task_frame_provider = TaskFrameProvider(db_task)
-        db_data = db_task.require_data()
 
         def _iterate_chunk_frames():
             for chunk_frame in chunk_frames:
@@ -2061,7 +2072,7 @@ class JobValidationLayoutWriteSerializer(serializers.Serializer):
                     f"expected_ts: {initial_chunks_updated_date}"
                 )
 
-            chunk_path = db_data.get_static_segment_chunk_path(chunk_id, db_segment_id, quality)
+            chunk_path = db_segment.get_static_chunk_path(chunk_id, quality)
             with open(chunk_path, "wb") as f:
                 f.write(chunk.getvalue())
 

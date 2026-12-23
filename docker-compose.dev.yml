@@ -40,7 +40,7 @@ services:
       CVAT_DEBUG_PORT: '9092'
       COVERAGE_PROCESS_START:
     ports:
-      - '9092:9092'
+      - '127.0.0.1:9092:9092'
 
   cvat_worker_import:
     environment:

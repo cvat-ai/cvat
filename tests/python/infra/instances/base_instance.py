@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-
 from infra import health as infra_health
 from infra.config import InfraProfile, RuntimeConfig
 from infra.instances.restore import Restorer
