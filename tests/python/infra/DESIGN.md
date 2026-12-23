@@ -17,6 +17,11 @@ supply the Helm installer, release, namespace and extra HTTP endpoints.
 legacy module and call its session helpers. Remove it after those suites have
 migrated to the plugin.
 
+Each Compose session holds an exclusive project lock, including runs that
+attach with `--no-services` and lifecycle commands that change the project.
+The lock is released after teardown. It lives under the user's state
+directory so changing `TMPDIR` does not bypass it.
+
 ## Current Concepts
 
 `RuntimeMode`

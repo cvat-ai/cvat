@@ -5,6 +5,7 @@
 """Plan local Compose projects and dispatch test indices through pytest-xdist."""
 
 import json
+import logging
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
@@ -17,9 +18,12 @@ from coverage import Coverage
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext
 from infra.instances.local import LocalInstance
 from infra.instances.local.compose import build_local_dc_files
+from infra.instances.local.lock import lock_project
 from infra.instances.local.stack import stop_project_services_best_effort
 from xdist.scheduler.load import LoadScheduling
 from xdist.workermanage import WorkerController
+
+logger = logging.getLogger(__name__)
 
 _TIMINGS = "cvat/durations"
 
@@ -143,11 +147,17 @@ class ComposeScheduling(LoadScheduling):
 def cleanup_worker(prefix: str, profile: InfraProfile, directory: Path) -> None:
     """Recover stacks if a worker exited before running its pytest cleanups."""
     runtime = RuntimeConfig.get_local_runtime_config(prefix)
-    state = runtime.load_state()
-    if state and state.get("worker") == str(directory):
-        LocalInstance.collect_project_logs(runtime.project_name, directory)
-        files = build_local_dc_files(runtime, profile)
-        stop_project_services_best_effort(runtime, [*files, runtime.ownership_file])
+    try:
+        lock = lock_project(runtime.project_name)
+    except pytest.UsageError:
+        logger.warning("Cannot clean up active Compose project %s", runtime.project_name)
+        return
+    with lock:
+        state = runtime.load_state()
+        if state and state.get("worker") == str(directory):
+            LocalInstance.collect_project_logs(runtime.project_name, directory)
+            files = build_local_dc_files(runtime, profile)
+            stop_project_services_best_effort(runtime, [*files, runtime.ownership_file])
 
 
 class Controller:
