@@ -1381,25 +1381,33 @@ class TestAutoAnnotationFunctions:
 
     # Regression test for https://github.com/cvat-ai/cvat/issues/11479
     @pytest.mark.parametrize(
-        "regions",
+        "regions, notches",
         [
-            pytest.param([(20, 30, 60, 70)], id="interior"),
-            pytest.param([(0, 30, 40, 70)], id="one edge"),
-            pytest.param([(0, 30, 100, 70)], id="opposite edges"),
-            pytest.param([(0, 0, 100, 100)], id="full image"),
-            pytest.param([(0, 0, 30, 30), (60, 70, 100, 100)], id="separate corners"),
-            pytest.param([(40, 5, 43, 91)], id="thin interior"),
-            pytest.param([(0, 5, 3, 91)], id="thin at edge"),
+            pytest.param([(20, 30, 60, 70)], [], id="interior"),
+            pytest.param([(0, 30, 40, 70)], [], id="one edge"),
+            pytest.param([(0, 30, 100, 70)], [], id="opposite edges"),
+            pytest.param([(0, 0, 100, 100)], [], id="full image"),
+            pytest.param([(0, 0, 30, 30), (60, 70, 100, 100)], [], id="separate corners"),
+            pytest.param([(40, 5, 43, 91)], [], id="thin vertical interior"),
+            pytest.param([(0, 5, 3, 91)], [], id="thin vertical at edge"),
+            pytest.param([(20, 40, 80, 43)], [], id="thin horizontal interior"),
+            pytest.param([(20, 0, 80, 3)], [], id="thin horizontal at edge"),
+            pytest.param([(5, 40, 95, 44)], [(8, 42, 92, 44)], id="thin with notch"),
         ],
     )
     def test_torchvision_instance_segmentation_polygons_match_mask_regions(
-        self, monkeypatch: pytest.MonkeyPatch, regions: list[tuple[int, int, int, int]]
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        regions: list[tuple[int, int, int, int]],
+        notches: list[tuple[int, int, int, int]],
     ):
         self._create_task([models.PatchedLabelRequest(name="car")])
 
         mask = torch.zeros((100, 100))
         for left, top, right, bottom in regions:
             mask[top:bottom, left:right] = 1
+        for left, top, right, bottom in notches:
+            mask[top:bottom, left:right] = 0
 
         def fake_get_model(name: str, weights):
             return FakeTorchvisionSingleMaskSegmenter(
@@ -1438,7 +1446,7 @@ class TestAutoAnnotationFunctions:
             assert right <= region[2] + tolerance
             assert bottom <= region[3] + tolerance
 
-            # A polygon collapsed into a line can still have the right bounds.
+            # A polygon collapsed into a line or a triangle can still have the right bounds.
             polygon_area = abs(
                 sum(
                     x1 * y2 - x2 * y1
@@ -1446,8 +1454,8 @@ class TestAutoAnnotationFunctions:
                 )
                 / 2
             )
-            region_area = (region[2] - region[0]) * (region[3] - region[1])
-            assert polygon_area == pytest.approx(region_area, rel=0.05)
+            mask_area = mask[region[1] : region[3], region[0] : region[2]].sum().item()
+            assert polygon_area == pytest.approx(mask_area, rel=0.05)
 
     def test_torchvision_keypoint_detection(self, monkeypatch: pytest.MonkeyPatch):
         self._create_task(
