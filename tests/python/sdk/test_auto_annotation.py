@@ -1379,6 +1379,44 @@ class TestAutoAnnotationFunctions:
         for x, y in zip(*[iter(annotations.shapes[0].points)] * 2):
             assert expected_bitmap[math.floor(y), math.floor(x)]
 
+    def _annotate_with_mask_polygons(
+        self, monkeypatch: pytest.MonkeyPatch, mask: "torch.Tensor"
+    ) -> list[models.LabeledShape]:
+        self._create_task([models.PatchedLabelRequest(name="car")])
+
+        def fake_get_model(name: str, weights):
+            return FakeTorchvisionSingleMaskSegmenter(
+                label_id=weights.meta["categories"].index("car"), mask=mask
+            )
+
+        monkeypatch.setattr(torchvision_models, "get_model", fake_get_model)
+
+        import cvat_sdk.auto_annotation.functions.torchvision_instance_segmentation as tis
+
+        cvataa.annotate_task(
+            self.client,
+            self.task.id,
+            tis.create("maskrcnn_resnet50_fpn_v2", "COCO_V1"),
+            allow_unmatched_labels=True,
+            conv_mask_to_poly=True,
+        )
+
+        shapes = self.task.get_annotations().shapes
+        assert all(shape.type.value == "polygon" for shape in shapes)
+
+        return shapes
+
+    @staticmethod
+    def _polygon_area(points: list[float]) -> float:
+        xs, ys = points[::2], points[1::2]
+        return abs(
+            sum(
+                x1 * y2 - x2 * y1
+                for x1, y1, x2, y2 in zip(xs, ys, xs[1:] + xs[:1], ys[1:] + ys[:1])
+            )
+            / 2
+        )
+
     # Regression test for https://github.com/cvat-ai/cvat/issues/11479
     @pytest.mark.parametrize(
         "regions, notches",
@@ -1401,34 +1439,13 @@ class TestAutoAnnotationFunctions:
         regions: list[tuple[int, int, int, int]],
         notches: list[tuple[int, int, int, int]],
     ):
-        self._create_task([models.PatchedLabelRequest(name="car")])
-
         mask = torch.zeros((100, 100))
         for left, top, right, bottom in regions:
             mask[top:bottom, left:right] = 1
         for left, top, right, bottom in notches:
             mask[top:bottom, left:right] = 0
 
-        def fake_get_model(name: str, weights):
-            return FakeTorchvisionSingleMaskSegmenter(
-                label_id=weights.meta["categories"].index("car"), mask=mask
-            )
-
-        monkeypatch.setattr(torchvision_models, "get_model", fake_get_model)
-
-        import cvat_sdk.auto_annotation.functions.torchvision_instance_segmentation as tis
-
-        cvataa.annotate_task(
-            self.client,
-            self.task.id,
-            tis.create("maskrcnn_resnet50_fpn_v2", "COCO_V1"),
-            allow_unmatched_labels=True,
-            conv_mask_to_poly=True,
-        )
-
-        shapes = self.task.get_annotations().shapes
-        assert all(shape.type.value == "polygon" for shape in shapes)
-
+        shapes = self._annotate_with_mask_polygons(monkeypatch, mask)
         assert len(shapes) == len(regions)
 
         for shape, region in zip(sorted(shapes, key=lambda s: min(s.points[::2])), regions):
@@ -1447,15 +1464,36 @@ class TestAutoAnnotationFunctions:
             assert bottom <= region[3] + tolerance
 
             # A polygon collapsed into a line or a triangle can still have the right bounds.
-            polygon_area = abs(
-                sum(
-                    x1 * y2 - x2 * y1
-                    for x1, y1, x2, y2 in zip(xs, ys, xs[1:] + xs[:1], ys[1:] + ys[:1])
-                )
-                / 2
-            )
             mask_area = mask[region[1] : region[3], region[0] : region[2]].sum().item()
-            assert polygon_area == pytest.approx(mask_area, rel=0.05)
+            assert self._polygon_area(shape.points) == pytest.approx(mask_area, rel=0.05)
+
+    @pytest.mark.parametrize(
+        "region",
+        [
+            pytest.param((0, 30, 40, 70), id="one edge"),
+            pytest.param((0, 0, 100, 100), id="full image"),
+        ],
+    )
+    def test_torchvision_instance_segmentation_polygons_include_threshold_values_at_edges(
+        self, monkeypatch: pytest.MonkeyPatch, region: tuple[int, int, int, int]
+    ):
+        left, top, right, bottom = region
+        mask = torch.zeros((100, 100))
+        mask[top:bottom, left:right] = 0.5
+
+        shapes = self._annotate_with_mask_polygons(monkeypatch, mask)
+
+        assert len(shapes) == 1
+        points = shapes[0].points
+        xs, ys = points[::2], points[1::2]
+
+        # Contours are interpolated between pixel centers, so for pixels
+        # exactly at the threshold they go through the centers of the outer pixels.
+        assert (min(xs), min(ys), max(xs), max(ys)) == pytest.approx(
+            (left + 0.5, top + 0.5, right - 0.5, bottom - 0.5), abs=0.1
+        )
+        expected_area = (right - left - 1) * (bottom - top - 1)
+        assert self._polygon_area(points) == pytest.approx(expected_area, rel=0.05)
 
     def test_torchvision_keypoint_detection(self, monkeypatch: pytest.MonkeyPatch):
         self._create_task(
