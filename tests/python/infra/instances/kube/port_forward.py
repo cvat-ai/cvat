@@ -17,8 +17,8 @@ class Forwards:
 
     def __init__(self, kube: Kubectl) -> None:
         self.kube = kube
-        self.endpoints: dict[str, int] = {}
-        self.active: dict[str, tuple[subprocess.Popen, int]] = {}
+        self.endpoints: set[tuple[str, int]] = set()
+        self.active: dict[tuple[str, int], tuple[subprocess.Popen, int]] = {}
 
     @staticmethod
     def stop(process: subprocess.Popen) -> None:
@@ -36,23 +36,24 @@ class Forwards:
         self.endpoints.clear()
 
     def endpoint(self, service: str, remote: int) -> int:
-        self.endpoints[service] = remote
+        self.endpoints.add((service, remote))
         return self.port(service, remote)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self) -> None:
         # Existing clients retain their URLs. Recover between tests without
         # replaying any request that was interrupted by a lost tunnel.
-        for service, remote in self.endpoints.items():
+        for service, remote in self.endpoints:
             self.port(service, remote)
 
     def port(self, service: str, remote: int) -> int:
-        active = self.active.get(service)
+        key = (service, remote)
+        active = self.active.get(key)
         if active and active[0].poll() is None:
             return active[1]
 
-        local = active[1] if active and service in self.endpoints else ""
-        path = RuntimeContext.get_run_dir() / f"{service}.forward.log"
+        local = active[1] if active and key in self.endpoints else ""
+        path = RuntimeContext.get_run_dir() / f"{service}-{remote}.forward.log"
         for _ in range(3):
             with path.open("ab") as log:
                 offset = log.tell()
@@ -75,10 +76,10 @@ class Forwards:
                         match = re.search(rb"Forwarding from 127\.0\.0\.1:(\d+)", reader.readline())
                         if match:
                             port = int(match[1])
-                            self.active[service] = (process, port)
+                            self.active[key] = (process, port)
                             return port
                         sleep(0.05)
             finally:
-                if service not in self.active or self.active[service][0] is not process:
+                if key not in self.active or self.active[key][0] is not process:
                     self.stop(process)
-        raise RuntimeError(f"Could not forward {service}. See {path}")
+        raise RuntimeError(f"Could not forward {service}:{remote}. See {path}")

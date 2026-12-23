@@ -110,14 +110,14 @@ signal.pause()
     forwards = Forwards(kube)
     try:
         assert forwards.port("redis", 6379) == 6379
-        first = forwards.active["redis"][0]
+        first = forwards.active["redis", 6379][0]
         assert forwards.port("kvrocks", 6666) == 6666
         assert script.with_suffix(".retry").exists()
         assert first.poll() is None
         first.terminate()
         first.wait(timeout=5)
         assert forwards.port("redis", 6379) == 6379
-        assert forwards.active["redis"][0] is not first
+        assert forwards.active["redis", 6379][0] is not first
     finally:
         forwards.close()
 
@@ -180,15 +180,22 @@ signal.pause()
     forwards = Forwards(kube)
     try:
         port = forwards.endpoint("example", remote)
-        process, _ = forwards.active["example"]
+        other_remote = 9000 if remote == 80 else 80
+        other_port = forwards.endpoint("example", other_remote)
+        assert other_port != port
+        other_process, _ = forwards.active["example", other_remote]
+
+        process, _ = forwards.active["example", remote]
         process.terminate()
         process.wait(timeout=5)
 
         forwards.pytest_runtest_setup()
 
-        replacement, new_port = forwards.active["example"]
+        replacement, new_port = forwards.active["example", remote]
         assert replacement.poll() is None
         assert new_port == port
+        assert forwards.active["example", other_remote] == (other_process, other_port)
+        assert other_process.poll() is None
     finally:
         forwards.close()
 
