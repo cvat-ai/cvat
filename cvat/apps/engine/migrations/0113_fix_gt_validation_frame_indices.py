@@ -1,0 +1,66 @@
+# Copyright (C) CVAT.ai Corporation
+#
+# SPDX-License-Identifier: MIT
+
+import re
+
+from django.apps.registry import Apps
+from django.db import migrations
+from django.db.backends.base.schema import BaseDatabaseSchemaEditor
+from django.db.models import F, Q
+
+
+def fix_gt_validation_frame_indices(apps: Apps, _schema_editor: BaseDatabaseSchemaEditor) -> None:
+    Job = apps.get_model("engine", "Job")
+    ValidationLayout = apps.get_model("engine", "ValidationLayout")
+    batch_size = 1000
+    layouts = (
+        Job.objects.filter(
+            type="ground_truth",
+            segment__type="specific_frames",
+            segment__task__data__validation_layout__mode="gt",
+            segment__task__data__validation_layout__frames=F("segment__frames"),
+        )
+        .filter(
+            Q(segment__task__data__start_frame__gt=0) | ~Q(segment__task__data__frame_filter="")
+        )
+        .values_list(
+            "segment__task__data__validation_layout__pk",
+            "segment__task__data__start_frame",
+            "segment__task__data__stop_frame",
+            "segment__task__data__frame_filter",
+            "segment__frames",
+        )
+        .iterator(chunk_size=batch_size)
+    )
+
+    # The legacy writer copied absolute segment frame numbers into the layout.
+    # Disabled frames were already stored as relative indices.
+    pending = []
+    for layout_id, start, stop, frame_filter, absolute_frames in layouts:
+        match = re.search(r"step\s*=\s*([1-9]\d*)", frame_filter)
+        step = int(match.group(1)) if match else 1
+        if any(
+            frame < start or frame > stop or (frame - start) % step for frame in absolute_frames
+        ):
+            continue
+
+        relative_frames = [(frame - start) // step for frame in absolute_frames]
+        if relative_frames == absolute_frames:
+            continue
+
+        pending.append(ValidationLayout(pk=layout_id, frames=relative_frames))
+        if len(pending) == batch_size:
+            ValidationLayout.objects.bulk_update(pending, ["frames"])
+            pending.clear()
+
+    if pending:
+        ValidationLayout.objects.bulk_update(pending, ["frames"])
+
+
+class Migration(migrations.Migration):
+    dependencies = [("engine", "0112_issue_metadata")]
+    operations = [
+        # Older readers also expect relative indices, so keep repaired data on rollback.
+        migrations.RunPython(fix_gt_validation_frame_indices, migrations.RunPython.noop),
+    ]

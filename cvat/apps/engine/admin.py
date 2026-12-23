@@ -233,6 +233,7 @@ class CloudStorageAdmin(admin.ModelAdmin):
     }
 
     readonly_fields = ("created_date", "updated_date", "provider_type")
+    exclude = ("credentials", "credentials_type")
     autocomplete_fields = ("owner", "organization")
 
     def has_add_permission(self, request):

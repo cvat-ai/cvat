@@ -14,6 +14,7 @@ class ITaskSpec(models.ITaskWriteRequest, models.IDataRequest, metaclass=ABCMeta
     size: int
     frame_step: int
     source_data_type: SourceDataType
+    manual_gt_frames: list[int] | None
 
     @abstractmethod
     def read_frame(self, i: int) -> Image.Image: ...

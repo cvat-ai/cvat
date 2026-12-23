@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import warnings
 from abc import ABC
 from collections.abc import Sequence
 from enum import Enum
@@ -38,8 +39,16 @@ class AnnotationCrudMixin(ABC):
             patched_labeled_data_request=data,
         )
 
-    def remove_annotations(self: _EntityT, *, ids: Sequence[int] | None = None):
-        if ids:
+    def remove_annotations(self: _EntityT, *, ids: Sequence[int] | None = None) -> None:
+        """Remove annotations by ID. Omit ids or pass None to remove all annotations.
+
+        An empty sequence emits a UserWarning and sends no request.
+        """
+        if ids is None:
+            self.api.destroy_annotations(getattr(self, self._model_id_field))
+        elif not ids:
+            warnings.warn("No annotations were removed because 'ids' is empty.", stacklevel=2)
+        else:
             anns = self.get_annotations()
 
             if not isinstance(ids, set):
@@ -56,5 +65,3 @@ class AnnotationCrudMixin(ABC):
             )
 
             self.update_annotations(anns_to_remove, action=AnnotationUpdateAction.DELETE)
-        else:
-            self.api.destroy_annotations(getattr(self, self._model_id_field))
