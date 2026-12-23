@@ -150,6 +150,10 @@ function buildDuplicatedAPI(prototype): void {
                     return result;
                 },
 
+                async moveStates(states: ObjectState[]): Promise<void> {
+                    await PluginRegistry.apiWrapper.call(this, prototype.annotations.moveStates, states);
+                },
+
                 async merge(objectStates) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
@@ -339,10 +343,19 @@ function buildDuplicatedAPI(prototype): void {
                     );
                     return result;
                 },
-                async contextImage(frameId) {
+                async contextImageByName(frameId, name) {
                     const result = await PluginRegistry.apiWrapper.call(
                         this,
-                        prototype.frames.contextImage,
+                        prototype.frames.contextImageByName,
+                        frameId,
+                        name,
+                    );
+                    return result;
+                },
+                async contextImageNames(frameId) {
+                    const result = await PluginRegistry.apiWrapper.call(
+                        this,
+                        prototype.frames.contextImageNames,
                         frameId,
                     );
                     return result;
@@ -492,6 +505,7 @@ export class Session {
         }>;
         splitInterval: (state: AudioIntervalState, position: number) => Promise<number | null>;
         saveStates: (states: (ObjectState | AudioIntervalState)[]) => Promise<void>;
+        moveStates: (states: ObjectState[]) => Promise<void>;
         import: (data: SerializedCollection) => Promise<void>;
         export: () => Promise<SerializedCollection>;
         commit: (
@@ -535,7 +549,8 @@ export class Session {
         cachedChunks: () => Promise<number[]>;
         frameNumbers: () => Promise<number[]>;
         preview: () => Promise<string>;
-        contextImage: (frame: number) => Promise<Record<string, ImageBitmap>>;
+        contextImageByName: (frame: number, name: string) => Promise<ImageBitmap>;
+        contextImageNames: (frame: number) => Promise<string[]>;
         contextImageData: (frame: number) => Promise<ArrayBuffer>;
         search: (
             filters: {
@@ -586,6 +601,7 @@ export class Session {
             selectInterval: Object.getPrototypeOf(this).annotations.selectInterval.bind(this),
             splitInterval: Object.getPrototypeOf(this).annotations.splitInterval.bind(this),
             saveStates: Object.getPrototypeOf(this).annotations.saveStates.bind(this),
+            moveStates: Object.getPrototypeOf(this).annotations.moveStates.bind(this),
             import: Object.getPrototypeOf(this).annotations.import.bind(this),
             export: Object.getPrototypeOf(this).annotations.export.bind(this),
             commit: Object.getPrototypeOf(this).annotations.commit.bind(this),
@@ -612,7 +628,8 @@ export class Session {
             frameNumbers: Object.getPrototypeOf(this).frames.frameNumbers.bind(this),
             preview: Object.getPrototypeOf(this).frames.preview.bind(this),
             search: Object.getPrototypeOf(this).frames.search.bind(this),
-            contextImage: Object.getPrototypeOf(this).frames.contextImage.bind(this),
+            contextImageByName: Object.getPrototypeOf(this).frames.contextImageByName.bind(this),
+            contextImageNames: Object.getPrototypeOf(this).frames.contextImageNames.bind(this),
             contextImageData: Object.getPrototypeOf(this).frames.contextImageData.bind(this),
             chunk: Object.getPrototypeOf(this).frames.chunk.bind(this),
             hasUnsavedChanges: Object.getPrototypeOf(this).frames.hasUnsavedChanges.bind(this),
@@ -891,6 +908,14 @@ export class Job extends Session {
     async openIssue(issue: Issue, message: string): Promise<Issue> {
         const result = await PluginRegistry.apiWrapper.call(this, Job.prototype.openIssue, issue, message);
         return result;
+    }
+
+    async moveIssue(issue: Issue, position: number[]): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.moveIssue, issue, position);
+    }
+
+    async deleteIssue(issue: Issue): Promise<void> {
+        await PluginRegistry.apiWrapper.call(this, Job.prototype.deleteIssue, issue);
     }
 
     async close(): Promise<void> {

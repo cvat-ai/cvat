@@ -24,6 +24,7 @@ from cvat_sdk.core.proxies.model_proxy import (
     build_model_bases,
 )
 from cvat_sdk.core.proxies.tasks import Task
+from cvat_sdk.core.proxies.types import Location
 from cvat_sdk.core.uploading import DatasetUploader, Uploader
 
 if TYPE_CHECKING:
@@ -52,12 +53,29 @@ class Project(
         conv_mask_to_poly: bool | None = None,
         status_check_period: int | None = None,
         pbar: ProgressReporter | None = None,
+        location: Location | None = None,
+        cloud_storage_id: int | None = None,
     ):
         """
         Import dataset for a project in the specified format (e.g. 'YOLO 1.1').
-        """
+        By default, the file is uploaded from the local machine,
+        regardless of the project's source storage.
+        To import a file from a specific cloud storage, use the `location` and `cloud_storage_id`
+        arguments.
 
-        filename = Path(filename)
+        Args:
+            filename: For local imports, the path to the dataset file.
+                For cloud storage imports, the file key in the cloud storage.
+            pbar: Can be used to show a progress when uploading file locally.
+            location: Location from which the file will be imported.
+                Can be `Location.LOCAL` or `Location.CLOUD_STORAGE`.
+            cloud_storage_id: ID of cloud storage from which the file should be imported.
+
+        Raises:
+            ValueError: If location is `Location.CLOUD_STORAGE` but no `cloud_storage_id`
+                is passed, if `cloud_storage_id` is passed with another location,
+                or if location is unknown
+        """
 
         DatasetUploader(self._client).upload_file_and_wait(
             self.api.create_dataset_endpoint,
@@ -67,9 +85,16 @@ class Project(
             conv_mask_to_poly=conv_mask_to_poly,
             pbar=pbar,
             status_check_period=status_check_period,
+            location=location,
+            cloud_storage_id=cloud_storage_id,
         )
 
-        self._client.logger.info(f"Annotation file '{filename}' for project #{self.id} uploaded")
+        how = (
+            f"imported from cloud storage #{cloud_storage_id}"
+            if location == Location.CLOUD_STORAGE
+            else "uploaded"
+        )
+        self._client.logger.info(f"Dataset file '{filename}' for project #{self.id} {how}")
 
     def get_annotations(self) -> models.ILabeledData:
         annotations, _ = self.api.retrieve_annotations(self.id)

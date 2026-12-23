@@ -70,7 +70,7 @@ from cvat.apps.engine.task import (
     get_manifest_auxiliary_files,
     initialize_task,
 )
-from cvat.apps.engine.utils import av_scan_paths
+from cvat.apps.engine.utils import av_scan_paths, format_list
 from cvat.utils import django_database as db_utils
 from cvat.utils.paths import join_untrusted_path, problem_with_untrusted_path
 from utils.dataset_manifest import MANIFEST_INDEX_FILENAME, ImageManifestManager
@@ -254,6 +254,7 @@ class _TaskBackupBase(_BackupBase):
             "custom_segments",
             "job_file_mapping",
             "validation_layout",
+            "disabled_validation_frames",
         }
 
         self._prepare_meta(allowed_fields, data)
@@ -670,6 +671,18 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                     media_files = (
                         os.path.join(data_dir, im.path) for im in self._db_data.images.all()
                     )
+                    # For tasks with filtered frames
+                    # e.g. created with frame_filter/start_frame/stop_frame
+                    # Related related_files collection still includes all related images selected
+                    # from the share. Ideally, they should be filtered early along
+                    # with the frames themselves. But for now we filter them here.
+                    related_files = (
+                        os.path.join(data_dir, str(rf.path))
+                        for rf in self._db_data.related_files.filter(
+                            images__data=self._db_data
+                        ).distinct()
+                    )
+                    media_files = itertools.chain(media_files, related_files)
                 case (media_type, mode):
                     assert False, f"Unknown media type '{media_type}' with '{mode}' mode"
 
@@ -788,9 +801,11 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
             if self._db_task.segment_size == 0:
                 data["custom_segments"] = True
 
-            if (
-                validation_layout := getattr(self._db_data, "validation_layout", None)
-            ) and validation_layout.mode == models.ValidationMode.GT_POOL:
+            validation_layout = getattr(self._db_data, "validation_layout", None)
+            if validation_layout and validation_layout.disabled_frames:
+                data["disabled_validation_frames"] = validation_layout.disabled_frames
+
+            if validation_layout and validation_layout.mode == models.ValidationMode.GT_POOL:
                 validation_params_serializer = ValidationParamsSerializer(
                     {
                         "mode": validation_layout.mode,
@@ -1094,7 +1109,7 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
 
         return uploaded_files
 
-    def _import_task(self):
+    def _import_task(self) -> None:
         data = self._manifest.pop("data")
         labels = self._manifest.pop("labels")
         jobs = self._manifest.pop("jobs")
@@ -1104,6 +1119,22 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
         self._manifest["project_id"] = self._project_id
 
         self._prepare_data_meta(data)
+        disabled_validation_frames = data.pop("disabled_validation_frames", [])
+        if not isinstance(disabled_validation_frames, list):
+            raise ValidationError(
+                f"Expected a list of disabled validation frames, got {disabled_validation_frames!r}"
+            )
+
+        invalid_frames = [
+            repr(frame)
+            for frame in disabled_validation_frames
+            if not isinstance(frame, int) or isinstance(frame, bool) or frame < 0
+        ]
+        if invalid_frames:
+            raise ValidationError(
+                "Disabled validation frames must be nonnegative integers. "
+                f"Invalid values: {format_list(invalid_frames)}"
+            )
 
         excluded_input_files = [os.path.join(self.DATA_DIRNAME, self.MEDIA_MANIFEST_INDEX_FILENAME)]
 
@@ -1251,6 +1282,21 @@ class TaskImporter(_ImporterBase, _TaskBackupBase):
             # In backups created before addition of GT pools there was no validation_layout field
             # Recreate Ground Truth jobs
             self._import_gt_jobs(jobs)
+
+        # Restore exclusions after the validation jobs and their layout have been recreated.
+        if disabled_validation_frames:
+            validation_layout = getattr(db_data, "validation_layout", None)
+            unknown_frames = set(disabled_validation_frames).difference(
+                validation_layout.frames if validation_layout else ()
+            )
+            if unknown_frames:
+                raise ValidationError(
+                    "The following disabled validation frames do not belong to the GT job: "
+                    f"{format_list(tuple(map(str, sorted(unknown_frames))))}"
+                )
+
+            validation_layout.disabled_frames = disabled_validation_frames
+            validation_layout.save(update_fields=["disabled_frames"])
 
         for db_job, job in zip(self._get_db_jobs(), jobs):
             db_job.status = job["status"]

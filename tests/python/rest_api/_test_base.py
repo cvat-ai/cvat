@@ -332,6 +332,17 @@ class TestTasksBase:
             use_cache=True,
         )
 
+    @staticmethod
+    def _simple_gt_validation_params() -> dict:
+        return {
+            "validation_params": {
+                "mode": "gt",
+                "frame_selection_method": "random_uniform",
+                "frame_count": 2,
+                "random_seed": 42,
+            }
+        }
+
     def _uploaded_images_task_with_gt_and_segments_base(
         self,
         request: pytest.FixtureRequest,
@@ -698,6 +709,7 @@ class TestTasksBase:
         use_cache: bool | None = None,
         video_file: IO[bytes] | None = None,
         chapters: Sequence[dict] | None = None,
+        **data_kwargs,
     ) -> tuple[VideoTaskSpec, int]:
         task_params = {
             "name": f"{request.node.name}[{request.fixturename}]",
@@ -721,7 +733,7 @@ class TestTasksBase:
             chapters = [
                 {
                     "start": 0,
-                    "stop": 5,
+                    "stop": min(5, frame_count - 1),
                     "metadata": {"title": "Intro"},
                 }
             ]
@@ -733,6 +745,7 @@ class TestTasksBase:
             "image_quality": 70,
             "client_files": [video_file],
             "chunk_size": max(1, (segment_size or resulting_task_size) // 2),
+            **data_kwargs,
         }
 
         if start_frame is not None:
@@ -761,6 +774,40 @@ class TestTasksBase:
             ),
             task_id,
         )
+
+    @fixture(scope="class")
+    @parametrize("source_data_type", [SourceDataType.images, SourceDataType.video])
+    @parametrize("use_cache", STORAGE_METHODS)
+    @parametrize("create_gt_during_upload", [True, False], ids=["during_upload", "after_upload"])
+    def fxt_uploaded_task_with_gt(
+        self,
+        request: pytest.FixtureRequest,
+        source_data_type: SourceDataType,
+        use_cache: bool,
+        create_gt_during_upload: bool,
+    ) -> tuple[ITaskSpec, int]:
+        # Regression test for https://github.com/cvat-ai/cvat/pull/11636
+        make_task = {
+            SourceDataType.images: self._image_task_fxt_base,
+            SourceDataType.video: self._uploaded_video_task_fxt_base,
+        }[source_data_type]
+        validation = self._simple_gt_validation_params() if create_gt_during_upload else {}
+        task_spec, task_id = make_task(
+            request, frame_count=4, use_cache=use_cache, chunk_size=4, **validation
+        )
+        if not create_gt_during_upload:
+            frames = [1, 3]
+            with make_api_client(self._USERNAME) as api_client:
+                api_client.jobs_api.create(
+                    {
+                        "task_id": task_id,
+                        "type": "ground_truth",
+                        "frame_selection_method": "manual",
+                        "frames": frames,
+                    }
+                )
+            task_spec.manual_gt_frames = frames
+        return task_spec, task_id
 
     @fixture(scope="class")
     @parametrize("use_cache", STORAGE_METHODS)
@@ -893,6 +940,7 @@ class TestTasksBase:
     ]
 
     _tasks_with_simple_gt_job_cases = [
+        fixture_ref("fxt_uploaded_task_with_gt"),
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_start_step"),
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_and_consensus"),
     ]

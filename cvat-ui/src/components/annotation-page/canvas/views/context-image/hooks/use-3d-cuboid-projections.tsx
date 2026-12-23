@@ -6,100 +6,43 @@ import React, { useCallback, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { activateObject, collapseObjectItems } from 'actions/annotation-actions';
-import {
-    Canvas3d,
-    projectCuboid,
-} from 'cvat-canvas3d-wrapper';
-import type { CameraCalibration } from 'cvat-canvas3d-wrapper';
+import { Canvas3d } from 'cvat-canvas3d-wrapper';
 import { ObjectState, ShapeType } from 'cvat-core-wrapper';
 import { getObjectStateColor } from 'components/annotation-page/standard-workspace/objects-side-bar/shared';
-import { CombinedState } from 'reducers';
+import { ActiveControl, CombinedState } from 'reducers';
 import getHiddenZLayers from 'utils/get-hidden-z-layers';
 import { shallowEqual, ThunkDispatch } from 'utils/redux';
 import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 import { focusObject } from 'utils/annotation';
+import type { Size } from 'utils/geometry';
+import CuboidProjection from '../cuboid-projection';
 import { SVGObjectType } from '../context-image-svg-overlay';
 import type { SVGObject } from '../context-image-svg-overlay';
 
 interface Params {
     contextImageName: string | undefined;
+    imageSize: Size;
+    onObjectFocused?(): void;
 }
 
 interface CuboidProjectionInteraction {
     objects: SVGObject[];
     onObjectClick(object: SVGObject, event: React.MouseEvent<SVGGElement>): void;
     onObjectMouseEnter(object: SVGObject): void;
-    onObjectDoubleClick(object: SVGObject): void;
+    onObjectDoubleClick(object: SVGObject, event: React.MouseEvent<SVGGElement>): void;
 }
 
-interface CuboidProjectionProps {
-    calibration: CameraCalibration;
-    cuboidPoints: number[];
-    color: string;
-    opacity: number;
-    outlined: boolean;
-    outlineColor: string;
-    occluded: boolean;
-    scale: number;
-}
-
-const CuboidProjection = React.memo(({
-    calibration,
-    cuboidPoints,
-    color,
-    opacity,
-    outlined,
-    outlineColor,
-    occluded,
-    scale,
-}: CuboidProjectionProps): JSX.Element | null => {
-    const [x, y, z, rotationX, rotationY, rotationZ, width, height, depth] = cuboidPoints;
-    const projection = useMemo(
-        () => projectCuboid(
-            calibration,
-            [x, y, z, rotationX, rotationY, rotationZ, width, height, depth],
-        ),
-        [calibration, x, y, z, rotationX, rotationY, rotationZ, width, height, depth],
-    );
-
-    if (!projection) {
-        return null;
-    }
-
-    return (
-        <g
-            fill={color}
-            fillOpacity={opacity}
-            stroke={outlined ? outlineColor || 'black' : color}
-            strokeDasharray={occluded ? `${4 / scale} ${4 / scale}` : undefined}
-            strokeWidth={1 / scale}
-        >
-            {projection.faces.map((face, index) => (
-                <polygon
-                    key={`face-${index}`}
-                    points={face.map((point) => point.join(',')).join(' ')}
-                    stroke='none'
-                />
-            ))}
-            {projection.edges.map(([from, to], index) => (
-                <line
-                    key={`edge-${index}`}
-                    x1={from[0]}
-                    x2={to[0]}
-                    y1={from[1]}
-                    y2={to[1]}
-                />
-            ))}
-        </g>
-    );
-});
-
-export default function useCuboidProjections({ contextImageName }: Params): CuboidProjectionInteraction {
+export default function useCuboidProjections({
+    contextImageName,
+    imageSize,
+    onObjectFocused,
+}: Params): CuboidProjectionInteraction {
     const dispatch = useDispatch<ThunkDispatch>();
     const {
         annotations,
         canvas,
         calibration,
+        isCursorActive,
         activatedStateID,
         colorBy,
         opacity,
@@ -114,6 +57,7 @@ export default function useCuboidProjections({ contextImageName }: Params): Cubo
         return {
             annotations: state.annotation.annotations.states as ObjectState[],
             canvas: state.annotation.canvas.instance as Canvas3d | null,
+            isCursorActive: state.annotation.canvas.activeControl === ActiveControl.CURSOR,
             activatedStateID: state.annotation.annotations.activatedStateID,
             colorBy: shapes.colorBy,
             opacity: shapes.opacity / 100,
@@ -160,6 +104,7 @@ export default function useCuboidProjections({ contextImageName }: Params): Cubo
                         outlineColor={outlineColor}
                         occluded={annotation.occluded}
                         scale={scale}
+                        imageSize={imageSize}
                     />
                 ),
             });
@@ -175,16 +120,17 @@ export default function useCuboidProjections({ contextImageName }: Params): Cubo
         opacity,
         outlineColor,
         outlined,
+        imageSize,
         selectedOpacity,
     ]);
 
     const onObjectClick = useCallback((object: SVGObject, event: React.MouseEvent<SVGGElement>): void => {
-        if (object.type !== SVGObjectType.CUBOID_PROJECTION) {
+        if (object.type !== SVGObjectType.CUBOID_PROJECTION || !isCursorActive) {
             return;
         }
 
         event.stopPropagation();
-    }, []);
+    }, [isCursorActive]);
     const onObjectMouseEnter = useCallback((object: SVGObject): void => {
         if (
             object.type !== SVGObjectType.CUBOID_PROJECTION ||
@@ -197,7 +143,7 @@ export default function useCuboidProjections({ contextImageName }: Params): Cubo
 
         dispatch(activateObject(object.state.clientID, null, null));
     }, [activatedStateID, dispatch]);
-    const onObjectDoubleClick = useCallback((object: SVGObject): void => {
+    const onObjectDoubleClick = useCallback((object: SVGObject, event: React.MouseEvent<SVGGElement>): void => {
         if (
             object.type !== SVGObjectType.CUBOID_PROJECTION ||
             !object.state ||
@@ -207,9 +153,11 @@ export default function useCuboidProjections({ contextImageName }: Params): Cubo
             return;
         }
 
+        event.stopPropagation();
         focusObject(object.state, canvas);
         dispatch(collapseObjectItems([object.state], false));
-    }, [canvas, dispatch]);
+        onObjectFocused?.();
+    }, [canvas, dispatch, onObjectFocused]);
 
     return {
         objects,

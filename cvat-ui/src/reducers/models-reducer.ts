@@ -8,7 +8,7 @@ import { BoundariesActions, BoundariesActionTypes } from 'actions/boundaries-act
 import { ModelsActionTypes, ModelsActions } from 'actions/models-actions';
 import { AuthActionTypes, AuthActions } from 'actions/auth-actions';
 import { SelectionActionsTypes, SelectionActions } from 'actions/selection-actions';
-import { MLModel, ModelKind, ModelProviders } from 'cvat-core-wrapper';
+import { MLModel, ModelKind } from 'cvat-core-wrapper';
 import { ModelsState, SelectedResourceType } from '.';
 
 const defaultState: ModelsState = {
@@ -206,7 +206,7 @@ export default function (
                     ...state.detectors,
                     ...state.trackers,
                     ...state.reid,
-                ].filter((model) => model.provider !== ModelProviders.CVAT).map((model) => model.id));
+                ].filter((model) => model.isSelectable).map((model) => model.id));
                 return {
                     ...state,
                     selected: Array.from(new Set([

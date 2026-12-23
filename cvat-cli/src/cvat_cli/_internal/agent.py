@@ -11,10 +11,12 @@ import multiprocessing
 import random
 import secrets
 import shutil
+import signal
+import socket
 import tempfile
 import threading
 import time
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
@@ -237,6 +239,51 @@ def get_function_driver_class(function_spec: object) -> type[AgentFunctionDriver
     raise CriticalError(f"Unsupported function spec type: {type(function_spec).__name__}")
 
 
+class _SigtermHandler:
+    """
+    Python signal handlers execute in the main thread, interrupting whatever that thread is doing
+    at the time. This means that we can't safely signal the condition variable that would let the
+    main thread know it should stop. This class, upon receiving SIGTERM, runs the provided callback
+    in a dedicated thread, where it is safe to use thread synchronization primitives.
+    """
+
+    def __init__(self, callback: Callable[[], None]) -> None:
+        self._socket_read, self._socket_write = socket.socketpair()
+        self._socket_write.setblocking(False)
+
+        self._callback = callback
+
+        self._prev_handler = signal.signal(signal.SIGTERM, self.signal_handler)
+
+        self._thread = threading.Thread(name="Signal Handler", target=self.thread)
+        self._thread.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        signal.signal(signal.SIGTERM, self._prev_handler)
+
+        self._socket_write.shutdown(socket.SHUT_WR)
+        self._thread.join()
+
+        self._socket_read.close()
+        self._socket_write.close()
+
+    def signal_handler(self, signum, frame) -> None:
+        self._socket_write.send(b"\0")
+
+    def thread(self) -> None:
+        if self._socket_read.recv(1):
+            self._callback()
+
+
+class _ArAbandonedError(Exception):
+    """
+    This exception is used to interrupt batch AR processing when the agent needs to stop.
+    """
+
+
 class _Agent:
     def __init__(self, client: Client, executor: RecoverableExecutor, function_id: int):
         self._rng = random.Random()  # nosec
@@ -283,6 +330,8 @@ class _Agent:
             _POLLING_INTERVAL_MEAN_RARE, _POLLING_INTERVAL_MEAN_RARE
         )
 
+        self._received_termination_signal = False
+
     def _validate_function_compatibility(self, remote_function: dict) -> None:
         function_id = remote_function["id"]
 
@@ -311,7 +360,8 @@ class _Agent:
 
         with self._potential_work_condition:
             wait_succeeded = self._potential_work_condition.wait_for(
-                lambda: any(self._potential_work_per_category.values()),
+                lambda: any(self._potential_work_per_category.values())
+                or self._received_termination_signal,
                 timeout=self._polling_interval.total_seconds() * timeout_multiplier,
             )
 
@@ -424,13 +474,15 @@ class _Agent:
     def run(self, *, burst: bool) -> None:
         if burst:
             self._process_all_available_ars()
-            self._client.logger.info("No annotation requests left in queue; exiting.")
+
+            if not self._received_termination_signal:
+                self._client.logger.info("No annotation requests left in queue; exiting.")
         else:
             watcher = threading.Thread(name="Queue Watcher", target=self._watch_queue)
             watcher.start()
 
             try:
-                while True:
+                while not self._received_termination_signal:
                     self._process_all_available_ars()
                     self._wait_between_polls()
             finally:
@@ -478,6 +530,11 @@ class _Agent:
 
         def check_in(*, current_progress: float) -> None:
             nonlocal last_update_timestamp
+
+            if self._received_termination_signal:
+                if self._abandon_ar(ar_id):
+                    raise _ArAbandonedError
+
             current_timestamp = datetime.now(tz=timezone.utc)
 
             if current_timestamp >= last_update_timestamp + _UPDATE_INTERVAL:
@@ -492,6 +549,8 @@ class _Agent:
             with self._task_cache_limiter.using_cache_for_task(ar_params["task"]):
                 result = self._function_driver.calculate_result_for_ar(ar_params, check_in)
             self._complete_ar(ar_id, result)
+        except _ArAbandonedError:
+            pass
         except Exception as ex:
             self._client.logger.error("Failed to process AR %r", ar_id, exc_info=True)
 
@@ -520,6 +579,10 @@ class _Agent:
                 error_message = "Invalid annotation request: " + str(ex)
             elif isinstance(ex, concurrent.futures.BrokenExecutor):
                 error_message = "Worker process crashed"
+            elif isinstance(ex, cvatds.UnsupportedDatasetError):
+                error_message = "The agent cannot process this task in its current configuration"
+            elif isinstance(ex, cvatds.UnreadableMediaError):
+                error_message = "The agent failed to read the media of the task"
 
             try:
                 self._client.api_client.call_api(
@@ -576,6 +639,10 @@ class _Agent:
         retry_delay = _ExponentialBackoff(_POLLING_INTERVAL_MEAN_RARE, _DEFAULT_RETRY_DELAY)
 
         while True:
+            if self._received_termination_signal:
+                # If we're being terminated, pretend there are no new ARs so that we can exit ASAP.
+                return None
+
             self._client.logger.info(
                 "Trying to acquire an annotation request of category %r...", category
             )
@@ -588,11 +655,32 @@ class _Agent:
                 )
                 break
             except (urllib3.exceptions.HTTPError, ApiException) as ex:
+                # If we receive a SIGTERM while delaying, we'll have to wait until the delay is over
+                # before we can exit. This could be improved by making the delay interruptible,
+                # but the problem is not very serious, so it doesn't seem worth the complexity.
                 if not self._handle_retryable_post_error(ex, retry_delay):
                     raise
 
         response_data = json.loads(response.data)
         return response_data["ar_assignment"]
+
+    def _abandon_ar(self, ar_id: str) -> bool:
+        self._client.logger.info("Abandoning AR %r...", ar_id)
+        try:
+            self._client.api_client.call_api(
+                "/api/functions/queues/{queue_id}/requests/{request_id}/abandon",
+                "POST",
+                path_params={"queue_id": f"function:{self._function_id}", "request_id": ar_id},
+                body={"agent_id": self._agent_id},
+            )
+        except (urllib3.exceptions.HTTPError, ApiException):
+            self._client.logger.error("Failed to abandon AR %r", ar_id, exc_info=True)
+            # A retry loop is unnecessary here - if we return False,
+            # the main loop will do a little more work and then try to abandon the AR again.
+            return False
+
+        self._client.logger.info("AR %r abandoned", ar_id)
+        return True
 
     def _update_ar(self, ar_id: str, progress: float) -> None:
         self._client.logger.info("Updating AR %r progress to %.2f%%...", ar_id, progress * 100)
@@ -639,6 +727,13 @@ class _Agent:
 
         self._client.logger.info("AR %r completed", ar_id)
 
+    def sigterm_callback(self) -> None:
+        self._client.logger.info("Received SIGTERM; will stop as soon as possible")
+
+        with self._potential_work_condition:
+            self._received_termination_signal = True
+            self._potential_work_condition.notify()
+
 
 def run_agent(
     client: Client, function_loader: FunctionLoader, function_id: int, *, burst: bool
@@ -659,4 +754,6 @@ def run_agent(
         client.logger.info("Will store cache at %s", client.config.cache_dir)
 
         agent = _Agent(client, executor, function_id)
-        agent.run(burst=burst)
+
+        with _SigtermHandler(agent.sigterm_callback):
+            agent.run(burst=burst)

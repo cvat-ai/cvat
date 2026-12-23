@@ -179,11 +179,13 @@
 }
 
 .cvat-model-info-content {
-    padding: $grid-unit-size * 3 $grid-unit-size * 4 $grid-unit-size * 4;
+    padding: $grid-unit-size * 3 0 0 0;
 }
 
 .cvat-model-info-description {
     display: block;
+    max-height: 24vh;
+    overflow-y: auto;
     color: #595959;
     font-size: 15px;
     line-height: 1.6;

@@ -10,7 +10,7 @@ import Collapse from 'antd/lib/collapse';
 import ObjectButtonsContainer from 'containers/annotation-page/standard-workspace/objects-side-bar/object-buttons';
 import ItemDetailsContainer from 'containers/annotation-page/standard-workspace/objects-side-bar/object-item-details';
 import { ColorBy } from 'reducers';
-import { ObjectType, ShapeType } from 'cvat-core-wrapper';
+import { ObjectState, ObjectType, ShapeType } from 'cvat-core-wrapper';
 import { isMultiSelectObjectModifierPressed } from 'utils/multi-selection';
 import type { OrientationAngle } from 'utils/change-object-orientation';
 import ObjectItemElementComponent from './object-item-element';
@@ -19,6 +19,7 @@ import ItemBasics from './object-item-basics';
 const INTERACTIVE_ELEMENT_SELECTOR = 'a, button, input, textarea, [role="button"], .ant-select, .anticon';
 
 interface Props {
+    objectState: ObjectState;
     normalizedKeyMap: Record<string, string>;
     activated: boolean;
     multiSelected: boolean;
@@ -31,7 +32,7 @@ interface Props {
     labelID: number;
     isGroundTruth: boolean;
     locked: boolean;
-    elements: number[];
+    elements: ObjectState[];
     color: string;
     colorBy: ColorBy;
     labels: any[];
@@ -69,6 +70,7 @@ interface Props {
 
 function ObjectItemComponent(props: Props): JSX.Element {
     const {
+        objectState,
         activated,
         multiSelected,
         selectionActive,
@@ -233,11 +235,10 @@ function ObjectItemComponent(props: Props): JSX.Element {
                     simplify={simplify}
                     runAnnotationAction={runAnnotationAction}
                 />
-                <ObjectButtonsContainer clientID={clientID} />
+                <ObjectButtonsContainer objectState={objectState} />
                 <ItemDetailsContainer
                     readonly={locked}
-                    clientID={clientID}
-                    parentID={null}
+                    objectState={objectState}
                 />
                 {!!elements.length && (
                     <Collapse
@@ -247,11 +248,11 @@ function ObjectItemComponent(props: Props): JSX.Element {
                         items={[{
                             key: 'elements',
                             label: <Text style={{ fontSize: 10 }} type='secondary'>PARTS</Text>,
-                            children: elements.map((element: number) => (
+                            children: elements.map((element: ObjectState) => (
                                 <ObjectItemElementComponent
-                                    key={element}
+                                    key={element.clientID}
                                     parentID={clientID}
-                                    clientID={element}
+                                    element={element}
                                     onMouseLeave={activateAfterElement}
                                 />
                             )),

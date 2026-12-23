@@ -1240,8 +1240,8 @@ class Mpeg4ChunkWriter(IChunkWriter):
     def __init__(self, *, quality: int, dimension: DimensionType) -> None:
         assert dimension == DimensionType.DIM_2D
 
-        # translate inversed range [1:100] to [0:51]
-        quality = round(51 * (100 - quality) / 99)
+        # Translate the inversed quality range [1:100] to the QP range [1:51].
+        quality = round(1 + 50 * (100 - quality) / 99)
         super().__init__(quality=quality, dimension=dimension)
 
         self._output_fps = 25
