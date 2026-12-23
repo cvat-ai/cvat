@@ -55,3 +55,9 @@ def test_insufficient_profile_identifies_test(monkeypatch: pytest.MonkeyPatch) -
     assert result.returncode == pytest.ExitCode.USAGE_ERROR
     assert "test_can_retrieve_quality_calculation_requests" in result.stderr
     assert "requires at least --infra-profile=full" in result.stderr
+
+
+def test_sdk_uploads_select_standard_profile() -> None:
+    result = collect("tests/python/sdk/test_uploading.py", "-k", "test_uploading")
+    assert result.returncode == pytest.ExitCode.OK, result.stderr
+    assert "CVAT local profile: standard (minimum: standard)" in result.stdout
