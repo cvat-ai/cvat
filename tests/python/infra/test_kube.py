@@ -17,7 +17,7 @@ from infra.instances.kube.kubectl import Kubectl
 from infra.instances.kube.minikube import Cluster
 from infra.instances.kube.port_forward import Forwards
 
-from shared.fixtures.init import container_exec_cvat
+from infra.fixtures import container_exec_cvat
 
 from .test_profile_selection import collect
 

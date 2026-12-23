@@ -11,7 +11,7 @@ from deepdiff import DeepDiff
 from infra.config import RuntimeConfig
 
 from shared.fixtures.data import Container
-from shared.fixtures.init import container_exec_cvat
+from infra.fixtures import container_exec_cvat
 from shared.utils.config import delete_method, get_method, patch_method, post_method
 from shared.utils.helpers import generate_image_files
 

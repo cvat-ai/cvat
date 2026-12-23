@@ -54,7 +54,7 @@ from rest_api.utils import (
     import_job_annotations,
     import_task_annotations,
 )
-from shared.fixtures.init import container_exec_cvat
+from infra.fixtures import container_exec_cvat
 from shared.fixtures.params import CACHE
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import SourceDataType

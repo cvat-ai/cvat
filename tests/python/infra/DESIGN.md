@@ -6,6 +6,16 @@ provide fixture-level restore operations, and collect diagnostics.
 
 Docker Compose and Kubernetes implement the same fixture and lifecycle interface.
 
+## Downstream test suites
+
+Downstream suites can register `infra.plugin` and `infra.fixtures` from the
+pinned submodule. Provide the suite's Compose overlays and database assets in
+`config.stash[INSTANCE_CONFIG]` before the session starts.
+
+`shared/fixtures/init.py` remains available to downstream suites that copy the
+legacy module and call its session helpers. Remove it after those suites have
+migrated to the plugin.
+
 ## Current Concepts
 
 `RuntimeMode`
