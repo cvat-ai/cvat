@@ -47,6 +47,34 @@ _IOU_POLICY_FIXTURES = json.loads(
 )
 
 
+def _quality_shape(
+    annotation_type: str,
+    label_id: int,
+    *,
+    x: float = 0,
+    frame: int = 0,
+    angles: tuple[float, float, float] = (0, 0, 0),
+    size: tuple[float, float, float] = (2, 2, 2),
+    **fields: Any,
+) -> dict[str, Any]:
+    if annotation_type == "cuboid":
+        points = [x, 0, 0, *angles, *size, *([0] * 7)]
+    else:
+        assert annotation_type == "rectangle"
+        points = [x, 0, x + size[0], size[1]]
+    return {
+        "type": annotation_type,
+        "frame": frame,
+        "label_id": label_id,
+        "points": points,
+        "occluded": False,
+        "outside": False,
+        "attributes": [],
+        "source": "manual",
+        **fields,
+    }
+
+
 class _QualityRequirementsTestBase(_PermissionTestBase):
     _requirements_endpoint = "quality/settings/requirements"
     _settings_endpoint = "quality/settings"
@@ -62,7 +90,15 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         "polygon",
         "ellipse",
     }
-    _base_annotation_types = _base_2d_annotation_types | {"cuboid"}
+    _base_3d_annotation_types = {"cuboid"}
+    _base_annotation_types = _base_2d_annotation_types | _base_3d_annotation_types
+
+    @classmethod
+    def _get_applicable_base_types(cls, annotation_type: str) -> set[str]:
+        if annotation_type in cls._base_3d_annotation_types:
+            return cls._base_3d_annotation_types
+        assert annotation_type in cls._base_2d_annotation_types
+        return cls._base_2d_annotation_types
 
     @staticmethod
     def _as_report_data_requirements_summary(summary: dict[str, Any]) -> dict[str, Any]:
@@ -296,7 +332,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
             assert response.status == HTTPStatus.OK
 
     def _create_attribute_quality_task(
-        self, user: str, *, name: str
+        self, user: str, *, name: str, annotation_type: str = "rectangle"
     ) -> tuple[int, dict[str, Any], Any, Any, dict[str, int]]:
         task_id, _ = create_task(
             user,
@@ -305,7 +341,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
                 "labels": [
                     {
                         "name": "car",
-                        "type": "rectangle",
+                        "type": annotation_type,
                         "attributes": [
                             {
                                 "name": "color",
@@ -327,7 +363,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
             },
             data={
                 "image_quality": 70,
-                "client_files": generate_image_files(1),
+                "client_files": _quality_task_files(annotation_type, 1),
             },
         )
         gt_job = create_gt_job(user, task_id, complete=False)
@@ -407,42 +443,26 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         }
         return task_id, settings, attribute_ids
 
-    def _set_attribute_quality_annotations(
-        self,
+    @staticmethod
+    def _set_quality_annotations(
         user: str,
         *,
         task_id: int,
         gt_job_id: int,
         label_id: int,
-        gt_attributes: list[dict[str, Any]],
-        ds_attributes: list[dict[str, Any]],
+        annotation_type: str = "rectangle",
+        gt_attributes: list[dict[str, Any]] | None = None,
+        ds_attributes: list[dict[str, Any]] | None = None,
     ) -> None:
+        shape = _quality_shape(annotation_type, label_id, size=(10, 10, 2))
         with make_api_client(user) as api_client:
             api_client.jobs_api.update_annotations(
                 gt_job_id,
-                labeled_data_request={
-                    "shapes": [
-                        self._build_rectangle_shape(
-                            frame=0,
-                            label_id=label_id,
-                            points=[0, 0, 10, 10],
-                            attributes=gt_attributes,
-                        )
-                    ]
-                },
+                labeled_data_request={"shapes": [{**shape, "attributes": gt_attributes or []}]},
             )
             api_client.tasks_api.update_annotations(
                 task_id,
-                labeled_data_request={
-                    "shapes": [
-                        self._build_rectangle_shape(
-                            frame=0,
-                            label_id=label_id,
-                            points=[0, 0, 10, 10],
-                            attributes=ds_attributes,
-                        )
-                    ]
-                },
+                labeled_data_request={"shapes": [{**shape, "attributes": ds_attributes or []}]},
             )
 
     @staticmethod
@@ -3680,7 +3700,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             {"spec_id": attribute_ids["color"], "value": "red"},
             {"spec_id": attribute_ids["size"], "value": "small"},
         ]
-        self._set_attribute_quality_annotations(
+        self._set_quality_annotations(
             admin_user,
             task_id=task_id,
             gt_job_id=gt_job.id,
@@ -3772,7 +3792,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK
 
-        self._set_attribute_quality_annotations(
+        self._set_quality_annotations(
             admin_user,
             task_id=task_id,
             gt_job_id=gt_job.id,
@@ -3849,7 +3869,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert response.status_code == HTTPStatus.OK
 
-        self._set_attribute_quality_annotations(
+        self._set_quality_annotations(
             admin_user,
             task_id=task_id,
             gt_job_id=gt_job.id,
@@ -3926,7 +3946,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.CREATED
         assert first_leaf["effective"]["annotation_type"] == "rectangle"
 
-        self._set_attribute_quality_annotations(
+        self._set_quality_annotations(
             admin_user,
             task_id=task_id,
             gt_job_id=gt_job.id,
@@ -3966,7 +3986,10 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert "annotations" not in report_data["comparison_summary"]
 
-    def test_task_report_counts_enabled_intermediate_requirements(self, admin_user):
+    @pytest.mark.parametrize("annotation_type", ["rectangle", "cuboid"])
+    def test_task_report_counts_enabled_intermediate_requirements(
+        self, admin_user: str, annotation_type: str
+    ) -> None:
         (
             task_id,
             settings,
@@ -3976,12 +3999,13 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         ) = self._create_attribute_quality_task(
             admin_user,
             name="intermediate-requirement-report",
+            annotation_type=annotation_type,
         )
 
-        rectangle_root = next(
+        base_requirement = next(
             requirement
             for requirement in settings["requirements"]
-            if requirement["name"] == self._base_requirement_name("rectangle")
+            if requirement["is_base"] and requirement["annotation_type"] == annotation_type
         )
 
         parent_requirement_name = f"cars-parent-{task_id}"
@@ -3993,7 +4017,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                 enabled=True,
                 required_score=1.0,
                 annotation_type=None,
-                parent_requirement=rectangle_root["id"],
+                parent_requirement=base_requirement["id"],
                 sort_order=1,
                 filter_expression=json.dumps({"==": [{"var": "shape.label"}, "car"]}),
             ),
@@ -4020,11 +4044,12 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             {"spec_id": attribute_ids["color"], "value": "red"},
             {"spec_id": attribute_ids["size"], "value": "large"},
         ]
-        self._set_attribute_quality_annotations(
+        self._set_quality_annotations(
             admin_user,
             task_id=task_id,
             gt_job_id=gt_job.id,
             label_id=car_label.id,
+            annotation_type=annotation_type,
             gt_attributes=annotation_attributes,
             ds_attributes=annotation_attributes,
         )
@@ -4035,7 +4060,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         report_data = self._get_report_data(admin_user, report["id"])
 
         expected_requirements_summary = {
-            "total": sum(r["annotation_type"] != "cuboid" for r in settings["requirements"]) + 2,
+            "total": len(self._get_applicable_base_types(annotation_type)) + 2,
             "enabled": 2,
             "completed": 2,
             "not_computed": 0,
@@ -4097,18 +4122,21 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         )
         assert "annotations" not in report_data["comparison_summary"]
 
-    def test_task_report_data_contains_groups_and_requirements(self, admin_user):
-        task_id, _ = create_task(
-            admin_user,
-            spec={
-                "name": "requirements-summary-report",
-                "labels": [{"name": "car", "type": "rectangle"}],
-            },
-            data={
-                "image_quality": 70,
-                "client_files": generate_image_files(1),
-            },
-        )
+    @pytest.mark.parametrize(
+        "annotation_type, comparison_options",
+        [
+            pytest.param(
+                "rectangle",
+                {"point_size": 0.25, "match_orientation": False, "match_groups": False},
+                id="rectangle",
+            ),
+            pytest.param("cuboid", {}, id="cuboid"),
+        ],
+    )
+    def test_task_report_data_contains_groups_and_requirements(
+        self, admin_user: str, annotation_type: str, comparison_options: dict[str, Any]
+    ) -> None:
+        task_id = _create_quality_task(admin_user, annotation_type)
         gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
@@ -4125,12 +4153,12 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                         enabled_requirement_name,
                         enabled=True,
                         required_score=0.75,
-                        point_size=0.25,
-                        match_orientation=False,
-                        match_groups=False,
+                        annotation_type=annotation_type,
+                        **comparison_options,
                     ),
                     self._build_requirement_payload(
                         disabled_requirement_name,
+                        annotation_type=annotation_type,
                         enabled=False,
                         required_score=1.0,
                     ),
@@ -4149,40 +4177,18 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             if requirement["name"] == disabled_requirement_name
         )
 
-        labels_by_name = self._get_task_labels_by_name(admin_user, task_id=task_id)
-        car_label = labels_by_name["car"]
-        with make_api_client(admin_user) as api_client:
-            api_client.jobs_api.update_annotations(
-                gt_job.id,
-                labeled_data_request={
-                    "shapes": [
-                        self._build_rectangle_shape(
-                            frame=0,
-                            label_id=car_label.id,
-                            points=[0, 0, 10, 10],
-                        )
-                    ]
-                },
-            )
-            api_client.tasks_api.update_annotations(
-                task_id,
-                labeled_data_request={
-                    "shapes": [
-                        self._build_rectangle_shape(
-                            frame=0,
-                            label_id=car_label.id,
-                            points=[0, 0, 10, 10],
-                        )
-                    ]
-                },
-            )
+        car_label = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
+        self._set_quality_annotations(
+            admin_user,
+            task_id=task_id,
+            gt_job_id=gt_job.id,
+            label_id=car_label.id,
+            annotation_type=annotation_type,
+        )
         self._complete_job(admin_user, gt_job.id)
 
-        expected_requirements_total = (
-            sum(r["annotation_type"] != "cuboid" for r in settings["requirements"]) + 2
-        )
         expected_requirements_summary = {
-            "total": expected_requirements_total,
+            "total": len(self._get_applicable_base_types(annotation_type)) + 2,
             "enabled": 1,
             "completed": 1,
             "not_computed": 0,
@@ -4267,9 +4273,8 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         assert "source_requirement_id" not in parameters
         assert parameters["metric"] == "accuracy"
         assert parameters["required_score"] == 0.75
-        assert parameters["point_size"] == 0.25
-        assert parameters["match_orientation"] is False
-        assert parameters["match_groups"] is False
+        for name, value in comparison_options.items():
+            assert parameters[name] == value
         disabled_group = report_data["groups"][disabled_requirement_name]
         assert disabled_group["parameters"]["requirement_id"] == disabled_requirement_id
         assert "source_requirement_id" not in disabled_group["parameters"]
@@ -4581,39 +4586,31 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
 @pytest.mark.usefixtures("restore_db_per_function")
 class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
     @pytest.mark.parametrize("inherit", [True, False])
+    @pytest.mark.parametrize(
+        "annotation_type, other_type", [("rectangle", "cuboid"), ("cuboid", "rectangle")]
+    )
     def test_task_report_uses_project_requirements_when_inherit_is_enabled(
-        self, admin_user, inherit: bool
-    ):
+        self, admin_user: str, inherit: bool, annotation_type: str, other_type: str
+    ) -> None:
         with make_api_client(admin_user) as api_client:
             project, response = api_client.projects_api.create(
                 {
                     "name": f"project-requirement-inheritance-{inherit}",
-                    "labels": [{"name": "car", "type": "rectangle"}],
+                    "labels": [{"name": "car", "type": annotation_type}],
                 }
             )
             assert response.status == HTTPStatus.CREATED
 
-        task_id, _ = create_task(
-            admin_user,
-            spec={
-                "name": f"task-requirement-inheritance-{inherit}",
-                "project_id": project.id,
-            },
-            data={
-                "image_quality": 70,
-                "client_files": generate_image_files(1),
-            },
-        )
-
+        task_id = _create_quality_task(admin_user, annotation_type, project_id=project.id)
         gt_job = create_gt_job(admin_user, task_id, complete=False)
         project_settings = self._get_project_settings(admin_user, project_id=project.id)
         task_settings = self._get_task_settings(admin_user, task_id=task_id)
 
         for settings in (project_settings, task_settings):
-            cuboid_base = next(
-                r for r in settings["requirements"] if r["annotation_type"] == "cuboid"
+            other_base = next(
+                r for r in settings["requirements"] if r["annotation_type"] == other_type
             )
-            _, response = self._patch_requirement(admin_user, cuboid_base["id"], {"enabled": True})
+            _, response = self._patch_requirement(admin_user, other_base["id"], {"enabled": True})
             assert response.status_code == HTTPStatus.OK, response.content
 
         project_requirement_name = f"project-requirement-{project.id}-{inherit}"
@@ -4622,6 +4619,7 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
             self._build_requirement_payload(
                 project_requirement_name,
                 settings_id=project_settings["id"],
+                annotation_type=annotation_type,
                 enabled=True,
                 required_score=1.0,
             ),
@@ -4634,6 +4632,7 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
             self._build_requirement_payload(
                 task_requirement_name,
                 settings_id=task_settings["id"],
+                annotation_type=annotation_type,
                 enabled=True,
                 required_score=1.0,
             ),
@@ -4649,20 +4648,13 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
         assert patched_settings["inherit"] is inherit
 
         car_label = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
-        car_shape = self._build_rectangle_shape(
-            frame=0,
+        self._set_quality_annotations(
+            admin_user,
+            task_id=task_id,
+            gt_job_id=gt_job.id,
             label_id=car_label.id,
-            points=[0, 0, 10, 10],
+            annotation_type=annotation_type,
         )
-        with make_api_client(admin_user) as api_client:
-            api_client.jobs_api.update_annotations(
-                gt_job.id,
-                labeled_data_request={"shapes": [car_shape]},
-            )
-            api_client.tasks_api.update_annotations(
-                task_id,
-                labeled_data_request={"shapes": [car_shape]},
-            )
         self._complete_job(admin_user, gt_job.id)
 
         report = create_quality_report(user=admin_user, task_id=task_id)
@@ -4674,14 +4666,13 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
 
         assert expected_name in report_data["groups"]
         assert unexpected_name not in report_data["groups"]
+        assert self._base_requirement_name(other_type) not in report_data["groups"]
         assert report_data["groups"][expected_name]["parameters"]["requirement_id"] == (
             expected_requirement["id"]
         )
 
-        source_settings = project_settings if inherit else task_settings
         expected_requirements_summary = {
-            "total": sum(r["annotation_type"] != "cuboid" for r in source_settings["requirements"])
-            + 1,
+            "total": len(self._get_applicable_base_types(annotation_type)) + 1,
             "enabled": 1,
             "completed": 1,
             "not_computed": 0,
@@ -4721,33 +4712,8 @@ class _ShapeQualityTask:
         [job] = self.jobs
         return job["id"]
 
-    def shape(
-        self,
-        label_id: int,
-        *,
-        x: float = 0,
-        frame: int = 0,
-        angles: tuple[float, float, float] = (0, 0, 0),
-        size: tuple[float, float, float] = (2, 2, 2),
-        **fields: Any,
-    ) -> dict[str, Any]:
-        annotation_type = self.base["annotation_type"]
-        if annotation_type == "cuboid":
-            points = [x, 0, 0, *angles, *size, *([0] * 7)]
-        else:
-            assert annotation_type == "rectangle"
-            points = [x, 0, x + size[0], size[1]]
-        return {
-            "type": annotation_type,
-            "frame": frame,
-            "label_id": label_id,
-            "points": points,
-            "occluded": False,
-            "outside": False,
-            "attributes": [],
-            "source": "manual",
-            **fields,
-        }
+    def shape(self, label_id: int, **fields: Any) -> dict[str, Any]:
+        return _quality_shape(self.base["annotation_type"], label_id, **fields)
 
 
 @pytest.mark.usefixtures(
@@ -5274,9 +5240,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         assert self._get_project_settings(admin_user, project_id=project_id)["requirements"] == (
             configured["requirements"]
         )
-        applicable_types = (
-            {"cuboid"} if annotation_type == "cuboid" else self._base_2d_annotation_types
-        )
+        applicable_types = self._get_applicable_base_types(annotation_type)
         assert set(data["groups"]) == {self._base_requirement_name(t) for t in applicable_types}
         assert data["comparison_summary"]["requirements"]["enabled_count"] == 1
         assert data["groups"][group]["comparison_summary"]["score"] == 1
