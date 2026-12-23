@@ -295,6 +295,7 @@ export class EditHandlerImpl implements EditHandler {
                 rotationPoint: false,
                 pointType(cx: number, cy: number): SVG.Circle {
                     const circle: SVG.Circle = this.nested
+                        .addClass('cvat_canvas_edit_points')
                         .circle(this.options.pointSize)
                         .stroke('black')
                         .fill(fill)

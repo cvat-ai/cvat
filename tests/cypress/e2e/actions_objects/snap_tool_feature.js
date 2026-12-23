@@ -195,6 +195,34 @@ context('Snap tool feature.', () => {
                 });
             });
 
+            [false, true].forEach((traceContour) => {
+                const scenario = traceContour ? 'after tracing a contour' : 'directly';
+                it(`Finishes a polygon edit at a shared vertex ${scenario}`, () => {
+                    allure.issue('https://github.com/cvat-ai/cvat/issues/7221', 'Edit polygon with automatic bordering');
+                    cy.createPolygon({
+                        ...createPolygonShape,
+                        pointsMap: [{ x: 300, y: 350 }, { x: 400, y: 350 }, { x: 300, y: 450 }],
+                    });
+                    getShapeCoord('polygon', '#cvat_canvas_shape_3').should((points) => {
+                        expect(points[1]).to.equal(`${rectanglePoints[0]},${rectanglePoints[1]}`);
+                    });
+
+                    cy.get('.cvat-canvas-container').trigger('mousemove', 320, 370);
+                    cy.get('#cvat_canvas_shape_3').should('have.class', 'cvat_canvas_shape_activated');
+                    cy.get('.cvat-canvas-container').click(300, 350, { shiftKey: true });
+                    cy.get('.cvat_canvas_shape_drawing').should('have.attr', 'data-origin-client-id', '3');
+                    checkAutoborderPointsCount(8);
+                    cy.get('.cvat-canvas-container').click(350, 310);
+                    if (traceContour) {
+                        cy.get('.cvat-canvas-container').click(500, 350);
+                    }
+                    cy.get('.cvat-canvas-container').click(400, 350);
+
+                    cy.get('.cvat_canvas_shape_drawing').should('not.exist');
+                    getShapeCoord('polygon', '#cvat_canvas_shape_3').should('have.length', traceContour ? 5 : 4);
+                });
+            });
+
             it('Drawing a polygon with autoborder on rotated shapes.', { scrollBehavior: false }, () => {
                 // on rotation, scrollBehavior=true obscures points from view
                 allure.issue('https://github.com/cvat-ai/cvat/pull/10457', 'Fix snap to contour with rotation');
