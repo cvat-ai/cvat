@@ -51,6 +51,7 @@ from cvat.apps.engine.media_extractors import (
 )
 from cvat.apps.engine.media_io.audio_provider import TaskAudioProvider
 from cvat.apps.engine.media_io.frame_provider import TaskFrameProvider
+from cvat.apps.engine.mime_types import mimetypes
 from cvat.apps.engine.rq import ImportRQMeta
 from cvat.apps.engine.task_validation import HoneypotFrameSelector
 from cvat.apps.engine.utils import av_scan_paths, format_list, get_path_size, take_by
@@ -545,6 +546,19 @@ class _FailedToDownloadFileError(Exception):
     pass
 
 
+def _get_remote_file_name(url: str, response: requests.Response) -> str:
+    name = os.path.basename(urlrequest.url2pathname(urlparse.urlparse(url).path))
+
+    # The media type of a file is recognized by its extension.
+    # URLs like https://example.com/images/12345 can only have the type in the response headers.
+    if not os.path.splitext(name)[1]:
+        content_type = response.headers.get("Content-Type", "").split(";")[0].strip()
+        if extension := mimetypes.guess_extension(content_type):
+            name += extension
+
+    return name
+
+
 def _download_data(
     urls: Iterable[str],
     upload_dir: str,
@@ -556,10 +570,6 @@ def _download_data(
 
     with make_requests_session() as session:
         for url in urls:
-            name = os.path.basename(urlrequest.url2pathname(urlparse.urlparse(url).path))
-            if name in local_files:
-                raise _FailedToDownloadFileError("filename collision: {}".format(name))
-
             _validate_scheme(url)
 
             slogger.glob.info("Downloading: {}".format(url))
@@ -579,6 +589,10 @@ def _download_data(
                 ) from e
 
             if response.status_code == 200:
+                name = _get_remote_file_name(url, response)
+                if name in local_files:
+                    raise _FailedToDownloadFileError("filename collision: {}".format(name))
+
                 response.raw.decode_content = True
                 with open(os.path.join(upload_dir, name), "wb") as output_file:
                     shutil.copyfileobj(response.raw, output_file)
