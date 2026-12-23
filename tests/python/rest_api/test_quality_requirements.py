@@ -1322,17 +1322,68 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
             == 1
         )
 
-    def test_settings_patch_saves_parent_requirements_before_children(
-        self, admin_user, find_sandbox_task_without_gt
-    ):
+    def test_settings_patch_can_reuse_the_old_name_of_a_renamed_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
         task, _ = find_sandbox_task_without_gt(True)
         settings = self._get_task_settings(admin_user, task_id=task["id"])
-        skeleton_base = next(
-            requirement
-            for requirement in settings["requirements"]
-            if requirement["annotation_type"] == "skeleton_keypoint"
+        parent, response = self._create_requirement(
+            admin_user,
+            self._build_requirement_payload("Original", settings_id=settings["id"]),
+        )
+        assert response.status_code == HTTPStatus.CREATED
+
+        requirements = [
+            *self._retained_base_requirement_payloads(settings),
+            {"id": parent["id"], "name": "Renamed"},
+            {"name": parent["name"], "parent_requirement": parent["id"]},
+        ]
+        updated, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
         )
 
+        assert response.status_code == HTTPStatus.OK, updated
+        by_name = {r["name"]: r for r in updated["requirements"]}
+        assert by_name["Renamed"]["id"] == parent["id"]
+        assert by_name[parent["name"]]["parent_requirement"] == parent["id"]
+
+    @pytest.mark.parametrize("existing_child", [False, True], ids=["new", "existing"])
+    def test_settings_patch_cannot_omit_a_referenced_parent(
+        self, admin_user: str, find_sandbox_task_without_gt, existing_child: bool
+    ) -> None:
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+        parent, response = self._create_requirement(
+            admin_user,
+            self._build_requirement_payload("Parent", settings_id=settings["id"]),
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        child = {"name": "Child", "parent_requirement": parent["id"]}
+        if existing_child:
+            created, response = self._create_requirement(
+                admin_user, {**child, "settings_id": settings["id"]}
+            )
+            assert response.status_code == HTTPStatus.CREATED
+            child = {"id": created["id"]}
+
+        requirements = [*self._retained_base_requirement_payloads(settings), child]
+        error, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        child_index = str(len(requirements) - 1)
+        assert "Parent requirements must be included" in str(
+            error["requirements"][child_index]["parent_requirement"]
+        )
+        _, response = self._retrieve_requirement(admin_user, parent["id"])
+        assert response.status_code == HTTPStatus.OK
+
+    def test_settings_patch_cannot_change_requirement_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
         parent_requirement, response = self._create_requirement(
             admin_user,
             self._build_requirement_payload(
@@ -1350,42 +1401,39 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
                 settings_id=settings["id"],
                 annotation_type=None,
                 parent_requirement=parent_requirement["id"],
+                required_score=0.5,
             ),
         )
         assert response.status_code == HTTPStatus.CREATED
 
-        patched_settings, response = self._patch_settings(
-            admin_user,
-            settings["id"],
+        requirements = [
+            *self._retained_base_requirement_payloads(settings),
+            {"id": parent_requirement["id"], "required_score": 0.75},
             {
-                "requirements": [
-                    *self._retained_base_requirement_payloads(settings),
-                    {
-                        "id": child_requirement["id"],
-                        "annotation_type": "skeleton_keypoint",
-                        "parent_requirement": parent_requirement["id"],
-                    },
-                    {
-                        "id": parent_requirement["id"],
-                        "parent_requirement": skeleton_base["id"],
-                    },
-                ]
+                "id": child_requirement["id"],
+                "parent_requirement": parent_requirement["parent_requirement"],
             },
+        ]
+        _, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "parent_requirement" in response.json()
+        stored_parent, response = self._retrieve_requirement(admin_user, parent_requirement["id"])
+        assert response.status_code == HTTPStatus.OK
+        assert stored_parent["required_score"] == parent_requirement["required_score"]
+
+        requirements[-1]["parent_requirement"] = parent_requirement["id"]
+        patched_settings, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
         )
 
         assert response.status_code == HTTPStatus.OK
-        patched_child_requirement = next(
-            requirement
-            for requirement in patched_settings["requirements"]
-            if requirement["id"] == child_requirement["id"]
+        patched_child = next(
+            r for r in patched_settings["requirements"] if r["id"] == child_requirement["id"]
         )
-        assert patched_child_requirement["annotation_type"] is None
-
-        child_requirement, response = self._retrieve_requirement(
-            admin_user, child_requirement["id"]
-        )
-        assert response.status_code == HTTPStatus.OK
-        assert child_requirement["effective"]["annotation_type"] == "skeleton_keypoint"
+        assert patched_child["parent_requirement"] == parent_requirement["id"]
 
     def test_cannot_change_base_requirement_parent_or_type(
         self, admin_user, find_sandbox_task_without_gt
@@ -1419,9 +1467,9 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert "annotation_type" in response.json()
 
-    def test_patch_requirement_preserves_overrides_when_reparenting_child(
-        self, admin_user, find_sandbox_task_without_gt
-    ):
+    def test_patch_requirement_cannot_change_custom_requirement_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
         task, _ = find_sandbox_task_without_gt(True)
         settings = self._get_task_settings(admin_user, task_id=task["id"])
 
@@ -1447,17 +1495,20 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         requirement, response = self._create_requirement(admin_user, requirement_payload)
         assert response.status_code == HTTPStatus.CREATED
 
-        patched_requirement, response = self._patch_requirement(
+        _, response = self._patch_requirement(
             admin_user,
             requirement["id"],
             {"parent_requirement": parent_requirement["id"]},
         )
-        assert response.status_code == HTTPStatus.OK
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "parent_requirement" in response.json()
 
-        assert patched_requirement["annotation_type"] is None
-        assert patched_requirement["iou_threshold"] == requirement_payload["iou_threshold"]
-        assert patched_requirement["point_size"] == requirement_payload["point_size"]
-        assert patched_requirement["match_groups"] is False
+        saved_requirement, response = self._retrieve_requirement(admin_user, requirement["id"])
+        assert response.status_code == HTTPStatus.OK
+        assert saved_requirement["parent_requirement"] == requirement["parent_requirement"]
+        assert saved_requirement["iou_threshold"] == requirement_payload["iou_threshold"]
+        assert saved_requirement["point_size"] == requirement_payload["point_size"]
+        assert saved_requirement["match_groups"] is False
 
     def test_cannot_detach_custom_requirement_from_parent(
         self, admin_user, find_sandbox_task_without_gt
