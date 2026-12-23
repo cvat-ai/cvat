@@ -437,6 +437,10 @@ rule by label, annotation type, area, source, visibility, track properties, or l
 attributes. Combine rules in the filter builder to describe the subset that the requirement
 must evaluate.
 
+Use **Source** to filter by how an annotation was created, for example, manually or
+automatically. If a label has a custom attribute named `source`, use the attribute filter
+to match its value. You can combine both conditions in the same requirement.
+
 Parent filters are displayed alongside the current filter. They are always applied to child
 requirements, so a child can only narrow its parent's scope. For example, a parent filtered
 to `vehicle` annotations can have a child filtered to `vehicle` annotations with a specific

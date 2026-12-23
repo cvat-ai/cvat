@@ -141,7 +141,7 @@ class Datumaro2DBackend(QualityBackend):
                 parent_attrs = dict(ann.attributes or {})
                 for element in ann.elements:
                     element_attrs = dict(element.attributes or {})
-                    for name in ("source", "track_id", "keyframe"):
+                    for name in ("track_id", "keyframe"):
                         if name not in element_attrs and name in parent_attrs:
                             element_attrs[name] = parent_attrs[name]
                     visibility = list(element.visibility or [])

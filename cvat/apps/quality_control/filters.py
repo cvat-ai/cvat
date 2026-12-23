@@ -102,23 +102,23 @@ class _ShapeFilterContext:
 
     @property
     def source(self) -> Any:
-        return self._attributes.get("source")
+        return self._ann.source
 
     @property
     def occluded(self) -> Any:
-        return self._attributes.get("occluded")
+        return self._ann.metadata.get("occluded")
 
     @property
     def track_id(self) -> Any:
-        return self._attributes.get("track_id")
+        return self._ann.metadata.get("track_id")
 
     @property
     def outside(self) -> Any:
-        return self._attributes.get("outside")
+        return self._ann.metadata.get("outside")
 
     @property
     def keyframe(self) -> Any:
-        return self._attributes.get("keyframe")
+        return self._ann.metadata.get("keyframe")
 
     @cached_property
     def attribute(self) -> _AnnotationAttributesFilterContext:

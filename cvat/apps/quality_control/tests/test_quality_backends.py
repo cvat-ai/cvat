@@ -26,7 +26,7 @@ from shapely.errors import ShapelyError
 from cvat.apps.dataset_manager import data_model as cdm
 from cvat.apps.dataset_manager.bindings import CommonData
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import adapt_annotation
-from cvat.apps.engine.models import DimensionType
+from cvat.apps.engine.models import DimensionType, SourceType
 from cvat.apps.engine.rq import BaseRQMeta
 from cvat.apps.quality_control import data_providers, filters, models, quality_handlers
 from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
@@ -122,10 +122,16 @@ def make_provider(
 
     provider.job_data = JobData(items)
 
-    def source(annotation):
+    def source(
+        annotation: dm.Annotation,
+    ) -> CommonData.Tag | CommonData.LabeledShape | CommonData.TrackedShape:
         if annotation.type == dm.AnnotationType.label:
             return CommonData.Tag(
-                frame=0, label=annotation.label, attributes=[], source=None, id=annotation.id
+                frame=0,
+                label=annotation.label,
+                attributes=[],
+                source=SourceType.MANUAL,
+                id=annotation.id,
             )
         shape_type = {dm.AnnotationType.bbox: "rectangle"}.get(
             annotation.type, annotation.type.name
@@ -150,7 +156,7 @@ def make_provider(
             points=[],
             occluded=False,
             attributes=[],
-            source=None,
+            source=SourceType.MANUAL,
             id=annotation.id,
             elements=[source(a) for a in getattr(annotation, "elements", ())],
         )
@@ -247,8 +253,12 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         )
         iterator.close()
 
-    def test_filters_and_attribute_rules_do_not_modify_cached_annotations(self):
-        attrs_gt = {"text": "hello", "source": "manual", CVAT_ATTRIBUTE_SPEC_IDS_ATTR: {"text": 50}}
+    def test_filters_and_attribute_rules_do_not_modify_cached_annotations(self) -> None:
+        attrs_gt = {
+            "text": "hello",
+            "source": "generated",
+            CVAT_ATTRIBUTE_SPEC_IDS_ATTR: {"text": 50},
+        }
         attrs_ds = {**attrs_gt, "text": "world"}
         gt = make_item(dm.Bbox(1, 1, 10, 10, label=0, id=1, attributes=attrs_gt))
         ds = make_item(dm.Bbox(1, 1, 10, 10, label=0, id=2, attributes=attrs_ds))
@@ -278,14 +288,14 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         self.assertEqual(ds.annotations[0].attributes, attrs_ds)
         iterator.close()
 
-    def test_skeleton_preparation_preserves_element_and_track_references(self):
+    def test_skeleton_preparation_preserves_element_and_track_references(self) -> None:
         labels = (
             cdm.Label(10, "person", "skeleton"),
             cdm.Label(11, "head", "points", parent="person"),
         )
         for tracked in (False, True):
             with self.subTest(tracked=tracked):
-                attributes = {"source": "manual", **({"track_id": 100} if tracked else {})}
+                attributes = {"source": "generated", **({"track_id": 100} if tracked else {})}
                 point = dm.Points(
                     [10, 10], label=1, id=20, attributes={"track_id": 200} if tracked else {}
                 )
@@ -306,10 +316,17 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                         200 if tracked else 20, 1, "track" if tracked else "shape", "points"
                     ),
                 )
-                self.assertEqual(view.source, "manual")
+                self.assertEqual(view.source, SourceType.MANUAL)
+                self.assertNotIn("source", view.attributes)
                 self.assertEqual(point.group, 0)
                 requirement = make_requirement("skeleton_keypoint")
-                requirement.filter = json.dumps({"==": [{"var": "shape.skeleton.label"}, "person"]})
+                conditions = [
+                    {"==": [{"var": "shape.skeleton.label"}, "person"]},
+                    {"==": [{"var": "shape.skeleton.source"}, "manual"]},
+                ]
+                if tracked:
+                    conditions.append({"==": [{"var": "shape.track.source"}, "manual"]})
+                requirement.filter = json.dumps({"and": conditions})
                 handler = RequirementHandler.for_requirement(requirement, backend=backend)
                 selected, _ = handler._filter_sample(prepared)
                 self.assertEqual(list(selected.gt_annotations), [view])
