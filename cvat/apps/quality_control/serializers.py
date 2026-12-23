@@ -1113,20 +1113,11 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         },
     }
 )
-class _QualityRequirementChildrenField(serializers.Field):
-    def to_internal_value(self, data: Any) -> list[dict[str, Any]]:
-        serializer = self.parent.__class__(
-            data=data,
-            many=True,
-            context=self.context,
-        )
-        serializer.is_valid(raise_exception=True)
-        return serializer.validated_data
+class _QualityRequirementChildrenField(serializers.ListField):
+    # Validate each node separately during traversal to keep the serializer stack flat.
+    child = serializers.DictField()
 
 
-# NOTE @grigorii: This serializer validates the recursive request shape. Validation that
-# depends on the settings or implicit parent is repeated by QualityRequirementSerializer
-# while the hierarchy is created parent-first.
 class QualityRequirementBulkCreateNodeSerializer(QualityRequirementSerializer):
     name = serializers.CharField(max_length=250)
     children = _QualityRequirementChildrenField(
@@ -1164,12 +1155,9 @@ class QualityRequirementBulkCreateNodeSerializer(QualityRequirementSerializer):
         return value
 
     def to_internal_value(self, data: Any) -> dict[str, Any]:
-        validated_data = super().to_internal_value(data)
-        result = dict(data)
-        if "children" in validated_data:
-            result["children"] = validated_data["children"]
-
-        return result
+        # The create serializer needs the original field names once the parent is known.
+        super().to_internal_value(data)
+        return dict(data)
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         return attrs
@@ -1185,57 +1173,71 @@ class QualityRequirementBulkCreateSerializer(serializers.Serializer):
     @staticmethod
     def _iter_nodes(
         requirements: list[dict[str, Any]],
-        *,
-        collection_name: str = "requirements",
-        parent_path: tuple[tuple[str, int], ...] = (),
-    ) -> Iterator[tuple[tuple[tuple[str, int], ...], dict[str, Any]]]:
-        for index, requirement in enumerate(requirements):
-            path = (*parent_path, (collection_name, index))
+    ) -> Iterator[tuple[tuple[int, ...], dict[str, Any]]]:
+        # Visit parents before their children, preserving the request order among siblings.
+        stack = [((i,), requirements[i]) for i in reversed(range(len(requirements)))]
+        while stack:
+            path, requirement = stack.pop()
             yield path, requirement
-            yield from QualityRequirementBulkCreateSerializer._iter_nodes(
-                requirement.get("children", []),
-                collection_name="children",
-                parent_path=path,
-            )
+            children = requirement.get("children", [])
+            stack.extend(((*path, i), children[i]) for i in reversed(range(len(children))))
 
     @staticmethod
-    def _make_path_error(path: tuple[tuple[str, int], ...], detail: Any) -> dict[str, Any]:
-        result = detail
-        for collection_name, index in reversed(path):
-            result = {collection_name: {index: result}}
+    def _make_path_error(path: tuple[int, ...], detail: Any) -> dict[str, Any]:
+        for index in reversed(path[1:]):
+            detail = {"children": {index: detail}}
 
-        return result
+        return {"requirements": {path[0]: detail}}
+
+    def _validate_nested_requirement(
+        self, path: tuple[int, ...], requirement: dict[str, Any]
+    ) -> None:
+        if "parent_requirement" in requirement:
+            raise serializers.ValidationError(
+                self._make_path_error(
+                    path,
+                    {
+                        "parent_requirement": (
+                            "Nested requirements inherit their parent from the hierarchy."
+                        )
+                    },
+                )
+            )
+
+        # The list serializer has already validated the roots. Apply the same fields to each child.
+        try:
+            self.fields["requirements"].run_child_validation(requirement)
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError(self._make_path_error(path, exc.detail)) from exc
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
         quality_settings = attrs["settings"]
         requirements = attrs["requirements"]
-        nodes = list(self._iter_nodes(requirements))
+        available_count = (
+            QualityRequirementSerializer._get_requirement_limit()
+            - quality_settings.requirements.count()
+        )
 
-        if (
-            quality_settings.requirements.count() + len(nodes)
-            > QualityRequirementSerializer._get_requirement_limit()
-        ):
-            raise serializers.ValidationError(
-                {"requirements": QualityRequirementSerializer.get_requirement_limit_error_message()}
-            )
+        paths_by_name: dict[str, tuple[int, ...]] = {}
+        for count, (path, requirement) in enumerate(self._iter_nodes(requirements), start=1):
+            if count > available_count:
+                message = QualityRequirementSerializer.get_requirement_limit_error_message()
+                raise serializers.ValidationError({"requirements": message})
 
-        seen_names: set[str] = set()
-        paths_by_name: dict[str, tuple[tuple[str, int], ...]] = {}
-        for path, requirement in nodes:
-            name = requirement.get("name")
-            if not name:
-                continue
-            if name in seen_names:
+            if len(path) > 1:
+                self._validate_nested_requirement(path, requirement)
+
+            name = requirement["name"]
+            if name in paths_by_name:
                 raise serializers.ValidationError(
                     self._make_path_error(path, {"name": "Requirement names must be unique."})
                 )
 
-            seen_names.add(name)
             paths_by_name[name] = path
 
         if (
-            existing_name := quality_settings.requirements.filter(name__in=seen_names)
+            existing_name := quality_settings.requirements.filter(name__in=paths_by_name.keys())
             .values_list("name", flat=True)
             .first()
         ):
@@ -1246,9 +1248,9 @@ class QualityRequirementBulkCreateSerializer(serializers.Serializer):
                 )
             )
 
-        root_parent_ids: dict[int, tuple[tuple[str, int], ...]] = {}
+        root_parent_ids: dict[int, tuple[int, ...]] = {}
         for index, requirement in enumerate(requirements):
-            path = (("requirements", index),)
+            path = (index,)
             parent_id = requirement.get("parent_requirement")
             if parent_id is None:
                 raise serializers.ValidationError(
@@ -1280,19 +1282,6 @@ class QualityRequirementBulkCreateSerializer(serializers.Serializer):
                 )
             )
 
-        for path, requirement in nodes:
-            if len(path) > 1 and "parent_requirement" in requirement:
-                raise serializers.ValidationError(
-                    self._make_path_error(
-                        path,
-                        {
-                            "parent_requirement": (
-                                "Nested requirements inherit their parent from the hierarchy."
-                            )
-                        },
-                    )
-                )
-
         return attrs
 
     def create(self, validated_data: dict[str, Any]) -> list[models.QualityRequirement]:
@@ -1305,43 +1294,29 @@ class QualityRequirementBulkCreateSerializer(serializers.Serializer):
             "skip_requirement_limit_validation": True,
         }
 
-        def create_node(
-            requirement: dict[str, Any],
-            *,
-            parent_id: int,
-            path: tuple[tuple[str, int], ...],
-        ) -> None:
-            requirement_data = dict(requirement)
-            children = requirement_data.pop("children", [])
-            requirement_data.update(
-                settings_id=quality_settings.id,
-                parent_requirement=parent_id,
-            )
-            serializer = QualityRequirementSerializer(
-                data=requirement_data,
-                context=serializer_context,
-            )
-            try:
-                serializer.is_valid(raise_exception=True)
-                instance = serializer.save()
-            except serializers.ValidationError as exc:
-                raise serializers.ValidationError(self._make_path_error(path, exc.detail)) from exc
-
-            created_requirements.append(instance)
-            for index, child in enumerate(children):
-                create_node(
-                    child,
-                    parent_id=instance.id,
-                    path=(*path, ("children", index)),
-                )
-
+        ids_by_path: dict[tuple[int, ...], int] = {}
         with transaction.atomic():
-            for index, requirement in enumerate(requirements):
-                create_node(
-                    requirement,
-                    parent_id=int(requirement["parent_requirement"]),
-                    path=(("requirements", index),),
+            for path, requirement in self._iter_nodes(requirements):
+                requirement_data = dict(requirement)
+                requirement_data.pop("children", None)
+                requirement_data["settings_id"] = quality_settings.id
+                if len(path) > 1:
+                    requirement_data["parent_requirement"] = ids_by_path[path[:-1]]
+
+                serializer = QualityRequirementSerializer(
+                    data=requirement_data,
+                    context=serializer_context,
                 )
+                try:
+                    serializer.is_valid(raise_exception=True)
+                    instance = serializer.save()
+                except serializers.ValidationError as exc:
+                    raise serializers.ValidationError(
+                        self._make_path_error(path, exc.detail)
+                    ) from exc
+
+                ids_by_path[path] = instance.id
+                created_requirements.append(instance)
 
             quality_settings.save()
 

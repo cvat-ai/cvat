@@ -5,6 +5,7 @@
 import csv
 import json
 import math
+from collections.abc import Callable
 from copy import deepcopy
 from http import HTTPStatus
 from io import BytesIO, StringIO
@@ -771,6 +772,16 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         cases = [
             ([], "empty"),
             ([{"parent_requirement": base_requirement["id"]}], "name"),
+            (
+                [
+                    {
+                        "name": "root",
+                        "parent_requirement": base_requirement["id"],
+                        "children": [{"name": "child", "children": [{}]}],
+                    }
+                ],
+                "name",
+            ),
             ([{"name": f"bulk-missing-parent-{task['id']}"}], "root requirements"),
             (
                 [
@@ -832,6 +843,26 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert self._get_requirement_limit_error_message() in json.dumps(response.json())
+
+    def test_bulk_create_rejects_deep_hierarchy_above_requirement_limit(
+        self,
+        admin_user: str,
+        find_sandbox_task_without_gt: Callable[[bool], tuple[dict[str, Any], dict[str, Any]]],
+    ) -> None:
+        # Regression test for https://github.com/cvat-ai/cvat/pull/11637#discussion_r4978879084
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+        requirements: list[dict[str, Any]] = []
+        for index in range(110):
+            requirements = [{"name": f"nested-{index}", "children": requirements}]
+        requirements[0]["parent_requirement"] = settings["requirements"][0]["id"]
+
+        data, response = self._bulk_create_requirements(
+            admin_user, {"settings_id": settings["id"], "requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert data["requirements"] == [self._get_requirement_limit_error_message()]
 
     def test_can_crud_quality_requirements_for_task_settings(
         self, admin_user, find_sandbox_task_without_gt
