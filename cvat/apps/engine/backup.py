@@ -673,7 +673,9 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                     )
                     related_files = (
                         os.path.join(data_dir, str(rf.path))
-                        for rf in self._db_data.related_files.all()
+                        for rf in self._db_data.related_files.filter(
+                            images__data=self._db_data
+                        ).distinct()
                     )
                     media_files = itertools.chain(media_files, related_files)
                 case (media_type, mode):
