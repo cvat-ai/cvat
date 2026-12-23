@@ -671,6 +671,11 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                     media_files = (
                         os.path.join(data_dir, im.path) for im in self._db_data.images.all()
                     )
+                    related_files = (
+                        os.path.join(data_dir, str(rf.path))
+                        for rf in self._db_data.related_files.all()
+                    )
+                    media_files = itertools.chain(media_files, related_files)
                 case (media_type, mode):
                     assert False, f"Unknown media type '{media_type}' with '{mode}' mode"
 
