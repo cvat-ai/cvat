@@ -24,28 +24,38 @@ export enum DimensionType {
     DIMENSION_3D = '3d',
 }
 
-export function decodeContextImages(
+export function extractContextImages(
     block: any, start: number, end: number,
-): Promise<Record<string, ImageBitmap>> {
-    const decodeZipWorker = (decodeContextImages as any).zipWorker || new Worker(
-        new URL('./unzip_imgs.worker', import.meta.url),
-    );
-    (decodeContextImages as any).zipWorker = decodeZipWorker;
+): Promise<Record<string, Blob>> {
     return new Promise((resolve, reject) => {
-        decodeContextImages.mutex.acquire().then((release) => {
-            const result: Record<string, ImageBitmap> = {};
-            let decoded = 0;
-
-            decodeZipWorker.onerror = (event: ErrorEvent) => {
+        extractContextImages.mutex.acquire().then((release) => {
+            let decodeZipWorker: Worker;
+            try {
+                decodeZipWorker = (extractContextImages as any).zipWorker ||
+                    new Worker(new URL('./unzip_imgs.worker', import.meta.url));
+            } catch (error) {
                 release();
-                reject(event.error);
+                reject(error);
+                return;
+            }
+            (extractContextImages as any).zipWorker = decodeZipWorker;
+            const result: Record<string, Blob> = {};
+            let extracted = 0;
+
+            const fail = (error: unknown): void => {
+                decodeZipWorker.terminate();
+                (extractContextImages as any).zipWorker = null;
+                release();
+                reject(error);
             };
 
-            decodeZipWorker.onmessage = async (event) => {
+            decodeZipWorker.onerror = (event: ErrorEvent) => {
+                fail(event.error);
+            };
+
+            decodeZipWorker.onmessage = (event) => {
                 if (event.data.error) {
-                    this.zipWorker.onerror(new ErrorEvent('error', {
-                        error: event.data.error,
-                    }));
+                    fail(event.data.error);
                     return;
                 }
 
@@ -53,26 +63,26 @@ export function decodeContextImages(
                 const extensionIndex = fileName.lastIndexOf('.');
                 const imageName = extensionIndex === -1 ? fileName : fileName.slice(0, extensionIndex);
                 result[imageName] = data;
-                decoded++;
+                extracted++;
 
-                if (decoded === end) {
+                if (extracted === end) {
                     release();
                     resolve(result);
                 }
             };
 
-            decodeZipWorker.postMessage({
-                block,
-                start,
-                end,
-                dimension: DimensionType.DIMENSION_2D,
-                dimension2D: DimensionType.DIMENSION_2D,
-            });
+            try {
+                decodeZipWorker.postMessage({
+                    block, start, end: end - 1,
+                });
+            } catch (error) {
+                fail(error);
+            }
         });
     });
 }
 
-decodeContextImages.mutex = new Mutex();
+extractContextImages.mutex = new Mutex();
 
 interface BlockToDecode {
     chunkFrameNumbers: number[];
@@ -278,7 +288,11 @@ export class FrameDecoder {
             releaseMutex();
         };
         try {
-            const { chunkFrameNumbers, chunkIndex, block } = this.requestedChunkToDecode;
+            const decodingRequest = this.requestedChunkToDecode;
+            if (!decodingRequest) {
+                throw new Error('No chunk requested for decoding');
+            }
+            const { chunkFrameNumbers, chunkIndex, block } = decodingRequest;
             if (chunkIndex !== blockToDecode.chunkIndex) {
                 // request is not relevant, another block was already requested
                 // it happens when A is being decoded, B comes and wait for mutex, C comes and wait for mutex
@@ -294,7 +308,7 @@ export class FrameDecoder {
             this.orderedStack = [chunkIndex, ...this.orderedStack];
             this.cleanup();
             const decodedFrames: Record<number, ImageBitmap | Blob> = {};
-            this.chunkIsBeingDecoded = this.requestedChunkToDecode;
+            this.chunkIsBeingDecoded = decodingRequest;
             this.requestedChunkToDecode = null;
 
             if (this.blockType === BlockType.MP4VIDEO) {
@@ -369,46 +383,64 @@ export class FrameDecoder {
                     });
                 }
             } else {
-                this.zipWorker = this.zipWorker || new Worker(
-                    new URL('./unzip_imgs.worker', import.meta.url),
-                );
+                this.zipWorker = this.zipWorker || new Worker(new URL('./unzip_imgs.worker', import.meta.url));
                 let decodedCount = 0;
+                let failed = false;
+
+                const fail = (error: Error): void => {
+                    if (failed) return;
+                    failed = true;
+                    this.zipWorker?.terminate();
+                    this.zipWorker = null;
+                    this.chunkIsBeingDecoded = null;
+                    release();
+                    decodingRequest.onReject(error);
+                };
 
                 this.zipWorker.onmessage = async (event) => {
+                    if (failed) return;
                     if (event.data.error) {
-                        this.zipWorker.onerror(new ErrorEvent('error', {
-                            error: event.data.error,
-                        }));
+                        fail(event.data.error);
                         return;
                     }
 
-                    const frameNumber = getFrameNumber(event.data.index);
-                    decodedFrames[frameNumber] = event.data.data as ImageBitmap | Blob;
-                    this.chunkIsBeingDecoded.onDecode(frameNumber, decodedFrames[frameNumber]);
+                    try {
+                        const frameNumber = getFrameNumber(event.data.index);
+                        const data: ImageBitmap | Blob = this.dimension === DimensionType.DIMENSION_2D ?
+                            await createImageBitmap(event.data.data) : event.data.data;
+                        // Bitmap decoding can finish after the worker has been terminated on error.
+                        if (failed) {
+                            if (data instanceof ImageBitmap) data.close();
+                            return;
+                        }
+                        decodedFrames[frameNumber] = data;
+                        decodingRequest.onDecode(frameNumber, data);
+                        decodedCount++;
 
-                    if (decodedCount === chunkFrameNumbers.length - 1) {
-                        this.decodedChunks[chunkIndex] = decodedFrames;
-                        this.chunkIsBeingDecoded.onDecodeAll();
-                        this.chunkIsBeingDecoded = null;
-                        release();
+                        if (decodedCount === chunkFrameNumbers.length) {
+                            this.decodedChunks[chunkIndex] = decodedFrames;
+                            decodingRequest.onDecodeAll();
+                            this.chunkIsBeingDecoded = null;
+                            release();
+                        }
+                    } catch (error) {
+                        fail(error instanceof Error ? error : new Error(String(error)));
                     }
-
-                    decodedCount++;
                 };
 
                 this.zipWorker.onerror = (event: ErrorEvent) => {
-                    release();
-                    this.chunkIsBeingDecoded.onReject(event.error);
-                    this.chunkIsBeingDecoded = null;
+                    fail(event.error);
                 };
 
-                this.zipWorker.postMessage({
-                    block,
-                    start: 0,
-                    end: chunkFrameNumbers.length - 1,
-                    dimension: this.dimension,
-                    dimension2D: DimensionType.DIMENSION_2D,
-                });
+                try {
+                    this.zipWorker.postMessage({
+                        block,
+                        start: 0,
+                        end: chunkFrameNumbers.length - 1,
+                    });
+                } catch (error) {
+                    fail(error instanceof Error ? error : new Error(String(error)));
+                }
             }
         } catch (_error) {
             this.chunkIsBeingDecoded = null;
