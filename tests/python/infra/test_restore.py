@@ -14,7 +14,7 @@ from infra.instances.local.docker import project_service_port_map
 from infra.instances.local.restore import LocalRestorer
 from redis import Redis
 
-from shared.fixtures.init import container_exec_cvat
+from infra.fixtures import container_exec_cvat
 
 
 @pytest.fixture(scope="module")
