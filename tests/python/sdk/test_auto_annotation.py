@@ -1190,6 +1190,26 @@ if torchvision_models is not None:
 
         return FakeTorchvisionInstanceSegmenter(label_id=car_label_id)
 
+    class FakeTorchvisionSingleMaskSegmenter(nn.Module):
+        def __init__(self, label_id: int, mask: torch.Tensor) -> None:
+            super().__init__()
+            self._label_id = label_id
+            self._mask = mask
+
+        def forward(self, images: list[torch.Tensor]) -> list[dict]:
+            height, width = self._mask.shape
+            assert all(im.shape[1:] == (height, width) for im in images)
+
+            return [
+                {
+                    "labels": torch.tensor([self._label_id]),
+                    "boxes": torch.tensor([[0, 0, width, height]]),
+                    "masks": self._mask[None, None],
+                    "scores": torch.tensor([1.0]),
+                }
+                for _ in images
+            ]
+
     class FakeTorchvisionKeypointDetector(nn.Module):
         def __init__(self, label_id: int, keypoint_names: list[str]) -> None:
             super().__init__()
@@ -1357,7 +1377,77 @@ class TestAutoAnnotationFunctions:
         # since it depends on a 3rd-party library. Instead, we'll just
         # check that all points are within the expected area.
         for x, y in zip(*[iter(annotations.shapes[0].points)] * 2):
-            assert expected_bitmap[round(y), round(x)]
+            assert expected_bitmap[math.floor(y), math.floor(x)]
+
+    # Regression test for https://github.com/cvat-ai/cvat/issues/11479
+    @pytest.mark.parametrize(
+        "regions",
+        [
+            pytest.param([(20, 30, 60, 70)], id="interior"),
+            pytest.param([(0, 30, 40, 70)], id="one edge"),
+            pytest.param([(0, 30, 100, 70)], id="opposite edges"),
+            pytest.param([(0, 0, 100, 100)], id="full image"),
+            pytest.param([(0, 0, 30, 30), (60, 70, 100, 100)], id="separate corners"),
+            pytest.param([(40, 5, 43, 91)], id="thin interior"),
+            pytest.param([(0, 5, 3, 91)], id="thin at edge"),
+        ],
+    )
+    def test_torchvision_instance_segmentation_polygons_match_mask_regions(
+        self, monkeypatch: pytest.MonkeyPatch, regions: list[tuple[int, int, int, int]]
+    ):
+        self._create_task([models.PatchedLabelRequest(name="car")])
+
+        mask = torch.zeros((100, 100))
+        for left, top, right, bottom in regions:
+            mask[top:bottom, left:right] = 1
+
+        def fake_get_model(name: str, weights):
+            return FakeTorchvisionSingleMaskSegmenter(
+                label_id=weights.meta["categories"].index("car"), mask=mask
+            )
+
+        monkeypatch.setattr(torchvision_models, "get_model", fake_get_model)
+
+        import cvat_sdk.auto_annotation.functions.torchvision_instance_segmentation as tis
+
+        cvataa.annotate_task(
+            self.client,
+            self.task.id,
+            tis.create("maskrcnn_resnet50_fpn_v2", "COCO_V1"),
+            allow_unmatched_labels=True,
+            conv_mask_to_poly=True,
+        )
+
+        shapes = self.task.get_annotations().shapes
+        assert all(shape.type.value == "polygon" for shape in shapes)
+
+        assert len(shapes) == len(regions)
+
+        for shape, region in zip(sorted(shapes, key=lambda s: min(s.points[::2])), regions):
+            xs, ys = shape.points[::2], shape.points[1::2]
+            bounds = (min(xs), min(ys), max(xs), max(ys))
+
+            # Polygon simplification can cut corners, so a side can end up
+            # slightly inside the region, but never outside it.
+            assert bounds == pytest.approx(region, abs=0.51)
+
+            left, top, right, bottom = bounds
+            tolerance = 1e-6
+            assert left >= region[0] - tolerance
+            assert top >= region[1] - tolerance
+            assert right <= region[2] + tolerance
+            assert bottom <= region[3] + tolerance
+
+            # A polygon collapsed into a line can still have the right bounds.
+            polygon_area = abs(
+                sum(
+                    x1 * y2 - x2 * y1
+                    for x1, y1, x2, y2 in zip(xs, ys, xs[1:] + xs[:1], ys[1:] + ys[:1])
+                )
+                / 2
+            )
+            region_area = (region[2] - region[0]) * (region[3] - region[1])
+            assert polygon_area == pytest.approx(region_area, rel=0.05)
 
     def test_torchvision_keypoint_detection(self, monkeypatch: pytest.MonkeyPatch):
         self._create_task(

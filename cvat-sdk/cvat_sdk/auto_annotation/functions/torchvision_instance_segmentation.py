@@ -40,13 +40,18 @@ def _generate_shapes(
         contours = measure.find_contours(padded_mask, level=math.nextafter(LEVEL, 0))
 
         for contour in contours:
-            contour -= 1
+            # find_contours puts pixel centers at integer coordinates, while in the output,
+            # pixel i must span from i to i + 1. So add 0.5, and subtract 1 for the padding.
+            contour += 0.5 - 1
+
             if len(contour) < 3 or _is_positively_oriented(contour):
                 continue
 
             approx_contour = measure.approximate_polygon(contour, tolerance=2.5)
 
-            if len(approx_contour) < 3:
+            # The contour is closed, so its first and last points are the same.
+            # With fewer than 4 points, the simplified polygon has no area.
+            if len(approx_contour) < 4:
                 approx_contour = contour
 
             yield cvataa.polygon(label.item(), approx_contour[:, ::-1].ravel().tolist())
