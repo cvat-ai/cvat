@@ -13,6 +13,8 @@ import datumaro as dm
 
 from cvat.apps.dataset_manager import data_model as cdm
 
+_MetadataGetter = Callable[[dm.Annotation], Mapping[str, Any]]
+
 
 class DatumaroAnnotationAdapter(cdm.Annotation):
     """A view of native geometry with source identity supplied by the caller.
@@ -25,9 +27,11 @@ class DatumaroAnnotationAdapter(cdm.Annotation):
         annotation: dm.Annotation,
         *,
         reference_getter: Callable[[dm.Annotation], cdm.AnnotationReference],
+        metadata_getter: _MetadataGetter | None = None,
     ) -> None:
         self._annotation = annotation
         self._reference_getter = reference_getter
+        self._metadata_getter = metadata_getter
 
     @property
     def native_annotation(self) -> dm.Annotation:
@@ -50,9 +54,15 @@ class DatumaroAnnotationAdapter(cdm.Annotation):
     def reference(self) -> cdm.AnnotationReference:
         return self._reference_getter(self._annotation)
 
+    @cached_property
+    def metadata(self) -> Mapping[str, Any]:
+        if self._metadata_getter is None:
+            return super().metadata
+        return MappingProxyType(self._metadata_getter(self._annotation))
+
     @property
     def source(self) -> str | None:
-        return self._annotation.attributes.get("source")
+        return self.metadata.get("source")
 
     @property
     def group(self) -> int:
@@ -149,12 +159,13 @@ def adapt_annotation(
     annotation: dm.Annotation,
     *,
     reference_getter: Callable[[dm.Annotation], cdm.AnnotationReference],
+    metadata_getter: _MetadataGetter | None = None,
 ) -> DatumaroAnnotationAdapter:
     try:
         adapter = _ANNOTATION_ADAPTERS[annotation.type]
     except KeyError:
         raise ValueError(f"Unsupported Datumaro annotation type: {annotation.type}") from None
-    return adapter(annotation, reference_getter=reference_getter)
+    return adapter(annotation, reference_getter=reference_getter, metadata_getter=metadata_getter)
 
 
 def to_datumaro_annotation_type(annotation_type: type[cdm.Annotation]) -> dm.AnnotationType:
@@ -205,11 +216,13 @@ class DatumaroDatasetAdapter(cdm.Dataset):
         *,
         label_catalog: cdm.LabelCatalog,
         reference_getter: Callable[[dm.Annotation], cdm.AnnotationReference],
+        metadata_getter: _MetadataGetter | None = None,
         frame_id_getter: Callable[[dm.DatasetItem], int | None] | None = None,
     ) -> None:
         self._dataset = dataset
         self._label_catalog = label_catalog
         self._reference_getter = reference_getter
+        self._metadata_getter = metadata_getter
         self._frame_id_getter = frame_id_getter
 
     @property
@@ -226,7 +239,11 @@ class DatumaroDatasetAdapter(cdm.Dataset):
         )
 
     def adapt_annotation(self, annotation: dm.Annotation) -> DatumaroAnnotationAdapter:
-        return adapt_annotation(annotation, reference_getter=self._reference_getter)
+        return adapt_annotation(
+            annotation,
+            reference_getter=self._reference_getter,
+            metadata_getter=self._metadata_getter,
+        )
 
     def get_frame_id(self, item: dm.DatasetItem) -> int | None:
         return self._frame_id_getter(item) if self._frame_id_getter is not None else None

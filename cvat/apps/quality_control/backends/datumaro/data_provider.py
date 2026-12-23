@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from functools import cached_property
 from typing import Any
 
@@ -62,7 +62,9 @@ class _MemoizingAnnotationConverterFactory:
     def _make_key(self, dm_ann: dm.Annotation) -> Hashable:
         return id(dm_ann)
 
-    def get_source_ann(self, dm_ann: dm.Annotation) -> CommonData.Tag | CommonData.LabeledShape:
+    def get_source_ann(
+        self, dm_ann: dm.Annotation
+    ) -> CommonData.Tag | CommonData.LabeledShape | CommonData.TrackedShape:
         "Retrieve the original CVAT annotation for a Datumaro annotation"
         return self._annotation_mapping[self._make_key(dm_ann)]
 
@@ -158,6 +160,7 @@ class DatumaroJobDataProvider(JobDataProvider):
             self._make_dm_dataset(_FrameIndexedDataExtractor),
             label_catalog=self._load_label_catalog(),
             reference_getter=self.dm_ann_to_annotation_reference,
+            metadata_getter=self.get_annotation_metadata,
             frame_id_getter=self.dm_item_id_to_frame_id,
         )
 
@@ -176,9 +179,29 @@ class DatumaroJobDataProvider(JobDataProvider):
     def dm_item_id_to_frame_id(item: dm.DatasetItem) -> int:
         return int(item.id)
 
+    def get_source_annotation(
+        self, annotation: dm.Annotation
+    ) -> CommonData.Tag | CommonData.LabeledShape | CommonData.TrackedShape:
+        """Return the original CVAT annotation backing a converted annotation."""
+        return self._annotation_memo.get_source_ann(annotation)
+
+    def get_annotation_metadata(self, annotation: dm.Annotation) -> Mapping[str, Any]:
+        source = self.get_source_annotation(annotation)
+        if isinstance(source, CommonData.Tag):
+            return {"source": source.source}
+
+        tracked = isinstance(source, CommonData.TrackedShape)
+        return {
+            "source": source.source,
+            "occluded": source.occluded,
+            "outside": source.outside,
+            "track_id": source.track_id if tracked else None,
+            "keyframe": source.keyframe if tracked else None,
+        }
+
     def dm_ann_to_annotation_reference(self, ann: dm.Annotation) -> cdm.AnnotationReference:
-        source_ann = self._annotation_memo.get_source_ann(ann)
-        if "track_id" in ann.attributes:
+        source_ann = self.get_source_annotation(ann)
+        if isinstance(source_ann, CommonData.TrackedShape):
             source_ann_id = source_ann.track_id
             ann_type = cdm.AnnotationReferenceType.TRACK
             shape_type = source_ann.type

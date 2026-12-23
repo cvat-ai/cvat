@@ -96,6 +96,20 @@ class TestDatumaroAnnotationAdapter(unittest.TestCase):
             annotation.attributes["text"] = "changed"
         self.assertEqual(native.attributes["text"], "hello")
 
+    def test_supplied_metadata_is_lazy_and_separate_from_user_attributes(self) -> None:
+        native = dm.Label(label=0, attributes={"source": "generated"})
+        metadata_getter = mock.Mock(return_value={"source": None})
+        annotation = adapt_annotation(
+            native, reference_getter=mock.Mock(), metadata_getter=metadata_getter
+        )
+
+        self.assertEqual(annotation.attributes["source"], "generated")
+        metadata_getter.assert_not_called()
+        self.assertIsNone(annotation.source)
+        with self.assertRaises(TypeError):
+            annotation.metadata["source"] = "manual"
+        metadata_getter.assert_called_once_with(native)
+
     def test_types_outside_quality_targets_are_supported(self):
         self.assertIs(to_datumaro_annotation_type(cdm.Cuboid), dm.AnnotationType.cuboid_3d)
         with self.assertRaisesRegex(ValueError, "No Datumaro representation"):

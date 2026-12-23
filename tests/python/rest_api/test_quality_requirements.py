@@ -3309,6 +3309,79 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
         assert "annotations" not in report_data["comparison_summary"]
         assert report_data["comparison_summary"]["conflict_count"] == 0
 
+    @pytest.mark.parametrize("with_user_attributes", [False, True], ids=["plain", "same-names"])
+    def test_source_filter_uses_annotation_metadata(
+        self, admin_user: str, with_user_attributes: bool
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r5018612125
+        label: dict[str, Any] = {"name": "car", "type": "rectangle"}
+        if with_user_attributes:
+            label["attributes"] = [
+                {
+                    "name": name,
+                    "mutable": False,
+                    "input_type": "text",
+                    "default_value": value,
+                    "values": [],
+                }
+                for name, value in (("source", "generated"), ("track_id", "external-id"))
+            ]
+        task_id, _ = create_task(
+            admin_user,
+            spec={"name": "Source filter", "labels": [label]},
+            data={"image_quality": 70, "client_files": generate_image_files(1)},
+        )
+        gt = create_gt_job(admin_user, task_id, complete=False)
+        car = self._get_task_labels_by_name(admin_user, task_id=task_id)["car"]
+        shape = self._build_rectangle_shape(frame=0, label_id=car.id, points=[0, 0, 10, 10])
+        shape["source"] = "manual"
+        conditions = [{"==": [{"var": "shape.source"}, "manual"]}]
+        excluded = [{**shape, "source": "auto", "points": [20, 0, 30, 10]}]
+        if with_user_attributes:
+            source_id = next(attr.id for attr in car.attributes if attr.name == "source")
+            conditions.extend(
+                [
+                    {"==": [{"var": "shape.attribute.name"}, "source"]},
+                    {"==": [{"var": "shape.attribute.value"}, "generated"]},
+                ]
+            )
+            excluded.append(
+                {
+                    **shape,
+                    "points": [40, 0, 50, 10],
+                    "attributes": [{"spec_id": source_id, "value": "other"}],
+                }
+            )
+
+        # The extra prediction forces the report to resolve a shape reference even
+        # when the label has a user attribute named track_id.
+        extra = {**shape, "points": [60, 0, 70, 10]}
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.update_annotations(gt.id, labeled_data_request={"shapes": [shape]})
+            api_client.tasks_api.update_annotations(
+                task_id, labeled_data_request={"shapes": [shape, extra, *excluded]}
+            )
+        self._complete_job(admin_user, gt.id)
+        settings = self._get_task_settings(admin_user, task_id=task_id)
+        base = next(r for r in settings["requirements"] if r["annotation_type"] == "rectangle")
+        _, response = self._patch_requirement(
+            admin_user, base["id"], {"enabled": True, "filter": json.dumps({"and": conditions})}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+        data = self._get_report_data(admin_user, report["id"])
+
+        summary = data["groups"][base["name"]]["comparison_summary"]
+        assert summary["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 0,
+            "extra_count": 1,
+        }
+        [conflict] = self._get_report_conflicts(admin_user, report["id"])
+        [reference] = conflict["annotation_ids"]
+        assert reference["type"] == "shape"
+
     def test_label_free_requirement_matching_prefers_same_label_shapes(self, admin_user):
         task_id, _ = create_task(
             admin_user,
