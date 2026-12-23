@@ -14,9 +14,9 @@ from .minikube import Cluster
 
 
 class Kubectl:
-    def __init__(self, cluster: Cluster) -> None:
+    def __init__(self, cluster: Cluster, namespace: str = "internal") -> None:
         # The fixture URL webhooks.internal resolves to service webhooks in namespace internal.
-        self.scope = ["--kubeconfig", str(cluster.kubeconfig), "--namespace", "internal"]
+        self.scope = ["--kubeconfig", str(cluster.kubeconfig), "--namespace", namespace]
         self.command = ["kubectl", *self.scope, "--context", cluster.name]
 
     def run(self, *args: str) -> str:

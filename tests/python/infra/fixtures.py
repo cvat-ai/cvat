@@ -19,6 +19,12 @@ def _instance(config: pytest.Config) -> InfraInstance:
     return instance
 
 
+@pytest.fixture(scope="session")
+def infra_instance(pytestconfig: pytest.Config) -> InfraInstance:
+    """Return the active runtime for fixtures that need backend-specific services."""
+    return _instance(pytestconfig)
+
+
 def container_exec_cvat(request: pytest.FixtureRequest, command: list[str] | str) -> str:
     return _instance(request.config).exec_cvat(_command_args(command))
 

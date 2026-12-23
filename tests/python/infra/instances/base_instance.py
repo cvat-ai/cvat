@@ -5,7 +5,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -13,13 +13,17 @@ from infra import health as infra_health
 from infra.config import InfraProfile, RuntimeConfig
 from infra.instances.restore import Restorer
 
+if TYPE_CHECKING:
+    from .kube.helm import KubeDeployment
+
 
 @dataclass(frozen=True)
 class InstanceConfig:
     cvat_root_dir: Path  # Repo test root used for compose/asset path resolution.
     cvat_db_dir: Path  # Directory with DB/data restore artifacts.
     waiting_time: int  # Max service readiness wait in seconds.
-    extra_dc_files: Any  # Optional extra docker-compose override files.
+    extra_dc_files: list[Path] | None
+    kube_deployment: "KubeDeployment | None" = None
 
 
 INSTANCE_CONFIG = pytest.StashKey[InstanceConfig]()

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from infra.instances.base_instance import InfraInstance, InfraPytestPlugin, Inst
 from infra.instances.environment import configure_runtime_env
 from infra.instances.restore import Restorer
 
-from .helm import deploy, seed_storage
+from .helm import KubeDeployment, deploy, seed_storage
 from .kubectl import Kubectl
 from .minikube import Cluster
 from .port_forward import Forwards
@@ -38,7 +39,8 @@ class KubeInstance(InfraInstance):
         super().__init__(session, deps)
         self.cluster = Cluster(RuntimeConfig.parse_request(self.config).run_prefix)
         self.config.add_cleanup(self.cluster.lock.close)
-        self.kube = Kubectl(self.cluster)
+        self.deployment = deps.kube_deployment or KubeDeployment(install=deploy)
+        self.kube = Kubectl(self.cluster, self.deployment.namespace)
         self.forwards = Forwards(self.kube)
         self._client: Restorer | None = None
         self._ports: dict[str, int] = {}
@@ -58,6 +60,13 @@ class KubeInstance(InfraInstance):
             )
 
     def _run_lifecycle(self, request: RuntimeRequest) -> None:
+        deployment = self.deployment
+        release = deployment.release
+        state = self.cluster.state
+        if state and state.get("release", "cvat") != release:
+            raise pytest.UsageError(
+                "Cluster belongs to another deployment. Use another --run-prefix."
+            )
         if request.runtime_mode == RuntimeMode.DOWN:
             self.cluster.down()
             pytest.exit("Kubernetes test cluster removed.", returncode=0)
@@ -88,21 +97,24 @@ class KubeInstance(InfraInstance):
         self.config.add_cleanup(self.forwards.close)
         self.config.add_cleanup(self.close_client)
         if not request.no_services:
-            self.cluster.start()
+            state["release"] = release
+            self.cluster.start(*deployment.start_args)
             state.update(profile=request.profile.value, ready=False)
             self.cluster.store.save_state(state)
-            deploy(self.cluster, self.kube, self.deps.cvat_root_dir, request.profile)
+            deployment.install(self.cluster, self.kube, self.deps.cvat_root_dir, request.profile)
 
-        ports = {"http_port": self.forwards.endpoint("cvat-traefik", 80)}
-        if request.profile != InfraProfile.SIMPLE:
+        ports = {"http_port": self.forwards.endpoint(f"{release}-traefik", 80)}
+        if deployment.moto and request.profile != InfraProfile.SIMPLE:
             ports["moto_port"] = self.forwards.endpoint("moto", 9000)
+        for variable, service, port in deployment.endpoints:
+            os.environ[variable] = f"http://localhost:{self.forwards.endpoint(service, port)}"
         configure_runtime_env(request.run_prefix, ports)
         self.config.pluginmanager.register(self.forwards)
         if request.keep_data or request.no_services:
             health.wait_for_services(self.deps.waiting_time)
             self.cluster.check_migrations(self.restorer.applied_migrations())
         else:
-            self._seed(request.profile, ports)
+            self._seed(ports)
             state["migrations"] = self.restorer.applied_migrations()
 
         if not request.no_services:
@@ -115,9 +127,9 @@ class KubeInstance(InfraInstance):
                 returncode=0,
             )
 
-    def _seed(self, profile: InfraProfile, ports: dict[str, int]) -> None:
+    def _seed(self, ports: dict[str, int]) -> None:
         tests = self.deps.cvat_root_dir / "tests"
-        if profile != InfraProfile.SIMPLE:
+        if "moto_port" in ports:
             seed_storage(self.kube, tests, ports["moto_port"])
         self.exec_cvat_cp(
             tests / "mounted_file_share",
@@ -140,10 +152,11 @@ class KubeInstance(InfraInstance):
 
     @property
     def restorer(self) -> Restorer:
+        release = self.deployment.release
         ports = {
-            "db_port": self.forwards.port("cvat-postgresql", 5432),
-            "redis_inmem_port": self.forwards.port("cvat-redis-master", 6379),
-            "redis_ondisk_port": self.forwards.port("cvat-kvrocks", 6666),
+            "db_port": self.forwards.port(f"{release}-postgresql", 5432),
+            "redis_inmem_port": self.forwards.port(f"{release}-redis-master", 6379),
+            "redis_ondisk_port": self.forwards.port(f"{release}-kvrocks", 6666),
         }
         if self._client is None or self._ports != ports:
             self.close_client()
@@ -151,9 +164,9 @@ class KubeInstance(InfraInstance):
                 RuntimeConfig.parse_request(self.config).profile,
                 ports,
                 user="postgres",
-                password=self.kube.password("cvat-postgres-secret", "postgres-password"),
-                redis_password=self.kube.password("cvat-redis-secret"),
-                ondisk_password=self.kube.password("cvat-kvrocks-secret"),
+                password=self.kube.password(f"{release}-postgres-secret", "postgres-password"),
+                redis_password=self.kube.password(f"{release}-redis-secret"),
+                ondisk_password=self.kube.password(f"{release}-kvrocks-secret"),
             )
             self._ports = ports
         return self._client

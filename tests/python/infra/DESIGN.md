@@ -10,7 +10,8 @@ Docker Compose and Kubernetes implement the same fixture and lifecycle interface
 
 Downstream suites can register `infra.plugin` and `infra.fixtures` from the
 pinned submodule. Provide the suite's Compose overlays and database assets in
-`config.stash[INSTANCE_CONFIG]` before the session starts.
+`config.stash[INSTANCE_CONFIG]` before the session starts. For managed Kubernetes, set `kube_deployment` to
+supply the Helm installer, release, namespace and extra HTTP endpoints.
 
 `shared/fixtures/init.py` remains available to downstream suites that copy the
 legacy module and call its session helpers. Remove it after those suites have
