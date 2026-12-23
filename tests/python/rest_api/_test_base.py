@@ -35,9 +35,18 @@ def read_share_file(path: str) -> io.BytesIO:
     return data
 
 
-def create_point_cloud_validation_task(
-    user: str, validation_mode: str, *, use_cache: bool = True
+def create_validation_task(
+    user: str, validation_mode: str, *, annotation_type: str, use_cache: bool = True
 ) -> dict[str, Any]:
+    # With two validation frames and one honeypot per job, the last job fits
+    # in one chunk (2 + 1 frames), while the others need two (4 + 1 frames).
+    frame_count = 16
+    if annotation_type == "rectangle":
+        files = generate_image_files(frame_count)
+    else:
+        assert annotation_type == "cuboid"
+        files = [generate_point_clouds(frame_count, context_images=True)]
+
     validation_params = {
         "mode": validation_mode,
         "frame_selection_method": "random_uniform",
@@ -50,16 +59,16 @@ def create_point_cloud_validation_task(
     task_id, _ = create_task(
         user,
         {
-            "name": f"Point cloud {validation_mode} task",
-            "labels": [{"name": "car", "type": "cuboid"}],
+            "name": f"{annotation_type} {validation_mode} task",
+            "labels": [{"name": "car", "type": annotation_type}],
             "segment_size": 4,
         },
         {
             "image_quality": 100,
-            "client_files": [generate_point_clouds(18, context_images=True)],
+            "client_files": files,
             "sorting_method": "random",
             "use_cache": use_cache,
-            "chunk_size": 2,
+            "chunk_size": 3,
             "validation_params": validation_params,
         },
     )
@@ -1098,3 +1107,5 @@ class TestTasksBase:
             key=lambda v: v.fixture,
         )
     )
+
+    _chunk_task_cases = _2d_task_cases + _uploaded_3d_task_cases

@@ -45,7 +45,7 @@ import shared.utils.s3 as s3
 from rest_api._test_base import (
     SHARE_DIR,
     TestTasksBase,
-    create_point_cloud_validation_task,
+    create_validation_task,
 )
 from rest_api.utils import (
     DATUMARO_FORMAT_FOR_DIMENSION,
@@ -1734,8 +1734,8 @@ class TestTaskBackups:
         self._test_can_restore_task_from_backup(task_id)
 
     @pytest.mark.parametrize("validation_mode", ["gt", "gt_pool"])
-    def test_can_import_backup_with_point_cloud_validation_task(self, validation_mode: str):
-        task = create_point_cloud_validation_task(self.user, validation_mode)
+    def test_can_import_backup_with_point_cloud_validation_task(self, validation_mode: str) -> None:
+        task = create_validation_task(self.user, validation_mode, annotation_type="cuboid")
         response = put_method(
             self.user,
             f"jobs/{task['gt_id']}/annotations",
@@ -3013,7 +3013,7 @@ class TestWorkWithHoneypotTasks:
     def fxt_point_cloud_task_with_honeypots(
         self, admin_user: str
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        task = create_point_cloud_validation_task(admin_user, "gt_pool")
+        task = create_validation_task(admin_user, "gt_pool", annotation_type="cuboid")
         response = get_method(admin_user, f"jobs/{task['gt_id']}")
         assert response.status_code == HTTPStatus.OK
         return response.json(), task["jobs"]
@@ -3114,16 +3114,27 @@ class TestWorkWithHoneypotTasks:
     @pytest.mark.usefixtures("restore_redis_inmem_per_function")
     @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
     @parametrize("target", ["task", "job"])
-    def test_changing_honeypots_removes_affected_cuboids(
-        self, admin_user: str, target: str
+    @parametrize("annotation_type", ["rectangle", "cuboid"])
+    def test_changing_honeypots_removes_only_affected_shapes(
+        self, admin_user: str, target: str, annotation_type: str
     ) -> None:
-        task = create_point_cloud_validation_task(admin_user, "gt_pool")
+        task = create_validation_task(admin_user, "gt_pool", annotation_type=annotation_type)
         layout = task["layout"]
         assert len(task["jobs"]) == layout["honeypot_count"] == 4
         assert len(layout["validation_frames"]) == 2
         assert set(layout["honeypot_real_frames"]) == set(layout["validation_frames"])
 
-        gt_shapes = [make_cuboid(task["label_id"], f) for f in layout["validation_frames"]]
+        def make_shape(frame: int) -> dict[str, Any]:
+            if annotation_type == "cuboid":
+                return make_cuboid(task["label_id"], frame)
+            return {
+                "type": "rectangle",
+                "frame": frame,
+                "label_id": task["label_id"],
+                "points": [0, 0, 2, 2],
+            }
+
+        gt_shapes = [make_shape(f) for f in layout["validation_frames"]]
         response = put_method(
             admin_user, f"jobs/{task['gt_id']}/annotations", {"shapes": gt_shapes}
         )
@@ -3138,9 +3149,10 @@ class TestWorkWithHoneypotTasks:
             response = put_method(
                 admin_user,
                 f"jobs/{job['id']}/annotations",
-                {"shapes": [make_cuboid(task["label_id"], f) for f in job_frames]},
+                {"shapes": [make_shape(f) for f in job_frames]},
             )
             assert response.status_code == HTTPStatus.OK, response.content
+            assert [s["frame"] for s in response.json()["shapes"]] == job_frames
 
         first_job = task["jobs"][0]
         replacement_frames = [

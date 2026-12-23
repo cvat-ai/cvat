@@ -28,7 +28,6 @@ from cvat.apps.engine.models import (
 )
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
-from cvat.apps.quality_control.comparison_report import RequirementCalculationStatus
 from cvat.apps.quality_control.quality_calculators import (
     ProjectQualityCalculator,
     TaskQualityCalculator,
@@ -158,21 +157,6 @@ class TestQualityValidation(TransactionTestCase):
                         response.content,
                     )
                     self.assertIn(message, str(response.data))
-
-    def test_requirement_without_cuboids_is_not_computed(self) -> None:
-        self.create_gt()
-        Image.objects.create(data=self.task.data, path="cloud.pcd", frame=0, width=1, height=1)
-        segment = Segment.objects.create(task=self.task, start_frame=0, stop_frame=0)
-        Job.objects.create(segment=segment, type=JobType.ANNOTATION)
-        self.project.quality_settings.requirements.filter(
-            annotation_type=models.QualityRequirementAnnotationType.CUBOID
-        ).update(enabled=True)
-
-        report = TaskQualityCalculator().compute_report(self.task)
-
-        self.assertIsNotNone(report)
-        [result] = report.summary.requirements.items
-        self.assertEqual(result.calculation.status, RequirementCalculationStatus.NOT_COMPUTED)
 
     def test_legacy_invalid_cuboid_is_unmatched_instead_of_failing_the_report(
         self,

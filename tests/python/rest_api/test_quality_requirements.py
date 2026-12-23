@@ -5,7 +5,7 @@
 import csv
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from copy import deepcopy
 from http import HTTPStatus
 from io import BytesIO, StringIO
@@ -51,7 +51,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
     _requirements_endpoint = "quality/settings/requirements"
     _settings_endpoint = "quality/settings"
     _max_requirements_per_settings = 100
-    _base_standalone_annotation_types = {
+    _base_2d_annotation_types = {
         "tag",
         "rectangle",
         "skeleton",
@@ -62,7 +62,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         "polygon",
         "ellipse",
     }
-    _base_annotation_types = _base_standalone_annotation_types | {"cuboid"}
+    _base_annotation_types = _base_2d_annotation_types | {"cuboid"}
 
     @staticmethod
     def _as_report_data_requirements_summary(summary: dict[str, Any]) -> dict[str, Any]:
@@ -1555,6 +1555,60 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert "parent_requirement" in response.json()
 
+    @pytest.mark.parametrize(
+        "annotation_type, field, value",
+        [
+            ("rectangle", "iou_threshold", -0.1),
+            ("rectangle", "iou_threshold", 1.1),
+            ("rectangle", "similarity_metric", "oks"),
+            ("rectangle", "filter", '{"var":"shape.skeleton.label"}'),
+            ("cuboid", "iou_threshold", -0.1),
+            ("cuboid", "iou_threshold", 1.1),
+            ("cuboid", "iou_threshold", {"type": "iou", "mode": "constant", "value": 0.5}),
+            ("cuboid", "similarity_metric", "boundary_f"),
+            ("cuboid", "match_groups", True),
+            ("cuboid", "match_groups", False),
+            ("cuboid", "group_match_threshold", 0.5),
+            ("cuboid", "panoptic_comparison", True),
+            ("cuboid", "filter", '{"var":"shape.area"}'),
+            ("cuboid", "filter", '{"var":"shape.track.area"}'),
+            ("cuboid", "filter", '{"var":"shape.skeleton.label"}'),
+        ],
+    )
+    def test_invalid_requirement_update_is_atomic(
+        self,
+        admin_user: str,
+        find_sandbox_task_without_gt: Callable[[bool], tuple[dict[str, Any], dict[str, Any]]],
+        annotation_type: str,
+        field: str,
+        value: Any,
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r5018590252
+        task, _ = find_sandbox_task_without_gt(True)
+        before = self._get_task_settings(admin_user, task_id=task["id"])
+        base = next(
+            r
+            for r in before["requirements"]
+            if r["is_base"] and r["annotation_type"] == annotation_type
+        )
+        changes = {"enabled": not base["enabled"], field: value}
+
+        error, response = self._patch_requirement(admin_user, base["id"], changes)
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert field in error
+        assert self._get_task_settings(admin_user, task_id=task["id"]) == before
+
+        requirements = self._retained_base_requirement_payloads(before)
+        next(r for r in requirements if r["id"] == base["id"]).update(changes)
+        error, response = self._patch_settings(
+            admin_user,
+            before["id"],
+            {"inherit": not before["inherit"], "requirements": requirements},
+        )
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        assert field in error
+        assert self._get_task_settings(admin_user, task_id=task["id"]) == before
+
     def test_settings_patch_cannot_delete_base_requirements(
         self, admin_user, find_sandbox_task_without_gt
     ):
@@ -1889,7 +1943,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         )
 
     @pytest.mark.parametrize(
-        "annotation_type", sorted(_QualityRequirementsTestBase._base_standalone_annotation_types)
+        "annotation_type", sorted(_QualityRequirementsTestBase._base_2d_annotation_types)
     )
     def test_legacy_scalar_policy_uses_effective_annotation_type(
         self, admin_user, root_requirement, annotation_type
@@ -4703,10 +4757,15 @@ class _ShapeQualityTask:
 )
 @pytest.mark.timeout(120)
 class _ShapeQualityTestBase(_QualityRequirementsTestBase):
-    @pytest.fixture
+    @pytest.fixture(scope="class")
     def shape_task(self, admin_user: str, annotation_type: str) -> _ShapeQualityTask:
+        # Each test replaces both jobs' annotations and sets its own threshold.
         task_id = _create_quality_task(admin_user, annotation_type, filtered=True)
-        return self._prepare_task(admin_user, task_id, annotation_type, create_gt=True)
+        task = self._prepare_task(admin_user, task_id, annotation_type, create_gt=True)
+        if annotation_type == "rectangle":
+            # Duplicate rectangles can also trigger an unrelated coverage conflict.
+            self._enable(admin_user, task, check_covered_annotations=False)
+        return task
 
     @pytest.fixture
     def task_with_source_attribute(
@@ -4734,7 +4793,6 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
             label.id, occluded=True, attributes=[{"spec_id": source_id, "value": "generated"}]
         )
         self._put_annotations(admin_user, task.gt_id, shapes=[shape])
-        self._put_annotations(admin_user, task.job_id, shapes=[shape])
         return task, shape
 
     def _prepare_task(
@@ -4796,35 +4854,33 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
         report = create_quality_report(user=user, task_id=task.id)
         return report, self._get_report_data(user, report["id"])
 
-    def _check_matching_cases(
+    def _check_matching(
         self,
         user: str,
         task: _ShapeQualityTask,
-        cases: Iterable[
-            tuple[list[dict[str, Any]], list[dict[str, Any]], float, float | None, int]
-        ],
+        *,
+        gt: list[dict[str, Any]],
+        ds: list[dict[str, Any]],
+        threshold: float = 0.5,
+        score: float,
+        conflicts: tuple[str, ...] = (),
     ) -> None:
-        # Duplicate rectangles can also trigger a separate coverage check.
-        options = (
-            {"check_covered_annotations": False}
-            if task.base["annotation_type"] == "rectangle"
-            else {}
-        )
-        for gt, ds, threshold, score, conflict_count in cases:
-            self._put_annotations(user, task.gt_id, shapes=gt)
-            self._put_annotations(user, task.job_id, shapes=ds)
-            self._enable(user, task, iou_threshold=threshold, **options)
-            report, data = self._report(user, task)
-            assert data["groups"][task.base["name"]]["comparison_summary"]["score"] == score, (
-                gt,
-                ds,
-                threshold,
-            )
-            assert len(self._get_report_conflicts(user, report["id"])) == conflict_count
+        self._put_annotations(user, task.gt_id, shapes=gt)
+        self._put_annotations(user, task.job_id, shapes=ds)
+        self._enable(user, task, iou_threshold=threshold)
+
+        report, data = self._report(user, task)
+
+        assert data["groups"][task.base["name"]]["comparison_summary"]["score"] == score
+        actual = self._get_report_conflicts(user, report["id"])
+        assert sorted(c["type"] for c in actual) == sorted(conflicts)
 
 
-@pytest.mark.parametrize("annotation_type", ["rectangle", "cuboid"])
 class TestShapeQualityReports(_ShapeQualityTestBase):
+    @pytest.fixture(scope="class", params=["rectangle", "cuboid"])
+    def annotation_type(self, request: pytest.FixtureRequest) -> str:
+        return request.param
+
     def test_metrics_and_stored_conflict_references(
         self, admin_user: str, shape_task: _ShapeQualityTask
     ) -> None:
@@ -4839,6 +4895,11 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         report, data = self._report(admin_user, task)
         summary = data["groups"][task.base["name"]]["comparison_summary"]
         assert summary["score"] == 0.5
+        assert summary["score_components"] == {
+            "valid_count": 3,
+            "missing_count": 1,
+            "extra_count": 1,
+        }
         response = get_method(admin_user, "quality/reports", parent_id=report["id"], target="job")
         assert response.status_code == HTTPStatus.OK
         [job_report] = response.json()["results"]
@@ -4911,33 +4972,48 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
                 "shape_type": task.base["annotation_type"],
             }
 
-    def test_metadata_filters_and_attribute_comparison(
+    def test_metadata_filters_match_shape_fields_and_user_attributes(
+        self, admin_user: str, task_with_source_attribute: tuple[_ShapeQualityTask, dict[str, Any]]
+    ) -> None:
+        task, shape = task_with_source_attribute
+        conditions = [
+            {"==": [{"var": "shape.occluded"}, True]},
+            {"==": [{"var": "shape.attribute.name"}, "source"]},
+            {"==": [{"var": "shape.attribute.value"}, "generated"]},
+        ]
+        excluded = [
+            {**shape, "occluded": False},
+            {**shape, "attributes": [{**shape["attributes"][0], "value": "other"}]},
+        ]
+        # TODO: Run these checks for both 2D and 3D once the 2D adapter distinguishes
+        # the original CVAT shape.source field from a user attribute named "source".
+        if task.base["annotation_type"] == "cuboid":
+            conditions.append({"==": [{"var": "shape.source"}, "manual"]})
+            excluded.append({**shape, "source": "auto"})
+
+        self._put_annotations(admin_user, task.job_id, shapes=[shape, *excluded])
+        self._enable(admin_user, task, filter=json.dumps({"and": conditions}))
+
+        _, data = self._report(admin_user, task)
+        summary = data["groups"][task.base["name"]]["comparison_summary"]
+        assert summary["score"] == 1
+        assert summary["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 0,
+            "extra_count": 0,
+        }
+
+    def test_attribute_comparison_respects_comparator_and_occlusion(
         self, admin_user: str, task_with_source_attribute: tuple[_ShapeQualityTask, dict[str, Any]]
     ) -> None:
         task, shape = task_with_source_attribute
         source_id = shape["attributes"][0]["spec_id"]
-        self._enable(
-            admin_user,
-            task,
-            filter=json.dumps(
-                {
-                    "and": [
-                        {"==": [{"var": "shape.occluded"}, True]},
-                        {"==": [{"var": "shape.attribute.name"}, "source"]},
-                        {"==": [{"var": "shape.attribute.value"}, "generated"]},
-                    ]
-                }
-            ),
-        )
-        _, data = self._report(admin_user, task)
-        assert data["groups"][task.base["name"]]["comparison_summary"]["score"] == 1
         shape["attributes"][0]["value"] = "generateX"
         self._put_annotations(admin_user, task.job_id, shapes=[shape])
         for comparator, count in (({}, 2), ({"comparator": "levenshtein", "threshold": 0.7}, 0)):
             self._enable(
                 admin_user,
                 task,
-                filter="",
                 attribute_comparison={
                     "default": {"enabled": True},
                     "rules": [{"spec_id": source_id, "enabled": True, **comparator}],
@@ -5199,7 +5275,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
             configured["requirements"]
         )
         applicable_types = (
-            {"cuboid"} if annotation_type == "cuboid" else self._base_standalone_annotation_types
+            {"cuboid"} if annotation_type == "cuboid" else self._base_2d_annotation_types
         )
         assert set(data["groups"]) == {self._base_requirement_name(t) for t in applicable_types}
         assert data["comparison_summary"]["requirements"]["enabled_count"] == 1
@@ -5282,31 +5358,109 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         assert after[task_id] != before[task_id]
         assert after[sibling_id] == before[sibling_id]
 
-    def test_matching_labels_duplicates_and_empty_sides(
+    @pytest.mark.parametrize(
+        "threshold, score, conflicts",
+        [
+            (0.4 - 1e-10, 1, ()),
+            (0.4, 1, ()),
+            (0.4 + 1e-10, 0, ("missing_annotation", "extra_annotation")),
+        ],
+        ids=["below", "equal", "above"],
+    )
+    def test_iou_threshold_is_inclusive(
+        self,
+        admin_user: str,
+        shape_task: _ShapeQualityTask,
+        threshold: float,
+        score: float,
+        conflicts: tuple[str, ...],
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557
+        task = shape_task
+        car = task.labels["car"].id
+        # Containment gives the same IoU of 4/10 in both dimensions.
+        self._check_matching(
+            admin_user,
+            task,
+            gt=[task.shape(car, size=(10, 2, 1))],
+            ds=[task.shape(car, size=(4, 2, 1))],
+            threshold=threshold,
+            score=score,
+            conflicts=conflicts,
+        )
+
+    def test_same_label_matches_take_priority_when_above_threshold(
         self, admin_user: str, shape_task: _ShapeQualityTask
     ) -> None:
         task = shape_task
         car, person = (task.labels[name].id for name in ("car", "person"))
-        cases = [
-            # Labels take precedence over the higher-IoU, wrong-label pair.
-            (
-                [task.shape(car), task.shape(person, x=1)],
-                [task.shape(person), task.shape(car, x=1)],
-                0.3,
-                1,
-                0,
-            ),
-            (
-                [task.shape(car), task.shape(person, x=1)],
-                [task.shape(person), task.shape(car, x=1)],
-                0.5,
-                0,
-                2,
-            ),
-            ([task.shape(car)], [task.shape(car), task.shape(car)], 0.5, 0.5, 1),
-            ([task.shape(car)], [task.shape(car, x=10)], 0, 0, 2),
-            ([task.shape(car)], [], 0.5, 0, 1),
-            ([], [task.shape(car)], 0.5, 0, 1),
-            ([], [], 0.5, None, 0),
-        ]
-        self._check_matching_cases(admin_user, task, cases)
+        gt = [task.shape(car), task.shape(person, x=1)]
+        ds = [task.shape(person), task.shape(car, x=1)]
+        # Same-label pairs have IoU 1/3, while wrong-label pairs coincide.
+        self._check_matching(admin_user, task, gt=gt, ds=ds, threshold=0.3, score=1)
+        self._check_matching(
+            admin_user,
+            task,
+            gt=gt,
+            ds=ds,
+            threshold=0.5,
+            score=0,
+            conflicts=("mismatching_label", "mismatching_label"),
+        )
+
+    def test_duplicate_shape_counts_as_one_extra_annotation(
+        self, admin_user: str, shape_task: _ShapeQualityTask
+    ) -> None:
+        task = shape_task
+        shape = task.shape(task.labels["car"].id)
+        self._check_matching(
+            admin_user,
+            task,
+            gt=[shape],
+            ds=[shape, shape],
+            score=0.5,
+            conflicts=("extra_annotation",),
+        )
+
+    def test_disjoint_shapes_do_not_match_at_zero_threshold(
+        self, admin_user: str, shape_task: _ShapeQualityTask
+    ) -> None:
+        task = shape_task
+        car = task.labels["car"].id
+        self._check_matching(
+            admin_user,
+            task,
+            gt=[task.shape(car)],
+            ds=[task.shape(car, x=10)],
+            threshold=0,
+            score=0,
+            conflicts=("missing_annotation", "extra_annotation"),
+        )
+
+    def test_matching_with_annotations_on_only_one_side(
+        self, admin_user: str, shape_task: _ShapeQualityTask
+    ) -> None:
+        task = shape_task
+        shape = task.shape(task.labels["car"].id)
+        self._check_matching(
+            admin_user, task, gt=[shape], ds=[], score=0, conflicts=("missing_annotation",)
+        )
+        self._check_matching(
+            admin_user, task, gt=[], ds=[shape], score=0, conflicts=("extra_annotation",)
+        )
+
+    def test_requirement_without_annotations_is_not_computed(
+        self, admin_user: str, shape_task: _ShapeQualityTask
+    ) -> None:
+        task = shape_task
+        self._put_annotations(admin_user, task.gt_id)
+        self._put_annotations(admin_user, task.job_id)
+        self._enable(admin_user, task)
+
+        report, data = self._report(admin_user, task)
+
+        [item] = report["summary"]["requirements"]["items"]
+        assert item["requirement_id"] == task.base["id"]
+        assert item["calculation"] == {"status": "not_computed", "reason": "no_annotations"}
+        assert data["groups"][task.base["name"]]["comparison_summary"]["score"] is None
+        assert self._get_report_conflicts(admin_user, report["id"]) == []
