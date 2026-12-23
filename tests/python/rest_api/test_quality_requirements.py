@@ -1943,7 +1943,7 @@ class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
         )
 
     @pytest.mark.parametrize(
-        "annotation_type", sorted(_QualityRequirementsTestBase._base_2d_annotation_types)
+        "annotation_type", sorted(_QualityRequirementsTestBase._base_annotation_types)
     )
     def test_legacy_scalar_policy_uses_effective_annotation_type(
         self, admin_user, root_requirement, annotation_type
