@@ -13,6 +13,7 @@ x-backend-env: &backend-env
   CVAT_REDIS_ONDISK_PORT: 6666
   CVAT_LOG_IMPORT_ERRORS: 'true'
   CVAT_ALLOW_STATIC_CACHE: '${CVAT_ALLOW_STATIC_CACHE:-no}'
+  CVAT_BASE_URL:
   CVAT_DEFAULT_BACKING_CS_ID:
   CVAT_NUM_PROXIES: '${CVAT_NUM_PROXIES:-1}'
   DJANGO_LOG_SERVER_HOST: vector
@@ -105,7 +106,6 @@ services:
       ADAPTIVE_AUTO_ANNOTATION: 'false'
       NUMPROCS: 2
       CVAT_ANALYTICS: 1
-      CVAT_BASE_URL:
       ONE_RUNNING_JOB_IN_QUEUE_PER_USER:
     command: init run server nginx
     labels:

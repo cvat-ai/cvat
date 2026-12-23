@@ -6,9 +6,11 @@
 from django.contrib import admin
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
 from cvat.apps.engine.models import Profile
+from cvat.apps.iam.account_deletion import delete_user_requested_deletion_timers
 from cvat.apps.iam.models import User
 
 
@@ -51,11 +53,22 @@ class CustomUserAdmin(UserAdmin):
 
     @admin.action(permissions=["change"], description=_("Mark selected users as active"))
     def user_activate(self, request, queryset):
-        queryset.update(is_active=True)
+        self._set_is_active(queryset=queryset, is_active=True)
 
     @admin.action(permissions=["change"], description=_("Mark selected users as not active"))
     def user_deactivate(self, request, queryset):
-        queryset.update(is_active=False)
+        self._set_is_active(queryset=queryset, is_active=False)
+
+    @transaction.atomic
+    def _set_is_active(self, queryset, is_active):
+        user_ids = list(queryset.values_list("pk", flat=True))
+        User.objects.filter(pk__in=user_ids).update(is_active=is_active)
+        delete_user_requested_deletion_timers(user_ids)
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change and "is_active" in form.changed_data:
+            delete_user_requested_deletion_timers([obj.pk])
 
 
 class CustomGroupAdmin(GroupAdmin):

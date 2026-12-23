@@ -71,6 +71,7 @@ from cvat.apps.engine.utils import (
     parse_specific_attributes,
     take_by,
 )
+from cvat.apps.iam.account_deletion import delete_user_requested_deletion_timers
 from cvat.apps.iam.models import User
 from cvat.apps.iam.permissions import get_iam_context
 from cvat.apps.organizations.models import Organization
@@ -530,7 +531,11 @@ class UserSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         profile_data = validated_data.pop("profile", {})
+        is_active_before_update = instance.is_active
         instance = super().update(instance, validated_data)
+
+        if instance.is_active != is_active_before_update:
+            delete_user_requested_deletion_timers([instance.pk])
 
         if profile_data:
             for field_name, value in profile_data.items():
