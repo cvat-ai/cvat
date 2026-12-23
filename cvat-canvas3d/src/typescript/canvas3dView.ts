@@ -2117,9 +2117,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (!roi?.enabled || !this.hasPointCloud(ViewType.PERSPECTIVE)) return;
 
         const circumferenceSegments = 128;
+        const thicknessInCloudUnits = roi.thickness / 10;
+        const tubeRadius = thicknessInCloudUnits / 2;
 
         const mesh = new THREE.Mesh(
-            new THREE.TorusGeometry(roi.radius, roi.thickness / (10 * 2), undefined, circumferenceSegments),
+            new THREE.TorusGeometry(roi.radius, tubeRadius, undefined, circumferenceSegments),
             new THREE.MeshBasicMaterial({ color: roi.color, side: THREE.DoubleSide }),
         );
         // ignore ray intersection with ROI

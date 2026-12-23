@@ -31,14 +31,14 @@ import {
 } from 'actions/annotation-actions';
 import {
     ActiveControl, ColorBy, CombinedState, ContextMenuType,
-    Workspace, CameraRayPoint, RoiSettings,
+    Workspace, CameraRayPoint,
 } from 'reducers';
 import getHiddenZLayers from 'utils/get-hidden-z-layers';
 import { shallowEqual } from 'utils/redux';
 import {
     cameraRayFromImagePoint,
     OrientationVisibility, CameraAction, Canvas3d, ViewsDOM,
-    CameraRayData,
+    CameraRayData, RoiSettings,
 } from 'cvat-canvas3d-wrapper';
 
 import CVATTooltip from 'components/common/cvat-tooltip';

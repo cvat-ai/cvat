@@ -24,7 +24,8 @@ import {
     switchAdaptiveZoom,
 } from 'actions/settings-actions';
 
-import { CombinedState, RoiSettings } from 'reducers';
+import { CombinedState } from 'reducers';
+import { RoiSettings } from 'cvat-canvas3d-wrapper';
 
 import WorkspaceSettingsComponent from 'components/header/settings-modal/workspace-settings';
 

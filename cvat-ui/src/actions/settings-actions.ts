@@ -8,9 +8,9 @@ import { AnyAction } from 'redux';
 import { ThunkAction } from 'utils/redux';
 import {
     GridColor, ColorBy, SettingsState,
-    CombinedState, RoiSettings,
+    CombinedState,
 } from 'reducers';
-import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
+import { OrientationVisibility, RoiSettings } from 'cvat-canvas3d-wrapper';
 import { SerializedImageFilter } from 'cvat-core-wrapper';
 import { ImageFilter, ImageFilterAlias } from 'utils/image-processing';
 import GammaCorrection, { GammaFilterOptions } from 'utils/fabric-wrapper/gamma-correction';

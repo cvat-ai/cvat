@@ -436,7 +436,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
     }
 
     public configure(configuration: Partial<Configuration>): void {
-        if (configuration.roi) {
+        if (configuration.roi !== undefined) {
             this.data.configuration.roi = configuration.roi;
         }
 

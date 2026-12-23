@@ -16,7 +16,7 @@ import Badge from 'antd/lib/badge';
 import Icon from '@ant-design/icons';
 
 import { DimensionType } from 'cvat-core-wrapper';
-import { RoiSettings } from 'reducers';
+import { RoiSettings } from 'cvat-canvas3d-wrapper';
 import { ColorizeIcon } from 'icons';
 import ColorPicker from 'components/annotation-page/standard-workspace/objects-side-bar/color-picker';
 import {
