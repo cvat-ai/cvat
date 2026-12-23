@@ -20,7 +20,7 @@ import traceback
 import urllib.parse
 from collections import defaultdict, namedtuple
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from contextlib import nullcontext, suppress
+from contextlib import nullcontext
 from itertools import islice
 from multiprocessing import cpu_count
 from pathlib import Path
@@ -235,20 +235,6 @@ def get_list_view_name(model):
     return "%(model_name)s-list" % {"model_name": model._meta.object_name.lower()}
 
 
-def import_resource_with_clean_up_after(
-    func: Callable[[str, int, int], int] | Callable[[str, int, str, bool], None],
-    filename: str,
-    *args,
-    **kwargs,
-) -> Any:
-    try:
-        result = func(filename, *args, **kwargs)
-    finally:
-        with suppress(FileNotFoundError):
-            os.remove(filename)
-    return result
-
-
 def get_cpu_number() -> int:
     cpu_number = None
     try:
@@ -334,7 +320,10 @@ def sendfile(
     if attachment_filename:
         attachment_filename = make_attachment_file_name(attachment_filename)
 
-    return _sendfile(request, filename, attachment, attachment_filename, mimetype, encoding)
+    response = _sendfile(request, filename, attachment, attachment_filename, mimetype, encoding)
+    if response.has_header("X-Accel-Redirect"):
+        del response["Content-Length"]
+    return response
 
 
 def build_backup_file_name(
@@ -433,6 +422,8 @@ Controls maximum rendered list items. The remainder is appended as ' (and X more
 def format_list(
     items: Sequence[str], *, max_items: int | None = None, separator: str = ", "
 ) -> str:
+    "Returns a string like '1, 2, 3 (and 50 more)'"
+
     if max_items is None:
         max_items = FORMATTED_LIST_DISPLAY_THRESHOLD
 
@@ -441,6 +432,21 @@ def format_list(
         separator.join(items[:max_items]),
         f" (and {remainder_count} more)" if 0 < remainder_count else "",
     )
+
+
+def format_short_list(items: Sequence[str]) -> str:
+    "Returns a string like '1, 2, 3 or 4'"
+
+    if not items:
+        return ""
+
+    head = items[:-1]
+    last = items[-1]
+    formatted = ", ".join(head or [last])
+    if 1 < len(items):
+        formatted = " or ".join([formatted, last])
+
+    return formatted
 
 
 _K = TypeVar("_K")

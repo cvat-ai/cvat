@@ -41,6 +41,11 @@ export interface SerializedUser {
     date_joined?: string;
     email_verification_required: boolean;
     has_analytics_access: boolean;
+    cvat_usage_reason?: string;
+    primary_role?: string;
+    planned_activities?: string[];
+    data_types?: string[];
+    discovery_source?: string;
 }
 
 export interface SerializedUserGrowthData {
@@ -50,6 +55,8 @@ export interface SerializedUserGrowthData {
     github_prompt_support_clicked: boolean;
     github_prompt_enabled: boolean;
     promotion_notifications_allowed: boolean;
+    last_seen_release_notes_version: string;
+    last_seen_announcements_date: string | null;
 }
 
 interface SerializedStorage {
@@ -106,6 +113,7 @@ export interface SerializedTask {
     project_name: string | null;
     guide_id: number | null;
     segment_size: number;
+    initial_replicas: number;
     size: number;
     source_storage: SerializedStorage | null;
     target_storage: SerializedStorage | null;
@@ -113,7 +121,6 @@ export interface SerializedTask {
     subset: string;
     updated_date: string;
     url: string;
-    consensus_enabled: boolean;
 }
 
 export interface SerializedJob {
@@ -368,6 +375,22 @@ export interface SerializedChapter {
     metadata: SerializedChapterMetaData;
 }
 
+export interface SerializedFileMetadata {
+    name: string;
+    type: 'file';
+}
+
+export interface SerializedRelatedImageMetadata {
+    name: string;
+    type: 'related_image';
+    intrinsic_matrix?: number[][]; // 3x3 matrix: camera coordinates to pixel coordinates
+    extrinsic_matrix?: number[][]; // 3x4 matrix: LiDAR coordinates to camera coordinates
+}
+
+export type SerializedRelatedFileMetadata =
+    | SerializedFileMetadata
+    | SerializedRelatedImageMetadata;
+
 export interface SerializedFramesMetaData {
     chunk_size: number;
     chapters: SerializedChapter[] | null
@@ -380,6 +403,7 @@ export interface SerializedFramesMetaData {
         height?: number;
         name: string;
         related_files: number;
+        related_files_metadata?: SerializedRelatedFileMetadata[];
     }[];
     image_quality: number;
     size: number;

@@ -33,10 +33,10 @@ from cvat.apps.quality_control.export import (
     prepare_requirement_confusion_matrix_json,
 )
 from cvat.apps.quality_control.models import (
-    CURRENT_REPORT_DATA_REGEX,
     AnnotationConflict,
     QualityReport,
     QualityReportTarget,
+    QualityReportVersion,
     QualityRequirement,
     QualitySettings,
 )
@@ -149,20 +149,18 @@ REPORT_TARGET_PARAM_NAME = "target"
     list=extend_schema(
         summary="Method returns a paginated list of quality reports.",
         description=textwrap.dedent("""\
-            Please note that children reports are included by default
-            if the "task_id", "project_id" filters are used.
-            If you want to restrict the list of results to a specific report type,
-            use the "{}" parameter.
+            The "{}" parameter is required when the "task_id" or "project_id"
+            filter is used.
 
-            The "parent_id" filter includes all the nested reports recursively.
-            For instance, if the "parent_id" is a project report,
-            all the related task and job reports will be returned.
+            The "parent_id" filter requires the "{}" parameter. Valid parent
+            report target to requested target combinations are: task to job,
+            project to task, and project to job.
 
             Please note that a report can be reused in several parent reports,
             but the "parent_id" field in responses will include only the first parent report id.
-            The "parent_id" filter still returns all the relevant nested reports,
-            even though the response "parent_id" values may be different from the requested one.
-        """).format(REPORT_TARGET_PARAM_NAME),
+            Filtering project report children with target "job" still returns all the relevant
+            nested job reports, even though their response "parent_id" values refer to task reports.
+        """).format(REPORT_TARGET_PARAM_NAME, REPORT_TARGET_PARAM_NAME),
         parameters=[
             # These filters are implemented differently from others
             OpenApiParameter(
@@ -176,7 +174,7 @@ REPORT_TARGET_PARAM_NAME = "target"
             OpenApiParameter(
                 "parent_id",
                 type=OpenApiTypes.INT,
-                description="A simple equality filter for parent id",
+                description="A parent report id filter. Requires a compatible target filter",
             ),
             OpenApiParameter(
                 REPORT_TARGET_PARAM_NAME,
@@ -233,6 +231,7 @@ class QualityReportViewSet(
             query_serializer = QualityReportListQuerySerializer(data=self.request.query_params)
             query_serializer.is_valid(raise_exception=True)
             iam_context = None
+            target = self.request.query_params.get(REPORT_TARGET_PARAM_NAME, None)
 
             # NOTE: the parent_id filter requires a different queryset
             if parent_id := self.request.query_params.get("parent_id", None):
@@ -240,10 +239,19 @@ class QualityReportViewSet(
                 self.check_object_permissions(self.request, parent_report)
                 iam_context = get_iam_context(self.request, parent_report)
 
-                # For m2m relations this is actually "in"
-                queryset = queryset.filter(
-                    Q(parents=parent_report) | Q(parents__parents=parent_report)
-                )
+                parent_filter = {
+                    (QualityReportTarget.TASK, QualityReportTarget.JOB): "parents",
+                    (QualityReportTarget.PROJECT, QualityReportTarget.TASK): "parents",
+                    (QualityReportTarget.PROJECT, QualityReportTarget.JOB): "parents__parents",
+                }.get((parent_report.target, target))
+                if parent_filter is None:
+                    raise ValidationError(
+                        "Invalid combination of 'parent_id' and 'target' filters. "
+                        "Valid parent target to requested target combinations are: "
+                        "task to job, project to task, project to job."
+                    )
+
+                queryset = queryset.filter(**{parent_filter: parent_report})
 
             if job_id := self.request.query_params.get("job_id", None):
                 job = db_utils.get_or_404(Job, job_id)
@@ -256,7 +264,20 @@ class QualityReportViewSet(
                 self.check_object_permissions(self.request, task)
                 iam_context = get_iam_context(self.request, task)
 
-                queryset = queryset.filter(Q(job__segment__task__id=task_id) | Q(task__id=task_id))
+                if target == QualityReportTarget.JOB:
+                    queryset = queryset.filter(job__segment__task_id=task_id)
+                elif target == QualityReportTarget.TASK:
+                    queryset = queryset.filter(task_id=task_id)
+                elif target == QualityReportTarget.PROJECT:
+                    queryset = queryset.none()
+                else:
+                    raise ValidationError(
+                        "Unexpected '{}' filter value '{}'. Valid values are: {}".format(
+                            REPORT_TARGET_PARAM_NAME,
+                            target,
+                            ", ".join(m[0] for m in QualityReportTarget.choices()),
+                        )
+                    )
 
             if project_id := self.request.query_params.get("project_id", None):
                 # NOTE: This filter is too complex to be implemented by other means
@@ -264,16 +285,25 @@ class QualityReportViewSet(
                 self.check_object_permissions(self.request, project)
                 iam_context = get_iam_context(self.request, project)
 
-                queryset = queryset.filter(
-                    Q(job__segment__task__project__id=project_id)
-                    | Q(task__project__id=project_id)
-                    | Q(project__id=project_id)
-                )
+                if target == QualityReportTarget.JOB:
+                    queryset = queryset.filter(job__segment__task__project_id=project_id)
+                elif target == QualityReportTarget.TASK:
+                    queryset = queryset.filter(task__project_id=project_id)
+                elif target == QualityReportTarget.PROJECT:
+                    queryset = queryset.filter(project_id=project_id)
+                else:
+                    raise ValidationError(
+                        "Unexpected '{}' filter value '{}'. Valid values are: {}".format(
+                            REPORT_TARGET_PARAM_NAME,
+                            target,
+                            ", ".join(m[0] for m in QualityReportTarget.choices()),
+                        )
+                    )
 
             perm = QualityReportPermission.create_scope_list(self.request, iam_context=iam_context)
             queryset = perm.filter(queryset)
 
-            if target := self.request.query_params.get(REPORT_TARGET_PARAM_NAME, None):
+            if target is not None:
                 if target == QualityReportTarget.JOB:
                     queryset = queryset.filter(job__isnull=False)
                 elif target == QualityReportTarget.TASK:
@@ -292,7 +322,7 @@ class QualityReportViewSet(
             if not query_serializer.validated_data["include_legacy"]:
                 # The new UI only understands generalized reports. Legacy reports remain
                 # downloadable, and API clients can discover them with include_legacy=true.
-                queryset = queryset.filter(data__regex=CURRENT_REPORT_DATA_REGEX)
+                queryset = queryset.filter(version=QualityReportVersion.GENERALIZED)
             queryset = queryset.defer("data")  # heavy field, should be excluded from COUNT(*)
 
         if self.action != "list":
@@ -470,6 +500,15 @@ class QualityReportViewSet(
         )
         return HttpResponse(report_data, content_type=content_type)
 
+    def _ensure_generalized_report_format(self, report: QualityReport):
+        match report.version:
+            case QualityReportVersion.GENERALIZED:
+                pass
+            case QualityReportVersion.LEGACY:
+                raise NotFound("Confusion matrices are not available for this report format")
+            case _:
+                raise AssertionError(f"Unexpected quality report version {report.version}")
+
     @extend_schema(
         operation_id="quality_retrieve_report_confusion",
         summary="Download quality report confusion matrices",
@@ -483,8 +522,7 @@ class QualityReportViewSet(
     @action(detail=True, methods=["GET"], url_path="confusion", serializer_class=None)
     def confusion(self, request, pk):
         report = self.get_object()  # check permissions
-        if not report.has_current_data_format:
-            raise NotFound("Confusion matrices are not available for this report format")
+        self._ensure_generalized_report_format(report)
 
         archive = prepare_confusion_matrices_archive_for_downloading(report)
         response = HttpResponse(archive, content_type="application/zip")
@@ -525,8 +563,7 @@ class QualityReportViewSet(
     @action(detail=True, methods=["GET"], url_path="confusion/matrix", serializer_class=None)
     def confusion_matrix(self, request, pk):
         report = self.get_object()  # check permissions
-        if not report.has_current_data_format:
-            raise NotFound("Confusion matrices are not available for this report format")
+        self._ensure_generalized_report_format(report)
 
         requirement = request.query_params.get("requirement")
         if not requirement:

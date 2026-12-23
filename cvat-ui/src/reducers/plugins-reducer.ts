@@ -11,9 +11,13 @@ const defaultState: PluginsState = {
     initialized: false,
     list: {
         ANALYTICS: false,
+        WHATS_NEW: false,
     },
     current: {},
     callbacks: {
+        auth: {
+            onAuthenticationStart: [],
+        },
         annotationPage: {
             header: {
                 menu: {
@@ -31,6 +35,7 @@ const defaultState: PluginsState = {
                 // not used
                 saveAnnotationButton: [],
             },
+            conflictRequirement: [],
         },
         qualityControlPage: {
             task: {
@@ -46,6 +51,16 @@ const defaultState: PluginsState = {
         },
     },
     components: {
+        signingLayout: {
+            footer: {
+                items: [],
+            },
+        },
+        profilePage: {
+            privacyConsent: {
+                items: [],
+            },
+        },
         qualityControlPage: {
             tabs: {
                 items: [],
@@ -81,6 +96,11 @@ const defaultState: PluginsState = {
                 },
             },
         },
+        organizationPage: {
+            transferOwnershipModal: {
+                extras: [],
+            },
+        },
         modelsPage: {
             topBar: {
                 items: [],
@@ -88,11 +108,6 @@ const defaultState: PluginsState = {
             modelItem: {
                 menu: {
                     items: [],
-                },
-                topBar: {
-                    menu: {
-                        items: [],
-                    },
                 },
             },
         },
@@ -104,14 +119,6 @@ const defaultState: PluginsState = {
         },
         jobActions: {
             items: [],
-        },
-        taskItem: {
-            // not used
-            ribbon: [],
-        },
-        projectItem: {
-            // not used
-            ribbon: [],
         },
         router: [],
         settings: {
@@ -251,7 +258,7 @@ export default function (state: PluginsState = defaultState, action: PluginActio
             const { path, callback } = action.payload;
             const updatedState = {
                 ...state,
-                components: { ...state.components },
+                callbacks: { ...state.callbacks },
             };
 
             const container = findContainerFromPath(path, updatedState, 'callbacks') as CallableFunction[];
@@ -263,7 +270,7 @@ export default function (state: PluginsState = defaultState, action: PluginActio
             const { path, callback } = action.payload;
             const updatedState = {
                 ...state,
-                components: { ...state.components },
+                callbacks: { ...state.callbacks },
             };
 
             const container = findContainerFromPath(path, updatedState, 'callbacks') as CallableFunction[];

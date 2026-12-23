@@ -28,6 +28,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
+from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from cvat.apps.engine.exceptions import CloudStorageMissingError
 from cvat.apps.engine.lazy_list import LazyList
@@ -188,7 +189,7 @@ class SortingMethod(str, Enum):
 class JobType(str, Enum):
     ANNOTATION = "annotation"
     GROUND_TRUTH = "ground_truth"
-    CONSENSUS_REPLICA = "consensus_replica"
+    REPLICA = "replica"
 
     @classmethod
     def choices(cls):
@@ -560,25 +561,6 @@ class Data(models.Model):
         else:
             assert False, f"unexpected chunk quality: {quality}"
         return DataChoice(chunk_type)
-
-    @staticmethod
-    def _get_chunk_name(segment_id: int, chunk_number: int, chunk_type: DataChoice | str) -> str:
-        if chunk_type == DataChoice.VIDEO:
-            ext = "mp4"
-        elif chunk_type == DataChoice.IMAGESET:
-            ext = "zip"
-        else:
-            assert False, f"Unexpected chunk type '{chunk_type}'"
-
-        return "segment_{}-{}.{}".format(segment_id, chunk_number, ext)
-
-    def get_static_segment_chunk_path(
-        self, chunk_number: int, segment_id: int, quality: FrameQuality
-    ) -> Path:
-        return Path(
-            self.get_static_cache_dirname(quality),
-            self._get_chunk_name(segment_id, chunk_number, self.get_chunk_type(quality)),
-        )
 
     def get_manifest_path(self) -> Path:
         return self.get_upload_dirname() / self.MANIFEST_FILENAME
@@ -1004,8 +986,8 @@ class Task(DirtyFieldsMixin, TimestampedModel, AssignableModel, FileSystemRelate
     target_storage = models.ForeignKey(
         Storage, null=True, default=None, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    consensus_replicas = models.IntegerField(default=0)
-    "Per job consensus replica count"
+    initial_replicas = models.PositiveIntegerField(default=0)
+    "The number of replica jobs created for each annotation job at task creation"
 
     segment_set: models.manager.RelatedManager[Segment]
 
@@ -1186,6 +1168,8 @@ class RelatedFile(models.Model):
         null=True,
     )
     path = models.CharField(max_length=1024)
+    intrinsic_matrix = FloatArrayField(blank=True)
+    extrinsic_matrix = FloatArrayField(blank=True)
     images = models.ManyToManyField(
         Image, related_name="related_files", related_query_name="related_file"
     )
@@ -1230,6 +1214,24 @@ class Segment(models.Model):
     @property
     def frame_count(self) -> int:
         return len(self.frame_set)
+
+    def get_chunk_type(self, quality: FrameQuality) -> DataChoice:
+        if self.type == SegmentType.SPECIFIC_FRAMES:
+            return DataChoice.IMAGESET
+
+        return self.task.require_data().get_chunk_type(quality)
+
+    def get_static_chunk_path(self, chunk_number: int, quality: FrameQuality) -> Path:
+        chunk_type = self.get_chunk_type(quality)
+        if chunk_type == DataChoice.VIDEO:
+            extension = "mp4"
+        elif chunk_type == DataChoice.IMAGESET:
+            extension = "zip"
+        else:
+            raise AssertionError(f"Unexpected static chunk type '{chunk_type}'")
+
+        cache_dir = self.task.require_data().get_static_cache_dirname(quality)
+        return cache_dir / f"segment_{self.id}-{chunk_number}.{extension}"
 
     @property
     def frame_set(self) -> Collection[int]:
@@ -1425,11 +1427,27 @@ class Job(TimestampedModel, AssignableModel, FileSystemRelatedModel):
     @cache_deleted
     @transaction.atomic(savepoint=False)
     def delete(self, using=None, keep_parents=False):
-        clear_annotations_in_jobs([self.id])
-        segment = self.segment
-        super().delete(using, keep_parents)
-        if segment:
-            segment.delete()
+        match self.type:
+            case JobType.GROUND_TRUTH:
+                validation_layout = getattr(self.segment.task.data, "validation_layout", None)
+                if validation_layout and validation_layout.mode == ValidationMode.GT_POOL:
+                    raise DRFValidationError(
+                        "GT jobs cannot be removed when task validation mode is "
+                        f'"{ValidationMode.GT_POOL}"'
+                    )
+
+                clear_annotations_in_jobs([self.id])
+
+                super().delete(using, keep_parents)
+                self.segment.delete()
+
+                if validation_layout:
+                    validation_layout.delete()
+            case JobType.REPLICA:
+                clear_annotations_in_jobs([self.id])
+                super().delete(using, keep_parents)
+            case _:
+                raise DRFValidationError("Only ground truth and replica jobs can be removed")
 
     def make_dirs(self):
         job_path = self.get_dirname()
@@ -1725,11 +1743,17 @@ class Profile(models.Model):
         default=False,
         help_text=_("Designates whether the user can access analytics."),
     )
+    cvat_usage_reason = models.CharField(max_length=255, blank=True, default="")
+    primary_role = models.CharField(max_length=255, blank=True, default="")
+    planned_activities = models.JSONField(default=list, blank=True)
+    data_types = models.JSONField(default=list, blank=True)
+    discovery_source = models.CharField(max_length=255, blank=True, default="")
 
 
 class Issue(TimestampedModel, AssignableModel):
     frame = models.PositiveIntegerField()
     position = FloatArrayField()
+    metadata = models.JSONField(null=True, blank=True)
     job = models.ForeignKey(
         Job, related_name="issues", related_query_name="issue", on_delete=models.CASCADE
     )

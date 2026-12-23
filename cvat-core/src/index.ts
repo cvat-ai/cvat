@@ -14,7 +14,9 @@ import logger from './logger';
 import * as enums from './enums';
 import config from './config';
 import { mask2Rle, rle2Mask } from './rle-utils';
-import { getVisibleSkeletonElements, propagateShapes, validateAttributeValue } from './object-utils';
+import {
+    cropMask, getVisibleSkeletonElements, propagateShapes, validateAttributeValue,
+} from './object-utils';
 import { createOpenCVInterface } from './opencv/opencv-interface';
 import User from './user';
 import Project from './project';
@@ -27,6 +29,7 @@ import MLModel from './ml-model';
 import Issue from './issue';
 import Comment from './comment';
 import { FrameData, FramesMetaData } from './frames';
+import { PointCloud } from './point-cloud';
 import CloudStorage from './cloud-storage';
 import Organization, { Invitation } from './organization';
 import Webhook from './webhook';
@@ -49,12 +52,17 @@ import {
 } from './annotations-actions/annotations-actions';
 import { BaseCollectionAction } from './annotations-actions/base-collection-action';
 import { BaseShapesAction } from './annotations-actions/base-shapes-action';
+import { setActionMetadata } from './annotations-actions/base-action';
 import {
     ArgumentError, DataError, Exception, ScriptingError, ServerError,
 } from './exceptions';
 import { PaginatedResource } from './core-types';
+import { observe } from './capabilities';
 
 export default interface CVATCore {
+    capabilities: {
+        observe: (...args: Parameters<typeof observe>) => Promise<ReturnType<typeof observe>>;
+    };
     plugins: {
         list: typeof PluginRegistry.list;
         register: typeof PluginRegistry.register;
@@ -147,9 +155,14 @@ export default interface CVATCore {
         get: any;
     };
     organizations: {
-        get: any;
-        activate: any;
-        deactivate: any;
+        get: (filter: {
+            page?: number;
+            search?: string;
+            sort?: string;
+            filter?: string;
+        }) => Promise<PaginatedResource<Organization>>;
+        activate: (organization: Organization) => Promise<void>;
+        deactivate: () => Promise<void>;
         acceptInvitation: (key: string) => Promise<string>;
         declineInvitation: (key: string) => Promise<void>;
         invitations: (filter: {
@@ -204,6 +217,9 @@ export default interface CVATCore {
         list: typeof listActions;
         register: typeof registerAction;
         unregister: typeof unregisterAction;
+        metadata: {
+            set: typeof setActionMetadata;
+        };
         run: typeof runAction;
         call: typeof callAction;
     };
@@ -245,6 +261,7 @@ export default interface CVATCore {
         Comment: typeof Comment;
         Issue: typeof Issue;
         FrameData: typeof FrameData;
+        PointCloud: typeof PointCloud;
         CloudStorage: typeof CloudStorage;
         Organization: typeof Organization;
         Webhook: typeof Webhook;
@@ -264,6 +281,7 @@ export default interface CVATCore {
     utils: {
         mask2Rle: typeof mask2Rle;
         rle2Mask: typeof rle2Mask;
+        cropMask: typeof cropMask;
         propagateShapes: typeof propagateShapes;
         validateAttributeValue: typeof validateAttributeValue;
         getVisibleSkeletonElements: typeof getVisibleSkeletonElements;

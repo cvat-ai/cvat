@@ -4,13 +4,18 @@
 
 import csv
 import json
+import math
+from copy import deepcopy
 from http import HTTPStatus
 from io import BytesIO, StringIO
+from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
+import numpy as np
 import pytest
 from cvat_sdk.core.helpers import get_paginated_collection
+from cvat_sdk.masks import encode_mask
 from deepdiff import DeepDiff
 
 from rest_api.utils import create_gt_job, create_quality_report, create_task
@@ -24,6 +29,19 @@ from shared.utils.config import (
 from shared.utils.helpers import generate_image_files
 
 from .test_quality_control import _PermissionTestBase
+
+_IOU_LINEAR_POLICY = {
+    "type": "iou",
+    "mode": "linear",
+    "input": "gt.shape_area",
+    "extrapolation": "clamp",
+    "points": [{"x": 100, "y": 0.4}, {"x": 1000, "y": 0.9}],
+}
+_IOU_POLICY_FIXTURES = json.loads(
+    (
+        Path(__file__).parents[1] / "shared/assets/quality_control/iou_threshold_policies.json"
+    ).read_text()
+)
 
 
 class _QualityRequirementsTestBase(_PermissionTestBase):
@@ -63,6 +81,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         settings_id: int | None = None,
         enabled: bool = True,
         required_score: float = 0.7,
+        metric: str = "accuracy",
         annotation_type: str | None = "rectangle",
         filter_expression: str | None = None,
         parent_requirement: int | None = None,
@@ -75,7 +94,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
     ) -> dict[str, Any]:
         payload = {
             "name": name,
-            "metric": "accuracy",
+            "metric": metric,
             "required_score": required_score,
             "enabled": enabled,
         }
@@ -184,7 +203,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         return settings
 
     def _list_requirements(self, user: str, **kwargs):
-        kwargs.setdefault("page_size", "all")
+        kwargs.setdefault("page_size", 500)
         response = get_method(user, self._requirements_endpoint, **kwargs)
         return response.json()["results"] if response.ok else None, response
 
@@ -443,6 +462,144 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
 
 @pytest.mark.usefixtures("restore_db_per_function")
 class TestQualityRequirementsApi(_QualityRequirementsTestBase):
+    _inheritable_field_overrides = [
+        ("metric", "precision"),
+        ("required_score", 0.5),
+        ("iou_threshold", 0.6),
+        ("point_size", 0.2),
+        ("line_thickness", 0.05),
+        ("point_size_base", "image_size"),
+        ("match_orientation", False),
+        ("line_orientation_threshold", 0.3),
+        ("match_groups", False),
+        ("group_match_threshold", 0.7),
+        ("check_covered_annotations", False),
+        ("object_visibility_threshold", 0.2),
+        ("panoptic_comparison", False),
+    ]
+
+    def test_all_target_metrics_can_be_created_updated_and_inherited(
+        self, admin_user, find_sandbox_task_without_gt
+    ):
+        metrics = [
+            "accuracy",
+            "precision",
+            "recall",
+            "jaccard_index",
+            "dice",
+            "mean_accuracy",
+            "mean_precision",
+            "mean_recall",
+            "mean_jaccard_index",
+            "mean_dice",
+            "label_accuracy",
+            "label_precision",
+            "label_recall",
+            "label_jaccard_index",
+            "label_dice",
+        ]
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+
+        created_requirements = []
+        for metric in metrics:
+            requirement, response = self._create_requirement(
+                admin_user,
+                self._build_requirement_payload(
+                    f"metric-{metric}-{task['id']}",
+                    settings_id=settings["id"],
+                    metric=metric,
+                ),
+            )
+            assert response.status_code == HTTPStatus.CREATED
+            assert requirement["metric"] == metric
+            created_requirements.append(requirement)
+
+        updated_requirement, response = self._patch_requirement(
+            admin_user,
+            created_requirements[0]["id"],
+            {"metric": "label_dice"},
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert updated_requirement["metric"] == "label_dice"
+
+        child_payload = self._build_requirement_payload(
+            f"inherited-metric-{task['id']}",
+            settings_id=settings["id"],
+            annotation_type=None,
+            parent_requirement=created_requirements[3]["id"],
+        )
+        child_payload.pop("metric")
+        child_requirement, response = self._create_requirement(admin_user, child_payload)
+
+        assert response.status_code == HTTPStatus.CREATED
+        assert child_requirement["metric"] is None
+        assert child_requirement["effective"]["metric"] == "jaccard_index"
+
+    @pytest.mark.parametrize(
+        "field_name", [field_name for field_name, _ in _inheritable_field_overrides]
+    )
+    def test_cannot_unset_inheritable_values_in_root_requirement(
+        self, admin_user, quality_settings, field_name: str
+    ):
+        root_requirement = next(
+            requirement
+            for settings in quality_settings
+            for requirement in settings["requirements"]
+            if requirement["parent_requirement"] is None
+        )
+
+        _, response = self._patch_requirement(
+            admin_user, root_requirement["id"], {field_name: None}
+        )
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.json() == {field_name: ["Root requirements cannot inherit."]}
+
+        retrieved_requirement, response = self._retrieve_requirement(
+            admin_user, root_requirement["id"]
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert retrieved_requirement[field_name] == root_requirement[field_name]
+
+    @pytest.mark.parametrize("field_name, override_value", _inheritable_field_overrides)
+    def test_can_unset_inheritable_values_in_child_requirement(
+        self, admin_user, quality_settings, field_name: str, override_value: Any
+    ):
+        root_requirement = next(
+            requirement
+            for settings in quality_settings
+            for requirement in settings["requirements"]
+            if requirement["parent_requirement"] is None
+            if requirement[field_name] != override_value
+        )
+
+        child_requirement, response = self._create_requirement(
+            admin_user,
+            {
+                "name": f"child-unset-{field_name}",
+                "settings_id": root_requirement["settings_id"],
+                "parent_requirement": root_requirement["id"],
+                field_name: override_value,
+            },
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        assert child_requirement[field_name] == override_value
+        assert child_requirement["effective"][field_name] == override_value
+
+        updated_requirement, response = self._patch_requirement(
+            admin_user, child_requirement["id"], {field_name: None}
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert updated_requirement[field_name] is None
+        assert updated_requirement["effective"][field_name] == root_requirement[field_name]
+
+        retrieved_requirement, response = self._retrieve_requirement(
+            admin_user, child_requirement["id"]
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert retrieved_requirement[field_name] is None
+        assert retrieved_requirement["effective"][field_name] == root_requirement[field_name]
+
     def test_can_bulk_create_requirement_hierarchy(self, admin_user, find_sandbox_task_without_gt):
         task, _ = find_sandbox_task_without_gt(True)
         settings = self._get_task_settings(admin_user, task_id=task["id"])
@@ -1165,17 +1322,68 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
             == 1
         )
 
-    def test_settings_patch_saves_parent_requirements_before_children(
-        self, admin_user, find_sandbox_task_without_gt
-    ):
+    def test_settings_patch_can_reuse_the_old_name_of_a_renamed_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
         task, _ = find_sandbox_task_without_gt(True)
         settings = self._get_task_settings(admin_user, task_id=task["id"])
-        skeleton_base = next(
-            requirement
-            for requirement in settings["requirements"]
-            if requirement["annotation_type"] == "skeleton_keypoint"
+        parent, response = self._create_requirement(
+            admin_user,
+            self._build_requirement_payload("Original", settings_id=settings["id"]),
+        )
+        assert response.status_code == HTTPStatus.CREATED
+
+        requirements = [
+            *self._retained_base_requirement_payloads(settings),
+            {"id": parent["id"], "name": "Renamed"},
+            {"name": parent["name"], "parent_requirement": parent["id"]},
+        ]
+        updated, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
         )
 
+        assert response.status_code == HTTPStatus.OK, updated
+        by_name = {r["name"]: r for r in updated["requirements"]}
+        assert by_name["Renamed"]["id"] == parent["id"]
+        assert by_name[parent["name"]]["parent_requirement"] == parent["id"]
+
+    @pytest.mark.parametrize("existing_child", [False, True], ids=["new", "existing"])
+    def test_settings_patch_cannot_omit_a_referenced_parent(
+        self, admin_user: str, find_sandbox_task_without_gt, existing_child: bool
+    ) -> None:
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+        parent, response = self._create_requirement(
+            admin_user,
+            self._build_requirement_payload("Parent", settings_id=settings["id"]),
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        child = {"name": "Child", "parent_requirement": parent["id"]}
+        if existing_child:
+            created, response = self._create_requirement(
+                admin_user, {**child, "settings_id": settings["id"]}
+            )
+            assert response.status_code == HTTPStatus.CREATED
+            child = {"id": created["id"]}
+
+        requirements = [*self._retained_base_requirement_payloads(settings), child]
+        error, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        child_index = str(len(requirements) - 1)
+        assert "Parent requirements must be included" in str(
+            error["requirements"][child_index]["parent_requirement"]
+        )
+        _, response = self._retrieve_requirement(admin_user, parent["id"])
+        assert response.status_code == HTTPStatus.OK
+
+    def test_settings_patch_cannot_change_requirement_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
         parent_requirement, response = self._create_requirement(
             admin_user,
             self._build_requirement_payload(
@@ -1193,42 +1401,39 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
                 settings_id=settings["id"],
                 annotation_type=None,
                 parent_requirement=parent_requirement["id"],
+                required_score=0.5,
             ),
         )
         assert response.status_code == HTTPStatus.CREATED
 
-        patched_settings, response = self._patch_settings(
-            admin_user,
-            settings["id"],
+        requirements = [
+            *self._retained_base_requirement_payloads(settings),
+            {"id": parent_requirement["id"], "required_score": 0.75},
             {
-                "requirements": [
-                    *self._retained_base_requirement_payloads(settings),
-                    {
-                        "id": child_requirement["id"],
-                        "annotation_type": "skeleton_keypoint",
-                        "parent_requirement": parent_requirement["id"],
-                    },
-                    {
-                        "id": parent_requirement["id"],
-                        "parent_requirement": skeleton_base["id"],
-                    },
-                ]
+                "id": child_requirement["id"],
+                "parent_requirement": parent_requirement["parent_requirement"],
             },
+        ]
+        _, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "parent_requirement" in response.json()
+        stored_parent, response = self._retrieve_requirement(admin_user, parent_requirement["id"])
+        assert response.status_code == HTTPStatus.OK
+        assert stored_parent["required_score"] == parent_requirement["required_score"]
+
+        requirements[-1]["parent_requirement"] = parent_requirement["id"]
+        patched_settings, response = self._patch_settings(
+            admin_user, settings["id"], {"requirements": requirements}
         )
 
         assert response.status_code == HTTPStatus.OK
-        patched_child_requirement = next(
-            requirement
-            for requirement in patched_settings["requirements"]
-            if requirement["id"] == child_requirement["id"]
+        patched_child = next(
+            r for r in patched_settings["requirements"] if r["id"] == child_requirement["id"]
         )
-        assert patched_child_requirement["annotation_type"] is None
-
-        child_requirement, response = self._retrieve_requirement(
-            admin_user, child_requirement["id"]
-        )
-        assert response.status_code == HTTPStatus.OK
-        assert child_requirement["effective"]["annotation_type"] == "skeleton_keypoint"
+        assert patched_child["parent_requirement"] == parent_requirement["id"]
 
     def test_cannot_change_base_requirement_parent_or_type(
         self, admin_user, find_sandbox_task_without_gt
@@ -1262,9 +1467,9 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert "annotation_type" in response.json()
 
-    def test_patch_requirement_preserves_overrides_when_reparenting_child(
-        self, admin_user, find_sandbox_task_without_gt
-    ):
+    def test_patch_requirement_cannot_change_custom_requirement_parent(
+        self, admin_user: str, find_sandbox_task_without_gt
+    ) -> None:
         task, _ = find_sandbox_task_without_gt(True)
         settings = self._get_task_settings(admin_user, task_id=task["id"])
 
@@ -1290,17 +1495,20 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
         requirement, response = self._create_requirement(admin_user, requirement_payload)
         assert response.status_code == HTTPStatus.CREATED
 
-        patched_requirement, response = self._patch_requirement(
+        _, response = self._patch_requirement(
             admin_user,
             requirement["id"],
             {"parent_requirement": parent_requirement["id"]},
         )
-        assert response.status_code == HTTPStatus.OK
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "parent_requirement" in response.json()
 
-        assert patched_requirement["annotation_type"] is None
-        assert patched_requirement["iou_threshold"] == requirement_payload["iou_threshold"]
-        assert patched_requirement["point_size"] == requirement_payload["point_size"]
-        assert patched_requirement["match_groups"] is False
+        saved_requirement, response = self._retrieve_requirement(admin_user, requirement["id"])
+        assert response.status_code == HTTPStatus.OK
+        assert saved_requirement["parent_requirement"] == requirement["parent_requirement"]
+        assert saved_requirement["iou_threshold"] == requirement_payload["iou_threshold"]
+        assert saved_requirement["point_size"] == requirement_payload["point_size"]
+        assert saved_requirement["match_groups"] is False
 
     def test_cannot_detach_custom_requirement_from_parent(
         self, admin_user, find_sandbox_task_without_gt
@@ -1664,6 +1872,447 @@ class TestQualityRequirementsApi(_QualityRequirementsTestBase):
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
+class TestIoUThresholdPolicies(_QualityRequirementsTestBase):
+    @pytest.fixture
+    def root_requirement(self, admin_user, find_sandbox_task_without_gt):
+        task, _ = find_sandbox_task_without_gt(True)
+        settings = self._get_task_settings(admin_user, task_id=task["id"])
+        return next(
+            requirement
+            for requirement in settings["requirements"]
+            if requirement["is_base"] and requirement["annotation_type"] == "rectangle"
+        )
+
+    @pytest.mark.parametrize(
+        "annotation_type", sorted(_QualityRequirementsTestBase._base_standalone_annotation_types)
+    )
+    def test_legacy_scalar_policy_uses_effective_annotation_type(
+        self, admin_user, root_requirement, annotation_type
+    ):
+        requirements, response = self._list_requirements(
+            admin_user, settings_id=root_requirement["settings_id"]
+        )
+        assert response.status_code == HTTPStatus.OK
+        parent = next(item for item in requirements if item["annotation_type"] == annotation_type)
+        parent, response = self._patch_requirement(admin_user, parent["id"], {"iou_threshold": 0.6})
+        assert response.status_code == HTTPStatus.OK
+        child, response = self._create_requirement(
+            admin_user,
+            {
+                "settings_id": parent["settings_id"],
+                "parent_requirement": parent["id"],
+                "name": f"legacy-{annotation_type}",
+            },
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        override, response = self._patch_requirement(
+            admin_user, child["id"], {"iou_threshold": 0.3}
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert child["annotation_type"] is None
+        for requirement, scalar in [(parent, 0.6), (child, 0.6), (override, 0.3)]:
+            assert requirement["effective"]["iou_threshold"] == scalar
+
+    @pytest.mark.parametrize(
+        "policy",
+        [0.7, _IOU_LINEAR_POLICY, {"type": "iou", "mode": "constant", "value": 0.7}],
+        ids=["scalar", "linear", "constant"],
+    )
+    @pytest.mark.parametrize("bulk", [False, True], ids=["requirement", "settings"])
+    @pytest.mark.parametrize("annotation_type", ["rectangle", "polygon", "mask", "ellipse"])
+    def test_iou_threshold_round_trip_and_inheritance(
+        self, admin_user, root_requirement, policy, bulk, annotation_type
+    ):
+        root_requirement = next(
+            item
+            for item in self._list_requirements(
+                admin_user, settings_id=root_requirement["settings_id"]
+            )[0]
+            if item["is_base"] and item["annotation_type"] == annotation_type
+        )
+        parent, response = self._patch_requirement(
+            admin_user, root_requirement["id"], {"iou_threshold": policy}
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert "similarity_threshold_policy" not in parent
+        assert parent["iou_threshold"] == parent["effective"]["iou_threshold"] == policy
+        child, response = self._create_requirement(
+            admin_user,
+            {
+                "settings_id": parent["settings_id"],
+                "parent_requirement": parent["id"],
+                "name": "inherited-policy",
+            },
+        )
+        assert response.status_code == HTTPStatus.CREATED
+        assert child["iou_threshold"] is None
+        assert child["effective"]["iou_threshold"] == policy
+        child, response = self._patch_requirement(admin_user, child["id"], {"iou_threshold": 0.6})
+        assert response.status_code == HTTPStatus.OK
+        assert child["iou_threshold"] == child["effective"]["iou_threshold"] == 0.6
+        child, response = self._patch_requirement(admin_user, child["id"], {"iou_threshold": None})
+        assert response.status_code == HTTPStatus.OK
+        assert child["effective"]["iou_threshold"] == policy
+        if bulk:
+            settings, response = self._patch_settings(
+                admin_user,
+                parent["settings_id"],
+                {
+                    "requirements": self._list_requirements(
+                        admin_user, settings_id=parent["settings_id"]
+                    )[0]
+                },
+            )
+            assert response.status_code == HTTPStatus.OK
+            parent = next(item for item in settings["requirements"] if item["id"] == parent["id"])
+        else:
+            parent, response = self._patch_requirement(admin_user, parent["id"], parent)
+            assert response.status_code == HTTPStatus.OK
+        retrieved, response = self._retrieve_requirement(admin_user, parent["id"])
+        assert response.status_code == HTTPStatus.OK
+        assert parent["iou_threshold"] == retrieved["effective"]["iou_threshold"] == policy
+
+    def test_iou_threshold_scalar_replaces_curve(self, admin_user, root_requirement):
+        requirement, response = self._patch_requirement(
+            admin_user, root_requirement["id"], {"iou_threshold": _IOU_LINEAR_POLICY}
+        )
+        assert response.status_code == HTTPStatus.OK
+        requirement, response = self._patch_requirement(
+            admin_user, requirement["id"], {"iou_threshold": 0.3}
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert requirement["iou_threshold"] == requirement["effective"]["iou_threshold"] == 0.3
+
+    def test_iou_threshold_root_cannot_inherit(self, admin_user, root_requirement):
+        error, response = self._patch_requirement(
+            admin_user, root_requirement["id"], {"iou_threshold": None}
+        )
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "iou_threshold" in error
+
+    def test_iou_policy_normalizes_missing_type(self, admin_user, root_requirement):
+        request_policy = {key: value for key, value in _IOU_LINEAR_POLICY.items() if key != "type"}
+        requirement, response = self._patch_requirement(
+            admin_user, root_requirement["id"], {"iou_threshold": request_policy}
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert requirement["iou_threshold"] == _IOU_LINEAR_POLICY
+
+    @pytest.mark.parametrize(
+        "policy",
+        [
+            {},
+            {"type": "iou", "mode": "step"},
+            {"type": "iou", "mode": "constant", "value": True},
+            {"type": "iou", "mode": "constant", "value": -0.1},
+            {"type": "iou", "mode": "constant", "value": 1.1},
+            {"type": "iou", "mode": "constant", "value": 10**500},
+            {"type": "iou", "mode": "constant", "value": 0.7, "points": []},
+            *[
+                {**policy, "type": value}
+                for policy in [_IOU_LINEAR_POLICY, {"mode": "constant", "value": 0.7}]
+                for value in ["oks", "unknown", None, "", 1]
+            ],
+            {**_IOU_LINEAR_POLICY, "input": "ds.area"},
+            {**_IOU_LINEAR_POLICY, "extrapolation": "continue"},
+            {**_IOU_LINEAR_POLICY, "unexpected": 1},
+            {**_IOU_LINEAR_POLICY, "points": []},
+            {**_IOU_LINEAR_POLICY, "points": [{"x": 100, "y": 0.4}]},
+            {**_IOU_LINEAR_POLICY, "points": [{"x": 100, "y": 0.4}, {"x": 100, "y": 0.9}]},
+            {**_IOU_LINEAR_POLICY, "points": [{"x": 0, "y": 0.4}, {"x": 1000, "y": 0.9}]},
+            {**_IOU_LINEAR_POLICY, "points": [{"x": 100, "y": -0.1}, {"x": 1000, "y": 1.1}]},
+            {**_IOU_LINEAR_POLICY, "points": list(reversed(_IOU_LINEAR_POLICY["points"]))},
+            {**_IOU_LINEAR_POLICY, "points": [{"x": i + 1, "y": 0.5} for i in range(201)]},
+        ],
+    )
+    def test_iou_policy_rejects_invalid_json(self, admin_user, root_requirement, policy):
+        error, response = self._patch_requirement(
+            admin_user, root_requirement["id"], {"iou_threshold": policy}
+        )
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "iou_threshold" in error
+
+    def test_iou_policy_rejects_unsupported_annotation_type(self, admin_user, root_requirement):
+        requirements, response = self._list_requirements(
+            admin_user, settings_id=root_requirement["settings_id"]
+        )
+        assert response.status_code == HTTPStatus.OK
+        points = next(
+            requirement
+            for requirement in requirements
+            if requirement["annotation_type"] == "points"
+        )
+        error, response = self._patch_requirement(
+            admin_user, points["id"], {"iou_threshold": _IOU_LINEAR_POLICY}
+        )
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "iou_threshold" in error
+
+    def test_iou_policy_settings_replacement_preserves_curve(self, admin_user, root_requirement):
+        settings, response = self._patch_settings(
+            admin_user,
+            root_requirement["settings_id"],
+            {
+                "requirements": [
+                    {
+                        "id": requirement["id"],
+                        **(
+                            {"iou_threshold": _IOU_LINEAR_POLICY}
+                            if requirement["id"] == root_requirement["id"]
+                            else {}
+                        ),
+                    }
+                    for requirement in self._list_requirements(
+                        admin_user, settings_id=root_requirement["settings_id"]
+                    )[0]
+                ]
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+        root = next(
+            requirement
+            for requirement in settings["requirements"]
+            if requirement["id"] == root_requirement["id"]
+        )
+        assert root["iou_threshold"] == _IOU_LINEAR_POLICY
+
+    @staticmethod
+    def _shape(points, *, annotation_type="rectangle", label=0, frame=0, group=0, z_order=0):
+        return {
+            "frame": frame,
+            "label_id": label,
+            "type": annotation_type,
+            "points": points,
+            "rotation": 0,
+            "occluded": False,
+            "outside": False,
+            "attributes": [],
+            "group": group,
+            "z_order": z_order,
+        }
+
+    def _report(self, user, gt, ds, *, annotation_type="rectangle", policy=None, panoptic=False):
+        frame_count = max(shape["frame"] for shape in gt) + 1
+        task_id, _ = create_task(
+            user,
+            spec={
+                "name": "iou-interpolation-report",
+                "labels": [
+                    {"name": "object", "type": annotation_type},
+                    {"name": "occluder", "type": annotation_type},
+                ],
+            },
+            data={
+                "image_quality": 70,
+                "client_files": generate_image_files(frame_count, sizes=[(512, 512)] * frame_count),
+            },
+        )
+        settings = self._get_task_settings(user, task_id=task_id)
+        _, response = self._patch_settings(user, settings["id"], {"inherit": False})
+        assert response.status_code == HTTPStatus.OK
+        root = next(
+            requirement
+            for requirement in settings["requirements"]
+            if requirement["annotation_type"] == annotation_type
+        )
+        root, response = self._patch_requirement(
+            user,
+            root["id"],
+            {
+                "enabled": True,
+                "iou_threshold": policy or _IOU_LINEAR_POLICY,
+                "panoptic_comparison": panoptic,
+                "check_covered_annotations": False,
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+        labels = self._get_task_labels_by_name(user, task_id=task_id)
+        label_ids = [labels["object"].id, labels["occluder"].id]
+        with make_api_client(user) as client:
+            if frame_count == 1:
+                gt_job = create_gt_job(user, task_id, complete=False)
+            else:
+                gt_job, response = client.jobs_api.create(
+                    {
+                        "type": "ground_truth",
+                        "task_id": task_id,
+                        "frame_selection_method": "manual",
+                        "frames": list(range(frame_count)),
+                    }
+                )
+                assert response.status == HTTPStatus.CREATED
+            for api, object_id, shapes in [
+                (client.jobs_api, gt_job.id, gt),
+                (client.tasks_api, task_id, ds),
+            ]:
+                _, response = api.update_annotations(
+                    object_id,
+                    labeled_data_request={
+                        "shapes": [
+                            {**shape, "label_id": label_ids[shape["label_id"]]} for shape in shapes
+                        ],
+                    },
+                )
+                assert response.status == HTTPStatus.OK
+        self._complete_job(user, gt_job.id)
+        report = create_quality_report(user=user, task_id=task_id)
+        data = self._get_report_data(user, report["id"])
+        return report, data["groups"][root["name"]]
+
+    @pytest.mark.parametrize(
+        "fixture", _IOU_POLICY_FIXTURES, ids=["constant", "linear", "decreasing", "zero-one"]
+    )
+    def test_iou_policy_report_interpolates_each_segment_and_clamps(self, admin_user, fixture):
+        gt, ds = [], []
+        for area, threshold in fixture["cases"]:
+            side = math.sqrt(area if area is not None else 100)
+            for accepted in [False, True]:
+                index = len(gt)
+                x, y = 5 + (index % 4) * 120, 5 + (index // 4) * 120
+                gt.append(self._shape([x, y, x + side, y + side]))
+                similarity = min(1, threshold + 0.02) if accepted else max(0, threshold - 0.02)
+                ds.append(
+                    self._shape(
+                        [x, y, x + side * similarity, y + side]
+                        if similarity
+                        else [x + side + 5, y, x + side + 10, y + side]
+                    )
+                )
+        report, group = self._report(admin_user, gt, ds, policy=fixture["policy"])
+        count = len(fixture["cases"])
+        assert group["comparison_summary"]["score_components"] == {
+            "valid_count": count,
+            "missing_count": count,
+            "extra_count": count,
+        }
+        parameters = group["parameters"]
+        assert parameters["iou_threshold"] == fixture["policy"]
+        if fixture["policy"]["mode"] == "linear":
+            assert parameters["iou_threshold_input"] == {
+                "name": "gt.shape_area",
+                "units": "px²",
+            }
+        _, response = self._patch_requirement(
+            admin_user,
+            parameters["requirement_id"],
+            {
+                "iou_threshold": {"type": "iou", "mode": "constant", "value": 0.5},
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+        saved_group = self._get_report_data(admin_user, report["id"])["groups"][parameters["name"]]
+        assert saved_group["parameters"]["iou_threshold"] == fixture["policy"]
+
+    def test_iou_policy_report_matches_99_101_pair_and_counts_duplicate(self, admin_user):
+        ds = self._shape([7.4, 5, 17.5, 15])
+        _, group = self._report(admin_user, [self._shape([5, 5, 14.9, 15])], [ds, deepcopy(ds)])
+        assert group["comparison_summary"]["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 0,
+            "extra_count": 1,
+        }
+
+    def test_iou_policy_report_accepts_small_gt_and_rejects_large_gt(self, admin_user):
+        _, group = self._report(
+            admin_user,
+            [self._shape([0, 0, 10, 10]), self._shape([0, 25, 50, 45])],
+            [self._shape([1, 0, 11, 10]), self._shape([5, 25, 45, 45])],
+        )
+        assert group["comparison_summary"]["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 1,
+            "extra_count": 1,
+        }
+
+    @pytest.mark.parametrize("annotation_type", ["polygon", "mask"])
+    def test_iou_policy_report_uses_shape_area_instead_of_bbox(self, admin_user, annotation_type):
+        if annotation_type == "polygon":
+            gt, ds = [5, 5, 25, 5, 5, 25], [5, 5, 15.5, 5, 5, 25]
+        else:
+            gt_image = np.zeros((50, 50), dtype=bool)
+            gt_image[5:10, 5:15] = gt_image[15:20, 5:15] = True
+            ds_image = np.zeros_like(gt_image)
+            ds_image[5:9, 5:15] = ds_image[9, 5] = True
+            gt, ds = encode_mask(gt_image), encode_mask(ds_image)
+        _, group = self._report(
+            admin_user,
+            [self._shape(gt, annotation_type=annotation_type)],
+            [self._shape(ds, annotation_type=annotation_type)],
+            annotation_type=annotation_type,
+        )
+        assert group["comparison_summary"]["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 0,
+            "extra_count": 0,
+        }
+
+    @pytest.mark.parametrize("annotation_type", ["polygon", "mask"])
+    def test_iou_policy_report_uses_union_area_for_grouped_parts(self, admin_user, annotation_type):
+        def shape(left, right):
+            if annotation_type == "polygon":
+                points = [left, 0, right, 0, right, 10, left, 10]
+            else:
+                image = np.zeros((50, 50), dtype=bool)
+                image[:10, left:right] = True
+                points = encode_mask(image)
+            return self._shape(points, annotation_type=annotation_type, group=1)
+
+        _, group = self._report(
+            admin_user,
+            [shape(0, 20), shape(10, 30)],
+            [shape(0, 16)],
+            annotation_type=annotation_type,
+            panoptic=True,
+        )
+        # Union area 300 requires 0.511; summing the two areas would require 0.567.
+        assert group["comparison_summary"]["score"] == 1
+
+    @pytest.mark.parametrize("annotation_type", ["polygon", "mask"])
+    def test_iou_policy_report_uses_original_area_before_panoptic_occlusion(
+        self, admin_user, annotation_type
+    ):
+        def shape(left, label, z_order):
+            if annotation_type == "polygon":
+                points = [left, 0, 20, 0, 20, 20, left, 20]
+            else:
+                image = np.zeros((50, 50), dtype=bool)
+                image[:20, left:20] = True
+                points = encode_mask(image)
+            return self._shape(
+                points, annotation_type=annotation_type, label=label, z_order=z_order
+            )
+
+        occluder = shape(2, 1, 1)
+        _, group = self._report(
+            admin_user,
+            [shape(0, 0, 0), occluder],
+            [shape(1, 0, 0), deepcopy(occluder)],
+            annotation_type=annotation_type,
+            panoptic=True,
+        )
+        assert group["comparison_summary"]["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 1,
+            "extra_count": 1,
+        }
+
+    def test_iou_policy_report_zero_gt_area_is_unmatched(self, admin_user):
+        valid = self._shape([5, 5, 15, 15], frame=1)
+        report, group = self._report(
+            admin_user, [self._shape([0, 0, 0, 10]), valid], [deepcopy(valid)]
+        )
+        assert group["frame_results"]["0"]["calculation"]["status"] == "computed"
+        assert group["frame_results"]["1"]["calculation"]["status"] == "computed"
+        assert group["comparison_summary"]["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 1,
+            "extra_count": 0,
+        }
+        assert group["comparison_summary"]["score"] is not None
+        assert report["summary"]["requirements"]["not_computed"] == 0
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
 class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
     def test_new_task_gets_disabled_base_requirements_for_all_supported_types(self, admin_user):
         task_id, _ = create_task(
@@ -1711,11 +2360,28 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
             "object_visibility_threshold": 0.05,
             "panoptic_comparison": True,
             "attribute_comparison": None,
+            "oks_threshold": 0.4,
+            "boundary_f_tolerance": 5,
+            "boundary_f_threshold": 0.8,
         }
         assert all(
             all(requirement[field_name] == value for field_name, value in expected_defaults.items())
             for requirement in requirements
         )
+        assert {
+            requirement["annotation_type"]: requirement["similarity_metric"]
+            for requirement in requirements
+        } == {
+            "tag": "equality",
+            "rectangle": "iou",
+            "skeleton": "oks",
+            "skeleton_keypoint": "oks",
+            "points": "oks",
+            "polyline": "iou",
+            "mask": "iou",
+            "polygon": "iou",
+            "ellipse": "iou",
+        }
 
     def test_new_project_gets_disabled_base_requirements_for_all_supported_types(self, admin_user):
         with make_api_client(admin_user) as api_client:
@@ -1778,6 +2444,123 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
 
 @pytest.mark.usefixtures("restore_db_per_function")
 class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
+    def test_task_report_computes_all_target_metric_aggregations(self, admin_user):
+        task_id, _ = create_task(
+            admin_user,
+            spec={
+                "name": "all-target-metrics-report",
+                "labels": [
+                    {"name": "car", "type": "rectangle"},
+                    {"name": "bus", "type": "rectangle"},
+                ],
+            },
+            data={
+                "image_quality": 70,
+                "client_files": generate_image_files(1),
+            },
+        )
+        settings = self._get_task_settings(admin_user, task_id=task_id)
+        expected_scores = {
+            "accuracy": 1 / 2,
+            "precision": 1 / 2,
+            "recall": 1 / 2,
+            "jaccard_index": 1 / 3,
+            "dice": 1 / 2,
+            "mean_accuracy": 1 / 2,
+            "mean_precision": 1 / 4,
+            "mean_recall": 1 / 2,
+            "mean_jaccard_index": 1 / 4,
+            "mean_dice": 1 / 3,
+            "label_accuracy": 1 / 2,
+            "label_precision": 0,
+            "label_recall": 0,
+            "label_jaccard_index": 0,
+            "label_dice": 0,
+        }
+        requirement_names = {metric: f"target-{metric}-{task_id}" for metric in expected_scores}
+        updated_settings, response = self._patch_settings(
+            admin_user,
+            settings["id"],
+            {
+                "inherit": False,
+                "requirements": [
+                    *self._retained_base_requirement_payloads(settings),
+                    *[
+                        self._build_requirement_payload(
+                            requirement_names[metric],
+                            enabled=True,
+                            required_score=0.4,
+                            metric=metric,
+                        )
+                        for metric in expected_scores
+                    ],
+                ],
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
+        labels_by_name = self._get_task_labels_by_name(admin_user, task_id=task_id)
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.update_annotations(
+                gt_job.id,
+                labeled_data_request={
+                    "shapes": [
+                        self._build_rectangle_shape(
+                            frame=0,
+                            label_id=labels_by_name["car"].id,
+                            points=[0, 0, 10, 10],
+                        ),
+                        self._build_rectangle_shape(
+                            frame=0,
+                            label_id=labels_by_name["bus"].id,
+                            points=[20, 20, 30, 30],
+                        ),
+                    ]
+                },
+            )
+            api_client.tasks_api.update_annotations(
+                task_id,
+                labeled_data_request={
+                    "shapes": [
+                        self._build_rectangle_shape(
+                            frame=0,
+                            label_id=labels_by_name["car"].id,
+                            points=[0, 0, 10, 10],
+                        ),
+                        self._build_rectangle_shape(
+                            frame=0,
+                            label_id=labels_by_name["car"].id,
+                            points=[20, 20, 30, 30],
+                        ),
+                    ]
+                },
+            )
+        self._complete_job(admin_user, gt_job.id)
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+        report_data = self._get_report_data(admin_user, report["id"])
+        summary_items = {
+            item["metric"]: item for item in report["summary"]["requirements"]["items"]
+        }
+
+        assert report["summary"]["requirements"]["completed"] == 7
+        for metric, expected_score in expected_scores.items():
+            assert summary_items[metric]["score"] == pytest.approx(expected_score)
+            assert summary_items[metric]["threshold"] == 0.4
+
+            requirement_report = report_data["groups"][requirement_names[metric]]
+            assert requirement_report["comparison_summary"]["score"] == pytest.approx(
+                expected_score
+            )
+            assert requirement_report["frame_results"]["0"]["score"] == pytest.approx(
+                expected_score
+            )
+
+        assert len(updated_settings["requirements"]) == len(settings["requirements"]) + len(
+            expected_scores
+        )
+
     def test_empty_frames_do_not_affect_requirement_metrics(self, admin_user):
         task_id, _ = create_task(
             admin_user,
@@ -1940,6 +2723,9 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
 
         report = create_quality_report(user=admin_user, task_id=task_id)
         report_data = self._get_report_data(admin_user, report["id"])
+        for name in [image_size_requirement_name, group_bbox_requirement_name]:
+            parameters = report_data["groups"][name]["parameters"]
+            assert parameters["oks_threshold"] == 0.4
         image_size_summary = report_data["groups"][image_size_requirement_name][
             "comparison_summary"
         ]
@@ -1959,6 +2745,342 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             "missing_count": 2,
             "extra_count": 2,
         }
+
+    def test_can_use_boundary_f_similarity(self, admin_user):
+        task_id, _ = create_task(
+            admin_user,
+            spec={
+                "name": "test-boundary-f",
+                "labels": [
+                    {"name": "pole", "type": "rectangle"},
+                    {"name": "arch", "type": "polyline"},
+                    {"name": "frame", "type": "polygon"},
+                    {"name": "knot", "type": "polygon"},
+                ],
+            },
+            data={
+                "image_quality": 70,
+                "client_files": generate_image_files(1, sizes=[(200, 200)]),
+            },
+        )
+        settings = self._get_task_settings(admin_user, task_id=task_id)
+
+        def build_requirement(name: str, annotation_type: str) -> dict[str, Any]:
+            requirement = self._build_requirement_payload(
+                f"{name}-boundary-f-{task_id}", annotation_type=annotation_type, match_groups=False
+            )
+            requirement["similarity_metric"] = "boundary_f"
+            requirement["boundary_f_tolerance"] = 5
+            requirement["boundary_f_threshold"] = 0.8
+            return requirement
+
+        requirements = {
+            "poles": build_requirement("poles", "rectangle"),
+            "arches": build_requirement("arches", "polyline"),
+            "polygons": build_requirement("polygons", "polygon"),
+        }
+
+        _, response = self._patch_settings(
+            admin_user,
+            settings["id"],
+            {
+                "inherit": False,
+                "requirements": [
+                    *self._retained_base_requirement_payloads(settings),
+                    *requirements.values(),
+                ],
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+
+        labels = self._get_task_labels_by_name(admin_user, task_id=task_id)
+
+        def build_shape(
+            label: str,
+            shape_type: str,
+            points: list[tuple[int, int]],
+            *,
+            origin: tuple[int, int],
+            shift: int = 0,
+        ) -> dict[str, Any]:
+            # the points are relative to the origin, each shape is in its own image corner
+            return {
+                "type": shape_type,
+                "frame": 0,
+                "label_id": labels[label].id,
+                "points": [
+                    coord + origin_coord + shift
+                    for point in points
+                    for coord, origin_coord in zip(point, origin)
+                ],
+                "occluded": False,
+                "outside": False,
+            }
+
+        # 2 px wide poles, 1 px apart: no overlap, but the boundaries are within the tolerance
+        gt_pole = [(20, 10), (22, 70)]
+        ds_pole = [(23, 10), (25, 70)]
+
+        # an "п" shape, 3 parts
+        gt_arch = [
+            (30, 80),  # the left leg bottom
+            (30, 30),  # the top left corner
+            (70, 30),  # the top right corner
+            (70, 80),  # the right leg bottom
+        ]
+        ds_arch = [
+            (32, 67),  # shifted by 2 px, the left leg is 10 px shorter
+            (32, 32),
+            (72, 32),
+            (72, 92),  # shifted by 2 px, the right leg is 10 px longer
+        ]
+
+        # the outer contour of the "п" shape, 5 px wide
+        frame = [
+            (25, 85),  # the outer side
+            (25, 25),
+            (75, 25),
+            (75, 85),
+            (70, 85),  # the inner side
+            (70, 30),
+            (30, 30),
+            (30, 85),
+        ]
+
+        # a square with a square hole, 5 px thick: the hole is connected via a 0-width cut
+        knot = [
+            (50, 20),  # the outer side
+            (80, 20),
+            (80, 80),
+            (20, 80),
+            (20, 20),
+            (50, 20),
+            (50, 25),  # the hole
+            (25, 25),
+            (25, 75),
+            (75, 75),
+            (75, 25),
+            (50, 25),
+        ]
+
+        top_left, top_right, bottom_left, bottom_right = (0, 0), (100, 0), (0, 100), (100, 100)
+        gt_shapes = [
+            build_shape("pole", "rectangle", gt_pole, origin=top_left),
+            build_shape("arch", "polyline", gt_arch, origin=top_right),
+            build_shape("frame", "polygon", frame, origin=bottom_left),
+            build_shape("knot", "polygon", knot, origin=bottom_right),
+        ]
+        ds_shapes = [
+            build_shape("pole", "rectangle", ds_pole, origin=top_left),
+            build_shape("arch", "polyline", ds_arch, origin=top_right),
+            build_shape("frame", "polygon", frame, origin=bottom_left, shift=2),
+            build_shape("knot", "polygon", knot, origin=bottom_right, shift=2),
+        ]
+
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.update_annotations(
+                gt_job.id, labeled_data_request={"shapes": gt_shapes}
+            )
+            api_client.tasks_api.update_annotations(
+                task_id, labeled_data_request={"shapes": ds_shapes}
+            )
+        self._complete_job(admin_user, gt_job.id)
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+        report_data = self._get_report_data(admin_user, report["id"])
+
+        expected_counts = {"poles": 1, "arches": 1, "polygons": 2}
+        for name, requirement in requirements.items():
+            group = report_data["groups"][requirement["name"]]
+            assert group["parameters"]["similarity_metric"] == "boundary_f", name
+
+            summary = group["comparison_summary"]
+            assert summary["score_components"] == {
+                "valid_count": expected_counts[name],
+                "missing_count": 0,
+                "extra_count": 0,
+            }, name
+
+    def test_can_compare_tags(self, admin_user):
+        task_id, _ = create_task(
+            admin_user,
+            spec={
+                "name": "test-tag-similarity",
+                "labels": [
+                    {"name": "day", "type": "tag"},
+                    {"name": "rain", "type": "tag"},
+                    {"name": "snow", "type": "tag"},
+                ],
+            },
+            data={"image_quality": 70, "client_files": generate_image_files(1)},
+        )
+        settings = self._get_task_settings(admin_user, task_id=task_id)
+        requirement = self._build_requirement_payload(
+            f"tags-{task_id}", annotation_type="tag", match_groups=False
+        )
+        _, response = self._patch_settings(
+            admin_user,
+            settings["id"],
+            {
+                "inherit": False,
+                "requirements": [
+                    *self._retained_base_requirement_payloads(settings),
+                    requirement,
+                ],
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+
+        labels = self._get_task_labels_by_name(admin_user, task_id=task_id)
+
+        def build_tags(*label_names: str) -> list[dict[str, Any]]:
+            return [{"frame": 0, "label_id": labels[name].id} for name in label_names]
+
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.update_annotations(
+                gt_job.id, labeled_data_request={"tags": build_tags("day", "rain")}
+            )
+            api_client.tasks_api.update_annotations(
+                task_id, labeled_data_request={"tags": build_tags("day", "snow")}
+            )
+        self._complete_job(admin_user, gt_job.id)
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+        group = self._get_report_data(admin_user, report["id"])["groups"][requirement["name"]]
+        assert group["parameters"]["similarity_metric"] == "equality"
+
+        # the tags of different labels are matched and reported as a label mismatch
+        summary = group["comparison_summary"]
+        assert summary["conflicts_by_type"] == {"mismatching_label": 1}
+        assert summary["score_components"] == {
+            "valid_count": 1,
+            "missing_count": 0,
+            "extra_count": 0,
+        }
+
+    def test_oks_threshold_affects_matching(self, admin_user):
+        task_id, _ = create_task(
+            admin_user,
+            spec={
+                "name": "test-oks-threshold",
+                "labels": [
+                    {"name": "landmarks", "type": "points"},
+                    {
+                        "name": "pose",
+                        "type": "skeleton",
+                        "sublabels": [
+                            {"name": "first", "type": "points"},
+                            {"name": "second", "type": "points"},
+                        ],
+                        "svg": (
+                            '<circle data-type="element node" data-element-id="1" '
+                            'data-node-id="1" data-label-name="first"></circle>'
+                            '<circle data-type="element node" data-element-id="2" '
+                            'data-node-id="2" data-label-name="second"></circle>'
+                        ),
+                    },
+                ],
+            },
+            data={
+                "image_quality": 70,
+                "client_files": generate_image_files(1, sizes=[(200, 200)]),
+            },
+        )
+        settings = self._get_task_settings(admin_user, task_id=task_id)
+
+        # the IoU threshold is not used by OKS, it is set to the opposite value to check this
+        thresholds = {"low": {"oks": 0.1, "iou": 0.99}, "high": {"oks": 0.99, "iou": 0.01}}
+        annotation_types = ["points", "skeleton", "skeleton_keypoint"]
+
+        def build_requirement(annotation_type: str, threshold: str) -> dict[str, Any]:
+            requirement = self._build_requirement_payload(
+                f"{annotation_type}-{threshold}-oks-{task_id}",
+                annotation_type=annotation_type,
+                point_size_base="image_size",
+                match_groups=False,
+            )
+            requirement["oks_threshold"] = thresholds[threshold]["oks"]
+            requirement["iou_threshold"] = thresholds[threshold]["iou"]
+            return requirement
+
+        requirements = {
+            (annotation_type, threshold): build_requirement(annotation_type, threshold)
+            for annotation_type in annotation_types
+            for threshold in thresholds
+        }
+        _, response = self._patch_settings(
+            admin_user,
+            settings["id"],
+            {
+                "inherit": False,
+                "requirements": [
+                    *self._retained_base_requirement_payloads(settings),
+                    *requirements.values(),
+                ],
+            },
+        )
+        assert response.status_code == HTTPStatus.OK
+
+        labels = self._get_task_labels_by_name(admin_user, task_id=task_id)
+        sublabels = {sublabel.name: sublabel for sublabel in labels["pose"].sublabels}
+
+        def build_points(label_id: int, points: list[int]) -> dict[str, Any]:
+            return {
+                "type": "points",
+                "frame": 0,
+                "label_id": label_id,
+                "points": points,
+                "occluded": False,
+                "outside": False,
+            }
+
+        def build_shapes(shift: int) -> list[dict[str, Any]]:
+            first_point = [50 + shift, 50 + shift]
+            second_point = [100 + shift, 100 + shift]
+            return [
+                build_points(labels["landmarks"].id, first_point + second_point),
+                {
+                    **build_points(labels["pose"].id, []),
+                    "type": "skeleton",
+                    "elements": [
+                        build_points(sublabels["first"].id, first_point),
+                        build_points(sublabels["second"].id, second_point),
+                    ],
+                },
+            ]
+
+        gt_job = create_gt_job(admin_user, task_id, complete=False)
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.update_annotations(
+                gt_job.id, labeled_data_request={"shapes": build_shapes(shift=0)}
+            )
+            api_client.tasks_api.update_annotations(
+                task_id, labeled_data_request={"shapes": build_shapes(shift=10)}
+            )
+        self._complete_job(admin_user, gt_job.id)
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+        report_data = self._get_report_data(admin_user, report["id"])
+
+        expected_counts = {"points": 1, "skeleton": 1, "skeleton_keypoint": 2}
+        for (annotation_type, threshold), requirement in requirements.items():
+            group = report_data["groups"][requirement["name"]]
+            assert group["parameters"]["similarity_metric"] == "oks", requirement["name"]
+
+            count = expected_counts[annotation_type]
+            if threshold == "low":
+                expected_components = {"valid_count": count, "missing_count": 0, "extra_count": 0}
+            else:
+                expected_components = {
+                    "valid_count": 0,
+                    "missing_count": count,
+                    "extra_count": count,
+                }
+            assert (
+                group["comparison_summary"]["score_components"] == expected_components
+            ), requirement["name"]
 
     def test_confusion_matrix_only_contains_labels_compatible_with_requirement_type(
         self, admin_user
@@ -3199,6 +4321,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
                         enabled_requirement_name,
                         enabled=True,
                         required_score=0.0,
+                        metric="mean_jaccard_index",
                     ),
                     self._build_requirement_payload(
                         disabled_requirement_name,
@@ -3222,6 +4345,10 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
 
         create_gt_job(admin_user, task["id"])
         report = create_quality_report(user=admin_user, task_id=task["id"])
+        report_data = self._get_report_data(admin_user, report["id"])
+        target_score = report_data["groups"][enabled_requirement_name]["comparison_summary"][
+            "score"
+        ]
 
         response = get_method(admin_user, f"quality/reports/{report['id']}/confusion")
         assert response.status_code == HTTPStatus.OK
@@ -3286,9 +4413,25 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
             "recall",
             "accuracy",
             "jaccard_index",
+            "dice",
+            "target_metric_summary",
         }
-        for metric in ("precision", "recall", "accuracy", "jaccard_index"):
+        for metric in ("precision", "recall", "accuracy", "jaccard_index", "dice"):
             assert enabled_group_matrix[metric][-1] is None
+        target_metric_summary = enabled_group_matrix["target_metric_summary"]
+        assert set(target_metric_summary) == {
+            "metric",
+            "aggregation",
+            "values",
+            "worst_labels",
+        }
+        assert target_metric_summary["metric"] == "jaccard_index"
+        assert target_metric_summary["aggregation"] == "mean"
+        assert set(target_metric_summary["values"]) == {"micro", "mean", "label"}
+        assert target_metric_summary["values"]["mean"] == pytest.approx(target_score)
+        assert 0 <= target_metric_summary["values"]["micro"] <= 1
+        assert 0 <= target_metric_summary["values"]["label"] <= 1
+        assert target_metric_summary["worst_labels"]
 
         response = get_method(
             admin_user,

@@ -3,9 +3,17 @@
 //
 // SPDX-License-Identifier: MIT
 
+import type { Ray } from 'three';
+import type { PointCloud } from 'cvat-core/src/point-cloud';
+
 import { ObjectState } from '.';
 import { MasterImpl } from './master';
 import consts from './consts';
+
+export interface CameraRayData {
+    ray: Ray;
+    color: string;
+}
 
 export interface Size {
     width: number;
@@ -32,11 +40,12 @@ export interface SplitData {
 export interface Image {
     renderWidth: number;
     renderHeight: number;
-    imageData: Blob;
+    imageData: PointCloud;
 }
 
 export interface DrawData {
     enabled: boolean;
+    issueRegion?: boolean;
     initialState?: any;
     redraw?: number;
     shapeType?: string;
@@ -79,8 +88,10 @@ export interface Configuration {
     outlinedBorders: string | false;
     selectedShapeOpacity: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     focusedObjectPadding: number;
     orientationVisibility: OrientationVisibility;
+    cuboidEditingEnabled: boolean;
 }
 
 export enum UpdateReasons {
@@ -95,6 +106,7 @@ export enum UpdateReasons {
     MERGE = 'merge',
     SPLIT = 'split',
     FITTED_CANVAS = 'fitted_canvas',
+    CAMERA_RAY_CHANGED = 'camera_ray_changed',
     CONFIG_UPDATED = 'config_updated',
     DATA_FAILED = 'data_failed',
 }
@@ -107,12 +119,13 @@ export enum Mode {
     GROUP = 'group',
     MERGE = 'merge',
     SPLIT = 'split',
+    SELECT_REGION = 'select_region',
 }
 
 export interface Canvas3dDataModel {
     activeElement: ActiveElement;
     canvasSize: Size;
-    image: { imageData: Blob } | null;
+    image: { imageData: PointCloud } | null;
     imageID: number | null;
     imageOffset: number;
     imageSize: Size;
@@ -124,6 +137,7 @@ export interface Canvas3dDataModel {
     groupData: GroupData;
     mergeData: MergeData;
     splitData: SplitData;
+    cameraRays: CameraRayData[];
     isFrameUpdating: boolean;
     nextSetupRequest: {
         frameData: any;
@@ -151,6 +165,7 @@ export interface Canvas3dModel {
     group(groupData: GroupData): void;
     split(splitData: SplitData): void;
     merge(mergeData: MergeData): void;
+    setCameraRays(cameraRays: CameraRayData[]): void;
     destroy(): void;
     updateCanvasObjects(): void;
     unlockFrameUpdating(): void;
@@ -193,6 +208,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
             splitData: {
                 enabled: false,
             },
+            cameraRays: [],
             configuration: {
                 colorBy: 'Label',
                 shapeOpacity: 40,
@@ -200,6 +216,8 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
                 selectedShapeOpacity: 60,
                 focusedObjectPadding: 50,
                 controlPointsSize: consts.BASE_POINT_SIZE,
+                pointCloudSizeScale: 1,
+                cuboidEditingEnabled: true,
                 orientationVisibility: {
                     x: false,
                     y: false,
@@ -250,12 +268,13 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
 
         this.data.isFrameUpdating = true;
         this.data.imageID = frameData.number;
+        this.setCameraRays([]);
         frameData
             .data((): void => {
                 this.data.image = null;
                 this.notify(UpdateReasons.IMAGE_CHANGED);
             })
-            .then((data: { imageData: Blob }): void => {
+            .then((data: { imageData: PointCloud }): void => {
                 this.data.imageSize = {
                     height: frameData.height as number,
                     width: frameData.width as number,
@@ -291,6 +310,11 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
         return [...this.data.objects];
     }
 
+    public setCameraRays(cameraRays: CameraRayData[]): void {
+        this.data.cameraRays = cameraRays;
+        this.notify(UpdateReasons.CAMERA_RAY_CHANGED);
+    }
+
     public isAbleToChangeFrame(): boolean {
         const isUnable = [Mode.EDIT].includes(this.data.mode) ||
             this.data.isFrameUpdating || (this.data.mode === Mode.DRAW && typeof this.data.drawData.redraw === 'number');
@@ -298,6 +322,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
     }
 
     public draw(drawData: DrawData): void {
+        if (!this.data.configuration.cuboidEditingEnabled && typeof drawData.redraw === 'number') return;
         if (drawData.enabled && this.data.drawData.enabled && !drawData.initialState) {
             throw new Error('Drawing has been already started');
         }
@@ -424,6 +449,10 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
             this.data.configuration.controlPointsSize = configuration.controlPointsSize;
         }
 
+        if (typeof configuration.pointCloudSizeScale === 'number') {
+            this.data.configuration.pointCloudSizeScale = configuration.pointCloudSizeScale;
+        }
+
         if (typeof configuration.orientationVisibility === 'object') {
             const current = this.data.configuration.orientationVisibility;
             current.x = !!(configuration.orientationVisibility?.x ?? current.x);
@@ -435,6 +464,12 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
             this.data.configuration.focusedObjectPadding = Math.max(
                 configuration.focusedObjectPadding, 0,
             );
+        }
+
+        if (typeof configuration.cuboidEditingEnabled === 'boolean' &&
+            configuration.cuboidEditingEnabled !== this.data.configuration.cuboidEditingEnabled) {
+            this.data.configuration.cuboidEditingEnabled = configuration.cuboidEditingEnabled;
+            this.notify(UpdateReasons.SHAPE_ACTIVATED);
         }
 
         this.notify(UpdateReasons.CONFIG_UPDATED);

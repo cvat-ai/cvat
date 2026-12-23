@@ -7,7 +7,7 @@ import CVATCore from 'cvat-core/src';
 import _cvat from 'cvat-core/src/api';
 import config from 'config';
 
-import ObjectState from 'cvat-core/src/object-state';
+import ObjectState, { SerializedData } from 'cvat-core/src/object-state';
 import { AudioIntervalState } from 'cvat-core/src/annotations-objects/audio-interval-state';
 import Webhook, { type WebhookEvent } from 'cvat-core/src/webhook';
 import MLModel from 'cvat-core/src/ml-model';
@@ -27,7 +27,8 @@ import { UpdateStatusData } from 'cvat-core/src/core-types';
 import { Job, Task } from 'cvat-core/src/session';
 import Project from 'cvat-core/src/project';
 import {
-    AnnotationConflict, ConflictSeverity, QualityConflict, QualityReport, QualityRequirement,
+    AnnotationConflict, ConflictSeverity, QualityConflict, QualityConflictRequirement,
+    QualityReport, QualityRequirement,
     QualityRequirementSaveFields, QualitySettings, QualitySettingsSaveFields, QualitySummary,
     QualityReportScoreComponents, QualityReportRequirementCalculation, QualityReportRequirementSummaryItem,
     QualityReportRequirementCalculationStatus, QualityReportRequirementCalculationReason,
@@ -35,10 +36,11 @@ import {
 import ConsensusSettings from 'cvat-core/src/consensus-settings';
 import ApiToken from 'cvat-core/src/api-token';
 import { FramesMetaData, FrameData } from 'cvat-core/src/frames';
+import type { CalibratedRelatedImageMetadata } from 'cvat-core/src/frames';
 import { ServerError, RequestError } from 'cvat-core/src/exceptions';
 import {
-    ShapeType, ObjectType, LabelType, ModelKind, ModelProviders,
-    DimensionType, JobType, Source, MembershipRole,
+    ShapeType, ObjectType, LabelType, ModelKind, ModelProviders, HistoryActions,
+    DimensionType, IssueViewFormat, JobType, Source, MembershipRole,
     JobStage, JobState, RQStatus, StorageLocation, MediaType,
 } from 'cvat-core/src/enums';
 import { Storage, StorageData } from 'cvat-core/src/storage';
@@ -92,6 +94,7 @@ export {
     AnnotationGuide,
     Attribute,
     ShapeType,
+    HistoryActions,
     Source,
     ObjectType,
     LabelType,
@@ -109,6 +112,7 @@ export {
     ModelKind,
     ModelProviders,
     DimensionType,
+    IssueViewFormat,
     MediaType,
     AnnotationFormats,
     Dumper,
@@ -147,6 +151,8 @@ export {
 };
 
 export type {
+    QualityConflictRequirement,
+    SerializedData,
     SerializedAttribute,
     SerializedLabel,
     SerializedApiToken,
@@ -175,4 +181,7 @@ export type {
     SerializedImageFilter,
     SerializedInterval,
     WebhookEvent,
+    CalibratedRelatedImageMetadata,
 };
+
+export type { IssueMetadata, IssueView } from 'cvat-core/src/issue';

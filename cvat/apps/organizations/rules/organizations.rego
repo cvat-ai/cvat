@@ -5,7 +5,7 @@ import rego.v1
 import data.utils
 
 # input: {
-#     "scope": <"create"|"list"|"update"|"view"|"delete"> or null,
+#     "scope": <"create"|"list"|"update"|"update:owner"|"view"|"delete"> or null,
 #     "auth": {
 #         "user": {
 #             "id": <num>,
@@ -57,6 +57,20 @@ get_priority(role) := {
 has_perm(role) if {
     get_priority(input.auth.organization.user.role) <= get_priority(role)
 }
+
+is_same_org_as_resource_with_perm(role) if {
+    input.auth.organization.id == input.resource.organization.id
+    has_perm(role)
+}
+
+is_same_context_as_resource if is_same_context_as_resource_with_perm(WORKER)
+
+is_same_context_as_resource_with_perm(role) if {
+    utils.is_sandbox
+    input.resource.organization == null
+}
+
+is_same_context_as_resource_with_perm(role) if is_same_org_as_resource_with_perm(role)
 
 default allow := false
 
@@ -110,6 +124,12 @@ allow if {
 
 allow if {
     input.scope == utils.DELETE
+    utils.has_perm(utils.WORKER)
+    utils.is_resource_owner
+}
+
+allow if {
+    input.scope == utils.UPDATE_OWNER
     utils.has_perm(utils.WORKER)
     utils.is_resource_owner
 }

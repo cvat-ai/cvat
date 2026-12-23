@@ -55,6 +55,7 @@ from rest_api.utils import (
     import_task_annotations,
 )
 from shared.fixtures.init import container_exec_cvat
+from shared.fixtures.params import CACHE
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import SourceDataType
 from shared.tasks.utils import parse_frame_step, to_rel_frames
@@ -80,6 +81,33 @@ def count_frame_uses(data: Sequence[int], *, included_frames: Sequence[int]) -> 
             use_counts[f] += 1
 
     return use_counts
+
+
+@pytest.fixture
+def fxt_task_id_with_manual_gt_job(admin_user: str, restore_db_per_function: None) -> int:
+    task_id, _ = create_task(
+        admin_user,
+        spec={"name": "Ground Truth with a frame step", "labels": []},
+        data={
+            "image_quality": 70,
+            "start_frame": 2,
+            "frame_filter": "step=3",
+            "client_files": generate_image_files(9),
+        },
+    )
+    with make_api_client(admin_user) as api_client:
+        gt_job, _ = api_client.jobs_api.create(
+            models.JobWriteRequest(
+                task_id=task_id,
+                type="ground_truth",
+                frame_selection_method="manual",
+                frames=[0, 2],
+            )
+        )
+        gt_meta, _ = api_client.jobs_api.retrieve_data_meta(gt_job.id)
+        assert gt_meta.included_frames == [2, 8]
+
+    return task_id
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
@@ -265,7 +293,7 @@ class TestGetTasks:
         )
 
     @pytest.mark.parametrize("org, project_id, role", [({"id": 2, "slug": "org2"}, 2, "worker")])
-    def test_org_task_assigneed_to_see_task(
+    def test_org_task_assigned_to_see_task(
         self, org, project_id, role, users, tasks, find_users, is_task_staff
     ):
         users = find_users(org=org["id"], role=role)
@@ -915,6 +943,32 @@ class TestGetTaskDataset:
             format=format_name,
         )
 
+    def test_org_worker_cannot_export_task_dataset_as_assignee_without_ownership(
+        self, find_users, tasks, is_org_member, is_task_staff, is_project_staff
+    ):
+        """Regression test for https://github.com/cvat-ai/cvat/pull/10685.
+
+        An organization worker who is assigned to a task, but owns neither the task
+        nor its project, is not allowed to export the task dataset.
+        """
+        users = find_users(role="worker", exclude_privilege="admin")
+
+        user, task = next(
+            (user, task)
+            for user, task in product(users, tasks)
+            if is_task_staff(user["id"], task["id"])
+            and task["owner"]["id"] != user["id"]
+            and not is_project_staff(user["id"], task["project_id"])
+            and task["organization"]
+            and is_org_member(user["id"], task["organization"], role="worker")
+            and task["target_storage"] is None
+        )
+
+        with pytest.raises(ForbiddenException):
+            export_task_dataset(
+                user["username"], save_images=True, id=task["id"], expect_forbidden=True
+            )
+
     @pytest.mark.parametrize("tid", [8])
     def test_can_export_task_to_coco_format(
         self,
@@ -1140,6 +1194,23 @@ class TestGetTaskDataset:
                     assert not Path(related_image["path"]).is_absolute()
                     if "size" in related_image:
                         assert tuple(related_image["size"]) > (0, 0)
+
+    @pytest.mark.usefixtures("restore_db_per_function")
+    def test_can_export_3d_task_dataset_after_owner_removal(self, admin_user, tasks):
+        # https://github.com/cvat-ai/cvat/pull/11612
+        task = next(
+            t
+            for t in tasks
+            if t["dimension"] == "3d"
+            and t["size"]
+            and t["owner"]
+            and t["owner"]["username"] != admin_user
+        )
+        with make_api_client(admin_user) as api_client:
+            api_client.users_api.destroy(task["owner"]["id"])
+
+        # "Sly Point Cloud Format 1.0" is the format that writes the owner name
+        self._test_can_export_dataset(admin_user, task["id"], format="Sly Point Cloud Format 1.0")
 
     @pytest.mark.parametrize(
         "get_api,get_id",
@@ -1424,13 +1495,16 @@ class TestPatchTaskLabel:
 class TestWorkWithTask:
     _USERNAME = "admin1"
 
+    # Tests negatively for cloud data corruption, so timeout can be greater
+    @pytest.mark.timeout(25)
     @pytest.mark.with_external_services
     @pytest.mark.parametrize(
         "cloud_storage_id, manifest",
         [(1, "images_with_manifest/manifest.jsonl")],  # public bucket
     )
+    @pytest.mark.parametrize("use_cache", CACHE)
     def test_work_with_task_containing_non_stable_cloud_storage_files(
-        self, cloud_storage_id, manifest, cloud_storages, request
+        self, cloud_storage_id, manifest, use_cache, cloud_storages, request
     ):
         image_name = "images_with_manifest/image_case_65_1.png"
         cloud_storage_content = [image_name, manifest]
@@ -1441,7 +1515,7 @@ class TestWorkWithTask:
 
         data_spec = {
             "image_quality": 75,
-            "use_cache": True,
+            "use_cache": use_cache,
             "cloud_storage_id": cloud_storage_id,
             "server_files": cloud_storage_content,
         }
@@ -1507,8 +1581,8 @@ class TestTaskBackups:
         )["id"]
         self._test_can_export_backup(task_id)
 
-    def test_can_export_backup_for_consensus_task(self, tasks):
-        task_id = next(t for t in tasks if t["dimension"] == "2d" if t["consensus_enabled"])["id"]
+    def test_can_export_backup_for_consensus_task(self, tasks_with_replicas):
+        task_id = next(t for t in tasks_with_replicas if t["dimension"] == "2d")["id"]
         self._test_can_export_backup(task_id)
 
     def test_can_export_backup_for_honeypot_task(self, tasks):
@@ -1547,14 +1621,17 @@ class TestTaskBackups:
         }
         data_spec = {
             "image_quality": 75,
-            "server_files": [f"images/image_{i}.jpg" for i in range(0, 6)],
+            "server_files": ["images/with_related/"],
+            "copy_data": False,
             "start_frame": 1,
-            "stop_frame": 4,
+            "stop_frame": 2,
             "frame_filter": "step=2",
         }
         task_id, _ = create_task(self.user, task_spec, data_spec)
 
         task = self.client.tasks.retrieve(task_id)
+        task_meta = json.loads(task.api.retrieve_data_meta(task.id)[1].data)
+        assert task_meta["storage"] == "share"
 
         filename = self.tmp_dir / f"share_task_{task.id}_backup.zip"
         task.download_backup(filename)
@@ -1564,13 +1641,21 @@ class TestTaskBackups:
                 name.removeprefix("data/") for name in zf.namelist() if name.startswith("data/")
             }
 
-        assert files_in_data == {"manifest.jsonl", "images/image_1.jpg", "images/image_3.jpg"}
+        assert files_in_data == {
+            "manifest.jsonl",
+            "images/with_related/image_1.png",
+            "images/with_related/related_images/image_1_png/30.png",
+        }
 
-        self._test_can_restore_task_from_backup(task_id)
+        self._test_can_restore_task_from_backup(task_id, backup_file=filename)
 
+    @pytest.mark.timeout(20)
     @pytest.mark.with_external_services
     @pytest.mark.parametrize("lightweight_backup", [True, False])
-    def test_can_export_and_import_backup_task_with_cloud_storage(self, lightweight_backup):
+    def test_can_export_and_import_backup_task_with_cloud_storage(
+        self,
+        lightweight_backup,
+    ):
         task_spec = {
             "name": "Task with files from cloud storage",
             "labels": [
@@ -1607,7 +1692,9 @@ class TestTaskBackups:
             expected_media.update(["images/image_1.jpg", "images/image_3.jpg"])
         assert files_in_data == expected_media
 
-        self._test_can_restore_task_from_backup(task_id, lightweight_backup=lightweight_backup)
+        self._test_can_restore_task_from_backup(
+            task_id, lightweight_backup=lightweight_backup, backup_file=filename
+        )
 
     @pytest.mark.parametrize("mode", ["annotation", "interpolation"])
     def test_can_import_backup(self, tasks, mode):
@@ -1637,14 +1724,181 @@ class TestTaskBackups:
         )["id"]
         self._test_can_restore_task_from_backup(task_id)
 
-    def test_can_import_backup_with_consensus_task(self, tasks):
-        task_id = next(t for t in tasks if t["dimension"] == "2d" if t["consensus_enabled"])["id"]
+    def test_can_import_backup_with_consensus_task(self, tasks_with_replicas):
+        task_id = next(t for t in tasks_with_replicas if t["dimension"] == "2d")["id"]
         self._test_can_restore_task_from_backup(task_id)
 
+    def _annotate_job_with_box(
+        self, job_id: int, label_id: int, frame: int, points: list[float]
+    ) -> None:
+        self.client.api_client.jobs_api.update_annotations(
+            id=job_id,
+            labeled_data_request=models.LabeledDataRequest(
+                shapes=[
+                    models.LabeledShapeRequest(
+                        type="rectangle",
+                        frame=frame,
+                        label_id=label_id,
+                        points=points,
+                        rotation=0,
+                        z_order=0,
+                        occluded=False,
+                        outside=False,
+                        group=0,
+                        attributes=[],
+                    )
+                ]
+            ),
+        )
+
+    def _get_job_boxes(self, job_id: int) -> list[list[float]]:
+        _, response = self.client.api_client.jobs_api.retrieve_annotations(id=job_id)
+        return [shape["points"] for shape in json.loads(response.data)["shapes"]]
+
+    def test_can_import_backup_with_different_replica_counts(self):
+        # 2 annotation jobs with 1 frame each, both are created with 2 replicas
+        task_id, _ = create_task(
+            username=self.user,
+            spec={
+                "name": "A task with different replica counts",
+                "labels": [{"name": "car"}],
+                "segment_size": 1,
+                "initial_replicas": 2,
+            },
+            data={"image_quality": 70, "client_files": generate_image_files(count=2)},
+        )
+        task = self.client.tasks.retrieve(task_id)
+        label_id = task.get_labels()[0].id
+        (
+            first_job,
+            first_job_deleted_replica,
+            first_job_replica,
+            second_job,
+            second_job_replica_1,
+            second_job_replica_2,
+        ) = sorted(task.get_jobs(), key=lambda j: j.id)
+
+        # The first annotation job is left with 1 replica, the second one has 2
+        self.client.api_client.jobs_api.destroy(id=first_job_deleted_replica.id)
+
+        # Every job gets its own box, so the annotations of any two jobs can't be mixed up
+        self._annotate_job_with_box(
+            job_id=first_job.id, label_id=label_id, frame=0, points=[10, 10, 11, 11]
+        )
+        self._annotate_job_with_box(
+            job_id=first_job_replica.id, label_id=label_id, frame=0, points=[20, 20, 21, 21]
+        )
+        self._annotate_job_with_box(
+            job_id=second_job.id, label_id=label_id, frame=1, points=[30, 30, 31, 31]
+        )
+        self._annotate_job_with_box(
+            job_id=second_job_replica_1.id, label_id=label_id, frame=1, points=[40, 40, 41, 41]
+        )
+        self._annotate_job_with_box(
+            job_id=second_job_replica_2.id, label_id=label_id, frame=1, points=[50, 50, 51, 51]
+        )
+
+        new_task = self._test_can_restore_task_from_backup(task_id)
+
+        new_jobs = new_task.get_jobs()
+        new_first_job = next(j for j in new_jobs if j.type == "annotation" and j.start_frame == 0)
+        new_second_job = next(j for j in new_jobs if j.type == "annotation" and j.start_frame == 1)
+        new_first_job_replicas = sorted(
+            (j for j in new_jobs if j.parent_job_id == new_first_job.id), key=lambda j: j.id
+        )
+        new_second_job_replicas = sorted(
+            (j for j in new_jobs if j.parent_job_id == new_second_job.id), key=lambda j: j.id
+        )
+
+        assert len(new_jobs) == 5
+        assert len(new_first_job_replicas) == 1
+        assert len(new_second_job_replicas) == 2
+
+        assert self._get_job_boxes(job_id=new_first_job.id) == [[10, 10, 11, 11]]
+        assert self._get_job_boxes(job_id=new_first_job_replicas[0].id) == [[20, 20, 21, 21]]
+        assert self._get_job_boxes(job_id=new_second_job.id) == [[30, 30, 31, 31]]
+        assert self._get_job_boxes(job_id=new_second_job_replicas[0].id) == [[40, 40, 41, 41]]
+        assert self._get_job_boxes(job_id=new_second_job_replicas[1].id) == [[50, 50, 51, 51]]
+
+    def test_can_import_backup_with_replicas_added_after_task_creation(self):
+        task_id, _ = create_task(
+            username=self.user,
+            spec={
+                "name": "A task with added replicas",
+                "labels": [{"name": "car"}],
+                "segment_size": 1,
+            },
+            data={"image_quality": 70, "client_files": generate_image_files(count=2)},
+        )
+        task = self.client.tasks.retrieve(task_id)
+        label_id = task.get_labels()[0].id
+        first_job, second_job = sorted(task.get_jobs(), key=lambda j: j.id)
+
+        def add_replica(parent_job) -> int:
+            replica, _ = self.client.api_client.jobs_api.create(
+                models.JobWriteRequest(type="replica", task_id=task_id, parent_job_id=parent_job.id)
+            )
+            return replica.id
+
+        # The replicas of the first job get higher ids than the replicas of the second one,
+        # so the order of the job ids doesn't match the order of the parents
+        second_job_replica_1_id = add_replica(second_job)
+        second_job_replica_2_id = add_replica(second_job)
+        first_job_replica_id = add_replica(first_job)
+
+        self._annotate_job_with_box(
+            job_id=first_job.id, label_id=label_id, frame=0, points=[10, 10, 11, 11]
+        )
+        self._annotate_job_with_box(
+            job_id=first_job_replica_id, label_id=label_id, frame=0, points=[20, 20, 21, 21]
+        )
+        self._annotate_job_with_box(
+            job_id=second_job.id, label_id=label_id, frame=1, points=[30, 30, 31, 31]
+        )
+        self._annotate_job_with_box(
+            job_id=second_job_replica_1_id, label_id=label_id, frame=1, points=[40, 40, 41, 41]
+        )
+        self._annotate_job_with_box(
+            job_id=second_job_replica_2_id, label_id=label_id, frame=1, points=[50, 50, 51, 51]
+        )
+
+        new_task = self._test_can_restore_task_from_backup(task_id)
+
+        new_jobs = new_task.get_jobs()
+        new_first_job = next(j for j in new_jobs if j.type == "annotation" and j.start_frame == 0)
+        new_second_job = next(j for j in new_jobs if j.type == "annotation" and j.start_frame == 1)
+        new_first_job_replicas = sorted(
+            (j for j in new_jobs if j.parent_job_id == new_first_job.id), key=lambda j: j.id
+        )
+        new_second_job_replicas = sorted(
+            (j for j in new_jobs if j.parent_job_id == new_second_job.id), key=lambda j: j.id
+        )
+
+        assert len(new_jobs) == 5
+        assert len(new_first_job_replicas) == 1
+        assert len(new_second_job_replicas) == 2
+
+        assert self._get_job_boxes(job_id=new_first_job.id) == [[10, 10, 11, 11]]
+        assert self._get_job_boxes(job_id=new_first_job_replicas[0].id) == [[20, 20, 21, 21]]
+        assert self._get_job_boxes(job_id=new_second_job.id) == [[30, 30, 31, 31]]
+        assert self._get_job_boxes(job_id=new_second_job_replicas[0].id) == [[40, 40, 41, 41]]
+        assert self._get_job_boxes(job_id=new_second_job_replicas[1].id) == [[50, 50, 51, 51]]
+
     def test_can_import_backup_with_consensus_task_created_before_consensus_replica_removal(self):
+        # The backup has "consensus_replica" jobs
         original_task_id = 30
         backup_file = ASSETS_DIR / "backups" / "task_30_backup_pre_consensus_replica_removal.zip"
-        self._test_can_restore_task_from_backup(original_task_id, backup_file=backup_file)
+
+        new_task = self._test_can_restore_task_from_backup(
+            task_id=original_task_id, backup_file=backup_file
+        )
+
+        # Task 30 has 2 annotation jobs with 3 replica jobs each
+        jobs = new_task.get_jobs()
+        annotation_job_ids = [j.id for j in jobs if j.type == "annotation"]
+        replica_parent_job_ids = [j.parent_job_id for j in jobs if j.type == "replica"]
+        assert len(annotation_job_ids) == 2
+        assert [replica_parent_job_ids.count(job_id) for job_id in annotation_job_ids] == [3, 3]
 
     def test_can_import_backup_with_annotation_scores(self, tasks, jobs, labels, annotations):
         task_id = next(
@@ -1699,6 +1953,57 @@ class TestTaskBackups:
         task = tasks[gt_job["task_id"]]
 
         self._test_can_restore_task_from_backup(task["id"])
+
+    def test_backup_preserves_disabled_validation_frames(
+        self, fxt_task_id_with_manual_gt_job: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11584
+        task_id = fxt_task_id_with_manual_gt_job
+        response = patch_method(
+            self.user, f"tasks/{task_id}/validation_layout", {"disabled_frames": [2]}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["disabled_frames"] == [2]
+        response = patch_method(self.user, f"tasks/{task_id}/data/meta", {"deleted_frames": [1]})
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        restored = self._test_can_restore_task_from_backup(task_id)
+
+        response = get_method(self.user, f"tasks/{restored.id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["validation_frames"] == [0, 2]
+        assert response.json()["disabled_frames"] == [2]
+        response = get_method(self.user, f"tasks/{restored.id}/data/meta")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["deleted_frames"] == [1]
+
+    @pytest.mark.parametrize(
+        "disabled_frames, expected_error",
+        [
+            (2, "Expected a list of disabled validation frames, got 2"),
+            ([0, -1, True], "Invalid values: -1, True"),
+            ([3, 2, 1], "do not belong to the GT job: 1, 3"),
+        ],
+    )
+    def test_backup_import_reports_invalid_disabled_validation_frames(
+        self,
+        fxt_task_id_with_manual_gt_job: int,
+        disabled_frames: int | list[int],
+        expected_error: str,
+    ) -> None:
+        backup = self.tmp_dir / "backup.zip"
+        self.client.tasks.retrieve(fxt_task_id_with_manual_gt_job).download_backup(backup)
+        invalid_backup = self.tmp_dir / "invalid.zip"
+        with zipfile.ZipFile(backup) as source, zipfile.ZipFile(invalid_backup, "w") as target:
+            manifest = json.loads(source.read("task.json"))
+            manifest["data"]["disabled_validation_frames"] = disabled_frames
+            target.writestr("task.json", json.dumps(manifest))
+            for name in source.namelist():
+                if name != "task.json":
+                    target.writestr(name, source.read(name))
+
+        with pytest.raises(BackgroundRequestException, match=expected_error):
+            self.client.tasks.create_from_backup(invalid_backup)
 
     def test_can_import_backup_for_audio_task(self, tasks):
         task_id = next(t for t in tasks if t["media_type"] == "audio")["id"]
@@ -1895,6 +2200,8 @@ class TestTaskBackups:
             == {}
         )
 
+        return new_task
+
 
 @pytest.mark.usefixtures("restore_db_per_function")
 class TestWorkWithSimpleGtJobTasks:
@@ -1970,6 +2277,24 @@ class TestWorkWithSimpleGtJobTasks:
             assert not annotation_source.shapes
             assert not annotation_source.tracks
 
+    def test_can_exclude_a_relative_frame_from_api_created_ground_truth(
+        self, admin_user: str, fxt_task_id_with_manual_gt_job: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800219743
+        task_id = fxt_task_id_with_manual_gt_job
+        with make_api_client(admin_user) as api_client:
+            layout, _ = api_client.tasks_api.retrieve_validation_layout(task_id)
+            assert layout.validation_frames == [0, 2]
+
+            updated, _ = api_client.tasks_api.partial_update_validation_layout(
+                task_id,
+                patched_task_validation_layout_write_request=(
+                    models.PatchedTaskValidationLayoutWriteRequest(disabled_frames=[0])
+                ),
+            )
+
+            assert updated.disabled_frames == [0]
+
     @parametrize(
         "task, gt_job, annotation_jobs",
         [fixture_ref(fxt_task_with_gt_job), fixture_ref(fxt_task_with_gt_job_and_frame_step)],
@@ -2008,8 +2333,12 @@ class TestWorkWithSimpleGtJobTasks:
         [fixture_ref(fxt_task_with_gt_job), fixture_ref(fxt_task_with_gt_job_and_frame_step)],
     )
     def test_deleting_frames_in_gt_job_does_not_affect_task_or_annotation_job_deleted_frames(
-        self, admin_user, task, gt_job, annotation_jobs
-    ):
+        self,
+        admin_user: str,
+        task: dict[str, Any],
+        gt_job: dict[str, Any],
+        annotation_jobs: list[dict[str, Any]],
+    ) -> None:
         with make_api_client(admin_user) as api_client:
             task_meta, _ = api_client.tasks_api.retrieve_data_meta(task["id"])
             frame_step = parse_frame_step(task_meta.frame_filter)
@@ -2032,15 +2361,17 @@ class TestWorkWithSimpleGtJobTasks:
                     deleted_frames=gt_job_deleted_frames
                 ),
             )
-            assert gt_job_meta.deleted_frames == sorted(
+            gt_frames = sorted(
                 to_rel_frames(
                     gt_job_meta.included_frames,
                     frame_step=frame_step,
                     task_start_frame=task_meta.start_frame,
                 )
             )
+            assert gt_job_meta.deleted_frames == gt_frames
 
             task_validation_layout, _ = api_client.tasks_api.retrieve_validation_layout(task["id"])
+            assert task_validation_layout.validation_frames == gt_frames
             assert task_validation_layout.disabled_frames == gt_job_deleted_frames
 
             for j in annotation_jobs:
@@ -2731,7 +3062,7 @@ class TestWorkWithConsensusTasks:
         self, admin_user, jobs, annotations, task_id: int
     ):
         task_jobs = [j for j in jobs if j["task_id"] == task_id]
-        consensus_jobs = [j for j in task_jobs if j["type"] == "consensus_replica"]
+        consensus_jobs = [j for j in task_jobs if j["type"] == "replica"]
 
         # Ensure there are annotations in replicas
         assert any(
@@ -2743,7 +3074,7 @@ class TestWorkWithConsensusTasks:
 
         with make_api_client(admin_user) as api_client:
             for annotation_job in task_jobs:
-                if annotation_job["type"] != "consensus_replica":
+                if annotation_job["type"] != "replica":
                     api_client.jobs_api.destroy_annotations(annotation_job["id"])
 
             updated_task_annotations, _ = api_client.tasks_api.retrieve_annotations(task_id)
@@ -2806,7 +3137,7 @@ class TestGetTaskPreview:
         self._test_assigned_users_to_see_task_preview(tasks, users, is_task_staff)
 
     @pytest.mark.parametrize("org, project_id, role", [({"id": 2, "slug": "org2"}, 2, "worker")])
-    def test_org_task_assigneed_to_see_task_preview(
+    def test_org_task_assigned_to_see_task_preview(
         self, org, project_id, role, users, tasks, find_users, is_task_staff
     ):
         users = find_users(org=org["id"], role=role)
@@ -3648,39 +3979,6 @@ class TestImportTaskAnnotations:
             self._delete_annotations(task_id)
         task.import_annotations(self.import_format, filename)
         self._check_annotations(task_id)
-
-    @pytest.mark.skip("Fails sometimes, needs to be fixed")
-    @pytest.mark.timeout(70)
-    def test_check_import_cache_after_previous_interrupted_upload(self, tasks_with_shapes, request):
-        task_id = tasks_with_shapes[0]["id"]
-        with NamedTemporaryFile() as f:
-            filename = self.tmp_dir / f"task_{task_id}_{Path(f.name).name}_coco.zip"
-        task = self.client.tasks.retrieve(task_id)
-        task.export_dataset(self.export_format, filename, include_images=False)
-
-        params = {"format": self.import_format, "filename": filename.name}
-        url = self.client.api_map.make_endpoint_url(
-            self.client.api_client.tasks_api.create_annotations_endpoint.path
-        ).format(id=task_id)
-
-        uploader = Uploader(self.client)
-        uploader._tus_start_upload(url, query_params=params)
-        uploader._upload_file_data_with_tus(
-            url,
-            filename,
-            meta=params,
-            pbar=NullProgressReporter(),
-        )
-        number_of_files = 1
-        sleep(30)  # wait when the cleaning job from rq worker will be started
-        command = ["/bin/bash", "-c", f"ls data/tasks/{task_id}/tmp | wc -l"]
-        for _ in range(12):
-            sleep(2)
-            result = container_exec_cvat(request, command)
-            number_of_files = int(result)
-            if not number_of_files:
-                break
-        assert not number_of_files
 
     def test_import_annotations_after_deleting_related_cloud_storage(
         self, admin_user: str, tasks_with_shapes

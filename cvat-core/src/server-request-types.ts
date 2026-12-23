@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import {
-    SerializedApiToken, SerializedUser, SerializedUserGrowthData,
+    SerializedApiToken, SerializedOrganization, SerializedUser, SerializedUserGrowthData,
 } from './server-response-types';
 import { QualityRequirementAnnotationType } from './quality/server-response-types';
 import { JobType } from './enums';
@@ -11,7 +11,7 @@ import { Camelized, CamelizedV2 } from './type-utils';
 
 export interface APICommonFilterParams {
     page?: number;
-    page_size?: number | 'all';
+    page_size?: number;
     filter?: string;
     sort?: string;
     org_id?: number;
@@ -98,8 +98,22 @@ export type OrganizationMembersFilter = Camelized<APIOrganizationMembersFilter>;
 export type APIApiTokenModifiableFields = Partial<Pick<SerializedApiToken, 'name' | 'expiry_date' | 'read_only'>>;
 export type ApiTokenModifiableFields = CamelizedV2<APIApiTokenModifiableFields>;
 
-export type APIUserModifiableFields = Partial<Pick<SerializedUser, 'username' | 'first_name' | 'last_name'>>;
-export type UserModifiableFields = CamelizedV2<APIUserModifiableFields>;
+export type APIOrganizationModifiableFields = Partial<
+    Pick<SerializedOrganization, 'name' | 'description' | 'contact'>
+> & { owner_id?: number };
+export type OrganizationModifiableFields = CamelizedV2<APIOrganizationModifiableFields>;
+
+export type APIUserModifiableFields = Partial<Pick<SerializedUser,
+    | 'username'
+    | 'first_name'
+    | 'last_name'
+    | 'cvat_usage_reason'
+    | 'primary_role'
+    | 'planned_activities'
+    | 'data_types'
+    | 'discovery_source'
+>>;
+export type UserModifiableFields = Camelized<APIUserModifiableFields>;
 
 export type APIUserGrowthDataModifiableFields = Partial<Pick<
     SerializedUserGrowthData,

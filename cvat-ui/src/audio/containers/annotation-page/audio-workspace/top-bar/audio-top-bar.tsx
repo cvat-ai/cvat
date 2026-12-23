@@ -16,13 +16,15 @@ import {
     showStatistics as showStatisticsAction,
 } from 'actions/annotation-actions';
 import {
-    AudioSeekIntent, audioRedoAsync, audioUndoAsync, requestAudioSeekByIntent, toggleAudioPlayback,
+    audioActions, audioRedoAsync, audioUndoAsync, toggleAudioPlayback,
 } from 'actions/audio-actions';
+import type { AudioSeekRequest } from 'actions/audio-actions';
 import AudioTopBarComponent from 'audio/components/annotation-page/audio-workspace/top-bar/audio-top-bar';
 import { Job } from 'cvat-core-wrapper';
 import { CombinedState, Workspace } from 'reducers';
 import { KeyMap } from 'utils/mousetrap-react';
 import { writeLatestFrame } from 'utils/remember-latest-frame';
+import { jobHasUnsavedChanges } from 'utils/annotation';
 
 interface StateToProps {
     jobInstance: Job;
@@ -51,7 +53,7 @@ interface DispatchToProps {
     setForceExitAnnotationFlag(forceExit: boolean): void;
     changeWorkspace(workspace: Workspace): void;
     onAudioPlayPause(): void;
-    onAudioSeek(intent: AudioSeekIntent): void;
+    onAudioSeek(request: AudioSeekRequest): void;
 }
 
 function mapStateToProps(state: CombinedState): StateToProps {
@@ -128,8 +130,8 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         onAudioPlayPause(): void {
             dispatch(toggleAudioPlayback());
         },
-        onAudioSeek(intent: AudioSeekIntent): void {
-            dispatch(requestAudioSeekByIntent(intent));
+        onAudioSeek(request: AudioSeekRequest): void {
+            dispatch(audioActions.seekAudio(request));
         },
     };
 }
@@ -154,7 +156,7 @@ class AudioTopBarContainer extends React.PureComponent<Props> {
             writeLatestFrame(jobInstance.id, frameNumber);
 
             if (
-                jobInstance.annotations.hasUnsavedChanges() &&
+                jobHasUnsavedChanges(jobInstance) &&
                 location.pathname !== `/tasks/${taskID}/jobs/${jobID}` &&
                 !forceExit
             ) {
@@ -210,7 +212,7 @@ class AudioTopBarContainer extends React.PureComponent<Props> {
         } = this.props;
 
         writeLatestFrame(jobInstance.id, frameNumber);
-        if (jobInstance.annotations.hasUnsavedChanges() && !forceExit) {
+        if (jobHasUnsavedChanges(jobInstance) && !forceExit) {
             const confirmationMessage = 'You have unsaved changes, please confirm leaving this page.';
             // eslint-disable-next-line no-param-reassign
             event.returnValue = confirmationMessage;

@@ -25,11 +25,17 @@ cvat:
 
     additionalVolumes: []
     additionalVolumeMounts: []
+    # Support for Bitnami legacy chart:
+    # This setting is used to override Redis service name.
+    # Bitnami chart require "cvat-redis-master" override. CloudPirates chart does not need this override.
+    # If you use external Redis, use .Values.redis.external.host = your_redis_service + .Values.redis.enabled = false instead
+    redisInmemHostOverride: "{{ .Release.Name }}-redis-master"
     # -- The service account the backend pods will use to interact with the Kubernetes API
     serviceAccount:
       name: default
 
     initializer:
+      enabled: true
       labels: {}
       annotations: {}
       resources: {}
@@ -59,6 +65,8 @@ cvat:
         periodSeconds: 15
         failureThreshold: 5
         initialDelaySeconds: 60
+      nginx:
+        resources: {}
     worker:
       livenessProbe:
         enabled: true
@@ -235,7 +243,7 @@ cvat:
   opa:
     replicas: 1
     image: openpolicyagent/opa
-    tag: 1.12.2
+    tag: 1.23.3
     imagePullPolicy: IfNotPresent
     labels: {}
     #  test: test
@@ -299,7 +307,7 @@ cvat:
       name: "{{ .Release.Name }}-kvrocks-secret"
       password: cvat_kvrocks
     image: apache/kvrocks
-    tag: 2.15.0
+    tag: 2.17.0
     imagePullPolicy: IfNotPresent
     labels: {}
     #  test: test
@@ -358,8 +366,8 @@ postgresql:
   #See https://github.com/bitnami/charts/blob/master/bitnami/postgresql/ for more info
   enabled: true # false for external db
   image:
-    registry: public.ecr.aws
-    repository: b8u7h5e8/postgresql
+    registry: docker.io
+    repository: cvat/postgresql
     tag: 15.2.0-debian-11-r0
   external:
     # Ignored if an empty value is set
@@ -381,16 +389,63 @@ postgresql:
     postgres_password: cvat_postgresql_postgres
     replication_password: cvat_postgresql_replica
 
+## Values for cloudpirates pgsql
+#postgresql:
+#  enabled: true
+#  nameOverride: postgresql
+#  external:
+#    # Ignored if an empty value is set
+#    host: ""
+#    # Ignored if an empty value is set
+#    port: ""
+#  image:
+#    registry: docker.io
+#    repository: postgres
+#    # We want to go with 15 version as Bitnami has, but with some patches.
+#    tag: "15.19@sha256:9b1d34adbce1dd07ee6e94b4a2cf698884b89bd44a6c9c12f5da8f3acbfe4957"
+#    imagePullPolicy: IfNotPresent
+#
+## Create postgres superuser.
+#  auth:
+#    username: postgres
+#    database: postgres
+#    existingSecret: "{{ .Release.Name }}-postgres-secret"
+#    secretKeys:
+#      adminPasswordKey: postgres-password
+#
+## Create cvat user and database for CVAT. This is not a superuser.
+#  customUser:
+#    name: cvat
+#    database: cvat
+#    existingSecret: "{{ .Release.Name }}-postgres-secret"
+#    secretKeys:
+#      name: username
+#      database: database
+#      password: password
+#
+#  service:
+#    port: 5432
+#    targetPort: 5432
+## We are using new PVC. Precaution not to connect existing PVC
+#  persistence:
+#    enabled: true
+#    volumeName: data-cloudpirates
+#    size: 8Gi
+#  secret:
+#    create: true
+#    name: "{{ .Release.Name }}-postgres-secret"
+#    password: cvat_postgresql
+#    postgres_password: cvat_postgresql_postgres
+#    replication_password: cvat_postgresql_replica
+
+
 # https://artifacthub.io/packages/helm/bitnami/redis
 redis:
   enabled: true
   image:
-    registry: public.ecr.aws
-    repository: docker/library/redis
-    tag: 7.2.11
-  global:
-    security:
-      allowInsecureImages: true
+    registry: docker.io
+    repository: library/redis
+    tag: 7.2.17
   external:
     host: 127.0.0.1
   architecture: standalone
@@ -401,7 +456,6 @@ redis:
     create: true
     name: "{{ .Release.Name }}-redis-secret"
     password: cvat_redis
-  # TODO: persistence options
 
 nuclio:
   enabled: false
@@ -419,13 +473,22 @@ analytics:
   enabled: true
   ingress:
     annotations: {}
+  secret:
+    # Set to false to supply the Secret externally. Its name is currently fixed
+    # to cvat-analytics-secret across the backend, Vector, Grafana and ClickHouse.
+    create: true
   clickhouseDb: cvat
   clickhouseUser: user
   clickhousePassword: user
   clickhouseHost: "{{ .Release.Name }}-clickhouse"
+## This value is used for Altinity chart
+#  clickhouseHost: "clickhouse-{{ .Release.Name }}-clickhouse"
   clickhousePort: 8123
 
 vector:
+  env:
+    - name: VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION
+      value: "true"
   envFrom:
     - secretRef:
         name: cvat-analytics-secret
@@ -442,7 +505,7 @@ vector:
         port: 8282
         protocol: TCP
   image:
-    tag: "0.26.0-alpine"
+    base: alpine
   securityContext:
     runAsNonRoot: true
 
@@ -454,8 +517,8 @@ clickhouse:
   # Set to false in case of external db usage
   enabled: true
   image:
-    registry: public.ecr.aws
-    repository: b8u7h5e8/clickhouse
+    registry: docker.io
+    repository: cvat/clickhouse
     tag: 23.12.2-debian-11-r0
   shards: 1
   replicaCount: 1
@@ -467,6 +530,49 @@ clickhouse:
   # Consider enabling zookeeper if a distributed configuration is used
   zookeeper:
     enabled: false
+
+
+## Values for migration from Bitnami clickhouse chart to Altinity clickhouse chart
+#clickhouse:
+#  enabled: true
+#
+#  operator:
+#    enabled: false
+#
+#  clickhouse:
+#    defaultUser:
+#      password_secret_name: cvat-analytics-secret
+#      allowExternalAccess: false
+#      hostIP: 127.0.0.1/32
+#
+#    users:
+#      - name: user
+#        hostIP:
+#          - 0.0.0.0/0
+#        accessManagement: 1
+#        password_secret_name: cvat-analytics-secret
+#
+#    shardsCount: 1
+#    replicasCount: 1
+#
+#    image:
+#      repository: clickhouse/clickhouse-server
+#      tag: "23.12.2.59"
+#      pullPolicy: IfNotPresent
+#
+#    persistence:
+#      enabled: true
+#      size: 1Gi
+#      accessMode: ReadWriteOnce
+#      storageClass: ""
+#      logs:
+#        enabled: false
+#
+#  keeper:
+#    enabled: false
+#
+#clickhouse-operator:
+#  enabled: true
 
 grafana:
   envFromSecret: cvat-analytics-secret
@@ -502,7 +608,7 @@ grafana:
   dashboardsConfigMaps:
     default: "cvat-grafana-dashboards"
   plugins:
-    - grafana-clickhouse-datasource 4.8.2
+    - grafana-clickhouse-datasource@4.26.0
   grafana.ini:
     server:
       root_url: https://cvat.local/analytics
@@ -548,27 +654,25 @@ ingress:
 
 traefik:
   enabled: false
-  logs:
-    general:
-      format: json
-    access:
-      enabled: true
-      format: json
-      fields:
-        general:
-          defaultmode: drop
-          names:
-            ClientHost: keep
-            DownstreamContentSize: keep
-            DownstreamStatus: keep
-            Duration: keep
-            RequestHost: keep
-            RequestMethod: keep
-            RequestPath: keep
-            RequestPort: keep
-            RequestProtocol: keep
-            RouterName: keep
-            StartUTC: keep
+  log:
+    format: json
+  accessLog:
+    enabled: true
+    format: json
+    fields:
+      defaultMode: drop
+      names:
+        ClientHost: keep
+        DownstreamContentSize: keep
+        DownstreamStatus: keep
+        Duration: keep
+        RequestHost: keep
+        RequestMethod: keep
+        RequestPath: keep
+        RequestPort: keep
+        RequestProtocol: keep
+        RouterName: keep
+        StartUTC: keep
   providers:
     kubernetesIngress:
       allowEmptyServices: true

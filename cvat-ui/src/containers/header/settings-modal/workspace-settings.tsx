@@ -15,8 +15,10 @@ import {
     changeDefaultApproxPolyAccuracy,
     switchTextFontSize,
     switchControlPointsSize,
+    changePointCloudSizeScale,
     switchTextPosition,
     switchTextContent,
+    switchShowingConflictRequirements,
     switchShowingTagsOnFrame,
     switchAdaptiveZoom,
 } from 'actions/settings-actions';
@@ -36,8 +38,10 @@ interface StateToProps {
     intelligentPolygonCrop: boolean;
     textFontSize: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     textPosition: 'auto' | 'center';
     textContent: string;
+    showConflictRequirements: boolean;
     showTagsOnFrame: boolean;
 }
 
@@ -52,8 +56,10 @@ interface DispatchToProps {
     onChangeDefaultApproxPolyAccuracy(approxPolyAccuracy: number): void;
     onChangeTextFontSize(fontSize: number): void;
     onChangeControlPointsSize(pointsSize: number): void;
+    onChangePointCloudSizeScale(pointCloudSizeScale: number): void;
     onChangeTextPosition(position: 'auto' | 'center'): void;
     onChangeTextContent(textContent: string[]): void;
+    onSwitchShowingConflictRequirements(enabled: boolean): void;
     onSwitchShowingTagsOnFrame(enabled: boolean): void;
 }
 
@@ -70,8 +76,10 @@ function mapStateToProps(state: CombinedState): StateToProps {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
+        showConflictRequirements,
         showTagsOnFrame,
     } = workspace;
 
@@ -86,8 +94,10 @@ function mapStateToProps(state: CombinedState): StateToProps {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
+        showConflictRequirements,
         showTagsOnFrame,
     };
 }
@@ -103,8 +113,10 @@ const mapDispatchToProps: DispatchToProps = {
     onChangeDefaultApproxPolyAccuracy: changeDefaultApproxPolyAccuracy,
     onChangeTextFontSize: switchTextFontSize,
     onChangeControlPointsSize: switchControlPointsSize,
+    onChangePointCloudSizeScale: changePointCloudSizeScale,
     onChangeTextPosition: switchTextPosition,
     onChangeTextContent: switchTextContent,
+    onSwitchShowingConflictRequirements: switchShowingConflictRequirements,
     onSwitchShowingTagsOnFrame: switchShowingTagsOnFrame,
 };
 

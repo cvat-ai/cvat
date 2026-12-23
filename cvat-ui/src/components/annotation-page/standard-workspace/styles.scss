@@ -77,6 +77,7 @@
 }
 
 .cvat-cursor-control,
+.cvat-select-control,
 .cvat-move-control,
 .cvat-rotate-canvas-control,
 .cvat-fit-control,
@@ -96,24 +97,27 @@
 .cvat-slice-control,
 .cvat-split-track-control,
 .cvat-issue-control,
+.cvat-issue-cuboid-control,
 .cvat-tools-control,
 .cvat-extra-controls-control,
 .cvat-opencv-control,
 .cvat-snap-tools-control,
 .cvat-audio-interval-region-control,
-.cvat-audio-loop-control {
+.cvat-audio-split-control,
+.cvat-audio-loop-control,
+.cvat-camera-ray-control {
     border-radius: $border-radius-base;
     transition: $annotation-view-control-transition;
-    transform: scale(0.65);
+    transform: scale(0.75);
     padding: 2px;
 
     &:hover:not(.cvat-disabled-canvas-control) {
         background: $header-color;
-        transform: scale(0.75);
+        transform: scale(0.8);
     }
 
     &:active:not(.cvat-disabled-canvas-control) {
-        transform: scale(0.65);
+        transform: scale(0.75);
     }
 
     > svg {
@@ -137,6 +141,7 @@
 .cvat-disabled-canvas-control > svg {
     filter: opacity(0.45);
 }
+
 
 .cvat-rotate-canvas-controls-left,
 .cvat-rotate-canvas-controls-right {
@@ -229,6 +234,10 @@
     padding: $grid-unit-size;
     border-radius: $grid-unit-size;
     background: $background-color-2;
+
+    .ant-tabs {
+        margin-top: $grid-unit-size * 2;
+    }
 
     .ant-tabs-tab {
         width: $grid-unit-size * 14;
@@ -336,6 +345,34 @@
     }
 }
 
+.cvat-draw-shape-popover-drawing-method-selector {
+    display: flex;
+    width: 100%;
+
+    .ant-radio-button-wrapper {
+        flex: 1;
+        height: $grid-unit-size * 4;
+        line-height: $grid-unit-size * 4 - 2;
+        padding: 0 $grid-unit-size;
+        text-align: center;
+
+        &::before {
+            background-color: #d9d9d9;
+        }
+
+        &.ant-radio-button-wrapper-checked {
+            z-index: 1;
+            color: $notification-border-color-1;
+            border-color: $notification-border-color-1;
+            box-shadow: none;
+
+            &::before {
+                background-color: $notification-border-color-1;
+            }
+        }
+    }
+}
+
 .cvat-propagate-confirm {
     > .ant-row {
         align-items: flex-start;
@@ -400,4 +437,25 @@
     display: flex;
     justify-content: center;
     margin-top: $grid-unit-size * 2;
+}
+
+.cvat-tools-control:not(.cvat-disabled-canvas-control) {
+    &:hover,
+    &:focus-visible {
+        background: rgba(#ff4800, 0.09);
+    }
+
+    &:focus-visible {
+        outline: 2px solid #ff4800;
+        outline-offset: 2px;
+    }
+
+    &.cvat-active-canvas-control {
+        background: rgba(#ff4800, 0.14);
+        box-shadow: inset 0 0 0 1px rgba(#ff4800, 0.25);
+    }
+}
+
+.cvat-tools-control.cvat-disabled-canvas-control > svg {
+    filter: grayscale(1) opacity(0.45);
 }

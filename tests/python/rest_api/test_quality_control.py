@@ -16,8 +16,15 @@ from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 
+from shared.fixtures.data import Container
 from shared.tasks.utils import parse_frame_step
-from shared.utils.config import get_method, make_api_client, patch_method
+from shared.utils.config import (
+    delete_method,
+    get_method,
+    make_api_client,
+    patch_method,
+    post_method,
+)
 from shared.utils.helpers import generate_image_files
 
 from .utils import (
@@ -436,9 +443,9 @@ class TestListQualityReports(_PermissionTestBase):
         create_gt_job(admin_user, task["id"])
         report = create_quality_report(user=admin_user, task_id=task["id"])
         if allow:
-            self._test_list_reports_200(user=user["username"], parent_id=report["id"])
+            self._test_list_reports_200(user=user["username"], parent_id=report["id"], target="job")
         else:
-            self._test_list_reports_403(user=user["username"], parent_id=report["id"])
+            self._test_list_reports_403(user=user["username"], parent_id=report["id"], target="job")
 
     @pytest.mark.usefixtures("restore_db_per_function")
     @pytest.mark.parametrize(*_PermissionTestBase._default_org_cases)
@@ -454,9 +461,9 @@ class TestListQualityReports(_PermissionTestBase):
         create_gt_job(admin_user, task["id"])
         report = create_quality_report(user=admin_user, task_id=task["id"])
         if allow:
-            self._test_list_reports_200(user=user["username"], parent_id=report["id"])
+            self._test_list_reports_200(user=user["username"], parent_id=report["id"], target="job")
         else:
-            self._test_list_reports_403(user=user["username"], parent_id=report["id"])
+            self._test_list_reports_403(user=user["username"], parent_id=report["id"], target="job")
 
 
 class TestSimpleQualityReportsFilters(CollectionSimpleFilterTestBase):
@@ -531,7 +538,96 @@ class TestSimpleQualityReportsFilters(CollectionSimpleFilterTestBase):
         ("project_id", "task_id", "job_id", "parent_id", "target", "org_id"),
     )
     def test_can_use_simple_filter_for_object_list(self, field):
+        if field in {"project_id", "task_id"}:
+            value, expected_reports = self._get_field_samples(field)
+
+            for target in ("project", "task", "job"):
+                received_reports = self._retrieve_collection(**{field: value, "target": target})
+                self._compare_results(
+                    [report for report in expected_reports if report["target"] == target],
+                    received_reports,
+                )
+
+            return
+
+        if field == "parent_id":
+            project_report = next(r for r in self.samples if r["target"] == "project")
+            # Task reports can be shared by several project reports, while the serialized
+            # parent_id contains only the first parent. Get the complete direct-child set
+            # from the endpoint before checking the nested job reports.
+            task_reports = self._retrieve_collection(parent_id=project_report["id"], target="task")
+            task_report_ids = {r["id"] for r in task_reports}
+            project_job_reports = [
+                r
+                for r in self.samples
+                if r["target"] == "job" and r["parent_id"] in task_report_ids
+            ]
+
+            self._compare_results(
+                project_job_reports,
+                self._retrieve_collection(parent_id=project_report["id"], target="job"),
+            )
+
+            assert task_reports
+            assert project_job_reports
+            project_task_ids = {
+                task["id"]
+                for task in self.task_samples
+                if task["project_id"] == project_report["project_id"]
+            }
+            assert all(
+                report["target"] == "task" and report["task_id"] in project_task_ids
+                for report in task_reports
+            )
+
+            task_report = next(
+                report
+                for report in task_reports
+                if any(
+                    job_report["parent_id"] == report["id"] for job_report in project_job_reports
+                )
+            )
+            self._compare_results(
+                [r for r in project_job_reports if r["parent_id"] == task_report["id"]],
+                self._retrieve_collection(parent_id=task_report["id"], target="job"),
+            )
+            return
+
         return super()._test_can_use_simple_filter_for_object_list(field)
+
+    @pytest.mark.parametrize(
+        ("parent_target", "target"),
+        [
+            ("job", None),
+            ("job", "job"),
+            ("job", "task"),
+            ("job", "project"),
+            ("task", None),
+            ("task", "task"),
+            ("task", "project"),
+            ("project", None),
+            ("project", "project"),
+            ("project", "unknown"),
+        ],
+    )
+    def test_cannot_use_invalid_parent_target_combination(self, parent_target, target):
+        parent_report = next(r for r in self.samples if r["target"] == parent_target)
+        request_params = {"parent_id": parent_report["id"]}
+        if target is not None:
+            request_params["target"] = target
+
+        response = get_method(self.user, "quality/reports", **request_params)
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+
+    @pytest.mark.parametrize("field", ("project_id", "task_id"))
+    def test_target_is_required_for_object_filter(self, field):
+        value, _ = self._get_field_samples(field)
+
+        response = get_method(self.user, "quality/reports", **{field: value})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "target" in response.json()[0]
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
@@ -664,7 +760,12 @@ class TestGetQualityReportData(_PermissionTestBase):
         fixture_report = next(report for report in quality_reports if report["target"] == "task")
         report_id = fixture_report["id"]
 
-        response = get_method(admin_user, "quality/reports", task_id=fixture_report["task_id"])
+        response = get_method(
+            admin_user,
+            "quality/reports",
+            task_id=fixture_report["task_id"],
+            target="task",
+        )
         assert response.status_code == HTTPStatus.OK
         assert all(report["id"] != report_id for report in response.json()["results"])
 
@@ -676,6 +777,7 @@ class TestGetQualityReportData(_PermissionTestBase):
             admin_user,
             "quality/reports",
             task_id=fixture_report["task_id"],
+            target="task",
             include_legacy="true",
         )
         assert response.status_code == HTTPStatus.OK
@@ -770,7 +872,7 @@ class TestGetQualityReportData(_PermissionTestBase):
 
         with make_api_client(admin_user) as api_client:
             job_report = api_client.quality_api.list_reports(
-                job_id=normal_job["id"], parent_id=task_report["id"]
+                job_id=normal_job["id"], parent_id=task_report["id"], target="job"
             )[0].results[0]
 
         report_data = json.loads(self._test_get_report_data_200(admin_user, job_report["id"]).data)
@@ -1074,7 +1176,7 @@ class TestListQualityConflicts(_PermissionTestBase):
         task, _ = find_sandbox_task_without_gt(True)
 
         create_gt_job(admin_user, task["id"])
-        self.enable_base_quality_requirement(admin_user, task["id"])
+        requirement = self.enable_base_quality_requirement(admin_user, task["id"])
         task_report = create_quality_report(user=admin_user, task_id=task["id"])
 
         with make_api_client(admin_user) as api_client:
@@ -1088,6 +1190,92 @@ class TestListQualityConflicts(_PermissionTestBase):
 
         assert conflicts
         assert all(conflict["report_id"] == report["id"] for conflict in conflicts)
+        assert all(
+            conflict["requirements"] == [{"id": requirement["id"], "name": requirement["name"]}]
+            for conflict in conflicts
+        )
+        assert self._test_list_conflicts_200(admin_user, task_report["id"]) == conflicts
+
+    @pytest.mark.usefixtures("restore_db_per_function")
+    def test_conflicts_reference_only_triggering_requirements_from_report(
+        self, admin_user, find_sandbox_task_without_gt
+    ):
+        task, _ = find_sandbox_task_without_gt(True)
+        create_gt_job(admin_user, task["id"])
+        base_requirement = self.enable_base_quality_requirement(admin_user, task["id"])
+
+        requirements = [base_requirement]
+        # Calculate children in the reverse ID order to exercise sorting after merging conflicts.
+        for name, filter_expression, sort_order in (
+            ("Overlapping rectangles", None, 2),
+            ("Earlier overlapping rectangles", None, 1),
+            (
+                "Filtered out rectangles",
+                json.dumps({"==": [{"var": "shape.label"}, "__no_matching_label__"]}),
+                0,
+            ),
+        ):
+            payload = {
+                "settings_id": base_requirement["settings_id"],
+                "parent_requirement": base_requirement["id"],
+                "name": name,
+                "enabled": True,
+                "sort_order": sort_order,
+            }
+            if filter_expression is not None:
+                payload["filter"] = filter_expression
+            response = post_method(admin_user, "quality/settings/requirements", payload)
+            assert response.status_code == HTTPStatus.CREATED
+            if filter_expression is None:
+                requirements.append(response.json())
+
+        task_report = create_quality_report(user=admin_user, task_id=task["id"])
+        conflicts = self._test_list_conflicts_200(admin_user, task_report["id"], page_size=1)
+        assert conflicts
+        expected_requirements = [
+            {"id": requirement["id"], "name": requirement["name"]} for requirement in requirements
+        ]
+        for conflict in conflicts:
+            assert len(conflict["requirements"]) == len(expected_requirements)
+            assert conflict["requirements"] == sorted(expected_requirements, key=lambda r: r["id"])
+
+        with make_api_client(admin_user) as api_client:
+            _, response = api_client.quality_api.retrieve_report_data(task_report["id"])
+            assert response.status == HTTPStatus.OK
+            report_data = json.loads(response.data)
+        for requirement in expected_requirements:
+            group_conflicts = [
+                conflict
+                for frame in report_data["groups"][requirement["name"]]["frame_results"].values()
+                for conflict in frame["conflicts"]
+            ]
+            assert group_conflicts
+            assert all(conflict["requirements"] == [requirement] for conflict in group_conflicts)
+
+        child_requirement = requirements[1]
+        response = patch_method(
+            admin_user,
+            f"quality/settings/requirements/{child_requirement['id']}",
+            {"name": "Renamed rectangles", "enabled": False},
+        )
+        assert response.status_code == HTTPStatus.OK
+        self._test_list_conflicts_200(
+            admin_user, task_report["id"], expected_data=conflicts, page_size=1
+        )
+        response = delete_method(
+            admin_user, f"quality/settings/requirements/{child_requirement['id']}"
+        )
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        self._test_list_conflicts_200(
+            admin_user, task_report["id"], expected_data=conflicts, page_size=1
+        )
+
+    def test_legacy_report_conflicts_have_no_requirements(self, admin_user, quality_conflicts):
+        report_id = next(iter(quality_conflicts))["report_id"]
+        conflicts = self._test_list_conflicts_200(admin_user, report_id)
+
+        assert conflicts
+        assert all(conflict["requirements"] == [] for conflict in conflicts)
 
     @pytest.mark.usefixtures("restore_db_per_function")
     @pytest.mark.parametrize(*_PermissionTestBase._default_sandbox_cases)
@@ -1736,6 +1924,83 @@ class TestQualityReportContents(_PermissionTestBase):
             assert [
                 v for v in honeypot_frames if v not in excluded_gt_frame_honeypots
             ] == json.loads(response.data)["comparison_summary"]["frames"]
+
+    def test_can_compute_report_when_frame_names_differ_only_by_extension(
+        self, admin_user: str
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11613
+        filenames = ["frame.jpg", "frame.png"]
+        task_id, _ = create_task(
+            admin_user,
+            spec={
+                "name": "Frames with different extensions",
+                "labels": [{"name": "car", "type": "rectangle"}],
+            },
+            data={
+                "image_quality": 70,
+                "client_files": generate_image_files(len(filenames), filenames=filenames),
+                "validation_params": {
+                    "mode": "gt",
+                    "frame_selection_method": "manual",
+                    "frames": filenames,
+                },
+            },
+        )
+        self.enable_base_quality_requirement(admin_user, task_id)
+        with make_api_client(admin_user) as api_client:
+            meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
+            assert [frame.name for frame in meta.frames] == filenames
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+
+        with make_api_client(admin_user) as api_client:
+            _, response = api_client.quality_api.retrieve_report_data(report["id"])
+        assert response.status == HTTPStatus.OK
+        assert json.loads(response.data)["comparison_summary"]["frames"] == [0, 1]
+
+    @pytest.mark.parametrize("task_id", [33])
+    def test_can_compute_report_when_honeypots_in_a_job_share_a_validation_frame(
+        self, admin_user: str, task_id: int, jobs: Container
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11613
+        response = get_method(admin_user, f"tasks/{task_id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK
+        layout = response.json()
+        assert layout["mode"] == "gt_pool" and any(
+            sum(j["start_frame"] <= f <= j["stop_frame"] for f in layout["honeypot_frames"]) > 1
+            for j in jobs
+            if j["task_id"] == task_id and j["type"] == "annotation"
+        ), f"Task {task_id} must have at least two honeypots in the same annotation job"
+
+        self.enable_base_quality_requirement(admin_user, task_id)
+        source_frame, *other_validation_frames = layout["validation_frames"]
+        response = patch_method(
+            admin_user,
+            f"tasks/{task_id}/validation_layout",
+            {
+                "disabled_frames": other_validation_frames,
+                "frame_selection_method": "manual",
+                "honeypot_real_frames": [source_frame] * layout["honeypot_count"],
+            },
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        gt_job = next(j for j in jobs if j["task_id"] == task_id and j["type"] == "ground_truth")
+        with make_api_client(admin_user) as api_client:
+            api_client.jobs_api.partial_update(
+                gt_job["id"],
+                patched_job_write_request=models.PatchedJobWriteRequest(
+                    stage="acceptance", state="completed"
+                ),
+            )
+
+        report = create_quality_report(user=admin_user, task_id=task_id)
+
+        with make_api_client(admin_user) as api_client:
+            _, response = api_client.quality_api.retrieve_report_data(report["id"])
+        assert response.status == HTTPStatus.OK
+        report_data = json.loads(response.data)
+        assert report_data["comparison_summary"]["frames"] == layout["honeypot_frames"]
 
     @pytest.mark.parametrize("task_id", [23])
     def test_excluded_gt_job_frames_are_not_included_in_simple_gt_job_task_quality_report(

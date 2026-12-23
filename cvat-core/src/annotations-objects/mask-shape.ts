@@ -34,11 +34,18 @@ export class MaskShape extends Shape {
 
     protected validateStateBeforeSave(data: ObjectState, updated: ObjectState['updateFlags'], frame?: number): number[] {
         super.validateStateBeforeSave(data, updated, frame);
-        if (updated.points) {
-            const { width, height } = this.framesInfo[frame];
-            return cropMask(data.points, width, height);
+        if (!updated.points) {
+            return [];
         }
-        return [];
+
+        const { width, height } = this.framesInfo[frame];
+        const maskPoints = cropMask(data.points, width, height);
+        // Reject moves that leave no visible pixels after cropping.
+        return maskPoints.length < 6 ? [] : maskPoints;
+    }
+
+    public move(frame: number, data: ObjectState): ObjectState {
+        return this.saveState(frame, data, this.saveMaskGeometry);
     }
 
     public removeUnderlyingPixels(frame: number):
@@ -148,7 +155,7 @@ export class MaskShape extends Shape {
         };
     }
 
-    protected savePoints(maskPoints: number[], frame: number): void {
+    private applyPoints(maskPoints: number[]): { undo: () => void; redo: () => void } {
         const undoPoints = this.points;
         const undoLeft = this.left;
         const undoRight = this.right;
@@ -157,9 +164,7 @@ export class MaskShape extends Shape {
         const undoSource = this.source;
 
         const [redoLeft, redoTop, redoRight, redoBottom] = maskPoints.splice(-4);
-        const points = maskPoints;
-
-        const redoPoints = points;
+        const redoPoints = maskPoints;
         const redoSource = computeNewSource(this.source);
 
         const undo = (): void => {
@@ -183,38 +188,40 @@ export class MaskShape extends Shape {
         };
 
         redo();
-        if (config.removeUnderlyingMaskPixels.enabled) {
-            const {
-                clientIDs,
-                emptyMaskOccurred,
-                undo: undoWithUnderlyingPixels,
-                redo: redoWithUnderlyingPixels,
-            } = this.removeUnderlyingPixels(frame);
-            if (emptyMaskOccurred) {
-                config.removeUnderlyingMaskPixels?.onEmptyMaskOccurrence();
-            }
-            this.history.do(
-                HistoryActions.CHANGED_POINTS,
-                () => {
-                    undoWithUnderlyingPixels();
-                    undo();
-                },
-                () => {
-                    redoWithUnderlyingPixels();
-                    redo();
-                },
-                [this.clientID, ...clientIDs],
-                frame,
-            );
-        } else {
-            this.history.do(
-                HistoryActions.CHANGED_POINTS,
-                undo,
-                redo,
-                [this.clientID],
-                frame,
-            );
+        return { undo, redo };
+    }
+
+    private saveMaskGeometry(maskPoints: number[], frame: number): void {
+        const { undo, redo } = this.applyPoints(maskPoints);
+        this.history.do(HistoryActions.CHANGED_POINTS, undo, redo, [this.clientID], frame);
+    }
+
+    protected savePoints(maskPoints: number[], frame: number): void {
+        if (!config.removeUnderlyingMaskPixels.enabled) {
+            this.saveMaskGeometry(maskPoints, frame);
+            return;
         }
+
+        const { undo, redo } = this.applyPoints(maskPoints);
+        const {
+            clientIDs, emptyMaskOccurred, undo: undoUnderlyingPixels, redo: redoUnderlyingPixels,
+        } = this.removeUnderlyingPixels(frame);
+        if (emptyMaskOccurred) {
+            config.removeUnderlyingMaskPixels.onEmptyMaskOccurrence();
+        }
+        this.history.do(
+            HistoryActions.CHANGED_POINTS,
+            () => {
+                undoUnderlyingPixels();
+                undo();
+            },
+            () => {
+                redoUnderlyingPixels();
+                redo();
+            },
+            [this.clientID, ...clientIDs],
+            frame,
+        );
     }
 
     static distance(rle: number[], x: number, y: number): number | null {

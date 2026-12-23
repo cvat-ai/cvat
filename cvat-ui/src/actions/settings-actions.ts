@@ -7,7 +7,7 @@ import _ from 'lodash';
 import { AnyAction } from 'redux';
 import { ThunkAction } from 'utils/redux';
 import {
-    GridColor, ColorBy, SettingsState, ToolsBlockerState,
+    GridColor, ColorBy, SettingsState,
     CombinedState,
 } from 'reducers';
 import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
@@ -15,6 +15,7 @@ import { SerializedImageFilter } from 'cvat-core-wrapper';
 import { ImageFilter, ImageFilterAlias } from 'utils/image-processing';
 import GammaCorrection, { GammaFilterOptions } from 'utils/fabric-wrapper/gamma-correction';
 import { resolveConflicts } from 'utils/conflict-detector';
+import { migrateShortcutsSettings, SHORTCUTS_SETTINGS_VERSION } from 'utils/shortcuts-migration';
 import { shortcutsActions } from './shortcuts-actions';
 
 export enum SettingsActionTypes {
@@ -36,8 +37,10 @@ export enum SettingsActionTypes {
     SWITCH_SMOOTH_IMAGE = 'SWITCH_SMOOTH_IMAGE',
     SWITCH_TEXT_FONT_SIZE = 'SWITCH_TEXT_FONT_SIZE',
     SWITCH_CONTROL_POINTS_SIZE = 'SWITCH_CONTROL_POINTS_SIZE',
+    CHANGE_POINT_CLOUD_SIZE_SCALE = 'CHANGE_POINT_CLOUD_SIZE_SCALE',
     SWITCH_TEXT_POSITION = 'SWITCH_TEXT_POSITION',
     SWITCH_TEXT_CONTENT = 'SWITCH_TEXT_CONTENT',
+    SWITCH_SHOWING_CONFLICT_REQUIREMENTS = 'SWITCH_SHOWING_CONFLICT_REQUIREMENTS',
     CHANGE_BRIGHTNESS_LEVEL = 'CHANGE_BRIGHTNESS_LEVEL',
     CHANGE_CONTRAST_LEVEL = 'CHANGE_CONTRAST_LEVEL',
     CHANGE_SATURATION_LEVEL = 'CHANGE_SATURATION_LEVEL',
@@ -54,7 +57,6 @@ export enum SettingsActionTypes {
     CHANGE_CANVAS_BACKGROUND_COLOR = 'CHANGE_CANVAS_BACKGROUND_COLOR',
     SWITCH_SETTINGS_DIALOG = 'SWITCH_SETTINGS_DIALOG',
     SET_SETTINGS = 'SET_SETTINGS',
-    SWITCH_TOOLS_BLOCKER_STATE = 'SWITCH_TOOLS_BLOCKER_STATE',
     SWITCH_SHOWING_DELETED_FRAMES = 'SWITCH_SHOWING_DELETED_FRAMES',
     SWITCH_SHOWING_TAGS_ON_FRAME = 'SWITCH_SHOWING_TAGS_ON_FRAME',
     ENABLE_IMAGE_FILTER = 'ENABLE_IMAGE_FILTER',
@@ -235,6 +237,13 @@ export function switchControlPointsSize(pointsSize: number): AnyAction {
     };
 }
 
+export function changePointCloudSizeScale(pointCloudSizeScale: number): AnyAction {
+    return {
+        type: SettingsActionTypes.CHANGE_POINT_CLOUD_SIZE_SCALE,
+        payload: { pointCloudSizeScale },
+    };
+}
+
 export function switchTextPosition(position: 'auto' | 'center'): AnyAction {
     return {
         type: SettingsActionTypes.SWITCH_TEXT_POSITION,
@@ -249,6 +258,15 @@ export function switchTextContent(textContent: string[]): AnyAction {
         type: SettingsActionTypes.SWITCH_TEXT_CONTENT,
         payload: {
             textContent: textContent.join(','),
+        },
+    };
+}
+
+export function switchShowingConflictRequirements(showConflictRequirements: boolean): AnyAction {
+    return {
+        type: SettingsActionTypes.SWITCH_SHOWING_CONFLICT_REQUIREMENTS,
+        payload: {
+            showConflictRequirements,
         },
     };
 }
@@ -386,15 +404,6 @@ export function changeDefaultApproxPolyAccuracy(approxPolyAccuracy: number): Any
     };
 }
 
-export function switchToolsBlockerState(toolsBlockerState: ToolsBlockerState): AnyAction {
-    return {
-        type: SettingsActionTypes.SWITCH_TOOLS_BLOCKER_STATE,
-        payload: {
-            toolsBlockerState,
-        },
-    };
-}
-
 export function setSettings(settings: Partial<SettingsState>): AnyAction {
     return {
         type: SettingsActionTypes.SET_SETTINGS,
@@ -488,6 +497,12 @@ export function restoreSettingsAsync(): ThunkAction {
         dispatch(setSettings(newSettings));
 
         if ('shortcuts' in loadedSettings) {
+            const migratedShortcuts = migrateShortcutsSettings(loadedSettings.shortcuts);
+            if (migratedShortcuts) {
+                loadedSettings.shortcuts = migratedShortcuts;
+                localStorage.setItem('clientSettings', JSON.stringify(loadedSettings));
+            }
+
             const updateKeyMap = structuredClone(shortcuts.keyMap);
 
             Object.entries(loadedSettings.shortcuts.keyMap).forEach(([key, value]) => {
@@ -509,6 +524,7 @@ export function updateCachedSettings(settings: CombinedState['settings'], shortc
         player: settings.player,
         workspace: settings.workspace,
         shortcuts: {
+            version: SHORTCUTS_SETTINGS_VERSION,
             keyMap: Object.entries(shortcuts.keyMap).reduce<Record<string, { sequences: string[] }>>(
                 (acc, [key, value]) => {
                     if (key in shortcuts.defaultState) {

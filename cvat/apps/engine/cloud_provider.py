@@ -368,6 +368,7 @@ class CloudStorageClient(ABC):
 
         if not _use_flat_listing:
             result["directories"] = [d.strip("/") for d in result["directories"]]
+
         content = [{"name": f, "type": "REG"} for f in result["files"]]
         content.extend([{"name": d, "type": "DIR"} for d in result["directories"]])
 
@@ -375,6 +376,12 @@ class CloudStorageClient(ABC):
             last_slash = search_prefix.rindex("/")
             for f in content:
                 f["name"] = f["name"][last_slash + 1 :]
+
+        # Provider directories can become nameless after being made relative to search_prefix:
+        # key="/file", prefix="" -> directory="/" -> name=""
+        # key="dir//file", prefix="dir/" -> directory="dir//" -> name=""
+        # Empty names are rejected by the API and would make the whole listing fail.
+        content = [item for item in content if item["name"]]
 
         if _use_sort:
             content = sorted(content, key=lambda x: x["type"])
@@ -1045,7 +1052,17 @@ class GcsCloudStorageClient(CloudStorageClient):
     ):
         super().__init__(prefix=prefix)
         if service_account_json:
-            self._client = storage.Client.from_service_account_json(service_account_json)
+            with open(service_account_json, "r", encoding="UTF-8") as f:
+                service_account_info = json.load(f)
+
+            # In a maliciously crafted service account key file, this field might point to an
+            # internal server, enabling SSRF attacks. To mitigate this, override it with the
+            # regular token endpoint (documented here:
+            # https://developers.google.com/identity/protocols/oauth2/service-account#httprest).
+            service_account_info["token_uri"] = "https://oauth2.googleapis.com/token"
+
+            self._client = storage.Client.from_service_account_info(service_account_info)
+
         elif anonymous_access:
             self._client = storage.Client.create_anonymous_client()
         else:

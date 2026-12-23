@@ -50,11 +50,11 @@ nodes have `nvidia.com/gpu` in `.status.allocatable`.
 
 ## How to configure `values.yaml` for your CVAT agent
 
-Clone the CVAT repository and navigate to the chart directory:
+Clone the [CVAT model zoo](https://github.com/cvat-ai/cvat-models) and open the chart directory.
 
 ```bash
-git clone git@github.com:cvat-ai/cvat.git
-cd cvat/ai-models/agents_deployment/helm
+git clone https://github.com/cvat-ai/cvat-models.git
+cd cvat-models/agents_deployment/helm
 ```
 
 Open `values.yaml` and configure the following sections.
@@ -80,6 +80,7 @@ agent:
   replicaCount: 1                   # Number of agent replicas
   org_slug: ""                      # Organization slug (leave empty for personal scope)
   use_cuda: false                   # Set to true if your image supports GPU
+  install_openh264: true            # Downloads the OpenH264 library for video tasks (detectors only)
   cvat_base_url: "https://app.cvat.ai"  # URL of your CVAT instance
   cvat_access_token: ""             # Access token (NOT recommended — use secret_env instead)
 ```
@@ -167,6 +168,25 @@ agent:
   #    persistentVolumeClaim:
   #      claimName: model-cache-pvc
 ```
+
+### Video tasks (optional)
+
+Detector agents (YOLO, RF-DETR, Hugging Face Transformers) need the
+[OpenH264](https://github.com/cisco/openh264) library to annotate tasks created from video.
+The agent images don't include it. By default, each agent pod downloads its own copy of
+Cisco's OpenH264 library when it starts, so the pods need access to
+`https://ciscobinary.openh264.org`.
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To turn the download off, set `install_openh264` to `false`:
+
+```yaml
+agent:
+  install_openh264: false
+```
+
+Image tasks work without the library. Interactors and trackers, such as SAM2, don't need it.
 
 ## How to deploy CVAT agent with Helm
 
