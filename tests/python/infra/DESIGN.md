@@ -6,6 +6,21 @@ provide fixture-level restore operations, and collect diagnostics.
 
 Docker Compose and Kubernetes implement the same fixture and lifecycle interface.
 
+## Using the runtime from another test suite
+
+Register `infra.plugin` in the suite's `pytest_plugins` alongside the fixture
+modules it needs. In `pytest_configure`, set `config.stash[INSTANCE_CONFIG]`
+to an `InstanceConfig` from `infra.instances`. The runtime reads it after
+collection or when a lifecycle command starts. Without an override the plugin
+uses this repository's paths and settings.
+
+A suite can supply a `KubeDeployment` to select the namespace, release,
+Minikube arguments, chart installer and extra HTTP services. The installer
+receives a private cluster, a scoped kubectl client, the CVAT root and the
+selected profile. It must deploy the services before returning. Pytest still
+owns forwarding, seeding, diagnostics and teardown. Use a distinct run prefix
+for each suite.
+
 ## Current Concepts
 
 `RuntimeMode`
@@ -184,7 +199,7 @@ ones. [Port forwarding](instances/kube/port_forward.py) binds ephemeral
 loopback ports for Traefik, Moto when enabled, PostgreSQL, Redis and Kvrocks.
 Database fixtures check the tunnel processes before reuse. Replacing a tunnel
 refreshes the database clients without replaying an interrupted restore.
-Before each test, pytest restarts exited Traefik and Moto forwards on their
+Before each test, pytest restarts exited HTTP service forwards on their
 original local ports so existing clients keep their URLs.
 
 A container restart can erase the extracted data template while the pod name

@@ -5,15 +5,18 @@
 """Kubernetes lifecycle and recovery contracts (PR #10501)."""
 
 import json
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 import requests
+from infra.config import InfraProfile, RuntimeMode
+from infra.instances import InstanceConfig
 from infra.instances.kube import KubeInstance
-from infra.instances.kube.helm import seed_storage
+from infra.instances.kube.helm import KubeDeployment, seed_storage
 from infra.instances.kube.kubectl import Kubectl
 from infra.instances.kube.minikube import Cluster
 from infra.instances.kube.port_forward import Forwards
@@ -207,3 +210,44 @@ def test_worker_cleanup_checks_ownership(
     KubeInstance.cleanup_worker("recovery", worker)
     assert commands == [(cluster.name, ("delete",))]
     assert not cluster.store.state_file.exists()
+
+
+def test_custom_deployment_uses_its_own_endpoints(
+    cluster: Cluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster.lock.close()
+    session = Mock()
+    session.config.getoption.return_value = None
+    request = session.config._cvat_runtime_request
+    request.run_prefix = "recovery"
+    request.runtime_mode = RuntimeMode.AUTO
+    request.profile = InfraProfile.FULL
+    request.parallel = 0
+    request.no_services = request.keep_data = False
+    install = Mock()
+    deployment = KubeDeployment(
+        install=install,
+        namespace="example",
+        release="custom",
+        moto=False,
+        endpoints=(("EXAMPLE_URL", "example", 8080),),
+    )
+    deps = InstanceConfig(tmp_path, tmp_path, 30, None, kube_deployment=deployment)
+    runtime = KubeInstance(session, deps)
+    monkeypatch.setenv("EXAMPLE_URL", "")
+    with (
+        runtime.cluster.lock,
+        patch.object(runtime.cluster, "start"),
+        patch.object(runtime.forwards, "endpoint", side_effect=[32000, 32001]) as forward,
+        patch("infra.instances.kube.instance.configure_runtime_env") as configure,
+        patch.object(runtime, "_seed") as seed,
+        patch.object(KubeInstance, "restorer"),
+    ):
+        runtime.restorer.applied_migrations.return_value = []
+        runtime.start()
+        install.assert_called_once_with(runtime.cluster, runtime.kube, tmp_path, InfraProfile.FULL)
+        assert runtime.kube.scope[-1] == "example"
+        assert forward.call_args_list == [call("custom-traefik", 80), call("example", 8080)]
+        configure.assert_called_once_with("recovery", {"http_port": 32000})
+        seed.assert_called_once_with({"http_port": 32000})
+        assert os.environ["EXAMPLE_URL"] == "http://localhost:32001"

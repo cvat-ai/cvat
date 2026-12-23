@@ -92,13 +92,14 @@ class Cluster:
                 f"--infra-profile={self.state['profile']} or use a fresh prefix."
             )
 
-    def start(self) -> None:
+    def start(self, *args: str) -> None:
         self.state["cluster"] = self.name
         self.store.save_state(self.state)
         self.run(
             "start",
             "--driver=docker",
             "--keep-context",
+            *args,
             f"--cpus={self.state['cpus']}",
             f"--memory={self.state['memory']}",
         )

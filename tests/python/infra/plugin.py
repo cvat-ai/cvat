@@ -11,10 +11,8 @@ import pytest
 from infra import parallel
 from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.health import run_runtime_sanity_checks
-from infra.instances import InfraInstance, InstanceConfig
+from infra.instances import INSTANCE_CONFIG, InfraInstance, InstanceConfig
 from pytest_cases import NOT_USED
-
-INSTANCE_CONFIG = pytest.StashKey[InstanceConfig]()
 
 
 @pytest.hookimpl(tryfirst=True)

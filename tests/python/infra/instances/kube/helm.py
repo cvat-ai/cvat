@@ -5,6 +5,8 @@
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -13,6 +15,19 @@ from infra.config import InfraProfile
 
 from .kubectl import Kubectl
 from .minikube import Cluster
+
+
+@dataclass(frozen=True)
+class KubeDeployment:
+    """Chart-specific installation and service names for a managed test cluster."""
+
+    install: Callable[[Cluster, Kubectl, Path, InfraProfile], None]
+    release: str = "cvat"
+    namespace: str = "internal"
+    moto: bool = True
+    start_args: tuple[str, ...] = ()
+    # Environment variable, service name and service port for additional HTTP clients.
+    endpoints: tuple[tuple[str, str, int], ...] = ()
 
 
 def deploy(cluster: Cluster, kube: Kubectl, root: Path, profile: InfraProfile) -> None:
