@@ -30,6 +30,7 @@ interface Props {
     defaultApproxPolyAccuracy: number;
     textFontSize: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     textPosition: 'center' | 'auto';
     textContent: string;
     showConflictRequirements: boolean;
@@ -44,6 +45,7 @@ interface Props {
     onSwitchIntelligentPolygonCrop(enabled: boolean): void;
     onChangeTextFontSize(fontSize: number): void;
     onChangeControlPointsSize(pointsSize: number): void;
+    onChangePointCloudSizeScale(pointCloudSizeScale: number): void;
     onChangeTextPosition(position: 'auto' | 'center'): void;
     onChangeTextContent(textContent: string[]): void;
     onSwitchShowingConflictRequirements(enabled: boolean): void;
@@ -72,6 +74,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
         showConflictRequirements,
@@ -86,6 +89,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         onChangeDefaultApproxPolyAccuracy,
         onChangeTextFontSize,
         onChangeControlPointsSize,
+        onChangePointCloudSizeScale,
         onChangeTextPosition,
         onChangeTextContent,
         onSwitchShowingConflictRequirements,
@@ -329,6 +333,23 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                     />
                 </Col>
                 <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
+            </Row>
+            <Row className='cvat-workspace-settings-point-cloud-size cvat-player-setting'>
+                <Col>
+                    <Text className='cvat-text-color'>Point cloud size</Text>
+                </Col>
+                <Col span={9} offset={1}>
+                    <Slider
+                        min={0.8}
+                        max={1.2}
+                        step={0.1}
+                        value={pointCloudSizeScale}
+                        dots
+                        tooltip={{ formatter: (value): string => `${Math.round(value * 100)}%` }}
+                        onChange={onChangePointCloudSizeScale}
+                    />
+                </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-approx-poly-threshold cvat-player-setting'>
                 <Col>

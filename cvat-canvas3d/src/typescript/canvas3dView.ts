@@ -19,11 +19,15 @@ import {
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
 import { disposeObject3D, disposeScene } from './utils';
+import type { PointCloudPoints } from './utils';
 import { deserializeGeometry, serializeGeometry } from './processed-pcd-store';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
     isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
+
+const PERSPECTIVE_POINT_CLOUD_SIZE = 0.05;
+const ORTHOGRAPHIC_POINT_CLOUD_SIZE = 0.5;
 
 export interface Canvas3dView {
     html(): ViewsDOM;
@@ -122,6 +126,14 @@ const BOTTOM_VIEWS = [
 ];
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
+
+const RESIZE_CURSOR_CLASSES = [
+    'cvat-canvas3d-cursor-ew-resize',
+    'cvat-canvas3d-cursor-nwse-resize',
+    'cvat-canvas3d-cursor-ns-resize',
+    'cvat-canvas3d-cursor-nesw-resize',
+];
+const MOVE_CURSOR_CLASS = 'cvat-canvas3d-cursor-move';
 
 function orthographicDragDelta(camera: THREE.Camera, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
     const delta = to.clone().sub(from);
@@ -671,11 +683,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         canvasFrontView.addEventListener('mousemove', this.moveAction.bind(this, 'front'));
 
         canvasTopView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasTopView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasTopView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.TOP));
         canvasSideView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasSideView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasSideView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.SIDE));
         canvasFrontView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasFrontView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasFrontView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.FRONT));
 
         canvasPerspectiveView.addEventListener('mousemove', (event: MouseEvent): void => {
             event.preventDefault();
@@ -1307,21 +1319,50 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
-    private moveAction(view: any, event: MouseEvent): void {
+    private moveAction(view: ViewType, event: MouseEvent): void {
         event.preventDefault();
         const { clientID } = this.model.data.activeElement;
-        if (this.model.mode === Mode.DRAG_CANVAS || clientID === null) {
-            return;
-        }
+        if (clientID === null) return;
 
-        const canvas = this.views[view as keyof Views].renderer.domElement;
+        const canvas = this.views[view].renderer.domElement;
         const rect = canvas.getBoundingClientRect();
-        const { mouseVector } = this.views[view as keyof Views].rayCaster as { mouseVector: THREE.Vector2 };
+        const { mouseVector } = this.views[view].rayCaster;
         const diffX = event.clientX - rect.left;
         const diffY = event.clientY - rect.top;
         mouseVector.x = (diffX / canvas.clientWidth) * 2 - 1;
         mouseVector.y = -(diffY / canvas.clientHeight) * 2 + 1;
         this.action.rotation.screenMove = { x: diffX, y: diffY };
+        if (this.model.mode === Mode.IDLE) this.updateEditCursor(view);
+    }
+
+    private clearEditCursor(view: ViewType): void {
+        this.views[view].renderer.domElement.classList.remove(...RESIZE_CURSOR_CLASSES, MOVE_CURSOR_CLASS);
+    }
+
+    private updateEditCursor(view: ViewType): void {
+        this.clearEditCursor(view);
+        const { cuboidEditingEnabled } = this.model.data.configuration;
+        const { clientID } = this.model.data.activeElement;
+        const { cuboid, data } = this.drawnObjects[+clientID] || {};
+        if (!cuboidEditingEnabled || this.activeIssueCuboidID !== null || !cuboid || !data || data.lock) return;
+
+        const { camera, rayCaster, renderer } = this.views[view];
+        rayCaster.renderer.setFromCamera(rayCaster.mouseVector, camera);
+        const direction = cuboid.resizeDirection(view, rayCaster.renderer);
+        if (direction) {
+            const angle = Math.atan2(direction.y, direction.x);
+            const cursor = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
+            renderer.domElement.classList.add(RESIZE_CURSOR_CLASSES[cursor]);
+            return;
+        }
+
+        const rotationHelpers = cuboid[view].parent.children.filter((child: THREE.Object3D) => (
+            child.name.startsWith(consts.ROTATION_HELPER_NAME)
+        ));
+        if (!data.pinned && !rayCaster.renderer.intersectObjects(rotationHelpers, false).length &&
+            rayCaster.renderer.intersectObject(cuboid[view], false).length) {
+            renderer.domElement.classList.add(MOVE_CURSOR_CLASS);
+        }
     }
 
     private translateReferencePlane(coordinates: any): void {
@@ -1359,6 +1400,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             resize: null,
         };
         this.model.mode = Mode.IDLE;
+    }
+
+    private leaveEditView(view: ViewType): void {
+        this.completeActions();
+        this.clearEditCursor(view);
     }
 
     private completeActions(): void {
@@ -1555,6 +1601,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.updateOrthographicCuboidVisibility(cuboid, false);
             for (const view of BOTTOM_VIEWS) {
                 cuboid.setResizeHelpers(view, false);
+                this.clearEditCursor(view);
                 removeRotationHelper(cuboid[view]);
             }
             this.activatedElementID = null;
@@ -1704,7 +1751,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.statesToBeGrouped = [];
             this.clearScene();
 
-            const onPCDLoadSuccess = (points: any): void => {
+            const onPCDLoadSuccess = (points: PointCloudPoints): void => {
                 try {
                     this.onSceneImageLoaded(points);
                     this.updateCameraRayHelpers(model.data.cameraRays);
@@ -1754,7 +1801,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                         imageData.process({
                             serialize: serializeGeometry,
                             deserialize: deserializeGeometry,
-                            run: async (blob: Blob): Promise<THREE.Points> => {
+                            run: async (blob: Blob): Promise<PointCloudPoints> => {
                                 const data = await blob.arrayBuffer();
                                 const defaultImpl = console.error;
                                 // loader.parse will throw some errors to console when nan values are in PCD file
@@ -1763,7 +1810,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                                 let cloud = null;
                                 try {
                                     console.error = () => { };
-                                    cloud = loader.parse(data) as THREE.Points;
+                                    cloud = loader.parse(data);
                                 } finally {
                                     console.error = defaultImpl;
                                 }
@@ -1889,6 +1936,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
                 cuboid.setOrientationVisibility(config.orientationVisibility);
             }
+
+            const perspectivePointSize = PERSPECTIVE_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
+            const orthographicPointSize = ORTHOGRAPHIC_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
+            ALL_VIEWS.forEach((view) => {
+                const cloud = this.views[view].scene.children.find((child) => child instanceof THREE.Points);
+                if (cloud instanceof THREE.Points) {
+                    (cloud.material as THREE.PointsMaterial).size = view === ViewType.PERSPECTIVE ?
+                        perspectivePointSize : orthographicPointSize;
+                }
+            });
 
             BOTTOM_VIEWS.forEach((view) => {
                 // in case of changing control points size, need to update all helper points size
@@ -2082,7 +2139,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         BOTTOM_VIEWS.forEach((view: ViewType): void => {
             const rotationHelper = cuboid[view].parent.getObjectByName(consts.ROTATION_HELPER_NAME);
             if (rotationHelper) {
-                const position = cuboid.getRotationHelperPosition(view);
+                const position = cuboid.getRotationHelperPosition(view, rotationHelper.scale.x);
                 rotationHelper.position.copy(position);
             }
         });
@@ -2101,6 +2158,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             const rotationObject = scene.children[0]?.getObjectByName(consts.ROTATION_HELPER_NAME);
             if (rotationObject) {
                 rotationObject.scale.set(helperWorldPointsSize, helperWorldPointsSize, helperWorldPointsSize);
+                const cuboid = this.selectedCuboid;
+                if (cuboid) {
+                    rotationObject.position.copy(cuboid.getRotationHelperPosition(viewType, helperWorldPointsSize));
+                }
             }
 
             scene.children[0].children
@@ -2145,9 +2206,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return helperWorldSize;
     }
 
-    private onSceneImageLoaded(points: any): void {
+    private onSceneImageLoaded(points: PointCloudPoints): void {
         // eslint-disable-next-line no-param-reassign
-        points.material.size = 0.05;
+        points.material.size = PERSPECTIVE_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSizeScale;
         points.material.color.set(new THREE.Color(0xffffff));
 
         const { controls } = this.views.perspective;
@@ -2211,7 +2272,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         (topScenePlane as any).verticesNeedUpdate = true;
         // eslint-disable-next-line no-param-reassign
         points.material = material;
-        material.size = 0.5;
+        material.size = ORTHOGRAPHIC_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSizeScale;
         const topCloud = points.clone();
         this.views.top.scene.add(topCloud);
         this.views.top.scene.add(topScenePlane);
@@ -2314,10 +2375,12 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 camera.right = (aspectRatio * viewSize) / 2;
                 camera.top = viewSize / 2;
                 camera.bottom = -viewSize / 2;
-                this.updateHelperPointsSize(viewType);
             }
 
             view.renderer.setSize(width, height);
+            if (camera instanceof THREE.OrthographicCamera) {
+                this.updateHelperPointsSize(viewType);
+            }
             this.cameraRayHelpers.forEach((cameraRayHelper) => {
                 if (cameraRayHelper.parent === view.scene) {
                     cameraRayHelper.setResolution(renderer.getDrawingBufferSize(new THREE.Vector2()));

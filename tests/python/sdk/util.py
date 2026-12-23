@@ -120,6 +120,17 @@ class OrgResourceHierarchy:
 
 
 @contextlib.contextmanager
+def run_http_server(server: http.server.HTTPServer) -> Generator[None, None, None]:
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+    thread.start()
+    try:
+        yield
+    finally:
+        server.shutdown()
+        thread.join()
+
+
+@contextlib.contextmanager
 def https_reverse_proxy() -> Generator[str, None, None]:
     ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -131,13 +142,8 @@ def https_reverse_proxy() -> Generator[str, None, None]:
             proxy_server.socket,
             server_side=True,
         )
-        server_thread = threading.Thread(target=proxy_server.serve_forever)
-        server_thread.start()
-        try:
+        with run_http_server(proxy_server):
             yield f"https://localhost:{proxy_server.server_port}"
-        finally:
-            proxy_server.shutdown()
-            server_thread.join()
 
 
 class _ProxyHttpRequestHandler(http.server.BaseHTTPRequestHandler):
