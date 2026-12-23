@@ -8,6 +8,7 @@ from functools import cached_property
 from pathlib import Path
 from time import sleep
 
+import pytest
 from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.instances.base_instance import InfraInstance, InfraPytestPlugin
 from infra.system_utils import docker_cp, run_command
@@ -15,6 +16,7 @@ from infra.system_utils import docker_cp, run_command
 from .docker import COVERED_CONTAINERS, exec_container_as_root, running_containers
 from .environment import configure_local_runtime_env
 from .lifecycle import run_local_runtime_lifecycle
+from .lock import lock_project
 from .restore import LocalRestorer
 
 logger = logging.getLogger(__name__)
@@ -170,7 +172,12 @@ class LocalInstance(InfraInstance):
 
 class LocalPytestPlugin(InfraPytestPlugin):
     @classmethod
-    def configure(cls, config) -> None:
+    def configure(cls, config: pytest.Config) -> None:
+        request = RuntimeConfig.parse_request(config)
+        if not request.collect_only and request.runtime_mode != RuntimeMode.BUILD:
+            runtime = RuntimeConfig.get_local_runtime_config(request.run_prefix)
+            lock = lock_project(runtime.project_name)
+            config.add_cleanup(lock.close)
         configure_local_runtime_env(config)
 
 
