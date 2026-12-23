@@ -4,16 +4,16 @@
 
 import pytest
 
-from .test_quality_requirements import _ShapeQualityTask, _ShapeQualityTestBase
+from .test_quality_requirements import ShapeQualityTask, ShapeQualityTestBase
 
 
-class TestCuboidQuality(_ShapeQualityTestBase):
+class TestCuboidQuality(ShapeQualityTestBase):
     @pytest.fixture(scope="class")
     def annotation_type(self) -> str:
         return "cuboid"
 
     def test_rotated_cuboid_iou_threshold_is_inclusive(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11557
         task = shape_task
@@ -30,7 +30,7 @@ class TestCuboidQuality(_ShapeQualityTestBase):
         )
 
     def test_small_rotated_cuboids_keep_annotation_precision(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         shape = task.shape(

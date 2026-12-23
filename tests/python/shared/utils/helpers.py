@@ -34,17 +34,16 @@ def generate_point_cloud_files(count: int) -> list[BytesIO]:
     return files
 
 
-def generate_point_clouds(count: int, *, context_images: bool = False) -> BytesIO:
-    """Create a PCD archive with repeated basenames and optional context images."""
+def generate_point_clouds(count: int) -> BytesIO:
+    """Create a PCD archive with repeated basenames and a context image for each cloud."""
     archive = BytesIO()
     archive.name = "point-clouds.zip"
     with ZipFile(archive, "w") as output:
         for frame, cloud in enumerate(generate_point_cloud_files(count)):
             output.writestr(f"{frame:02d}/frame.pcd", cloud.getvalue())
-            if context_images:
-                image = BytesIO()
-                Image.new("RGB", (8, 8), color=(frame * 10, 0, 0)).save(image, format="PNG")
-                output.writestr(f"{frame:02d}/frame.png", image.getvalue())
+            image = BytesIO()
+            Image.new("RGB", (8, 8), color=(frame * 10, 0, 0)).save(image, format="PNG")
+            output.writestr(f"{frame:02d}/frame.png", image.getvalue())
     archive.seek(0)
     return archive
 

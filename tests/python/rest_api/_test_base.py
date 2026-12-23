@@ -13,7 +13,13 @@ from PIL import Image
 from pytest_cases import fixture, fixture_ref, parametrize
 
 import shared.utils.s3 as s3
-from rest_api.utils import calc_end_frame, create_task, iter_exclude, unique
+from rest_api.utils import (
+    calc_end_frame,
+    create_annotation_task,
+    create_task,
+    iter_exclude,
+    unique,
+)
 from shared.fixtures.init import container_exec_cvat
 from shared.fixtures.params import CACHE, STORAGE_METHODS
 from shared.tasks.enums import SourceDataType
@@ -24,7 +30,6 @@ from shared.utils.config import SHARE_DIR, get_method, make_api_client
 from shared.utils.helpers import (
     generate_image_files,
     generate_point_cloud_files,
-    generate_point_clouds,
     generate_video_file,
 )
 
@@ -38,39 +43,9 @@ def read_share_file(path: str) -> io.BytesIO:
 def create_validation_task(
     user: str, validation_mode: str, *, annotation_type: str, use_cache: bool = True
 ) -> dict[str, Any]:
-    # With two validation frames and one honeypot per job, the last job fits
-    # in one chunk (2 + 1 frames), while the others need two (4 + 1 frames).
-    frame_count = 16
-    if annotation_type == "rectangle":
-        files = generate_image_files(frame_count)
-    else:
-        assert annotation_type == "cuboid"
-        files = [generate_point_clouds(frame_count, context_images=True)]
-
-    validation_params = {
-        "mode": validation_mode,
-        "frame_selection_method": "random_uniform",
-        "frame_count": 2,
-        "random_seed": 42,
-    }
-    if validation_mode == "gt_pool":
-        validation_params["frames_per_job_count"] = 1
-
-    task_id, _ = create_task(
-        user,
-        {
-            "name": f"{annotation_type} {validation_mode} task",
-            "labels": [{"name": "car", "type": annotation_type}],
-            "segment_size": 4,
-        },
-        {
-            "image_quality": 100,
-            "client_files": files,
-            "sorting_method": "random",
-            "use_cache": use_cache,
-            "chunk_size": 3,
-            "validation_params": validation_params,
-        },
+    """Create a task with validation frames and return its jobs, label and validation layout."""
+    task_id = create_annotation_task(
+        user, annotation_type, validation_mode=validation_mode, use_cache=use_cache
     )
 
     response = get_method(user, "jobs", task_id=task_id)
@@ -78,10 +53,10 @@ def create_validation_task(
     jobs = response.json()["results"]
     response = get_method(user, f"tasks/{task_id}/validation_layout")
     assert response.status_code == HTTPStatus.OK
-    [label] = get_method(user, "labels", task_id=task_id).json()["results"]
+    labels = get_method(user, "labels", task_id=task_id).json()["results"]
     return {
         "id": task_id,
-        "label_id": label["id"],
+        "label_id": next(label["id"] for label in labels if label["name"] == "car"),
         "gt_id": next(j["id"] for j in jobs if j["type"] == "ground_truth"),
         "jobs": sorted(
             (j for j in jobs if j["type"] == "annotation"),

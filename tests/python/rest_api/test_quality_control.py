@@ -7,7 +7,6 @@ from collections.abc import Callable, Collection, Iterable
 from copy import deepcopy
 from functools import partial
 from http import HTTPStatus
-from io import BytesIO
 from itertools import product
 from typing import Any
 
@@ -24,10 +23,11 @@ from shared.utils.config import (
     patch_method,
     post_method,
 )
-from shared.utils.helpers import generate_image_files, generate_point_clouds
+from shared.utils.helpers import generate_image_files
 
 from .utils import (
     CollectionSimpleFilterTestBase,
+    create_annotation_task,
     create_gt_job,
     create_quality_report,
     create_task,
@@ -35,56 +35,6 @@ from .utils import (
     register_new_user,
     wait_background_request,
 )
-
-
-def _quality_task_files(annotation_type: str, count: int) -> list[BytesIO]:
-    if annotation_type == "rectangle":
-        return generate_image_files(count)
-    if annotation_type == "cuboid":
-        return [generate_point_clouds(count)]
-    raise AssertionError(f"Unexpected annotation type {annotation_type}")
-
-
-def _create_quality_task(
-    user: str,
-    annotation_type: str,
-    *,
-    project_id: int | None = None,
-    validation_mode: str | None = None,
-    frames_per_job_count: int = 1,
-    filtered: bool = False,
-    attributes: list[dict[str, Any]] | None = None,
-) -> int:
-    spec: dict[str, Any] = {"name": f"{annotation_type} quality report"}
-    if project_id is not None:
-        spec["project_id"] = project_id
-    else:
-        spec["labels"] = [
-            {"name": name, "type": annotation_type, "attributes": attributes or []}
-            for name in ("car", "person")
-        ]
-
-    count = 18 if filtered or validation_mode == "gt_pool" else 4
-    data: dict[str, Any] = {
-        "image_quality": 100,
-        "client_files": _quality_task_files(annotation_type, count),
-    }
-    if filtered:
-        data.update(start_frame=10, stop_frame=16, frame_filter="step=2")
-    if validation_mode is not None:
-        data["validation_params"] = {
-            "mode": validation_mode,
-            "frame_selection_method": "random_uniform",
-            "frame_count": 2,
-            "random_seed": 42,
-        }
-        if validation_mode == "gt_pool":
-            spec["segment_size"] = 4
-            data.update(sorting_method="random", use_cache=True, chunk_size=2)
-            data["validation_params"]["frames_per_job_count"] = frames_per_job_count
-
-    task_id, _ = create_task(user, spec, data)
-    return task_id
 
 
 class _PermissionTestBase:
@@ -987,7 +937,7 @@ class TestPostQualityReports(_PermissionTestBase):
     def test_cannot_create_report_without_gt_job(
         self, admin_user: str, annotation_type: str
     ) -> None:
-        task_id = _create_quality_task(admin_user, annotation_type)
+        task_id = create_annotation_task(admin_user, annotation_type)
 
         with pytest.raises(exceptions.ApiException) as capture:
             create_quality_report(user=admin_user, task_id=task_id)

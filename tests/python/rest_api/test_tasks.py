@@ -57,6 +57,7 @@ from rest_api.utils import (
     export_task_dataset,
     import_job_annotations,
     import_task_annotations,
+    make_shape,
 )
 from shared.fixtures.init import container_exec_cvat
 from shared.fixtures.params import CACHE
@@ -1547,18 +1548,6 @@ class TestWorkWithTask:
                 assert image_name in ex.body
 
 
-def make_cuboid(label_id: int, frame: int) -> dict[str, Any]:
-    return {
-        "type": "cuboid",
-        "frame": frame,
-        "label_id": label_id,
-        "points": [0, 0, 0, 0.31, -0.47, 0.83, 2, 3, 4, *([0] * 7)],
-        "occluded": False,
-        "outside": False,
-        "attributes": [],
-    }
-
-
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_per_class")
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
@@ -1741,7 +1730,13 @@ class TestTaskBackups:
             f"jobs/{task['gt_id']}/annotations",
             {
                 "shapes": [
-                    make_cuboid(task["label_id"], frame)
+                    make_shape(
+                        "cuboid",
+                        task["label_id"],
+                        frame=frame,
+                        angles=(0.31, -0.47, 0.83),
+                        size=(2, 3, 4),
+                    )
                     for frame in task["layout"]["validation_frames"]
                 ]
             },
@@ -3124,17 +3119,10 @@ class TestWorkWithHoneypotTasks:
         assert len(layout["validation_frames"]) == 2
         assert set(layout["honeypot_real_frames"]) == set(layout["validation_frames"])
 
-        def make_shape(frame: int) -> dict[str, Any]:
-            if annotation_type == "cuboid":
-                return make_cuboid(task["label_id"], frame)
-            return {
-                "type": "rectangle",
-                "frame": frame,
-                "label_id": task["label_id"],
-                "points": [0, 0, 2, 2],
-            }
-
-        gt_shapes = [make_shape(f) for f in layout["validation_frames"]]
+        gt_shapes = [
+            make_shape(annotation_type, task["label_id"], frame=f)
+            for f in layout["validation_frames"]
+        ]
         response = put_method(
             admin_user, f"jobs/{task['gt_id']}/annotations", {"shapes": gt_shapes}
         )
@@ -3149,7 +3137,11 @@ class TestWorkWithHoneypotTasks:
             response = put_method(
                 admin_user,
                 f"jobs/{job['id']}/annotations",
-                {"shapes": [make_shape(f) for f in job_frames]},
+                {
+                    "shapes": [
+                        make_shape(annotation_type, task["label_id"], frame=f) for f in job_frames
+                    ]
+                },
             )
             assert response.status_code == HTTPStatus.OK, response.content
             assert [s["frame"] for s in response.json()["shapes"]] == job_frames
@@ -3900,7 +3892,7 @@ class TestImportTaskAnnotations:
         response = put_method(
             self.user,
             f"tasks/{task_id}/annotations",
-            {"shapes": [make_cuboid(label.id, 0)]},
+            {"shapes": [make_shape("cuboid", label.id)]},
         )
         assert response.status_code == HTTPStatus.OK, response.content
         format_name = "Sly Point Cloud Format 1.0"

@@ -20,7 +20,14 @@ from cvat_sdk.core.helpers import get_paginated_collection
 from cvat_sdk.masks import encode_mask
 from deepdiff import DeepDiff
 
-from rest_api.utils import create_gt_job, create_quality_report, create_task
+from rest_api.utils import (
+    create_annotation_task,
+    create_gt_job,
+    create_quality_report,
+    create_task,
+    generate_task_files,
+    make_shape,
+)
 from shared.utils.config import (
     delete_method,
     get_method,
@@ -31,7 +38,7 @@ from shared.utils.config import (
 )
 from shared.utils.helpers import generate_image_files
 
-from .test_quality_control import _create_quality_task, _PermissionTestBase, _quality_task_files
+from .test_quality_control import _PermissionTestBase
 
 _IOU_LINEAR_POLICY = {
     "type": "iou",
@@ -45,34 +52,6 @@ _IOU_POLICY_FIXTURES = json.loads(
         Path(__file__).parents[1] / "shared/assets/quality_control/iou_threshold_policies.json"
     ).read_text()
 )
-
-
-def _quality_shape(
-    annotation_type: str,
-    label_id: int,
-    *,
-    x: float = 0,
-    frame: int = 0,
-    angles: tuple[float, float, float] = (0, 0, 0),
-    size: tuple[float, float, float] = (2, 2, 2),
-    **fields: Any,
-) -> dict[str, Any]:
-    if annotation_type == "cuboid":
-        points = [x, 0, 0, *angles, *size, *([0] * 7)]
-    else:
-        assert annotation_type == "rectangle"
-        points = [x, 0, x + size[0], size[1]]
-    return {
-        "type": annotation_type,
-        "frame": frame,
-        "label_id": label_id,
-        "points": points,
-        "occluded": False,
-        "outside": False,
-        "attributes": [],
-        "source": "manual",
-        **fields,
-    }
 
 
 class _QualityRequirementsTestBase(_PermissionTestBase):
@@ -363,7 +342,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
             },
             data={
                 "image_quality": 70,
-                "client_files": _quality_task_files(annotation_type, 1),
+                "client_files": generate_task_files(annotation_type, 1),
             },
         )
         gt_job = create_gt_job(user, task_id, complete=False)
@@ -454,7 +433,7 @@ class _QualityRequirementsTestBase(_PermissionTestBase):
         gt_attributes: list[dict[str, Any]] | None = None,
         ds_attributes: list[dict[str, Any]] | None = None,
     ) -> None:
-        shape = _quality_shape(annotation_type, label_id, size=(10, 10, 2))
+        shape = make_shape(annotation_type, label_id, size=(10, 10, 2))
         with make_api_client(user) as api_client:
             api_client.jobs_api.update_annotations(
                 gt_job_id,
@@ -2425,7 +2404,7 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
             },
             data={
                 "image_quality": 70,
-                "client_files": _quality_task_files(annotation_type, 2),
+                "client_files": generate_task_files(annotation_type, 2),
             },
         )
 
@@ -2487,7 +2466,7 @@ class TestBaseQualityRequirementsApi(_QualityRequirementsTestBase):
     def test_recreating_gt_preserves_quality_requirements(
         self, admin_user: str, annotation_type: str
     ) -> None:
-        task_id = _create_quality_task(admin_user, annotation_type)
+        task_id = create_annotation_task(admin_user, annotation_type)
         settings = self._get_task_settings(admin_user, task_id=task_id)
         requirements = settings["requirements"]
         for query in ({"task_id": task_id}, {"settings_id": settings["id"]}):
@@ -4136,7 +4115,7 @@ class TestGeneralizedQualityReportData(_QualityRequirementsTestBase):
     def test_task_report_data_contains_groups_and_requirements(
         self, admin_user: str, annotation_type: str, comparison_options: dict[str, Any]
     ) -> None:
-        task_id = _create_quality_task(admin_user, annotation_type)
+        task_id = create_annotation_task(admin_user, annotation_type)
         gt_job = create_gt_job(admin_user, task_id, complete=False)
         settings = self._get_task_settings(admin_user, task_id=task_id)
 
@@ -4601,7 +4580,7 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
             )
             assert response.status == HTTPStatus.CREATED
 
-        task_id = _create_quality_task(admin_user, annotation_type, project_id=project.id)
+        task_id = create_annotation_task(admin_user, annotation_type, project_id=project.id)
         gt_job = create_gt_job(admin_user, task_id, complete=False)
         project_settings = self._get_project_settings(admin_user, project_id=project.id)
         task_settings = self._get_task_settings(admin_user, task_id=task_id)
@@ -4700,7 +4679,7 @@ class TestProjectQualityRequirementInheritance(_QualityRequirementsTestBase):
 
 
 @attrs.frozen
-class _ShapeQualityTask:
+class ShapeQualityTask:
     id: int
     gt_id: int
     jobs: list[dict[str, Any]]
@@ -4713,7 +4692,7 @@ class _ShapeQualityTask:
         return job["id"]
 
     def shape(self, label_id: int, **fields: Any) -> dict[str, Any]:
-        return _quality_shape(self.base["annotation_type"], label_id, **fields)
+        return make_shape(self.base["annotation_type"], label_id, **fields)
 
 
 @pytest.mark.usefixtures(
@@ -4722,11 +4701,11 @@ class _ShapeQualityTask:
     "restore_redis_ondisk_per_class",
 )
 @pytest.mark.timeout(120)
-class _ShapeQualityTestBase(_QualityRequirementsTestBase):
+class ShapeQualityTestBase(_QualityRequirementsTestBase):
     @pytest.fixture(scope="class")
-    def shape_task(self, admin_user: str, annotation_type: str) -> _ShapeQualityTask:
+    def shape_task(self, admin_user: str, annotation_type: str) -> ShapeQualityTask:
         # Each test replaces both jobs' annotations and sets its own threshold.
-        task_id = _create_quality_task(admin_user, annotation_type, filtered=True)
+        task_id = create_annotation_task(admin_user, annotation_type, filtered=True)
         task = self._prepare_task(admin_user, task_id, annotation_type, create_gt=True)
         if annotation_type == "rectangle":
             # Duplicate rectangles can also trigger an unrelated coverage conflict.
@@ -4736,8 +4715,8 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
     @pytest.fixture
     def task_with_source_attribute(
         self, admin_user: str, annotation_type: str
-    ) -> tuple[_ShapeQualityTask, dict[str, Any]]:
-        task_id = _create_quality_task(
+    ) -> tuple[ShapeQualityTask, dict[str, Any]]:
+        task_id = create_annotation_task(
             admin_user,
             annotation_type,
             filtered=True,
@@ -4763,7 +4742,7 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
 
     def _prepare_task(
         self, user: str, task_id: int, annotation_type: str, *, create_gt: bool = False
-    ) -> _ShapeQualityTask:
+    ) -> ShapeQualityTask:
         response = get_method(user, "jobs", task_id=task_id)
         assert response.status_code == HTTPStatus.OK
         jobs = response.json()["results"]
@@ -4786,7 +4765,7 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
         settings = self._get_task_settings(user, task_id=task_id)
         base = next(r for r in settings["requirements"] if r["annotation_type"] == annotation_type)
         assert base["name"] == self._base_requirement_name(annotation_type)
-        return _ShapeQualityTask(
+        return ShapeQualityTask(
             id=task_id,
             gt_id=gt_id,
             jobs=[j for j in jobs if j["type"] == "annotation"],
@@ -4810,20 +4789,20 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
         assert response.status_code == HTTPStatus.OK, response.content
         return response.json()
 
-    def _enable(self, user: str, task: _ShapeQualityTask, **fields: Any) -> None:
+    def _enable(self, user: str, task: ShapeQualityTask, **fields: Any) -> None:
         _, response = self._patch_requirement(
             user, task.base["id"], {"enabled": True, "iou_threshold": 0.5, **fields}
         )
         assert response.status_code == HTTPStatus.OK, response.content
 
-    def _report(self, user: str, task: _ShapeQualityTask) -> tuple[dict[str, Any], dict[str, Any]]:
+    def _report(self, user: str, task: ShapeQualityTask) -> tuple[dict[str, Any], dict[str, Any]]:
         report = create_quality_report(user=user, task_id=task.id)
         return report, self._get_report_data(user, report["id"])
 
     def _check_matching(
         self,
         user: str,
-        task: _ShapeQualityTask,
+        task: ShapeQualityTask,
         *,
         gt: list[dict[str, Any]],
         ds: list[dict[str, Any]],
@@ -4842,13 +4821,13 @@ class _ShapeQualityTestBase(_QualityRequirementsTestBase):
         assert sorted(c["type"] for c in actual) == sorted(conflicts)
 
 
-class TestShapeQualityReports(_ShapeQualityTestBase):
+class TestShapeQualityReports(ShapeQualityTestBase):
     @pytest.fixture(scope="class", params=["rectangle", "cuboid"])
     def annotation_type(self, request: pytest.FixtureRequest) -> str:
         return request.param
 
     def test_metrics_and_stored_conflict_references(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         car, person = (task.labels[name].id for name in ("car", "person"))
@@ -4900,7 +4879,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         assert self._get_report_conflicts(admin_user, job_report["id"]) == conflicts
 
     def test_tracks_interpolate_and_conflicts_reference_server_track_ids(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
 
@@ -4939,7 +4918,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
             }
 
     def test_metadata_filters_match_shape_fields_and_user_attributes(
-        self, admin_user: str, task_with_source_attribute: tuple[_ShapeQualityTask, dict[str, Any]]
+        self, admin_user: str, task_with_source_attribute: tuple[ShapeQualityTask, dict[str, Any]]
     ) -> None:
         task, shape = task_with_source_attribute
         conditions = [
@@ -4970,7 +4949,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         }
 
     def test_attribute_comparison_respects_comparator_and_occlusion(
-        self, admin_user: str, task_with_source_attribute: tuple[_ShapeQualityTask, dict[str, Any]]
+        self, admin_user: str, task_with_source_attribute: tuple[ShapeQualityTask, dict[str, Any]]
     ) -> None:
         task, shape = task_with_source_attribute
         source_id = shape["attributes"][0]["spec_id"]
@@ -5002,7 +4981,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         self, admin_user: str, annotation_type: str, validation_mode: str
     ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11557
-        task_id = _create_quality_task(
+        task_id = create_annotation_task(
             admin_user,
             annotation_type,
             validation_mode=validation_mode,
@@ -5055,7 +5034,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
     def test_honeypot_reports_match_source_frames_and_preserve_conflict_references(
         self, admin_user: str, annotation_type: str
     ) -> None:
-        task_id = _create_quality_task(admin_user, annotation_type, validation_mode="gt_pool")
+        task_id = create_annotation_task(admin_user, annotation_type, validation_mode="gt_pool")
         task = self._prepare_task(admin_user, task_id, annotation_type)
         layout = self._get_validation_layout(admin_user, task.id)
         assert len(task.jobs) == layout["honeypot_count"] == 4
@@ -5116,7 +5095,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
     def test_honeypots_normalize_filtered_source_frames_before_quality_comparison(
         self, admin_user: str, annotation_type: str
     ) -> None:
-        task_id = _create_quality_task(
+        task_id = create_annotation_task(
             admin_user, annotation_type, validation_mode="gt_pool", filtered=True
         )
         task = self._prepare_task(admin_user, task_id, annotation_type)
@@ -5147,7 +5126,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         annotation_type: str,
     ) -> None:
         # https://github.com/cvat-ai/cvat/pull/11613
-        task_id = _create_quality_task(
+        task_id = create_annotation_task(
             admin_user, annotation_type, validation_mode="gt_pool", frames_per_job_count=2
         )
         task = self._prepare_task(admin_user, task_id, annotation_type)
@@ -5223,7 +5202,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         assert project_data["comparison_summary"]["requirements"]["enabled_count"] == 2
         assert project_data["comparison_summary"]["requirements"]["not_computed_count"] == 2
 
-        task_id = _create_quality_task(admin_user, annotation_type, project_id=project_id)
+        task_id = create_annotation_task(admin_user, annotation_type, project_id=project_id)
         group = self._base_requirement_name(annotation_type)
         project_data = get_project_report_data()
         assert set(project_data["groups"]) == {group}
@@ -5275,8 +5254,8 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         )
         assert response.status_code == HTTPStatus.CREATED
         project_id = response.json()["id"]
-        sibling_id = _create_quality_task(admin_user, annotation_type, project_id=project_id)
-        task_id = _create_quality_task(
+        sibling_id = create_annotation_task(admin_user, annotation_type, project_id=project_id)
+        task_id = create_annotation_task(
             admin_user, annotation_type, project_id=project_id, validation_mode=validation_mode
         )
         task = self._prepare_task(admin_user, task_id, annotation_type)
@@ -5334,7 +5313,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
     def test_iou_threshold_is_inclusive(
         self,
         admin_user: str,
-        shape_task: _ShapeQualityTask,
+        shape_task: ShapeQualityTask,
         threshold: float,
         score: float,
         conflicts: tuple[str, ...],
@@ -5354,7 +5333,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         )
 
     def test_same_label_matches_take_priority_when_above_threshold(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         car, person = (task.labels[name].id for name in ("car", "person"))
@@ -5373,7 +5352,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         )
 
     def test_duplicate_shape_counts_as_one_extra_annotation(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         shape = task.shape(task.labels["car"].id)
@@ -5387,7 +5366,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         )
 
     def test_disjoint_shapes_do_not_match_at_zero_threshold(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         car = task.labels["car"].id
@@ -5402,7 +5381,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         )
 
     def test_matching_with_annotations_on_only_one_side(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         shape = task.shape(task.labels["car"].id)
@@ -5414,7 +5393,7 @@ class TestShapeQualityReports(_ShapeQualityTestBase):
         )
 
     def test_requirement_without_annotations_is_not_computed(
-        self, admin_user: str, shape_task: _ShapeQualityTask
+        self, admin_user: str, shape_task: ShapeQualityTask
     ) -> None:
         task = shape_task
         self._put_annotations(admin_user, task.gt_id)
