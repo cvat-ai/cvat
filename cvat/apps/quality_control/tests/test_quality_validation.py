@@ -25,6 +25,7 @@ from cvat.apps.engine.models import (
     ShapeType,
     Task,
     ValidationLayout,
+    ValidationMode,
 )
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
@@ -39,14 +40,16 @@ class TestQualityValidation(TransactionTestCase):
         self.project = Project.objects.create(name="3D project")
         self.task = Task.objects.create(
             name="3D",
-            dimension="3d",
-            media_type="point_cloud",
+            dimension=DimensionType.DIM_3D,
+            media_type=MediaType.POINT_CLOUD,
             project=self.project,
             data=Data.objects.create(size=1, chunk_size=1, image_quality=100),
         )
 
     def create_gt(self):
-        ValidationLayout.objects.create(task_data=self.task.data, mode="gt", frames=[0])
+        ValidationLayout.objects.create(
+            task_data=self.task.data, mode=ValidationMode.GT, frames=[0]
+        )
         segment = Segment.objects.create(task=self.task, start_frame=0, stop_frame=0)
         return Job.objects.create(segment=segment, type=JobType.GROUND_TRUTH)
 

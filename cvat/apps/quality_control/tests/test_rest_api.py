@@ -8,7 +8,16 @@ from django.contrib.auth.models import Group
 from django.test import override_settings
 from rest_framework import status
 
-from cvat.apps.engine.models import Data, Job, JobType, Project, Segment, Task
+from cvat.apps.engine.models import (
+    Data,
+    DimensionType,
+    Job,
+    JobType,
+    MediaType,
+    Project,
+    Segment,
+    Task,
+)
 from cvat.apps.engine.tests.utils import ApiTestBase
 from cvat.apps.iam.models import User
 from cvat.apps.quality_control import models
@@ -17,7 +26,9 @@ from cvat.apps.quality_control.backends.capabilities import get_backend_capabili
 
 def create_image_gt(task_id):
     data = Data.objects.create(size=1, chunk_size=1, image_quality=100)
-    Task.objects.filter(pk=task_id).update(dimension="2d", media_type="image", data=data)
+    Task.objects.filter(pk=task_id).update(
+        dimension=DimensionType.DIM_2D, media_type=MediaType.IMAGE, data=data
+    )
     segment = Segment.objects.create(task_id=task_id, start_frame=0, stop_frame=0)
     return Job.objects.create(segment=segment, type=JobType.GROUND_TRUTH)
 
