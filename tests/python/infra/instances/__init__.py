@@ -2,4 +2,4 @@
 #
 # SPDX-License-Identifier: MIT
 
-from .base_instance import InfraInstance, InfraPytestPlugin, InstanceConfig
+from .base_instance import INSTANCE_CONFIG, InfraInstance, InfraPytestPlugin, InstanceConfig
