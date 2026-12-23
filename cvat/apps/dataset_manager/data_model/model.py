@@ -85,6 +85,11 @@ class Annotation(ABC):
     """Base class for read-only annotation representations."""
 
     @property
+    def metadata(self) -> Mapping[str, Any]:
+        """Service fields, separate from identically named user attributes when available."""
+        return self.attributes
+
+    @property
     @abstractmethod
     def id(self) -> int | None:
         raise NotImplementedError
