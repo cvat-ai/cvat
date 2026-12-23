@@ -1,0 +1,49 @@
+data_dir: /vector-data-dir
+
+sources:
+  http-events:
+    type: http_server
+    address: 0.0.0.0:8282
+    decoding:
+      codec: json
+
+sinks:
+  clickhouse:
+    inputs: [http-events]
+    type: clickhouse
+    endpoint: "http://${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}/"
+    auth:
+      strategy: basic
+      user: "${CLICKHOUSE_USER}"
+      password: "${CLICKHOUSE_PASSWORD}"
+    database: "${CLICKHOUSE_DB}"
+    table: events
+    encoding:
+      only_fields:
+      - scope
+      - obj_name
+      - obj_id
+      - obj_val
+      - source
+      - timestamp
+      - count
+      - duration
+      - project_id
+      - task_id
+      - job_id
+      - user_id
+      - user_name
+      - user_email
+      - org_id
+      - org_slug
+      - payload
+      - access_token_id
+      - remote_addr
+
+  # Uncomment for debug
+  # console:
+  #   inputs: [http-events]
+  #   type: console
+  #   target: stdout
+  #   encoding:
+  #     codec: json
