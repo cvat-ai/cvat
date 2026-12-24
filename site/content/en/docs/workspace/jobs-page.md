@@ -49,9 +49,6 @@ For more details, consult the {{< ilink
 Learn more about {{< ilink
  "/docs/annotation/manual-annotation/utilities/filter#date-and-time-selection" "date and time selection" >}}.
 
-Use **Filter** > **Recent** to reuse job filters from the Jobs page, a task's job list, or the annotation editor.
-Only filters supported by the current view appear.
-
 To clear all filters, select `Clear filters`.
 
 ### Supported properties for jobs list

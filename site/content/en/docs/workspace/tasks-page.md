@@ -59,10 +59,7 @@ For more details, consult the {{< ilink
 Learn more about {{< ilink
  "/docs/annotation/manual-annotation/utilities/filter#date-and-time-selection" "date and time selection" >}}.
 
-Use **Filter** > **Recent** to reuse task filters from the Tasks page or a project's task list.
-Only filters supported by the current list appear.
-
-To clear all filters, select `Clear filters`.
+For clear all filters press `Clear filters`.
 
 ### Supported properties for tasks list
 
@@ -88,16 +85,11 @@ Select `Open` to go to {{< ilink "/docs/workspace/tasks-page#task-details-page" 
 
 Task details is a task page that contains a preview, a progress bar,
 the details of the task (specified when the task was created), and the **Jobs** section.
-The header breadcrumb shows the task name. For a task in a project, select the project name in the breadcrumb
-to open it. On task and job subpages, the breadcrumb links to parent resources.
-Hover over a breadcrumb or focus it with the keyboard to see the full name.
-Select **Tasks** in the header to return to the task list from a task without a project.
-From a task in a project, open the compass menu and choose **Tasks**.
 
 ![Task details page example](/images/task-details-1.png)
 
 The next actions are available on this page:
-1. Use the pencil next to the task name to edit it, then press **Enter**.
+1. Change the task’s title.
 1. Open `Actions` menu.
 1. Change the issue tracker or open it if specified.
 1. Change labels (available only if the task is not related to the project).
