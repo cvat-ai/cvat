@@ -137,6 +137,10 @@ def test_string_enums_reject_unknown_values(value: str | int | list[str] | None)
         models.ShapeType(value)
 
 
+def test_can_get_string_enum_members_by_original_names():
+    assert models.EventsEnum["CREATE:TASK"] is models.EventsEnum.CREATE_TASK
+
+
 def test_string_enums_provide_allowed_values_with_original_names():
     allowed_values = models.EventsEnum.allowed_values[("value",)]
 
