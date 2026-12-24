@@ -371,6 +371,9 @@ models.ShapeType("rectangle") is models.ShapeType.RECTANGLE
 [shape_type.value for shape_type in models.ShapeType]  # ["rectangle", "polygon", ...]
 ```
 
+Some model fields, such as `state` and `stage` of a job, contain plain strings instead of
+enum members. Such fields can be compared with the members using `==`, but not `is`.
+
 Most models provide corresponding interface classes called like `I<model name>`. They can be
 used to implement your own classes or describe APIs. They just provide type annotations
 and descriptions for model fields.
