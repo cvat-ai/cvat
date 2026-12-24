@@ -42,7 +42,11 @@ class _MemoizingAnnotationConverterFactory:
         self._annotation_mapping = {}  # dm annotation -> cvat annotation
         self._attribute_spec_ids_by_label = attribute_spec_ids_by_label or {}
 
-    def remember_conversion(self, cvat_ann: Any, dm_anns: Sequence[dm.Annotation]) -> None:
+    def remember_conversion(
+        self,
+        cvat_ann: Any,
+        dm_anns: Sequence[dm.Annotation],
+    ) -> None:
         for dm_ann in dm_anns:
             self._remember_annotation(cvat_ann, dm_ann)
 
@@ -62,11 +66,13 @@ class _MemoizingAnnotationConverterFactory:
     def _make_key(self, dm_ann: dm.Annotation) -> Hashable:
         return id(dm_ann)
 
-    def get_source_ann(self, dm_ann: dm.Annotation) -> CommonData.Tag | CommonData.LabeledShape:
+    def get_source_ann(
+        self, dm_ann: dm.Annotation
+    ) -> CommonData.Tag | CommonData.LabeledShape | CommonData.TrackedShape:
         "Retrieve the original CVAT annotation for a Datumaro annotation"
         return self._annotation_mapping[self._make_key(dm_ann)]
 
-    def clear(self):
+    def clear(self) -> None:
         self._annotation_mapping.clear()
 
     def __call__(self, *args, **kwargs) -> list[dm.Annotation]:
@@ -107,7 +113,7 @@ class _MemoizingAnnotationConverter(CvatToDmAnnotationConverter):
         self._factory.remember_conversion(tag, converted)
         return converted
 
-    def _convert_shape(self, shape, *, index):
+    def _convert_shape(self, shape: CommonData.LabeledShape, *, index: int) -> list[dm.Annotation]:
         converted = list(super()._convert_shape(shape, index=index))
         for dm_ann in converted:
             dm_ann.id = shape.id
@@ -169,16 +175,24 @@ class DatumaroJobDataProvider(JobDataProvider):
     def _make_dm_dataset(self, extractor_class: type[CvatDataExtractor]) -> dm.Dataset:
         from cvat.apps.dataset_manager.formats.registry import dm_env
 
-        extractor = extractor_class(self.job_data, convert_annotations=self._annotation_memo)
+        extractor = extractor_class(
+            self.job_data, dimension=self.dimension, convert_annotations=self._annotation_memo
+        )
         return dm.Dataset.from_extractors(extractor, env=dm_env)
 
     @staticmethod
     def dm_item_id_to_frame_id(item: dm.DatasetItem) -> int:
         return int(item.id)
 
+    def get_source_annotation(
+        self, annotation: dm.Annotation
+    ) -> CommonData.Tag | CommonData.LabeledShape | CommonData.TrackedShape:
+        """Return the original CVAT annotation backing a converted annotation."""
+        return self._annotation_memo.get_source_ann(annotation)
+
     def dm_ann_to_annotation_reference(self, ann: dm.Annotation) -> cdm.AnnotationReference:
-        source_ann = self._annotation_memo.get_source_ann(ann)
-        if "track_id" in ann.attributes:
+        source_ann = self.get_source_annotation(ann)
+        if isinstance(source_ann, CommonData.TrackedShape):
             source_ann_id = source_ann.track_id
             ann_type = cdm.AnnotationReferenceType.TRACK
             shape_type = source_ann.type
