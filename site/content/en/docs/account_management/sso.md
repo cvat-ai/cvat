@@ -682,9 +682,16 @@ attributes to CVAT roles. If the `authorization` block is omitted, SSO only auth
 and does not change their CVAT roles.
 
 When `authorization` is configured, `mapping` is required and must contain at least one item.
-CVAT applies the mapping on every SSO login and synchronizes the user's root role and configured
-organization memberships.
-If no matched mapping provides `root_role`, CVAT assigns `IAM_DEFAULT_ROLE` as the user's root role.
+CVAT checks the mapping on every SSO login. On successful login, CVAT synchronizes the user's
+root role and configured organization memberships.
+
+By default, if no matching rule provides a `root_role`, CVAT assigns the instance-wide
+{{< ilink "/docs/account_management/user-roles#global-roles-in-cvat" "default global role" >}}.
+Set the `CVAT_IAM_DEFAULT_ROLE` environment variable to `worker` to change the default from `user`.
+
+To require a matching `root_role` for a particular provider, set `require_root_role_mapping`
+to `true` as shown below. If the provider sends no groups, no groups match, or only organization
+roles match, CVAT returns `403 Forbidden` before creating or linking an account.
 
 ```yaml
 ---
@@ -703,11 +710,13 @@ sso:
       authorization:
         groups_claims: ["groups"]
         case_sensitive: false
+        require_root_role_mapping: true
         mapping:
           - groups: ["CVAT-Admins"]
             root_role: admin
 
           - groups: ["CVAT-Maintainers"]
+            root_role: user
             organization_slug: example-org
             organization_role: maintainer
 ```
@@ -716,6 +725,7 @@ sso:
 | -------------------- | ---------- | ----------- |
 | `groups_claims`      | _optional_ | Claim or attribute names that contain IdP group names. The default is `["groups"]`. |
 | `case_sensitive`     | _optional_ | Enables case-sensitive group matching. The default is `false`. |
+| `require_root_role_mapping` | _optional_ | Requires at least one matching rule with a `root_role` to sign in. Defaults to `false`. |
 | `mapping`            | _required_ | A non-empty list of group-to-role mappings. |
 | `groups`             | _required_ | A non-empty list of IdP group names for a mapping item. |
 | `root_role`          | _optional_ | CVAT root role to assign. Supported values: `admin`, `user`, `worker`. |
