@@ -119,6 +119,10 @@ class IModelData:
 class OpenApiModel(object):
     """The base class for all OpenAPIModels"""
 
+
+class ModelWithDataStore(OpenApiModel):
+    """The base class for models that keep their field values in instance attributes"""
+
 {{> model_templates/method_set_attribute }}
 
 {{> model_templates/methods_shared }}
@@ -360,7 +364,7 @@ class OpenApiModel(object):
         # exist in an uninitialized object.
         self.__dict__.update(state)
 
-class ModelSimple(OpenApiModel):
+class ModelSimple(ModelWithDataStore):
     """the parent class of models whose type != object in their
     swagger/openapi"""
 
@@ -369,7 +373,7 @@ class ModelSimple(OpenApiModel):
 {{> model_templates/methods_tostr_eq_simple }}
 
 
-class ModelNormal(OpenApiModel):
+class ModelNormal(ModelWithDataStore):
     """the parent class of models whose type == object in their
     swagger/openapi"""
 
@@ -378,7 +382,7 @@ class ModelNormal(OpenApiModel):
 {{> model_templates/methods_todict_tostr_eq_shared}}
 
 
-class ModelComposed(OpenApiModel):
+class ModelComposed(ModelWithDataStore):
     """the parent class of models whose type == object in their
     swagger/openapi and have oneOf/allOf/anyOf
 
