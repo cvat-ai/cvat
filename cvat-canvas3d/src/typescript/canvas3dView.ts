@@ -146,17 +146,21 @@ const BOTTOM_VIEWS = [
     ViewType.FRONT,
 ] as const;
 
-const CUBOID_DEPTH_AXES = {
-    [ViewType.TOP]: 'z',
-    [ViewType.SIDE]: 'y',
-    [ViewType.FRONT]: 'x',
+const CUBOID_CAMERA_VIEWS = {
+    [ViewType.TOP]: { depthAxis: 'z', rotation: new THREE.Quaternion() },
+    [ViewType.SIDE]: {
+        depthAxis: 'y',
+        rotation: new THREE.Quaternion().setFromEuler(new THREE.Euler(...CUBOID_SIDE_PLANE_ANGLES)),
+    },
+    [ViewType.FRONT]: {
+        depthAxis: 'x',
+        rotation: new THREE.Quaternion().setFromRotationMatrix(
+            new THREE.Matrix4().lookAt(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)),
+        ),
+    },
 } as const;
 
 const CUBOID_CAMERA_DISTANCE_FACTOR = 2;
-const SIDE_PLANE_ROTATION = new THREE.Quaternion().setFromEuler(new THREE.Euler(...CUBOID_SIDE_PLANE_ANGLES));
-const FRONT_CUBOID_CAMERA_ROTATION = new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().lookAt(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)),
-);
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
 
@@ -407,55 +411,49 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 const { z } = target.clone().project(camera);
                 const viewCenter = new THREE.Vector3(0, 0, z).unproject(camera);
                 camera.position.add(target.clone().sub(viewCenter));
-            } else {
-                const distance = Math.max(2, Math.hypot(cuboid.size.x, cuboid.size.y, cuboid.size.z));
-                if (cuboidRotation) {
-                    const axis = CUBOID_DEPTH_AXES[view];
-                    const offset = new THREE.Vector3();
-                    offset[axis] = cuboid.size[axis] * CUBOID_CAMERA_DISTANCE_FACTOR;
-                    camera.position.copy(target).add(offset.applyQuaternion(cuboidRotation));
-
-                    if (alignment === OrthographicFocusAlignment.CUBOID) {
-                        switch (view) {
-                            case ViewType.TOP:
-                                camera.quaternion.copy(cuboidRotation);
-                                break;
-                            case ViewType.SIDE: {
-                                const planeRotation = cuboidRotation.clone().multiply(SIDE_PLANE_ROTATION);
-                                camera.lookAt(target);
-                                camera.rotation.z = new THREE.Euler().setFromQuaternion(planeRotation).z;
-                                break;
-                            }
-                            case ViewType.FRONT:
-                                camera.quaternion.copy(cuboidRotation).multiply(FRONT_CUBOID_CAMERA_ROTATION);
-                                break;
-                            default:
-                                throw new Error(`Unsupported orthographic view: ${view}`);
-                        }
-                        camera.scale.setScalar(1);
-                    }
-                } else {
-                    const direction = camera.getWorldDirection(new THREE.Vector3());
-                    camera.position.copy(target).addScaledVector(direction, -distance);
-                }
-                if (!preserveClipping) {
-                    camera.near = 0;
-                    camera.far = distance * 2;
-                }
-                if (corners) {
-                    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-                    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-                    const width = Math.max(...corners.map((corner) => corner.dot(right))) -
-                        Math.min(...corners.map((corner) => corner.dot(right)));
-                    const height = Math.max(...corners.map((corner) => corner.dot(up))) -
-                        Math.min(...corners.map((corner) => corner.dot(up)));
-                    camera.zoom = Math.min(
-                        (camera.right - camera.left) / width, (camera.top - camera.bottom) / height,
-                    ) / 1.5;
-                    this.updateHelperPointsSize(view);
-                }
-                camera.updateProjectionMatrix();
+                camera.updateMatrixWorld();
+                continue;
             }
+
+            const distance = Math.max(2, Math.hypot(cuboid.size.x, cuboid.size.y, cuboid.size.z));
+            if (cuboidRotation) {
+                const { depthAxis, rotation } = CUBOID_CAMERA_VIEWS[view];
+                const offset = new THREE.Vector3();
+                offset[depthAxis] = cuboid.size[depthAxis] * CUBOID_CAMERA_DISTANCE_FACTOR;
+                camera.position.copy(target).add(offset.applyQuaternion(cuboidRotation));
+
+                if (alignment === OrthographicFocusAlignment.CUBOID) {
+                    const orientation = cuboidRotation.clone().multiply(rotation);
+                    if (view === ViewType.SIDE) {
+                        camera.lookAt(target);
+                        camera.rotation.z = new THREE.Euler().setFromQuaternion(orientation).z;
+                    } else {
+                        camera.quaternion.copy(orientation);
+                    }
+                    camera.scale.setScalar(1);
+                }
+            } else {
+                const direction = camera.getWorldDirection(new THREE.Vector3());
+                camera.position.copy(target).addScaledVector(direction, -distance);
+            }
+
+            if (!preserveClipping) {
+                camera.near = 0;
+                camera.far = distance * 2;
+            }
+            if (corners) {
+                const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+                const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+                const width = Math.max(...corners.map((corner) => corner.dot(right))) -
+                    Math.min(...corners.map((corner) => corner.dot(right)));
+                const height = Math.max(...corners.map((corner) => corner.dot(up))) -
+                    Math.min(...corners.map((corner) => corner.dot(up)));
+                camera.zoom = Math.min(
+                    (camera.right - camera.left) / width, (camera.top - camera.bottom) / height,
+                ) / 1.5;
+                this.updateHelperPointsSize(view);
+            }
+            camera.updateProjectionMatrix();
             camera.updateMatrixWorld();
         }
     }
