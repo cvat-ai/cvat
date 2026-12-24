@@ -64,15 +64,15 @@ class _TextAttributeValueValidator:
 
 
 _VALIDATOR_CLASSES = {
-    "checkbox": _CheckboxAttributeValueValidator,
-    "number": _NumberAttributeValueValidator,
-    "radio": _SelectAttributeValueValidator,
-    "select": _SelectAttributeValueValidator,
-    "text": _TextAttributeValueValidator,
+    models.InputTypeEnum.CHECKBOX: _CheckboxAttributeValueValidator,
+    models.InputTypeEnum.NUMBER: _NumberAttributeValueValidator,
+    models.InputTypeEnum.RADIO: _SelectAttributeValueValidator,
+    models.InputTypeEnum.SELECT: _SelectAttributeValueValidator,
+    models.InputTypeEnum.TEXT: _TextAttributeValueValidator,
 }
 
 # make sure all possible types are covered
-assert set(models.InputTypeEnum.allowed_values[("value",)].values()) == _VALIDATOR_CLASSES.keys()
+assert set(models.InputTypeEnum) == _VALIDATOR_CLASSES.keys()
 
 
 def attribute_value_validator(spec: models.IAttributeRequest) -> Callable[[str], bool]:
@@ -85,7 +85,7 @@ def attribute_value_validator(spec: models.IAttributeRequest) -> Callable[[str],
     The spec's `values` attribute must be consistent with its `input_type` attribute,
     otherwise ValueError will be raised.
     """
-    return _VALIDATOR_CLASSES[spec.input_type.value](spec.values)
+    return _VALIDATOR_CLASSES[spec.input_type](spec.values)
 
 
 def number_attribute_values(min_value: int, max_value: int, /, step: int = 1) -> list[str]:

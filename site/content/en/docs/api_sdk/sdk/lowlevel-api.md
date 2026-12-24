@@ -94,10 +94,10 @@ with ApiClient(configuration) as api_client:
         request_details, response = api_client.requests_api.retrieve(result.rq_id)
         status, message = request_details.status, request_details.message
 
-        if status.value in {'finished', 'failed'}:
+        if status in {models.RequestStatus.FINISHED, models.RequestStatus.FAILED}:
             break
         sleep(0.1)
-    assert status.value == 'finished', status.message
+    assert status == models.RequestStatus.FINISHED, message
 
     # Update the task object and check the task size
     (task, _) = api_client.tasks_api.retrieve(task.id)
@@ -581,15 +581,15 @@ with ApiClient(
     while True:
         (background_request, response) = api_client.requests_api.retrieve(rq_id)
         assert response.status == HTTPStatus.OK
-        process_status = background_request.status.value
+        process_status = background_request.status
         if process_status in (
-            models.RequestStatus.allowed_values[("value",)]["FINISHED"],
-            models.RequestStatus.allowed_values[("value",)]["FAILED"],
+            models.RequestStatus.FINISHED,
+            models.RequestStatus.FAILED,
         ):
             break
         sleep(interval)
 
-    if process_status != models.RequestStatus.allowed_values[("value",)]["FINISHED"]:
+    if process_status != models.RequestStatus.FINISHED:
         exception_msg = f"Export failed with status: {process_status}"
         if background_request.message:
             exception_msg += f". Details: {background_request.message}"
