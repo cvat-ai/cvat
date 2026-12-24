@@ -31,8 +31,8 @@ from cvat_sdk.core.proxies.projects import Project
 from cvat_sdk.core.proxies.tasks import ResourceType, Task
 from cvat_sdk.core.proxies.types import Location
 
+from shared.utils import config as server_config
 from shared.utils.config import (
-    BASE_URL,
     IMPORT_EXPORT_BUCKET_ID,
     MOTO_KEY,
     MOTO_SECRET_KEY,
@@ -443,6 +443,7 @@ def fxt_access_token(fxt_login: tuple[Client, str]) -> str:
 # multiples of the SDK's default 5s poll period, and some run two recipes. That
 # does not fit pytest.ini's global 15s budget, which is sized for in-process tests.
 @pytest.mark.timeout(90)
+@pytest.mark.infra_profile("standard")
 class TestExamples:
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path: Path, fxt_login: tuple[Client, str], fxt_access_token: str):
@@ -461,7 +462,7 @@ class TestExamples:
     ) -> subprocess.CompletedProcess:
         cmd = [sys.executable, str(EXAMPLES_DIR / name)]
         if with_auth:
-            cmd += ["--host", BASE_URL, "--token", self.token]
+            cmd += ["--host", server_config.BASE_URL, "--token", self.token]
         if with_cleanup:
             cmd += ["--cleanup"]
         cmd += list(args or [])
@@ -1257,7 +1258,9 @@ class TestExamples:
         AuthStore(path=store_path).put_profile(
             name,
             ProfileEntry(
-                server=BASE_URL, token=self.token, created_date="2026-01-01T00:00:00+00:00"
+                server=server_config.BASE_URL,
+                token=self.token,
+                created_date="2026-01-01T00:00:00+00:00",
             ),
             set_default=set_default,
         )
@@ -1305,7 +1308,7 @@ class TestExamples:
         # make_client_from_cli's --auth USER:PASS path — same shape as cvat-cli.
         result = self.run_recipe(
             "auth_cli.py",
-            args=["--server-host", BASE_URL, "--auth", f"{self.user}:{USER_PASS}"],
+            args=["--server-host", server_config.BASE_URL, "--auth", f"{self.user}:{USER_PASS}"],
             with_auth=False,
             with_cleanup=False,
         )
@@ -1687,6 +1690,7 @@ class TestExamples:
         )
         assert "Label 'bogus' not found in task" in result.stderr
 
+    @pytest.mark.infra_profile("full")
     def test_task_inspect_and_export(self):
         task = self.make_task()
         result = self.run_recipe(
@@ -1704,6 +1708,7 @@ class TestExamples:
     # The wait for ClickHouse below plus a full recipe run needs more than the
     # class-wide budget.
     @pytest.mark.timeout(150)
+    @pytest.mark.infra_profile("full")
     def test_task_inspect_and_export_reports_assignment_and_rework(self):
         task = self.make_task()
         job = task.get_jobs()[0]
@@ -2031,6 +2036,7 @@ class TestExamples:
         assert (str(task.id), "Stats recipe task", "defect", "tag", "1") in body
 
     @pytest.mark.with_external_services
+    @pytest.mark.infra_profile("full")
     def test_register_webhook(self):
         project = self.make_project()
         result = self.run_recipe(
@@ -2050,6 +2056,7 @@ class TestExamples:
         assert "Deleted webhook" in result.stdout
 
     @pytest.mark.with_external_services
+    @pytest.mark.infra_profile("full")
     def test_register_webhook_organization(self):
         org = self.client.organizations.create(models.OrganizationWriteRequest(slug="recipeswhorg"))
         try:
@@ -2104,6 +2111,7 @@ class TestExamples:
         except urllib.error.HTTPError as error:
             return error.code
 
+    @pytest.mark.infra_profile("full")
     def test_webhook_resource_monitoring(self):
         project = self.make_project()
         with socket.socket() as probe:
@@ -2115,7 +2123,7 @@ class TestExamples:
                 sys.executable,
                 str(EXAMPLES_DIR / "webhook_resource_monitoring.py"),
                 "--host",
-                BASE_URL,
+                server_config.BASE_URL,
                 "--token",
                 self.token,
                 "--project-id",

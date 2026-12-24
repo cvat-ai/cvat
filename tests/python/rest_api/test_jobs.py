@@ -937,6 +937,7 @@ class TestGetJobs:
 @pytest.mark.usefixtures("restore_db_per_class")
 @pytest.mark.usefixtures("restore_redis_ondisk_per_class")
 @pytest.mark.usefixtures("restore_redis_inmem_per_class")
+@pytest.mark.infra_profile("standard")
 class TestGetGtJobData:
     def _delete_gt_job(self, user, gt_job_id):
         with make_api_client(user) as api_client:
@@ -1804,6 +1805,7 @@ def _check_cvat_for_video_job_annotations(content, values_to_be_checked):
 
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestJobDataset:
 
     @pytest.fixture(autouse=True)
@@ -1982,6 +1984,7 @@ class TestJobDataset:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestGetJobPreview:
     def _test_get_job_preview_200(self, username, jid, **kwargs):
         with make_api_client(username) as client:

@@ -9,7 +9,7 @@ from pathlib import Path
 from time import sleep
 
 import pytest
-from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
+from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.instances.base_instance import InfraInstance, InfraPytestPlugin
 from infra.system_utils import docker_cp, run_command
 
@@ -54,8 +54,7 @@ class LocalInstance(InfraInstance):
         local_runtime = RuntimeConfig.get_local_runtime_config()
         return local_runtime.prefixed_container_name("cvat_server")
 
-    @staticmethod
-    def collect_code_coverage_from_containers() -> None:
+    def collect_code_coverage_from_containers(self) -> None:
         running = set(running_containers())
         local_runtime = RuntimeConfig.get_local_runtime_config()
         for container in COVERED_CONTAINERS:
@@ -86,6 +85,12 @@ class LocalInstance(InfraInstance):
 
             # get code coverage report
             exec_container_as_root(container, ["coverage", "combine"], capture_output=False)
+            if RuntimeConfig.parse_request(self.config).parallel:
+                docker_cp(
+                    f"{prefixed_name}:home/django/.coverage",
+                    str(RuntimeContext.get_run_dir() / f".coverage.{container}"),
+                )
+                continue
             exec_container_as_root(container, ["coverage", "json"], capture_output=False)
             docker_cp(
                 f"{prefixed_name}:home/django/coverage.json",
@@ -118,15 +123,20 @@ class LocalInstance(InfraInstance):
 
     def collect_failure_logs(self) -> None:
         local_runtime = RuntimeConfig.get_local_runtime_config()
+        self.collect_project_logs(local_runtime.project_name, RuntimeContext.get_run_dir())
+
+    @staticmethod
+    def collect_project_logs(project_name: str, run_dir: Path) -> None:
         try:
-            logs_dir = self.failure_logs_dir()
+            logs_dir = run_dir / "container-logs"
+            logs_dir.mkdir(parents=True, exist_ok=True)
             names, _ = run_command(
                 [
                     "docker",
                     "ps",
                     "-a",
                     "--filter",
-                    f"label=com.docker.compose.project={local_runtime.project_name}",
+                    f"label=com.docker.compose.project={project_name}",
                     "--format",
                     "{{.Names}}",
                 ]
@@ -147,7 +157,7 @@ class LocalInstance(InfraInstance):
 
     @cached_property
     def restorer(self) -> LocalRestorer:
-        restorer = LocalRestorer()
+        restorer = LocalRestorer(RuntimeConfig.parse_request(self.config).profile)
         self.config.add_cleanup(restorer.close)
         return restorer
 
@@ -155,6 +165,8 @@ class LocalInstance(InfraInstance):
         self.restorer.restore_db()
 
     def restore_clickhouse_db(self) -> None:
+        if RuntimeConfig.parse_request(self.config).profile != InfraProfile.FULL:
+            raise RuntimeError("ClickHouse requires --infra-profile=full")
         self.exec_cvat(
             [
                 "/bin/sh",

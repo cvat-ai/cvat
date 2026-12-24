@@ -16,6 +16,8 @@ from cvat_sdk.core import uploading
 from cvat_sdk.core.exceptions import CvatSdkException
 from cvat_sdk.core.proxies.tasks import Task
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 class TestTusUpload:
     # Regression tests for https://github.com/cvat-ai/cvat/issues/11445

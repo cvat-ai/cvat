@@ -9,14 +9,25 @@ for _, worker in ipairs(redis.call('SMEMBERS', 'rq:workers')) do
         return worker
     end
 end
-local queues = redis.call('KEYS', 'rq:queue:*')
-if #queues > 0 then
-    return queues[1]
+-- Reduced profiles can still enqueue incidental work, e.g. webhook deliveries.
+-- Only discard jobs still on a queue with no configured consumer.
+local disabled = {}
+for i = 2, #ARGV do
+    disabled[ARGV[i]] = true
+end
+local pending = {}
+for _, key in ipairs(redis.call('KEYS', 'rq:queue:*')) do
+    if not disabled[string.match(key, '^rq:queue:(.+)$')] then
+        return key
+    end
+    for _, id in ipairs(redis.call('LRANGE', key, 0, -1)) do
+        pending['rq:job:' .. id] = true
+    end
 end
 -- RQ 1.16 uses an intermediate list only for single-queue workers.
 -- After a multi-queue BLPOP the job stays queued until the worker starts it.
 for _, key in ipairs(redis.call('KEYS', 'rq:job:*')) do
-    if redis.call('TYPE', key).ok == 'hash' and redis.call('HGET', key, 'status') == 'queued' then
+    if not pending[key] and redis.call('TYPE', key).ok == 'hash' and redis.call('HGET', key, 'status') == 'queued' then
         return key
     end
 end
@@ -30,7 +41,7 @@ end
 -- Only future entries are safe to discard. RQ uses whole UTC seconds.
 local now = redis.call('TIME')[1]
 for _, key in ipairs(redis.call('KEYS', 'rq:scheduled:*')) do
-    if redis.call('ZCOUNT', key, 0, now) > 0 then
+    if not disabled[string.match(key, '^rq:scheduled:(.+)$')] and redis.call('ZCOUNT', key, 0, now) > 0 then
         return key
     end
 end
@@ -51,6 +62,14 @@ local periodic = {}
 for _, key in ipairs(redis.call('KEYS', 'cvat:utils:periodic-jobs:*')) do
     for _, id in ipairs(redis.call('SMEMBERS', key)) do
         periodic[id] = true
+    end
+end
+for name in pairs(disabled) do
+    redis.call('DEL', 'rq:queue:' .. name)
+end
+for key in pairs(pending) do
+    if not periodic[string.sub(key, #'rq:job:' + 1)] then
+        redis.call('DEL', key)
     end
 end
 local scheduler = 'rq:scheduler:scheduled_jobs'

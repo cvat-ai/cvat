@@ -159,6 +159,7 @@ class _PermissionTestBase:
 
 @pytest.mark.usefixtures("restore_db_per_function")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("full")
 class TestPostConsensusMerge(_PermissionTestBase):
     def test_can_merge_task_with_consensus_jobs(self, admin_user, tasks_with_replicas):
         task_id = next(iter(tasks_with_replicas))["id"]
@@ -634,6 +635,7 @@ class TestPatchSettings(_PermissionTestBase):
 
 @pytest.mark.usefixtures("restore_db_per_function")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.infra_profile("full")
 class TestMerging(_PermissionTestBase):
     def _create_task(self, user: str, initial_replicas: int, segments: int = 1) -> int:
         segment_size = 2

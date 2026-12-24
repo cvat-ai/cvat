@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from cvat_sdk.api_client import ApiClient, Configuration
 from cvat_sdk.api_client.api.tasks_api import TasksApi
 
-from shared.utils.config import BASE_URL, make_api_client
+from shared.utils import config as server_config
+from shared.utils.config import make_api_client
 
 
 def test_can_make_custom_request_with_call_api_method(admin_user):
@@ -27,14 +28,17 @@ def test_can_make_custom_request_with_request_method(admin_user):
         assert not query_params
 
         response = api_client.request(
-            "GET", BASE_URL + "/api/users/self", headers=headers, _parse_response=False
+            "GET",
+            server_config.BASE_URL + "/api/users/self",
+            headers=headers,
+            _parse_response=False,
         )
 
         assert json.loads(response.data)["username"] == admin_user
 
 
 def test_call_api_request_headers_override_defaults_and_skip_none(monkeypatch):
-    api_client = ApiClient(Configuration(host=BASE_URL))
+    api_client = ApiClient(Configuration(host=server_config.BASE_URL))
     api_client.set_default_header("X-Organization", "default-org")
     api_client.set_default_header("X-Remove-Me", "default-value")
 
@@ -62,7 +66,7 @@ def test_call_api_request_headers_override_defaults_and_skip_none(monkeypatch):
 
 
 def test_endpoint_header_params_with_none_are_omitted(monkeypatch):
-    api_client = ApiClient(Configuration(host=BASE_URL))
+    api_client = ApiClient(Configuration(host=server_config.BASE_URL))
     api_client.set_default_header("X-Organization", "default-org")
 
     captured_request = {}

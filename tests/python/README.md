@@ -45,6 +45,90 @@ which are used by containers for the testing system.
   See the [contributing guide](../../site/content/en/docs/contributing/running-tests.md)
   to get more information about tests running.
 
+**Local service profiles**
+
+For local test runs, pytest starts the smallest Compose stack that meets the
+requirements of all selected tests. It chooses once after applying filters
+such as `-k` and `-m`. Use `--collect-only` to preview the minimum without
+starting Docker. The entire suite and a standalone `up` use `full` by default.
+
+| Profile | Services | Example selection |
+| --- | --- | --- |
+| `simple` | Server, PostgreSQL, Redis, Kvrocks, OPA and Traefik | `tests/python/rest_api/test_server.py` |
+| `standard` | Simple plus Moto, bucket initialization, import, export and chunk workers | `tests/python/sdk/test_annotation_import.py` |
+| `full` | All services including analytics, UI, webhook receiver and all workers | `tests/python` |
+
+Both reduced profiles run one server process and one process per enabled worker.
+Tests that need webhook delivery, report generation or consensus merging
+require `full`. Kubernetes keeps its existing deployment and full profile.
+
+```shell
+pytest tests/python/rest_api/test_server.py
+pytest tests/python -k test_task_data --collect-only
+pytest tests/python up --infra-profile=standard --run-prefix=storage
+pytest tests/python/sdk/test_annotation_import.py --run-prefix=storage --no-services
+pytest tests/python down --run-prefix=storage
+```
+
+An existing larger stack can serve a smaller selection. To force a specific
+stack, use `--infra-profile=simple`, `standard` or `full`. An explicit profile
+must match any existing project and support every selected test. An
+insufficient profile fails before tests run. To change profiles, choose
+a new `--run-prefix` or run `down` first if you can discard the project's volumes.
+
+### Parallel local runs
+
+```shell
+pytest tests/python --parallel=2 --collect-only -q
+pytest tests/python --parallel=2 --run-prefix=local
+pytest tests/python -n 2 --cov --cov-report=json --alluredir=tests/python/allure-results
+```
+
+Start with two workers. Each active worker runs its own complete Compose
+project, including a database and both Redis stores. Increase the count
+only if the host has enough memory, CPU and disk throughput. A forced
+`--infra-profile=full` starts the full service set on every active worker.
+
+The preview shows each worker's profile and test count. The scheduler
+learns test durations from successful local runs in pytest's cache.
+It can split a class across projects, so its class fixtures may run more
+than once. A shared class fixture must be able to initialize independently.
+
+Use pytest-xdist's `-n N` spelling with `--cov` so pytest-cov sees the
+worker count at startup. Both spellings use the same CVAT scheduler.
+With a coverage-enabled server image and `COVERAGE_PROCESS_START=.coveragerc`,
+the controller also writes `coverage_containers.json` across workers.
+
+Parallel runs manage fresh local projects. Leave out `--no-services`,
+`--keep-data`, `--rebuild`, lifecycle commands and Kubernetes options.
+The run prefix is extended with a unique ID and worker name. The run
+directory printed by pytest contains each worker's `plan.json` with its
+project prefix, profile and test IDs. Failed workers save container logs
+in the same worker directory. If the controller is killed before it can
+clean up, use `pytest tests/python down --run-prefix=<worker-prefix>`
+for each leftover project identified in the plans.
+
+**Declaring test requirements**
+
+Unmarked tests require only `simple`. Mark a function, class, parameter
+or module with its minimum requirement. Pytest uses the strongest applicable
+marker, so a method can raise the requirement of its class.
+
+```python
+@pytest.mark.infra_profile("standard")
+class TestData:
+    def test_import(self):
+        ...
+
+    @pytest.mark.infra_profile("full")
+    def test_generate_quality_report(self):
+        ...
+```
+
+Keep `with_external_services` where needed for Kubernetes filtering. Read
+`shared.utils.config.BASE_URL` at test or fixture execution time because local
+endpoints are assigned after collection.
+
 **Runtime lifecycle commands**
 
 - `pytest tests/python build` rebuilds the CVAT server and UI development images.

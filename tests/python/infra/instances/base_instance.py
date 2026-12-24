@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from infra.config import RuntimeConfig, RuntimeContext
+from infra.config import RuntimeConfig
 
 
 @dataclass(frozen=True)
@@ -98,11 +98,6 @@ class InfraInstance(ABC):
 
         exitstatus = getattr(self.config, "_cvat_exitstatus", 0)
         return int(exitstatus) != 0
-
-    def failure_logs_dir(self) -> Path:
-        path = RuntimeContext.get_run_dir() / "container-logs"
-        path.mkdir(parents=True, exist_ok=True)
-        return path
 
     def prepare_runtime_db_fixture(self) -> Path:
         return self.deps.cvat_db_dir / "data.json"

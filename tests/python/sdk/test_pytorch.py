@@ -32,7 +32,10 @@ from shared.utils.helpers import generate_image_files, generate_video_file
 
 from .util import restrict_api_requests
 
-pytestmark = pytest.mark.skipif(cvatpt is None, reason="PyTorch dependencies are not installed")
+pytestmark = [
+    pytest.mark.infra_profile("standard"),
+    pytest.mark.skipif(cvatpt is None, reason="PyTorch dependencies are not installed"),
+]
 
 
 @pytest.fixture

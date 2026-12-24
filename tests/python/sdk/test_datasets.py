@@ -25,6 +25,8 @@ from shared.utils.helpers import generate_image_files, generate_video_file
 
 from .util import restrict_api_requests
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 requires_openh264_library = pytest.mark.skipif(
     openh264_services.find_library() == (None, None),
     reason="The OpenH264 library is not configured",

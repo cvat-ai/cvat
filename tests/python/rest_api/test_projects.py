@@ -27,8 +27,8 @@ from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 from PIL import Image
 
+from shared.utils import config as server_config
 from shared.utils.config import (
-    BASE_URL,
     USER_PASS,
     get_method,
     make_api_client,
@@ -192,6 +192,7 @@ class TestProjectsListFilters(CollectionSimpleFilterTestBase):
         return super()._test_can_use_simple_filter_for_object_list(field)
 
 
+@pytest.mark.infra_profile("standard")
 class TestGetPostProjectBackup:
 
     @pytest.fixture(autouse=True)
@@ -442,7 +443,8 @@ class TestPostProjects:
     def test_if_org_role_can_create_project(self, role, admin_user):
         # We can hit org or user limits here, so we create a new org and users
         user = self._create_user(
-            ApiClient(configuration=Configuration(BASE_URL)), email="test_org_roles@localhost"
+            ApiClient(configuration=Configuration(server_config.BASE_URL)),
+            email="test_org_roles@localhost",
         )
 
         if role != "owner":
@@ -584,6 +586,7 @@ def _check_cvat_for_video_project_annotations_meta(content, values_to_be_checked
 @pytest.mark.usefixtures("restore_db_per_function")
 @pytest.mark.usefixtures("restore_redis_inmem_per_function")
 @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
+@pytest.mark.infra_profile("standard")
 class TestImportExportDatasetProject:
 
     @pytest.fixture(autouse=True)
@@ -1366,6 +1369,7 @@ class TestPatchProjectLabel:
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
+@pytest.mark.infra_profile("standard")
 class TestGetProjectPreview:
     def _test_response_200(self, username, project_id, **kwargs):
         with make_api_client(username) as api_client:

@@ -20,6 +20,8 @@ from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 class TestJobUsecases(TestDatasetExport):
     @pytest.fixture(autouse=True)

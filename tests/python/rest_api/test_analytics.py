@@ -20,6 +20,8 @@ from shared.utils.helpers import generate_image_files
 
 from .utils import create_task, export_events
 
+pytestmark = pytest.mark.infra_profile("full")
+
 
 class TestGetAnalytics:
     endpoint = "analytics"

@@ -34,6 +34,8 @@ from .utils import (
     wait_background_request,
 )
 
+pytestmark = pytest.mark.infra_profile("standard")
+
 
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("restore_db_per_class")
@@ -645,6 +647,7 @@ class TestGetRequests:
             legacy_request_id, admin_user, action="create", target_type="task"
         )
 
+    @pytest.mark.infra_profile("full")
     def test_can_retrieve_quality_calculation_requests_using_legacy_ids(self, jobs, tasks):
         gt_job = next(
             j

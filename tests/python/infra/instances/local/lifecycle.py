@@ -10,7 +10,7 @@ from subprocess import CalledProcessError
 
 import pytest
 from infra import health as infra_health
-from infra.config import RuntimeConfig, RuntimeMode
+from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.system_utils import docker_cp, run_command
 
 from .compose import (
@@ -20,7 +20,8 @@ from .compose import (
     start_services,
     stop_services,
 )
-from .docker import running_containers
+from .docker import project_service_port_map, running_containers
+from .environment import bind_endpoints
 from .stack import prepare_project, stop_project_services_best_effort
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,11 @@ def run_local_runtime_lifecycle(instance) -> None:
     request = RuntimeConfig.parse_request(instance.config)
     runtime_mode = request.runtime_mode
     project_name = local_runtime.project_name
-    compose_files = build_local_dc_files(local_runtime, extra_dc_files=instance.deps.extra_dc_files)
+    # Teardown must see every service and volume regardless of the requested profile.
+    profile = InfraProfile.FULL if runtime_mode == RuntimeMode.DOWN else request.profile
+    compose_files = build_local_dc_files(
+        local_runtime, profile, extra_dc_files=instance.deps.extra_dc_files
+    )
     generated_compose_files = local_runtime.generated_compose_files
 
     if runtime_mode == RuntimeMode.DUMPDB:
@@ -52,6 +57,7 @@ def run_local_runtime_lifecycle(instance) -> None:
         generated_compose_files,
         instance.deps.cvat_root_dir,
         local_runtime,
+        profile,
     )
 
     if runtime_mode == RuntimeMode.DOWN:
@@ -63,12 +69,22 @@ def run_local_runtime_lifecycle(instance) -> None:
         local_runtime.delete_state()
         pytest.exit("All testing containers are stopped", returncode=0)
 
-    exists = prepare_project(local_runtime, compose_files, keep_data=request.keep_data)
+    exists = prepare_project(
+        local_runtime,
+        compose_files,
+        profile,
+        keep_data=request.keep_data,
+        require_new=bool(request.parallel),
+    )
     if runtime_mode == RuntimeMode.AUTO and not exists:
         # Session finish is skipped if startup fails. Register cleanup before compose up.
         instance.config.add_cleanup(
             partial(stop_project_services_best_effort, local_runtime, compose_files)
         )
+
+    if request.parallel:
+        # Leave a recovery record for the controller if the worker dies during up.
+        local_runtime.save_state({"worker": str(RuntimeContext.get_run_dir())})
 
     # Compose detects changed image IDs and service configuration on existing stacks.
     start_services(
@@ -78,6 +94,7 @@ def run_local_runtime_lifecycle(instance) -> None:
         dc_files=compose_files,
         project_directory=instance.deps.cvat_root_dir,
     )
+    bind_endpoints(request, project_service_port_map(project_name, profile=profile))
     if request.keep_data:
         infra_health.wait_for_services(instance.deps.waiting_time)
     else:
@@ -104,7 +121,8 @@ def restore_runtime_state_from_assets(instance, local_runtime) -> None:
         ]
     )
     instance.restorer.create_baseline()
-    instance.restore_clickhouse_db()
+    if RuntimeConfig.parse_request(instance.config).profile == InfraProfile.FULL:
+        instance.restore_clickhouse_db()
     instance.restore_redis_inmem()
     instance.restore_redis_ondisk()
     infra_health.wait_for_auth_login_ready()

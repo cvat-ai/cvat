@@ -1,4 +1,7 @@
 x-allow-moto: &allow-moto
+  environment:
+    # Anonymous S3 clients should not wait for EC2 credentials on a local test stack.
+    AWS_EC2_METADATA_DISABLED: "true"
   depends_on:
     s3-init:
       condition: service_completed_successfully

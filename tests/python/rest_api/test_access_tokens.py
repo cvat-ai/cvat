@@ -275,6 +275,7 @@ class TestDeleteAccessToken:
             api_client.auth_api.destroy_access_tokens(token["id"])
 
 
+@pytest.mark.usefixtures("restore_db_per_class")
 class TestTokenAuthPermissions:
     # Some operations are not allowed with token auth for security reasons, even if not read only
 
@@ -344,6 +345,7 @@ class TestTokenAuthPermissions:
     @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
     @parametrize("is_readonly", [True, False])
     @parametrize("export_type", ["annotations", "dataset", "backup"])
+    @pytest.mark.infra_profile("standard")
     def test_token_can_export_project(
         self, admin_user, access_tokens_by_username, projects, export_type, is_readonly
     ):
@@ -364,6 +366,7 @@ class TestTokenAuthPermissions:
     @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
     @parametrize("is_readonly", [True, False])
     @parametrize("export_type", ["annotations", "dataset", "backup"])
+    @pytest.mark.infra_profile("standard")
     def test_token_can_export_task(
         self, admin_user, access_tokens_by_username, tasks, export_type, is_readonly
     ):
@@ -384,6 +387,7 @@ class TestTokenAuthPermissions:
     @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
     @parametrize("is_readonly", [True, False])
     @parametrize("export_type", ["annotations", "dataset"])
+    @pytest.mark.infra_profile("standard")
     def test_token_can_export_jobs(
         self, admin_user, access_tokens_by_username, jobs, export_type, is_readonly
     ):
@@ -420,6 +424,7 @@ class TestTokenTracking:
         assert updated_token.last_used_date != old_last_used_date
 
     @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+    @pytest.mark.infra_profile("full")
     def test_can_record_token_events_in_audit_logs(self, admin_user, tasks):
         test_start_date = datetime.now(tz=timezone.utc)
 

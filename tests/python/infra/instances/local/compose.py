@@ -10,27 +10,30 @@ from typing import Any
 
 import pytest
 import yaml
-from infra.config import LocalRuntimeConfig
+from infra.config import InfraProfile, LocalRuntimeConfig
 from infra.system_utils import run_command
 
 from .docker import COVERED_CONTAINERS, check_project_ownership, running_containers
+from .profiles import REQUIRED_SERVICES
 
 logger = logging.getLogger(__name__)
 
 
 def build_local_dc_files(
-    local_runtime: LocalRuntimeConfig, extra_dc_files: Any = None
+    local_runtime: LocalRuntimeConfig, profile: InfraProfile, extra_dc_files: Any = None
 ) -> list[Path]:
-    LOCAL_DC_FILES = (
+    overlays = [
         "tests/docker-compose.static_cache.yml",
         "tests/docker-compose.file_share.yml",
-        "tests/docker-compose.moto.yml",
         "tests/docker-compose.pat_settings.yml",
-        "tests/docker-compose.webhook_receiver.yml",
-    )
+    ]
+    if profile != InfraProfile.SIMPLE:
+        overlays.append("tests/docker-compose.moto.yml")
+    if profile == InfraProfile.FULL:
+        overlays.append("tests/docker-compose.webhook_receiver.yml")
 
     dc_files = local_runtime.generated_compose_files + [
-        local_runtime.cvat_root_dir / f for f in LOCAL_DC_FILES
+        local_runtime.cvat_root_dir / f for f in overlays
     ]
     if extra_dc_files is not None:
         dc_files += extra_dc_files
@@ -135,7 +138,10 @@ def create_compose_files(
     generated_compose_files: list[Path],
     cvat_root_dir: Path,
     local_runtime: LocalRuntimeConfig,
-):
+    profile: InfraProfile,
+) -> None:
+    ports = local_runtime.compose_ports()
+    os.environ["CVAT_TEST_MOTO_PORT"] = str(ports["moto_port"])
     for filename in generated_compose_files:
         source_name = "docker-compose.yml"
         if ".dev." in filename.name:
@@ -154,6 +160,17 @@ def create_compose_files(
                 debug_service = service_name == "cvat_server" or service_name.startswith(
                     "cvat_worker_"
                 )
+                if not is_dev_compose and profile != InfraProfile.FULL:
+                    # Disable services in the base model so later test overlays cannot
+                    # reintroduce workers by adding mounts or environment variables.
+                    if service_name not in REQUIRED_SERVICES[profile]:
+                        service_config["profiles"] = [InfraProfile.FULL.value]
+                        continue
+                    if debug_service:
+                        service_config["depends_on"].pop("cvat_clickhouse", None)
+                        service_config["environment"].update(
+                            CVAT_ANALYTICS=0, DJANGO_LOG_SERVER_HOST="", NUMPROCS=1
+                        )
                 if is_dev_compose and not (
                     debug_service and os.getenv("CVAT_DEBUG_ENABLED") == "yes"
                 ):
@@ -171,8 +188,8 @@ def create_compose_files(
                     )
                 if service_name == "traefik":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_http_port}:8080",
-                        f"127.0.0.1:{local_runtime.host_logs_port}:8090",
+                        f"127.0.0.1:{ports['http_port']}:8080",
+                        f"127.0.0.1:{ports['logs_port']}:8090",
                     ]
                     service_env = service_config["environment"]
                     service_env["TRAEFIK_PROVIDERS_DOCKER_NETWORK"] = (
@@ -183,15 +200,15 @@ def create_compose_files(
                     )
                 if not is_dev_compose and service_name == "cvat_db":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_db_port}:5432",
+                        f"127.0.0.1:{ports['db_port']}:5432",
                     ]
                 if not is_dev_compose and service_name == "cvat_redis_inmem":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_redis_inmem_port}:6379",
+                        f"127.0.0.1:{ports['redis_inmem_port']}:6379",
                     ]
                 if not is_dev_compose and service_name == "cvat_redis_ondisk":
                     service_config["ports"] = [
-                        f"127.0.0.1:{local_runtime.host_redis_ondisk_port}:6666",
+                        f"127.0.0.1:{ports['redis_ondisk_port']}:6666",
                     ]
 
                 namespace_traefik_labels(

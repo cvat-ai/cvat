@@ -2,20 +2,41 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
+import signal
 import warnings
+from collections.abc import Generator
 
 import pytest
-from infra.config import RuntimeConfig, RuntimeContext, RuntimeMode
+from infra import parallel
+from infra.config import InfraProfile, RuntimeConfig, RuntimeContext, RuntimeMode
 from infra.health import run_runtime_sanity_checks
 from infra.instances import INSTANCE_CONFIG, InfraInstance, InstanceConfig, kube_legacy
 from pytest_cases import NOT_USED
 
 
-def pytest_configure(config) -> None:
-    RuntimeConfig.parse_request(config)
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: pytest.Config) -> None:
+    request = RuntimeConfig.parse_request(config)
     RuntimeContext.initialize(config)
-    for plugin_class in _selected_plugin_classes(config):
-        plugin_class.configure(config)
+    if hasattr(config, "workerinput"):
+        config.pluginmanager.register(parallel)
+    elif request.platform == "local" and not request.collect_only:
+        config.pluginmanager.register(parallel.Durations())
+        if request.parallel:
+            if config.option.usepdb:
+                raise pytest.UsageError("--pdb requires serial execution")
+            if config.getoption("--parallel") and config.pluginmanager.hasplugin("_cov"):
+                raise pytest.UsageError(
+                    "pytest-cov needs the worker count before conftest loads. "
+                    f"Use -n {request.parallel} instead of --parallel with --cov."
+                )
+            previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+            config.add_cleanup(lambda: signal.signal(signal.SIGTERM, previous))
+            config.option.tx = ["popen"] * request.parallel
+            config.option.dist = "load"
+            config.option.maxworkerrestart = 0
+            config.pluginmanager.register(parallel.Controller())
 
 
 def pytest_addoption(parser):
@@ -31,13 +52,44 @@ def pytest_report_header(config):
     )
 
 
-def pytest_runtestloop(session):
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtestloop(session: pytest.Session) -> bool | None:
+    # pytest_collection_finish also runs when selection raises a usage error.
+    # Wait for collection to return successfully before touching Docker.
+    request = RuntimeConfig.parse_request(session.config)
+    if request.parallel:
+        if request.collect_only and session.items:
+            parallel.make_plan(
+                session.config,
+                [item.nodeid for item in session.items],
+                [InfraProfile.required_for(item) for item in session.items],
+            )
+        return None
+    if (
+        request.platform == "local"
+        and session.items
+        and (not session.testsfailed or session.config.option.continue_on_collection_errors)
+    ):
+        _prepare_local_run(session)
+
     result = None
     for plugin_class in _selected_plugin_classes(session.config):
         hook_result = plugin_class.runtestloop(session)
         if hook_result is not None:
             result = hook_result
     return result
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Generator[None, bool, bool]:
+    # The scheduler writes the assignment before dispatching the first test.
+    # Start outside the per-test timeout and skip idle workers entirely.
+    config = item.config
+    if hasattr(config, "workerinput") and not hasattr(config, "_cvat_infra_instance"):
+        assignment = json.loads((RuntimeContext.get_run_dir() / "plan.json").read_text())
+        RuntimeConfig.set_profile(config, InfraProfile(assignment["profile"]))
+        _start_local(item.session)
+    return (yield)
 
 
 def pytest_sessionstart(session) -> None:
@@ -78,6 +130,42 @@ def pytest_sessionstart(session) -> None:
             )
         return
 
+    if request.runtime_mode != RuntimeMode.AUTO or request.cleanup:
+        _start_local(session)
+
+
+def _prepare_local_run(session: pytest.Session) -> None:
+    """Choose a stack after all plugins have deselected tests, including -k and -m."""
+    config = session.config
+    request = RuntimeConfig.parse_request(config)
+
+    required = InfraProfile.SIMPLE
+    for item in session.items:
+        profile = InfraProfile.required_for(item)
+        if profile.rank > required.rank:
+            required = profile
+        if profile.rank > request.profile.rank:
+            raise pytest.UsageError(
+                f"{item.nodeid} requires at least --infra-profile={profile.value}, "
+                f"but --infra-profile={request.profile.value} was selected."
+            )
+
+    if request.automatic_profile:
+        RuntimeConfig.set_profile(config, required)
+    if not request.collect_only:
+        _start_local(session)
+
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+    if reporter:
+        selected = RuntimeConfig.parse_request(config).profile
+        reporter.write_line(f"CVAT local profile: {selected.value} (minimum: {required.value})")
+
+
+def _start_local(session: pytest.Session) -> None:
+    config = session.config
+    for plugin_class in _selected_plugin_classes(config):
+        plugin_class.configure(config)
+    request = RuntimeConfig.parse_request(config)
     instance_config = config.stash.get(INSTANCE_CONFIG, None)
     if instance_config is None:
         instance_config = InstanceConfig(
@@ -87,7 +175,6 @@ def pytest_sessionstart(session) -> None:
             extra_dc_files=None,
         )
     instance = InfraInstance.create(session, instance_config)
-    setattr(config, "_cvat_infra_instance", instance)
     try:
         instance.start()
         if request.should_run_runtime_sanity_checks:
@@ -95,10 +182,11 @@ def pytest_sessionstart(session) -> None:
                 cvat_root_dir=RuntimeConfig.get_cvat_root_dir(), platform=request.platform
             )
     except Exception as exc:
-        # pytest_sessionfinish does not run when session startup fails.
+        # Register the instance for teardown and coverage only after successful startup.
         if getattr(exc, "returncode", None) != 0:
             instance.collect_failure_logs()
         raise
+    setattr(config, "_cvat_infra_instance", instance)
 
 
 def pytest_sessionfinish(session, exitstatus: int) -> None:

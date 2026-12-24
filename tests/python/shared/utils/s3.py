@@ -60,6 +60,8 @@ class S3Client:
 
 
 def make_client(*, bucket: str | None = None) -> S3Client:
+    if config.MOTO_ENDPOINT_URL is None:
+        raise RuntimeError("Moto requires --infra-profile=standard or full")
     return S3Client(
         endpoint_url=config.MOTO_ENDPOINT_URL,
         access_key=config.MOTO_KEY,
