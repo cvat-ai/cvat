@@ -838,15 +838,11 @@ class TrackManager(ObjectManager):
 
             return copied
 
-        def find_angle_diff(right_angle, left_angle):
+        def find_angle_diff(right_angle: float, left_angle: float) -> float:
             angle_diff = right_angle - left_angle
             angle_diff = ((angle_diff + 180) % 360) - 180
-            if abs(angle_diff) >= 180:
-                # if the main arc is bigger than 180, go another arc
-                # to find it, just subtract absolute value from 360 and inverse sign
-                angle_diff = 360 - abs(angle_diff) * -1 if angle_diff > 0 else 1
-
-            return angle_diff
+            # Match cvat-core's choice of direction when both arcs are equally short.
+            return 180 if angle_diff == -180 else angle_diff
 
         def simple_interpolation(shape0, shape1):
             distance = shape1["frame"] - shape0["frame"]
