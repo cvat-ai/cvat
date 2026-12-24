@@ -21,7 +21,7 @@
     }
 
     &.cvat-header-workspace {
-        grid-template-columns: auto minmax(0, 1fr) 0 auto;
+        grid-template-columns: auto minmax(0, 1fr) fit-content(25vw) auto;
 
         .cvat-left-header {
             flex-wrap: wrap;

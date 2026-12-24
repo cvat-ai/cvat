@@ -75,7 +75,10 @@ context('Resource breadcrumb navigation', () => {
         });
         cy.location('pathname').should('equal', `/projects/${projectId}`);
         cy.contains(projectHeading, projectName).should('be.visible');
-        cy.get(breadcrumb).should('not.exist');
+        cy.get(breadcrumb).within(() => {
+            cy.contains('[aria-current="page"]', projectName).should('be.visible');
+            cy.get('.ant-breadcrumb-separator').should('not.exist');
+        });
         cy.get('.cvat-header-projects-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
         cy.browseWorkspace('Projects');
@@ -83,11 +86,14 @@ context('Resource breadcrumb navigation', () => {
         cy.get(breadcrumb).should('not.exist');
     });
 
-    it('shows workspace links on a task without a project', () => {
+    it('shows the task breadcrumb and workspace links without a parent project', () => {
         cy.visit(`/tasks/${standaloneTask.taskId}`);
 
         cy.contains('.cvat-task-details-task-name h4', standaloneTaskName).should('be.visible');
-        cy.get(breadcrumb).should('not.exist');
+        cy.get(breadcrumb).within(() => {
+            cy.contains('[aria-current="page"]', standaloneTaskName).should('be.visible');
+            cy.get('.ant-breadcrumb-separator').should('not.exist');
+        });
         cy.get('.cvat-header-tasks-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
     });
@@ -395,6 +401,7 @@ context('Resource breadcrumb navigation', () => {
                 .type(`{selectall}{backspace}${nextName}{Enter}`);
             cy.wait('@renameProject').its('response.body.name').should('equal', nextName);
             cy.get(projectHeading).should('have.text', nextName);
+            cy.get(breadcrumb).contains('[aria-current="page"]', nextName).should('be.visible');
         });
     });
 

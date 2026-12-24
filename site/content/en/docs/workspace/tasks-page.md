@@ -88,8 +88,9 @@ Select `Open` to go to {{< ilink "/docs/workspace/tasks-page#task-details-page" 
 
 Task details is a task page that contains a preview, a progress bar,
 the details of the task (specified when the task was created), and the **Jobs** section.
-For a task in a project, use the header breadcrumb to open the project. On task and job subpages, the header
-breadcrumb links to the parent resources. Hover over a breadcrumb or focus it with the keyboard to see the full name.
+The header breadcrumb shows the task name. For a task in a project, select the project name in the breadcrumb
+to open it. On task and job subpages, the breadcrumb links to parent resources.
+Hover over a breadcrumb or focus it with the keyboard to see the full name.
 Select **Tasks** in the header to return to the task list from a task without a project.
 From a task in a project, open the compass menu and choose **Tasks**.
 
