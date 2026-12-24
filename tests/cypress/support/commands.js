@@ -485,8 +485,18 @@ Cypress.Commands.add('headlessCreateUser', (userSpec) => {
 });
 
 Cypress.Commands.add('headlessLogout', () => {
-    // currently it is supposed that headlessLogout does not need core initialized to perform its logic
-    // this may be improved in the future, but now this behaviour is enough
+    // A pending response can restore the session cookie after cleanup. Invalidate it on the server first.
+    cy.getCookies({ log: false }).then((cookies) => {
+        const csrfToken = cookies.find((cookie) => cookie.name === 'csrftoken');
+        if (csrfToken && cookies.some((cookie) => cookie.name === 'sessionid')) {
+            cy.request({
+                method: 'POST',
+                url: '/api/auth/logout',
+                headers: { 'X-CSRFToken': csrfToken.value },
+                log: false,
+            });
+        }
+    });
     cy.clearCookies();
 });
 
