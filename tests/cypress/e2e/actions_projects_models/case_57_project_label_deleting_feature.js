@@ -31,7 +31,8 @@ context('Delete a label from a project.', () => {
     let projectId = '';
 
     function getProjectId() {
-        cy.get('.cvat-project-details')
+        cy.contains('.cvat-project-name', projectName)
+            .parents('.cvat-project-details')
             .should('have.attr', 'data-cvat-project-id')
             .then(($projectId) => {
                 projectId = $projectId;
@@ -74,7 +75,7 @@ context('Delete a label from a project.', () => {
 
         it('Delete a label from project.', () => {
             cy.openProject(projectName);
-            getProjectId();
+            getProjectId(projectName);
             cy.deleteLabel(labelName);
         });
 

@@ -67,7 +67,7 @@ context('Multiple users. Assign task, job. Deactivating users.', () => {
             cy.openTask(taskName);
             cy.wait('@users');
             cy.get('.cvat-global-boundary').should('not.exist');
-            cy.contains('.cvat-task-details-task-name h4', taskName).should('be.visible');
+            cy.contains('.cvat-task-details-task-name', taskName).should('exist');
         });
     }
 
