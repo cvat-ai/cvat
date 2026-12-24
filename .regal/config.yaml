@@ -21,10 +21,6 @@ rules:
       # Not critical though, so ignoring for the time being
       level: ignore
   style:
-    avoid-get-and-list-prefix:
-      # Mainly a style preference
-      # https://docs.styra.com/regal/rules/style/avoid-get-and-list-prefix
-      level: ignore
     external-reference:
       # https://docs.styra.com/regal/rules/style/external-reference
       level: ignore
