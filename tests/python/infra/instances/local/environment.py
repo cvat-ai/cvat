@@ -13,7 +13,7 @@ from .docker import (
 )
 
 
-def _running_project_port_config(service_ports: dict) -> dict | None:
+def running_project_port_config(service_ports: dict) -> dict | None:
     expected_ports = {
         "http_port": ("traefik", 8080),
         "logs_port": ("traefik", 8090),
@@ -70,7 +70,7 @@ def configure_local_runtime_env(config) -> None:
 
     project_name = local_runtime.project_name
     services = project_service_port_map(project_name)
-    ports = _running_project_port_config(services)
+    ports = running_project_port_config(services)
     if request.no_services:
         if not ports or "cvat_server" not in services:
             raise pytest.UsageError(

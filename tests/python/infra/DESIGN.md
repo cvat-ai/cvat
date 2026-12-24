@@ -86,6 +86,56 @@ directory so changing `TMPDIR` does not bypass it.
   file generation, environment setup, stack compatibility, lifecycle orchestration,
   and cleanup.
 
+## Local state restoration
+
+The existing class and function fixtures delegate to one `LocalRestorer` per
+local pytest session. It reads published ports from running containers with
+the selected project's Compose and pytest labels. Restore fixtures require
+these services even with `--no-services`. They never take a destructive
+connection target from a saved state file. Pytest closes the clients before
+automatic stack cleanup. Kubernetes continues to use its pod commands.
+
+### PostgreSQL
+
+The maintenance connection uses the `postgres` database in autocommit mode.
+It pins both the host and the connection address to loopback so an inherited
+`PGHOSTADDR` cannot redirect destructive operations to another server.
+After the fixture load, the runtime disconnects source sessions and copies
+`cvat` to `test_db` with new connections to the template disabled. Before a
+fixture replaces `cvat`, it disables connections to `test_db` again and
+disconnects any sessions left on an older template. A missing template fails
+before the working database is dropped. A connection probe lets the next
+restore reconnect after a service restart. A partially executed restore is
+never retried automatically.
+
+### Background work and Redis
+
+The local runtime waits up to ten seconds for busy RQ workers, queued jobs,
+jobs in transit and started jobs before replacing PostgreSQL or clearing
+in-memory Redis. The check includes jobs marked queued after a multi-queue
+worker has popped them. Expired started registrations are discarded only
+after checking worker activity. If work remains, the error identifies a
+blocking Redis key.
+
+The reset waits for the `rq-scheduler` enqueue lock to clear and for RQ's
+built-in scheduler to enqueue due retries. RQ keeps due entries registered
+until its enqueue transaction completes. The check assumes the scheduler
+and Redis share the Compose host clock. Future retries and deferred
+dependencies are removed. The periodic job
+IDs come from the sets maintained by CVAT's `syncperiodicjobs` command.
+
+[reset_rq.lua](instances/local/reset_rq.lua) runs the check and queue cleanup
+in one Redis operation. A full in-memory reset keeps periodic job records and
+their schedule, worker registrations, scheduler locks and migration metadata.
+It also clears the separate cache database. Kvrocks has its own reset fixture.
+The script enumerates keys and blocks other Redis commands during the sweep.
+Use a dedicated test stack with one pytest session per prefix. A new writer
+can create keys after the script returns.
+
+Run `pytest tests/python/infra/test_restore.py --run-prefix=restore-check`
+to exercise these paths on a disposable project. The tests change database
+connections and queue contents and skip the Kubernetes adapter.
+
 ## Target Concepts
 
 These concepts are not fully implemented in this PR, but the current naming and

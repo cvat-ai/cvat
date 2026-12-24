@@ -53,6 +53,12 @@ which are used by containers for the testing system.
 - `pytest tests/python dumpdb` updates `tests/python/shared/assets/cvat_db/data.json`
   from a running managed test stack without restoring state first.
 
+Local restore fixtures use the PostgreSQL and Redis clients from
+`tests/python/requirements.txt`. Refresh these dependencies when upgrading.
+Use a dedicated pytest-managed project for each concurrent run. Even with
+`--no-services`, fixture resets require the project's published database and
+Redis ports and can replace test data. See [local state restoration](infra/DESIGN.md#local-state-restoration).
+
 ## How to upgrade testing assets?
 
 When you have a new use case which cannot be expressed using objects already
