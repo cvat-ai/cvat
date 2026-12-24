@@ -9,6 +9,8 @@ import constants from './consts';
 import getCircleTexture from './controlPointTexture';
 import { disposeObject3D, disposeObjectResources } from './utils';
 
+export const CUBOID_SIDE_PLANE_ANGLES = [-Math.PI / 2, 0, Math.PI] as const;
+
 export interface Indexable {
     [key: string]: any;
 }
@@ -52,13 +54,12 @@ export const CUBOID_EDGES = [
     [6, 7],
 ] as const;
 
-function hiddenAxisForView(view: ViewType): number | null {
-    return {
-        [ViewType.TOP]: 2, // z
-        [ViewType.SIDE]: 1, // y
-        [ViewType.FRONT]: 0, // x
-    }[view] ?? null;
-}
+export const CUBOID_DEPTH_AXES = {
+    [ViewType.TOP]: 2, // z
+    [ViewType.SIDE]: 1, // y
+    [ViewType.FRONT]: 0, // x
+    [ViewType.PERSPECTIVE]: null,
+} as const;
 
 function resizeHelperPoints(hiddenAxis: number): THREE.Vector3[] {
     const corners = makeCornerPointsMatrix(1, 1, 1).map((point) => new THREE.Vector3().fromArray(point));
@@ -158,7 +159,7 @@ export class CuboidModel {
         planeTop.name = constants.PLANE_ROTATION_HELPER;
 
         this.side.add(planeSide);
-        planeSide.rotation.set(-Math.PI / 2, 0, Math.PI);
+        planeSide.rotation.set(...CUBOID_SIDE_PLANE_ANGLES);
         planeTop.position.set(0, 0.5, 0);
         planeSide.name = constants.PLANE_ROTATION_HELPER;
 
@@ -166,13 +167,6 @@ export class CuboidModel {
         planeFront.rotation.set(0, Math.PI / 2, 0);
         planeTop.position.set(0.5, 0, 0);
         planeFront.name = constants.PLANE_ROTATION_HELPER;
-
-        const camRotateHelper = new THREE.Object3D();
-        camRotateHelper.translateX(-2);
-        camRotateHelper.name = 'camRefRot';
-        camRotateHelper.up = new THREE.Vector3(0, 0, 1);
-        camRotateHelper.lookAt(new THREE.Vector3(0, 0, 0));
-        this.front.add(camRotateHelper.clone());
     }
 
     private createArrows(): ObjectArrowHelper {
@@ -202,7 +196,7 @@ export class CuboidModel {
     public setResizeHelpers(view: ViewType, visible: boolean, depthTest = true): void {
         const helpers = this.resizeHelpers[view];
         if (visible && !helpers) {
-            const hiddenAxis = hiddenAxisForView(view);
+            const hiddenAxis = CUBOID_DEPTH_AXES[view];
             if (hiddenAxis === null) return;
 
             const material = new THREE.SpriteMaterial({
@@ -227,7 +221,7 @@ export class CuboidModel {
 
     public updateResizeHelpers(): void {
         for (const [view, helpers] of Object.entries(this.resizeHelpers)) {
-            const hiddenAxis = hiddenAxisForView(view as ViewType);
+            const hiddenAxis = CUBOID_DEPTH_AXES[view as ViewType];
             if (hiddenAxis === null) continue;
             const positions = this.getResizeHelperPositions(view as ViewType, hiddenAxis);
             helpers.forEach((helper, index) => helper.position.copy(positions[index]));
@@ -236,7 +230,7 @@ export class CuboidModel {
 
     public resizeDirection(view: ViewType, raycaster: THREE.Raycaster): THREE.Vector2 | null {
         const helpers = this.resizeHelpers[view];
-        const hiddenAxis = hiddenAxisForView(view);
+        const hiddenAxis = CUBOID_DEPTH_AXES[view];
         if (!helpers || hiddenAxis === null) return null;
         const [hit] = raycaster.intersectObjects(helpers, false);
         if (!hit) return null;
@@ -254,7 +248,7 @@ export class CuboidModel {
 
     public beginResize(view: ViewType, raycaster: THREE.Raycaster): CuboidResize | null {
         const helpers = this.resizeHelpers[view];
-        const hiddenAxis = hiddenAxisForView(view);
+        const hiddenAxis = CUBOID_DEPTH_AXES[view];
         if (!helpers || hiddenAxis === null) return null;
         const [hit] = raycaster.intersectObjects(helpers, false);
         if (!hit) return null;
@@ -328,28 +322,6 @@ export class CuboidModel {
         [ViewType.PERSPECTIVE, ViewType.TOP, ViewType.SIDE, ViewType.FRONT].forEach((view): void => {
             (this as Indexable)[view].rotation.set(x, y, z);
         });
-    }
-
-    public attachCameraReference(): void {
-        const topCameraReference = new THREE.Object3D();
-        topCameraReference.translateZ(2);
-        topCameraReference.name = constants.CAMERA_REFERENCE;
-        this.top.add(topCameraReference);
-
-        const sideCameraReference = new THREE.Object3D();
-        sideCameraReference.translateY(2);
-        sideCameraReference.name = constants.CAMERA_REFERENCE;
-        this.side.add(sideCameraReference);
-
-        const frontCameraReference = new THREE.Object3D();
-        frontCameraReference.translateX(2);
-        frontCameraReference.name = constants.CAMERA_REFERENCE;
-        this.front.add(frontCameraReference);
-    }
-
-    public getReferenceCoordinates(viewType: string): THREE.Vector3 {
-        const camRef = (this as Indexable)[viewType].getObjectByName(constants.CAMERA_REFERENCE);
-        return camRef.getWorldPosition(new THREE.Vector3());
     }
 
     public setName(clientId: any): void {
