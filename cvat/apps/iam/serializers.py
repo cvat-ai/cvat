@@ -21,13 +21,14 @@ from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
+from cvat.apps.engine.serializers import BasicUserSerializer
 from cvat.apps.iam.account_deletion import (
     cancel_user_deletion,
     raise_if_account_pending_deletion,
 )
 from cvat.apps.iam.email_validation import run_email_validators
 from cvat.apps.iam.forms import ResetPasswordFormEx
-from cvat.apps.iam.models import User, UserCreationMethod
+from cvat.apps.iam.models import User, UserCreationMethod, UserDeletionTimer
 from cvat.apps.iam.password_validation import (
     DEFAULT_MAX_PASSWORD_LENGTH,
     DEFAULT_MIN_PASSWORD_LENGTH,
@@ -261,6 +262,24 @@ class CancelAccountDeletionSerializer(serializers.Serializer):
 
     def save(self) -> None:
         cancel_user_deletion(ticket=self.validated_data["ticket"])
+
+
+class UserDeletionTimerReadSerializer(serializers.ModelSerializer):
+    user = BasicUserSerializer()
+
+    class Meta:
+        model = UserDeletionTimer
+        fields = (
+            "id",
+            "user",
+            "reason",
+            "base_timestamp",
+            "last_notification_sent_date",
+            "extra_notification_days",
+            "retention_days",
+            "refusal_notification_sent_at",
+        )
+        read_only_fields = fields
 
 
 class ScheduledUserDeletionSerializer(serializers.Serializer):
