@@ -137,10 +137,10 @@ def test_string_enums_reject_unknown_values(value: str | int | list[str] | None)
         models.ShapeType(value)
 
 
-def test_string_enums_provide_allowed_values():
-    status = models.RequestStatus.allowed_values[("value",)]["FINISHED"]
+def test_string_enums_provide_allowed_values_with_original_names():
+    allowed_values = models.EventsEnum.allowed_values[("value",)]
 
-    assert status == models.RequestStatus.FINISHED
+    assert allowed_values["CREATE:TASK"] == models.EventsEnum.CREATE_TASK
 
 
 @pytest.mark.parametrize(

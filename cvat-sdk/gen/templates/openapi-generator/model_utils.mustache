@@ -385,12 +385,6 @@ class ModelStringEnum(OpenApiModel, enum.StrEnum):
     discriminator = enum.nonmember(None)
     _nullable = enum.nonmember(False)
 
-    def __init_subclass__(cls, **kwargs) -> None:
-        super().__init_subclass__(**kwargs)
-
-        # Declared in the same format as in the other models
-        cls.allowed_values = {('value',): {member.name: member.value for member in cls}}
-
     @classmethod
     def _missing_(cls, value: typing.Any) -> typing.NoReturn:
         raise ApiValueError(

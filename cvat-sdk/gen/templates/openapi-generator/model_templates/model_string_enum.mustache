@@ -24,3 +24,13 @@ class {{classname}}(I{{classname}}, ModelStringEnum):
     %%%make_enum_member_name!!!{{name}}%%% = {{{value}}}
 {{/enumVars}}
 {{/allowableValues}}
+
+    allowed_values = enum.nonmember({
+        ('value',): {
+{{#allowableValues}}
+{{#enumVars}}
+            '{{name}}': {{{value}}},
+{{/enumVars}}
+{{/allowableValues}}
+        },
+    })
