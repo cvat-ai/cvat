@@ -134,8 +134,8 @@ class _AnnotationMapper:
         # we'll just use exact comparisons for now.
         if ds_attr.input_type != fun_attr.input_type:
             raise BadFunctionError(
-                f"{attr_desc} has input type {fun_attr.input_type!r} in the function,"
-                f" but {ds_attr.input_type!r} in the dataset"
+                f"{attr_desc} has input type {fun_attr.input_type.value!r} in the function,"
+                f" but {ds_attr.input_type.value!r} in the dataset"
             )
 
         if ds_attr.input_type.value in {"text", "checkbox"}:

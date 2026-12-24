@@ -362,6 +362,15 @@ api_client.tasks_api.create({
 
 You can mix these variants.
 
+String enums are represented by Python enums, which provide the possible values as members.
+The members are also ordinary strings, equal to the values used in the server API:
+
+```python
+models.ShapeType.RECTANGLE == "rectangle"
+models.ShapeType("rectangle") is models.ShapeType.RECTANGLE
+[shape_type.value for shape_type in models.ShapeType]  # ["rectangle", "polygon", ...]
+```
+
 Most models provide corresponding interface classes called like `I<model name>`. They can be
 used to implement your own classes or describe APIs. They just provide type annotations
 and descriptions for model fields.

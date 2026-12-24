@@ -69,10 +69,17 @@ class Replacer:
 
         return type_repr
 
+    def make_enum_member_name(self, name: str) -> str:
+        name = re.sub(r"\W+", "_", name).strip("_")
+
+        # Python names can't start with a digit
+        return f"_{name}" if name[0].isdigit() else name
+
     allowed_actions = {
         "make_operation_id",
         "make_api_name",
         "make_type_annotation",
+        "make_enum_member_name",
     }
 
     def _process_file(self, contents: str):
