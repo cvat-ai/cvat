@@ -11,6 +11,7 @@ context('Resource breadcrumb navigation', () => {
     const label = { name: 'Object', attributes: [], type: 'any' };
     const breadcrumb = '.cvat-header nav[aria-label="Breadcrumb"]';
     const pageTitle = '.cvat-resource-details-heading h1';
+    const projectHeading = '.cvat-project-details h4.cvat-project-name';
     const browseButton = '.cvat-header button[aria-label="Browse"]';
     let projectId;
     let projectTask;
@@ -70,7 +71,7 @@ context('Resource breadcrumb navigation', () => {
             cy.contains('a', projectName).click();
         });
         cy.location('pathname').should('equal', `/projects/${projectId}`);
-        cy.contains(pageTitle, projectName).should('be.visible');
+        cy.contains(projectHeading, projectName).should('be.visible');
         cy.get(breadcrumb).should('not.exist');
         cy.get('.cvat-header-projects-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
@@ -323,22 +324,20 @@ context('Resource breadcrumb navigation', () => {
         cy.get(taskTitle).find('[aria-label="edit"]').click();
         cy.get(taskTitle).find('h4').should('not.exist');
         cy.get(taskTitle).find('textarea').type('{selectall}{backspace}{Enter}');
-        cy.get(taskTitle).contains('Enter a name.').should('be.visible');
+        cy.get(taskTitle).find('h4').should('have.text', projectTaskName);
 
         cy.intercept({ method: 'PATCH', pathname: `/api/tasks/${taskId}`, times: 1 }, {
             statusCode: 403,
             body: { detail: 'Task rename was rejected.' },
         }).as('rejectedRename');
         const draft = `${projectTaskName} draft`;
-        cy.get(taskTitle).find('textarea').type(`${draft}{Enter}`);
+        cy.get(taskTitle).find('[aria-label="edit"]').click();
+        cy.get(taskTitle).find('textarea').type(`{selectall}{backspace}${draft}{Enter}`);
         cy.wait('@rejectedRename').its('response.statusCode').should('equal', 403);
-        cy.get(taskTitle).find('textarea').should('have.value', draft);
+        cy.get(taskTitle).find('h4').should('have.text', projectTaskName);
         cy.get(breadcrumb).find('[aria-current="page"] .cvat-resource-breadcrumb-name')
             .should('contain.text', projectTaskName)
             .and('not.contain.text', draft);
-        cy.realPress('Escape');
-        cy.get(taskTitle).find('textarea').should('not.exist');
-        cy.get(taskTitle).find('h4').should('have.text', projectTaskName);
 
         const renamedTask = `${projectTaskName} renamed`;
         cy.renameTask(projectTaskName, renamedTask);
@@ -347,15 +346,16 @@ context('Resource breadcrumb navigation', () => {
         cy.get(breadcrumb).contains('a', projectName).click();
 
         cy.get('.cvat-header-projects-button').should('be.visible');
-        cy.contains(pageTitle, projectName).should('be.visible');
+        cy.contains(projectHeading, projectName).should('be.visible');
         cy.intercept('PATCH', `/api/projects/${projectId}`).as('renameProject');
         const renamedProject = `${projectName} renamed`;
         [[projectName, renamedProject], [renamedProject, projectName]].forEach(([name, nextName]) => {
-            cy.get('button[aria-label="Rename project"]').click();
-            cy.get('.cvat-resource-details-name-editor textarea').should('have.value', name)
+            cy.get(projectHeading).find('[aria-label="edit"]').click();
+            cy.get(projectHeading).should('not.exist');
+            cy.get('.cvat-project-details .cvat-project-name textarea').should('have.value', name)
                 .type(`{selectall}{backspace}${nextName}{Enter}`);
             cy.wait('@renameProject').its('response.body.name').should('equal', nextName);
-            cy.get(pageTitle).should('have.text', nextName);
+            cy.get(projectHeading).should('have.text', nextName);
         });
     });
 
