@@ -152,7 +152,8 @@ def test_can_use_string_enums_in_requests(shape_type: str):
     )
 
     assert shape.type is models.ShapeType.RECTANGLE
-    assert type(shape.to_dict()["type"]) is str
+    assert shape.to_dict()["type"] == "rectangle"
+    assert not isinstance(shape.to_dict()["type"], enum.Enum)
     assert to_json(shape)["type"] == "rectangle"
 
 
