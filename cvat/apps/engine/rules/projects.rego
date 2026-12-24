@@ -49,8 +49,6 @@ import data.organizations
 #     }
 # }
 
-default allow := false
-
 is_project_staff if {
     utils.is_resource_owner
 }
@@ -58,6 +56,8 @@ is_project_staff if {
 is_project_staff if {
     utils.is_resource_assignee
 }
+
+default allow := false
 
 allow if {
     utils.is_admin
@@ -88,24 +88,6 @@ allow if {
     input.scope == utils.LIST
     organizations.is_member
 }
-
-base_filter := {} if { # Django Q object to filter list of entries
-    utils.is_admin
-} else := qobject if {
-    utils.is_sandbox
-    user := input.auth.user
-    qobject := ["|", {"owner_id": user.id}, {"assignee_id": user.id}]
-} else := {} if {
-    utils.is_organization
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-} else := qobject if {
-    organizations.has_perm(organizations.WORKER)
-    user := input.auth.user
-    qobject := ["|", {"owner_id": user.id}, {"assignee_id": user.id}]
-}
-
-filter := utils.add_organization_filter(base_filter, ["organization"])
 
 allow if {
     input.scope == utils.VIEW
@@ -157,3 +139,21 @@ allow if {
     input.scope == utils.DOWNLOAD_EXPORTED_FILE
     input.auth.user.id == input.resource.rq_job.owner.id
 }
+
+base_filter := {} if { # Django Q object to filter list of entries
+    utils.is_admin
+} else := qobject if {
+    utils.is_sandbox
+    user := input.auth.user
+    qobject := ["|", {"owner_id": user.id}, {"assignee_id": user.id}]
+} else := {} if {
+    utils.is_organization
+    utils.has_perm(utils.USER)
+    organizations.has_perm(organizations.MAINTAINER)
+} else := qobject if {
+    organizations.has_perm(organizations.WORKER)
+    user := input.auth.user
+    qobject := ["|", {"owner_id": user.id}, {"assignee_id": user.id}]
+}
+
+filter := utils.add_organization_filter(base_filter, ["organization"])

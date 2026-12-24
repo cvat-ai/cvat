@@ -149,7 +149,7 @@ jobs:
       - name: Setup Regal
         uses: open-policy-agent/setup-regal@761188c3b435761fa254beca508a44875619648f # v2.0.0
         with:
-          version: v0.21.3
+          version: v0.45.0
 
       - run: regal lint --format=github cvat/apps/*/rules
 

@@ -146,6 +146,26 @@ allow if {
     organizations.is_member
 }
 
+allow if {
+    input.scope == utils.VIEW
+    organizations.is_same_context_as_resource
+    is_issue_staff
+}
+
+allow if {
+    input.scope == utils.UPDATE
+    organizations.is_same_context_as_resource
+    utils.has_perm(utils.WORKER)
+    is_issue_staff
+}
+
+allow if {
+    input.scope == utils.DELETE
+    organizations.is_same_context_as_resource
+    utils.has_perm(utils.WORKER)
+    is_issue_admin
+}
+
 base_filter := {} if { # Django Q object to filter list of entries
     utils.is_admin
 } else := qobject if {
@@ -179,23 +199,3 @@ base_filter := {} if { # Django Q object to filter list of entries
 }
 
 filter := utils.add_organization_filter(base_filter, ["job__segment__task__organization"])
-
-allow if {
-    input.scope == utils.VIEW
-    organizations.is_same_context_as_resource
-    is_issue_staff
-}
-
-allow if {
-    input.scope == utils.UPDATE
-    organizations.is_same_context_as_resource
-    utils.has_perm(utils.WORKER)
-    is_issue_staff
-}
-
-allow if {
-    input.scope == utils.DELETE
-    organizations.is_same_context_as_resource
-    utils.has_perm(utils.WORKER)
-    is_issue_admin
-}
