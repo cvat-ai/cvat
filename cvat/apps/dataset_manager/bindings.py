@@ -665,6 +665,11 @@ class CommonData(InstanceLabelData):
                 yield self._export_labeled_shape(shape)
 
     def get_included_frames(self):
+        """
+        Return the relative frame numbers of visible frames.
+        Deleted frames are not included.
+        """
+
         if self._initialized_included_frames is None:
             self._initialized_included_frames = set(
                 i
@@ -673,6 +678,7 @@ class CommonData(InstanceLabelData):
                 and not self._is_frame_excluded(i)
                 and self._is_frame_required(i)
             )
+
         return self._initialized_included_frames
 
     def _is_frame_deleted(self, frame):

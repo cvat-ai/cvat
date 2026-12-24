@@ -1481,22 +1481,15 @@ def dump_media_files(
     if instance_data.meta[instance_data.META_FIELD]["mode"] == TaskMode.INTERPOLATION:
         ext = frame_provider.VIDEO_FRAME_EXT
 
-    frames = frame_provider.iterate_frames(
-        start_frame=instance_data.start,
-        stop_frame=instance_data.stop,
-        quality=FrameQuality.ORIGINAL,
-        out_type=FrameOutputType.BUFFER,
-    )
-    included_frames = instance_data.get_included_frames()
-
-    for frame_id, frame in zip(instance_data.rel_range, frames):
-        # exclude deleted frames and honeypots
-        if frame_id not in included_frames:
-            continue
+    # The frames are requested in order for efficient access.
+    for rel_frame in sorted(instance_data.get_included_frames()):
+        frame = frame_provider.get_frame(
+            rel_frame, quality=FrameQuality.ORIGINAL, out_type=FrameOutputType.BUFFER
+        )
         frame_name = (
-            instance_data.frame_info[frame_id]["path"]
+            instance_data.frame_info[rel_frame]["path"]
             if project_data is None
-            else project_data.frame_info[(instance_data.db_instance.id, frame_id)]["path"]
+            else project_data.frame_info[(instance_data.db_instance.id, rel_frame)]["path"]
         )
         img_path = join_untrusted_path(img_dir, frame_name + ext)
         os.makedirs(osp.dirname(img_path), exist_ok=True)
