@@ -110,14 +110,14 @@ def iter_objects(annotations):
     """
     for shape in annotations.shapes:
         elements = ()
-        if str(shape.type) == "skeleton":
+        if shape.type == models.ShapeType.SKELETON:
             elements = skeleton_coordinates(shape.elements)
             if not elements:
                 continue
         yield Annotated(
             frame=shape.frame,
             label_id=shape.label_id,
-            type=str(shape.type),
+            type=shape.type,
             shape_id=shape.id,
             track_id="",
             points=tuple(shape.points),
@@ -128,7 +128,7 @@ def iter_objects(annotations):
             if shape.outside:
                 continue
             elements = ()
-            if str(shape.type) == "skeleton":
+            if shape.type == models.ShapeType.SKELETON:
                 # Element tracks can have independent keyframes. Comparing a
                 # partial pose would require interpolation, outside this recipe.
                 keypoints = [
@@ -151,7 +151,7 @@ def iter_objects(annotations):
             yield Annotated(
                 frame=shape.frame,
                 label_id=track.label_id,
-                type=str(shape.type),
+                type=shape.type,
                 shape_id=shape.id,
                 track_id=track.id,
                 points=tuple(shape.points),
