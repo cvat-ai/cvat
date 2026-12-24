@@ -267,6 +267,30 @@ context('Resource breadcrumb navigation', () => {
         cy.contains('.cvat-not-found', 'Sorry, but this job was not found').should('be.visible');
     });
 
+    it('shares recent task filters between Tasks and a project without applying them automatically', () => {
+        const filter = JSON.stringify({ '==': [{ var: 'id' }, projectTask.taskId] });
+        const oldFilter = JSON.stringify({ '==': [{ var: 'subset' }, 'validation'] });
+        cy.visit(`/tasks?filter=${encodeURIComponent(filter)}`, {
+            onBeforeLoad: (win) => {
+                win.localStorage.removeItem('recentlyAppliedTasksFilters');
+                win.localStorage.setItem('recentlyAppliedProjectTasksFilters', JSON.stringify([oldFilter]));
+            },
+        });
+        cy.get('.cvat-switch-filters-constructor-button').click();
+        cy.get('.cvat-resource-page-filters-builder').contains('button', 'Apply').click();
+        cy.visit(`/projects/${projectId}`);
+        cy.get('.cvat-project-page-tasks-bar .cvat-switch-filters-constructor-button').click();
+        cy.get('.cvat-recent-filters-button').click();
+        cy.location('search').should((search) => expect(new URLSearchParams(search).has('filter')).to.equal(false));
+        const recent = '.cvat-resource-page-recent-filters-list [role="menuitem"]';
+        cy.get(recent).should('have.length', 2);
+        cy.contains(recent, 'validation').should('be.visible');
+        cy.contains(recent, String(projectTask.taskId)).click();
+        cy.location('search').should((search) => {
+            expect(new URLSearchParams(search).get('filter')).to.include(String(projectTask.taskId));
+        });
+    });
+
     it('shows only compatible recent filters on a task job list', () => {
         const compatibleFilter = JSON.stringify({ '==': [{ var: 'state' }, 'new'] });
         const projectFilter = JSON.stringify({

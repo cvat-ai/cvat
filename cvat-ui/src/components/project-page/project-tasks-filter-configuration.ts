@@ -94,8 +94,8 @@ export const config: Partial<Config> = {
     },
 };
 
-export const localStorageRecentCapacity = 10;
-export const localStorageRecentKeyword = 'recentlyAppliedProjectTasksFilters';
+export { localStorageRecentCapacity, localStorageRecentKeyword } from 'components/tasks-page/tasks-filter-configuration';
+
 export const predefinedFilterValues = {
     'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
     'Owned by me': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',

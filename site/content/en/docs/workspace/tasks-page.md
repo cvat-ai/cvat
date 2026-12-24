@@ -59,7 +59,10 @@ For more details, consult the {{< ilink
 Learn more about {{< ilink
  "/docs/annotation/manual-annotation/utilities/filter#date-and-time-selection" "date and time selection" >}}.
 
-For clear all filters press `Clear filters`.
+Use **Filter** > **Recent** to reuse task filters from the Tasks page or a project's task list.
+Only filters supported by the current list appear.
+
+To clear all filters, select `Clear filters`.
 
 ### Supported properties for tasks list
 

@@ -93,8 +93,8 @@ export const config: Partial<Config> = {
     },
 };
 
-export const localStorageRecentCapacity = 10;
-export const localStorageRecentKeyword = 'recentlyAppliedJobsFilters';
+export { localStorageRecentCapacity, localStorageRecentKeyword } from 'components/jobs-page/jobs-filter-configuration';
+
 export const excludeReplicasRule = { '!': { var: 'parent_job_id' } };
 export const predefinedFilterValues = {
     'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',

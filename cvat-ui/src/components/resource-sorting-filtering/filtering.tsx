@@ -67,21 +67,30 @@ function keepFilterInLocalStorage(filter: string, storageKey: string, capacity: 
     }
 }
 
-function receiveRecentFilters(storageKey: string, config: Config): { value: string; label: string }[] {
-    return readStoredFilters(storageKey).flatMap((value) => {
+function receiveRecentFilters(
+    storageKeys: string[], config: Config, capacity: number,
+): { value: string; label: string }[] {
+    const recent = new Map<string, string>();
+    for (const saved of storageKeys.flatMap(readStoredFilters)) {
         try {
-            const logic = JSON.parse(value);
+            const logic = JSON.parse(saved, (key, value) => {
+                if (key === 'var' && value === 'updatedDate' && config.fields.updated_date) return 'updated_date';
+                if (key === 'var' && value === 'updated_date' && config.fields.updatedDate) return 'updatedDate';
+                return value;
+            });
             if (jsonLogic.uses_data(logic).some((field) => !QbUtils.ConfigUtils.getFieldConfig(config, field))) {
-                return [];
+                continue;
             }
 
             const tree = QbUtils.loadFromJsonLogic(logic, config);
             const label = tree && QbUtils.isValidTree(tree, config) ? QbUtils.queryString(tree, config) : undefined;
-            return label ? [{ value, label }] : [];
+            if (label) recent.set(JSON.stringify(logic), label);
+            if (recent.size === capacity) break;
         } catch {
-            return [];
+            continue;
         }
-    });
+    }
+    return Array.from(recent, ([value, label]) => ({ value, label }));
 }
 
 function isValidTree(tree: ImmutableTree, config: Config): boolean {
@@ -161,11 +170,12 @@ function renderBuilder(builderProps: any): JSX.Element {
  */
 export default function ResourceFilterHOC(
     filtrationCfg: Partial<Config>,
-    localStorageRecentKeyword: string,
+    localStorageRecentKeyword: string | string[],
     localStorageRecentCapacity: number,
     predefinedFilterValues?: Record<string, string>,
 ): React.FunctionComponent<ResourceFilterProps> {
     const config: Config = { ...AntdConfig, ...filtrationCfg };
+    const storageKeys = [localStorageRecentKeyword].flat();
     const defaultTree = QbUtils.checkTree(
         QbUtils.loadTree({ id: QbUtils.uuid(), type: 'group' }), config,
     ) as ImmutableTree;
@@ -190,7 +200,6 @@ export default function ResourceFilterHOC(
         const predefinedFilters = getPredefinedFilters(user, predefinedFilterValues);
 
         useEffect(() => {
-            setRecentFilters(receiveRecentFilters(localStorageRecentKeyword, config));
             setIsMounted(true);
             const restoreDraft = !initialized.current && stateKey && state !== defaultTree && lastValue === value;
             initialized.current = true;
@@ -400,9 +409,8 @@ export default function ResourceFilterHOC(
                                         const stringified = filter ? JSON.stringify(filter) : null;
                                         if (stringified) {
                                             keepFilterInLocalStorage(
-                                                stringified, localStorageRecentKeyword, localStorageRecentCapacity,
+                                                stringified, storageKeys[0], localStorageRecentCapacity,
                                             );
-                                            setRecentFilters(receiveRecentFilters(localStorageRecentKeyword, config));
                                         }
                                         onBuilderVisibleChange(false);
                                         setAppliedFilter({
@@ -421,18 +429,19 @@ export default function ResourceFilterHOC(
                         disabled={disabled}
                         className='cvat-switch-filters-constructor-button'
                         type={compact ? 'text' : 'default'}
-                        icon={compact ? filterIcon : undefined}
+                        icon={filterIcon}
+                        iconPosition='end'
                         aria-label={compact ? 'Filter jobs' : undefined}
                         title={compact ? 'Filter jobs' : undefined}
                         aria-expanded={builderVisible}
-                        onClick={() => onBuilderVisibleChange(!builderVisible)}
+                        onClick={() => {
+                            if (!builderVisible) {
+                                setRecentFilters(receiveRecentFilters(storageKeys, config, localStorageRecentCapacity));
+                            }
+                            onBuilderVisibleChange(!builderVisible);
+                        }}
                     >
-                        {!compact && (
-                            <>
-                                Filter
-                                {filterIcon}
-                            </>
-                        )}
+                        {!compact && 'Filter'}
                     </Button>
                 </Popover>
                 {!compact && (
