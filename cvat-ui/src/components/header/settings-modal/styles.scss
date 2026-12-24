@@ -161,3 +161,10 @@ $workspace-settings-tag-column-width: $grid-unit-size * 12;
 .cvat-workspace-settings-text-heading {
     margin-bottom: $grid-unit-size;
 }
+
+.cvat-workspace-settings-roi-controls {
+    display: flex;
+    align-items: center;
+    gap: $grid-unit-size;
+    margin-top: $grid-unit-size;
+}
