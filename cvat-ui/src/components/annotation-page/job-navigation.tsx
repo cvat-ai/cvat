@@ -9,15 +9,9 @@ import Popover from 'antd/lib/popover';
 import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 import { useHistory, useLocation } from 'react-router';
-import { useSelector } from 'react-redux';
 
-import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { getCore, Job, ServerError } from 'cvat-core-wrapper';
-import { CombinedState, JobsQuery } from 'reducers';
-import { subKeyMap } from 'utils/component-subkeymap';
-import { ShortcutScope } from 'utils/enums';
-import { JobNavigationLocationState, jobsListRequest, TaskJobList } from 'utils/job-navigation';
-import GlobalHotKeys, { keepNavigationKeys } from 'utils/mousetrap-react';
+import { keepNavigationKeys } from 'utils/mousetrap-react';
 import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
@@ -31,28 +25,14 @@ const core = getCore();
 const JobQueueFilter = ResourceFilterHOC(config, localStorageRecentKeyword, localStorageRecentCapacity);
 const DEFAULT_PAGE_SIZE = 12;
 
-const componentShortcuts = {
-    PREVIOUS_JOB: {
-        name: 'Previous job',
-        description: 'Open the previous job in the current job queue',
-        sequences: ['shift+,'],
-        scope: ShortcutScope.ANNOTATION_PAGE,
-    },
-    NEXT_JOB: {
-        name: 'Next job',
-        description: 'Open the next job in the current job queue',
-        sequences: ['shift+.'],
-        scope: ShortcutScope.ANNOTATION_PAGE,
-    },
-};
+interface JobNavigationLocationState {
+    jobFilter?: string | null;
+    jobSort?: string;
+    jobPage?: number;
+    jobProgress?: { position: number; total: number };
+}
 
-registerComponentShortcuts(componentShortcuts);
-
-interface JobDestination {
-    id: number;
-    taskId: number | null;
-    taskName?: string | null;
-    projectName?: string | null;
+interface JobDestination extends Pick<Job, 'id' | 'taskId' | 'taskName' | 'projectName'> {
     page?: number;
 }
 
@@ -95,20 +75,6 @@ async function getJobQueue(jobId: number, filter: string | null): Promise<JobQue
     return { next: first[0], total, position: null };
 }
 
-function getTaskListQueue(jobId: number, list: TaskJobList): JobQueue {
-    const { taskId, jobIds } = list;
-    const index = jobIds.indexOf(jobId);
-    const previous = jobIds[index - 1];
-    const next = jobIds[index + 1];
-
-    return {
-        previous: previous === undefined ? undefined : { id: previous, taskId },
-        next: next === undefined ? undefined : { id: next, taskId },
-        total: jobIds.length,
-        position: index < 0 ? null : index + 1,
-    };
-}
-
 function destination(job: Job | undefined, page: number): JobDestination | undefined {
     return job && {
         id: job.id,
@@ -119,9 +85,12 @@ function destination(job: Job | undefined, page: number): JobDestination | undef
     };
 }
 
-async function getJobsListQueue(jobId: number, query: JobsQuery): Promise<JobQueue> {
-    const { page, pageSize, ...criteria } = query;
-    const request = jobsListRequest(criteria);
+async function getSortedJobQueue(jobId: number, filter: string | null, sort: string, page: number): Promise<JobQueue> {
+    const pageSize = DEFAULT_PAGE_SIZE;
+    const request = {
+        sort: sort.split(',').some((field) => field === 'id' || field === '-id') ? sort : `${sort},-id`,
+        ...(filter === null ? {} : { filter }),
+    };
     const getPage = (pageNumber: number): Promise<(Job[] & { count: number }) | null> => (
         core.jobs.get({ ...request, page: pageNumber, pageSize }).catch((error: unknown) => {
             if (pageNumber > 1 && error instanceof ServerError && error.code === 404) return null;
@@ -132,7 +101,7 @@ async function getJobsListQueue(jobId: number, query: JobsQuery): Promise<JobQue
     const jobs = await getPage(page);
     const index = jobs?.findIndex((job) => job.id === jobId) ?? -1;
     if (!jobs || index === -1) {
-        const rules = criteria.filter ? [JSON.parse(criteria.filter)] : [];
+        const rules = filter === null ? [] : [JSON.parse(filter)];
         const matching = await core.jobs.get({
             ...request,
             pageSize: 1,
@@ -143,7 +112,7 @@ async function getJobsListQueue(jobId: number, query: JobsQuery): Promise<JobQue
             return { next: destination(firstPage?.[0], 1), total: firstPage?.count ?? 0, position: null };
         }
 
-        // The job can move to another page after the list was opened.
+        // Changing the sort order can move the current job to another page.
         const ordered = await core.jobs.get(request, true);
         const current = ordered.findIndex((job) => job.id === jobId);
         return {
@@ -168,26 +137,27 @@ async function getJobsListQueue(jobId: number, query: JobsQuery): Promise<JobQue
     };
 }
 
-async function loadJobQueue(
-    jobId: number, filter: string | null, list: JobNavigationLocationState['jobList'],
-): Promise<JobQueue> {
-    if (!list) return getJobQueue(jobId, filter);
-    if ('jobIds' in list) return getTaskListQueue(jobId, list);
-    return getJobsListQueue(jobId, list);
+function jobPath(target: JobDestination | undefined): string | undefined {
+    return target?.taskId == null ? undefined : `/tasks/${target.taskId}/jobs/${target.id}`;
 }
 
-function renderJobPreview(
-    target: JobDestination | undefined, currentJob: Job, shortcut?: string, action?: string,
-): JSX.Element | undefined {
+function renderJobPreview(target: JobDestination | undefined, action?: string): JSX.Element | undefined {
     if (target?.taskId == null) return undefined;
-    const parents = target.taskName === undefined && target.taskId === currentJob.taskId ? currentJob : target;
-    const path = [parents.projectName, parents.taskName ?? `Task #${target.taskId}`, `Job #${target.id}`]
-        .filter(Boolean).join(' / ');
+    const { projectName, taskName } = target;
     return (
         <>
             {action && <div>{action}</div>}
-            {path}
-            {shortcut && <div>{shortcut}</div>}
+            <div className='cvat-job-navigation-tooltip-path'>
+                {projectName && (
+                    <>
+                        <span className='cvat-job-navigation-tooltip-name'>{projectName}</span>
+                        <span aria-hidden='true'>{' / '}</span>
+                    </>
+                )}
+                <span className='cvat-job-navigation-tooltip-name'>{taskName ?? `Task #${target.taskId}`}</span>
+                <span aria-hidden='true'>{' / '}</span>
+                <span>{`Job #${target.id}`}</span>
+            </div>
         </>
     );
 }
@@ -204,14 +174,14 @@ function describeSorting(sort: string): string {
 export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const history = useHistory<JobNavigationLocationState>();
     const location = useLocation<JobNavigationLocationState>();
-    const { keyMap, normalizedKeyMap } = useSelector((state: CombinedState) => state.shortcuts);
     const [builderVisible, setBuilderVisible] = useState(false);
     const [recentVisible, setRecentVisible] = useState(false);
     const [sortingVisible, setSortingVisible] = useState(false);
     const [queue, setQueue] = useState<JobQueue | null>(null);
     const [failed, setFailed] = useState(false);
-    const { jobFilter, jobList } = location.state ?? {};
-    const sort = jobList?.sort ?? (jobList ? '-id' : 'id');
+    const {
+        jobFilter, jobSort: sort = 'id', jobPage: page = 1, jobProgress,
+    } = location.state ?? {};
     const [draftSort, setDraftSort] = useState<string | null>(sort);
     const {
         id, taskId, stage, state, assignee,
@@ -219,47 +189,43 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const taskFilter = taskId === null ? null : JSON.stringify({
         and: [{ '==': [{ var: 'task_id' }, taskId] }, excludeReplicasRule],
     });
-    const inheritedFilter = jobList ? jobList.filter : jobFilter;
-    const filter = inheritedFilter === undefined ? taskFilter : inheritedFilter;
+    const filter = jobFilter === undefined ? taskFilter : jobFilter;
 
     useEffect(() => {
         let active = true;
         setQueue(null);
         setFailed(false);
-        loadJobQueue(id, filter, jobList).then((result) => {
+        const request = sort === 'id' ? getJobQueue(id, filter) : getSortedJobQueue(id, filter, sort, page);
+        request.then((result) => {
             if (active) setQueue(result);
         }).catch(() => {
             if (active) setFailed(true);
         });
         return () => { active = false; };
-    }, [id, filter, jobList, stage, state, assignee]);
+    }, [id, filter, sort, page, stage, state, assignee]);
 
-    function goToJob(jobDestination: JobDestination | undefined): void {
-        if (jobDestination?.taskId != null) {
-            const nextList = jobList && 'page' in jobList && jobDestination.page ?
-                { ...jobList, page: jobDestination.page } : jobList;
+    function goToJob(direction: 'previous' | 'next'): void {
+        const target = queue?.[direction];
+        const pathname = jobPath(target);
+        if (!queue || !target || !pathname) return;
 
-            history.push({
-                pathname: `/tasks/${jobDestination.taskId}/jobs/${jobDestination.id}`,
-                state: nextList ? { jobList: nextList } : { jobFilter: filter },
-            });
-        }
+        const position = queue.position === null ? 1 : queue.position + (direction === 'next' ? 1 : -1);
+        history.push({
+            pathname,
+            state: {
+                jobFilter: filter,
+                jobSort: sort,
+                jobPage: target.page,
+                jobProgress: { position, total: queue.total },
+            },
+        });
     }
 
     function applyQueue(value: string | null, nextSort: string): void {
-        const filterChanged = value !== filter;
-        if (!filterChanged && nextSort === sort) return;
+        if (value === filter && nextSort === sort) return;
 
         setQueue(null);
-        const search = !filterChanged && jobList && 'search' in jobList ? jobList.search : null;
-        const nextList = jobList || nextSort !== 'id' ? {
-            filter: value,
-            sort: nextSort,
-            search,
-            page: 1,
-            pageSize: jobList?.pageSize ?? DEFAULT_PAGE_SIZE,
-        } : undefined;
-        history.replace({ ...location, state: nextList ? { jobList: nextList } : { jobFilter: value } });
+        history.replace({ ...location, state: { jobFilter: value, jobSort: nextSort } });
     }
 
     function showBuilder(visible: boolean): void {
@@ -276,13 +242,49 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
         setSortingVisible(visible);
     }
 
+    const progress = queue ?? jobProgress;
     let status = 'Loading jobs…';
     if (failed) status = 'Could not load jobs';
-    else if (queue?.total === 1) status = '1/1';
-    else if (queue?.position) status = `${queue.position} of ${queue.total}`;
-    else if (queue) status = queue.total ? `${queue.total} matches` : 'No matches';
+    else if (progress?.total === 1) status = '1/1';
+    else if (progress?.position) status = `${progress.position} of ${progress.total}`;
+    else if (progress) status = progress.total ? `${progress.total} matches` : 'No matches';
 
     const menuOpen = builderVisible || sortingVisible;
+
+    function renderJobArrow(direction: 'previous' | 'next'): JSX.Element {
+        const target = queue?.[direction];
+        const href = jobPath(target);
+        const previous = direction === 'previous';
+        const action = !previous && queue?.position === null ? 'Open first matching job' : undefined;
+        return (
+            <CVATTooltip
+                title={menuOpen ? undefined : renderJobPreview(target, action)}
+                trigger={['hover', 'focus']}
+                rootClassName='cvat-job-navigation-tooltip'
+            >
+                <Button
+                    type='text'
+                    href={href}
+                    disabled={!href}
+                    aria-label={previous ? 'Previous job' : 'Next job'}
+                    icon={previous ? <LeftOutlined /> : <RightOutlined />}
+                    onClick={(event) => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                            return;
+                        }
+                        event.preventDefault();
+                        goToJob(direction);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === ' ') {
+                            event.preventDefault();
+                            if (!event.repeat) goToJob(direction);
+                        }
+                    }}
+                />
+            </CVATTooltip>
+        );
+    }
 
     return (
         <div
@@ -301,52 +303,12 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                 }
             }}
         >
-            {!menuOpen && (
-                <GlobalHotKeys
-                    keyMap={subKeyMap(componentShortcuts, keyMap)}
-                    handlers={{
-                        PREVIOUS_JOB: (event) => {
-                            if (!event.repeat) goToJob(queue?.previous);
-                        },
-                        NEXT_JOB: (event) => {
-                            if (!event.repeat) goToJob(queue?.next);
-                        },
-                    }}
-                />
-            )}
             <div className='cvat-job-navigation-stepper'>
-                <CVATTooltip
-                    title={menuOpen ? undefined : renderJobPreview(queue?.previous, job, normalizedKeyMap.PREVIOUS_JOB)}
-                    trigger={['hover', 'focus']}
-                    rootClassName='cvat-job-navigation-tooltip'
-                >
-                    <Button
-                        type='text'
-                        disabled={!queue?.previous}
-                        aria-label='Previous job'
-                        icon={<LeftOutlined />}
-                        onClick={() => goToJob(queue?.previous)}
-                    />
-                </CVATTooltip>
-                <span className='cvat-job-navigation-status' role='status'>{status}</span>
-                <CVATTooltip
-                    title={menuOpen ? undefined : renderJobPreview(
-                        queue?.next,
-                        job,
-                        normalizedKeyMap.NEXT_JOB,
-                        queue?.position === null ? 'Open first matching job' : undefined,
-                    )}
-                    trigger={['hover', 'focus']}
-                    rootClassName='cvat-job-navigation-tooltip'
-                >
-                    <Button
-                        type='text'
-                        disabled={!queue?.next}
-                        aria-label='Next job'
-                        icon={<RightOutlined />}
-                        onClick={() => goToJob(queue?.next)}
-                    />
-                </CVATTooltip>
+                {renderJobArrow('previous')}
+                <span className='cvat-job-navigation-status' role='status' aria-busy={!queue && !failed}>
+                    {status}
+                </span>
+                {renderJobArrow('next')}
             </div>
             <Popover
                 trigger='click'

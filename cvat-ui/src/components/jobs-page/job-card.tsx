@@ -14,8 +14,7 @@ import { Job, JobType } from 'cvat-core-wrapper';
 import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
-import { CombinedState, JobsQuery } from 'reducers';
-import { JobNavigationLocationState } from 'utils/job-navigation';
+import { CombinedState } from 'reducers';
 import JobStageStateBadges from 'components/job-item/job-status-visuals';
 import JobActionsComponent from './actions-menu';
 
@@ -29,7 +28,6 @@ const useCardHeight = useCardHeightHOC({
 
 interface Props {
     job: Job;
-    query: JobsQuery;
     selected: boolean;
     onClick: (event: React.MouseEvent) => boolean;
     onApplyFilter?: (filter: string | null) => void;
@@ -37,13 +35,13 @@ interface Props {
 
 function JobCardComponent(props: Readonly<Props>): JSX.Element {
     const {
-        job, query, selected, onClick, onApplyFilter,
+        job, selected, onClick, onApplyFilter,
     } = props;
 
     const deletes = useSelector((state: CombinedState) => state.jobs.activities.deletes);
     const deleted = job.id in deletes ? deletes[job.id] === true : false;
 
-    const history = useHistory<JobNavigationLocationState>();
+    const history = useHistory();
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
     const jobURL = `/tasks/${job.taskId}/jobs/${job.id}`;
@@ -52,9 +50,9 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
         event.stopPropagation();
         const cancel = onClick(event);
         if (!cancel) {
-            history.push(jobURL, { jobList: query });
+            history.push(jobURL);
         }
-    }, [history, jobURL, onClick, query]);
+    }, [history, jobURL, onClick]);
 
     let tag = null;
     if (job.type === JobType.GROUND_TRUTH) {

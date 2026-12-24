@@ -20,7 +20,6 @@ function JobsContentComponent(props: Readonly<Props>): JSX.Element {
     const { onApplyFilter } = props;
 
     const jobs = useSelector((state: CombinedState) => state.jobs.current);
-    const query = useSelector((state: CombinedState) => state.jobs.query);
 
     const groupedJobs = jobs.reduce(
         (acc: Job[][], storage: Job, index: number): Job[][] => {
@@ -54,7 +53,6 @@ function JobsContentComponent(props: Readonly<Props>): JSX.Element {
                                             <JobCard
                                                 key={job.id}
                                                 job={job}
-                                                query={query}
                                                 {...selectProps(job.id, globalIdx)}
                                                 onApplyFilter={onApplyFilter}
                                             />

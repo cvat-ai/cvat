@@ -16,6 +16,10 @@
     height: auto;
     background: $header-color;
 
+    &:has(.cvat-job-navigation) {
+        max-inline-size: 100vw;
+    }
+
     &.cvat-header-workspace {
         grid-template-columns: auto minmax(0, 1fr) 0 auto;
 

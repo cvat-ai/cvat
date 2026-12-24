@@ -10,10 +10,11 @@ aliases:
 The navigation panel and drop-down **Menu**, allow you to switch
 between frames, change the annotation mode, save your work, and more.
 The header shows the current job ID and links to its task and project when you have access.
-When you open a job from a job list in the same tab, the arrows follow that list’s filters and sort order.
-When you open a direct link, they move through jobs in the current task by default.
+When you open a job from a list or a direct link, the arrows follow jobs in the current task
+in ascending ID order, excluding replicas. List filters and sorting stay on the list.
 Hover over an arrow or focus it to see the destination job and its available project and task names.
-Press **Shift+,** for the previous job or **Shift+.** for the next job in the current queue.
+To open the destination in a new tab, middle-click the arrow or hold **Ctrl** (**Cmd** on Mac) while clicking.
+The new tab starts with the destination task’s default queue.
 Use **Filter jobs** to move through a different set of jobs across tasks or projects.
 Use **Sort jobs** to choose the order, then select **Apply**. The current job stays open.
 Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
