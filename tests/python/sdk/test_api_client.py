@@ -124,7 +124,7 @@ def test_string_enum_members_can_be_used_as_strings():
     [
         (models.OperationStatus.IN_PROGRESS, "in progress"),
         (models.EventsEnum.CREATE_TASK, "create:task"),
-        (models.Issue3DViewFormatEnum._3D_PERSPECTIVE_V1, "3d-perspective-v1"),
+        (models.Issue3DViewFormatEnum.VALUE_3D_PERSPECTIVE_V1, "3d-perspective-v1"),
     ],
 )
 def test_string_enum_member_names_are_valid_python_names(member: enum.StrEnum, value: str):

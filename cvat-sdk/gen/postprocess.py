@@ -73,7 +73,7 @@ class Replacer:
         member_name = re.sub(r"\W+", "_", name).strip("_")
         if member_name[0].isdigit():
             # Python names can't start with a digit
-            member_name = f"_{member_name}"
+            member_name = f"VALUE_{member_name}"
 
         member = f"{member_name} = {value}"
         if member_name != name:
