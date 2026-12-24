@@ -40,10 +40,14 @@ export interface Canvas3dView {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    focusOrthographicViews(position: number[]): void;
+    focusOrthographicViews(position: number[], options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
+}
+
+export interface OrthographicFocusOptions {
+    preserveZoom?: boolean;
 }
 
 export interface PerspectiveView {
@@ -345,12 +349,13 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.focusOrthographicViews(position);
     }
 
-    public focusOrthographicViews(position: number[]): void {
+    public focusOrthographicViews(
+        position: number[], { preserveZoom = false }: OrthographicFocusOptions = {},
+    ): void {
         BOTTOM_VIEWS.forEach((view) => {
             const { camera } = this.views[view];
             if (!camera) return;
-            // Pan point issues without changing depth or zoom. Fit cuboid issues below
-            // so the whole volume and its resize handles are visible in the orthographic views.
+            // Point issues only need to be centered in the view plane.
             const anchor = new THREE.Vector3(...position.slice(0, 3));
             const projected = anchor.clone().project(camera);
             const center = new THREE.Vector3(0, 0, projected.z).unproject(camera);
@@ -363,14 +368,18 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 camera.position.copy(target.clone().addScaledVector(direction, -distance));
                 ortho.near = 0;
                 ortho.far = distance * 2;
-                const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-                const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-                const corners = cuboidCorners(position).map((corner) => corner.sub(target));
-                const width = Math.max(...corners.map((corner) => corner.dot(right))) -
-                    Math.min(...corners.map((corner) => corner.dot(right)));
-                const height = Math.max(...corners.map((corner) => corner.dot(up))) -
-                    Math.min(...corners.map((corner) => corner.dot(up)));
-                ortho.zoom = Math.min((ortho.right - ortho.left) / width, (ortho.top - ortho.bottom) / height) / 1.5;
+                if (!preserveZoom) {
+                    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+                    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+                    const corners = cuboidCorners(position).map((corner) => corner.sub(target));
+                    const width = Math.max(...corners.map((corner) => corner.dot(right))) -
+                        Math.min(...corners.map((corner) => corner.dot(right)));
+                    const height = Math.max(...corners.map((corner) => corner.dot(up))) -
+                        Math.min(...corners.map((corner) => corner.dot(up)));
+                    ortho.zoom = Math.min(
+                        (ortho.right - ortho.left) / width, (ortho.top - ortho.bottom) / height,
+                    ) / 1.5;
+                }
                 ortho.updateProjectionMatrix();
                 this.updateHelperPointsSize(view);
             }

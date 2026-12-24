@@ -20,6 +20,7 @@ import {
 import {
     Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView, IssueCuboidResize,
 } from './canvas3dView';
+import type { OrthographicFocusOptions } from './canvas3dView';
 import {
     cameraRayFromImagePoint, projectCuboid, projectPoint,
 } from './geometry/camera-projection';
@@ -50,7 +51,7 @@ interface Canvas3d {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    focusOrthographicViews(position: number[]): void;
+    focusOrthographicViews(position: number[], options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
@@ -164,8 +165,8 @@ class Canvas3dImpl implements Canvas3d {
         this.view.focusPosition(position);
     }
 
-    public focusOrthographicViews(position: number[]): void {
-        this.view.focusOrthographicViews(position);
+    public focusOrthographicViews(position: number[], options?: OrthographicFocusOptions): void {
+        this.view.focusOrthographicViews(position, options);
     }
 
     public getView(): PerspectiveView | null {
