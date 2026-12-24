@@ -495,7 +495,6 @@ class TestPostTaskData:
         response = get_method(self._USERNAME, f"jobs/{job_id}/annotations")
         assert response.status_code == HTTPStatus.OK
 
-    @pytest.mark.with_external_services
     @pytest.mark.timeout(20)
     @pytest.mark.parametrize("use_cache", STORAGE_METHODS)
     @pytest.mark.parametrize(
@@ -558,7 +557,6 @@ class TestPostTaskData:
         kwargs = {"org_id": org_id} if org_id else {}
         create_task(self._USERNAME, task_spec, data_spec, **kwargs)
 
-    @pytest.mark.with_external_services
     @pytest.mark.timeout(60)
     def test_cannot_create_task_with_cloud_storage_without_cache_when_server_file_is_missing(
         self, cloud_storages
@@ -580,7 +578,6 @@ class TestPostTaskData:
         assert "rest_framework.exceptions.NotFound" in message, message
         assert f"The file '{missing_key}' not found" in message, message
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("use_cache", CACHE)
     @pytest.mark.timeout(60)
     def test_can_create_task_with_cloud_storage_and_manifest_when_manifest_references_missing_file(
@@ -626,7 +623,6 @@ class TestPostTaskData:
 
         assert task.size == 2, task.size
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("use_cache", CACHE)
     @pytest.mark.timeout(60)
     def test_cannot_create_task_with_cloud_storage_without_manifest_when_server_file_is_missing(
@@ -748,7 +744,6 @@ class TestPostTaskData:
 
         return create_task(self._USERNAME, task_spec, data_spec, org=org)
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [2])
     @pytest.mark.parametrize(
         # three valid cache/manifest combinations
@@ -825,7 +820,6 @@ class TestPostTaskData:
             assert response.status == HTTPStatus.OK
             assert task.size == task_size
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [2])
     @pytest.mark.parametrize("use_manifest", [True, False])
     @pytest.mark.parametrize(
@@ -868,7 +862,6 @@ class TestPostTaskData:
             data_meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
             assert expected_result == [x.name for x in data_meta.frames]
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize(
         "storage_id, manifest",
         [
@@ -926,7 +919,6 @@ class TestPostTaskData:
 
         assert capture.value.status == HTTPStatus.FORBIDDEN
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [1])
     @pytest.mark.parametrize(
         "manifest, filename_pattern, sub_dir, task_size, expected_error",
@@ -1029,7 +1021,6 @@ class TestPostTaskData:
             rq_job_details = self._test_cannot_create_task(self._USERNAME, task_spec, data_spec)
             assert expected_error and expected_error in rq_job_details.message
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [1])
     @pytest.mark.parametrize(
         "server_files, filename_pattern",
@@ -1078,7 +1069,6 @@ class TestPostTaskData:
             assert task.size == expected_frame_count
             assert task.mode == "interpolation"
 
-    @pytest.mark.with_external_services
     @pytest.mark.timeout(20)
     @pytest.mark.parametrize("use_manifest", [True, False])
     @pytest.mark.parametrize(
@@ -1119,7 +1109,6 @@ class TestPostTaskData:
             )
             assert response.status == HTTPStatus.OK
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize(
         "filenames, sorting_method",
         [
@@ -1164,7 +1153,6 @@ class TestPostTaskData:
             for image_name, frame in zip(filenames, data_meta.frames):
                 assert frame.name.rsplit("/", maxsplit=1)[1] == image_name
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize(
         "cloud_storage_id, org",
         [
@@ -1272,7 +1260,6 @@ class TestPostTaskData:
         response = get_method(self._USERNAME, "tasks")
         assert response.status_code == HTTPStatus.OK
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [2])
     @pytest.mark.parametrize("use_manifest", [True, False])
     @pytest.mark.parametrize("server_files", [["test/"]])
@@ -1765,7 +1752,6 @@ class TestPostTaskData:
         else:
             assert len(validation_frames) == validation_frames_count
 
-    @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [2])
     @pytest.mark.parametrize(
         "validation_mode",

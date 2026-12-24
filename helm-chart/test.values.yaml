@@ -1,5 +1,16 @@
 cvat:
+  opa:
+    # Allow the backend initializer to finish before liveness checks require a bundle.
+    livenessProbe:
+      initialDelaySeconds: 180
+    readinessProbe:
+      periodSeconds: 3
   backend:
+    additionalEnv:
+    - name: CVAT_ALLOW_STATIC_CACHE
+      value: "true"
+    - name: AWS_EC2_METADATA_DISABLED
+      value: "true"
     defaultStorage:
       accessModes:
       - ReadWriteOnce
@@ -11,8 +22,6 @@ cvat:
       additionalEnv:
       - name: DJANGO_SETTINGS_MODULE
         value: cvat.settings.testing_rest
-      - name: CVAT_ALLOW_STATIC_CACHE
-        value: "true"
       - name: CVAT_ACCESS_TOKEN_STALE_PERIOD
         value: "3153600000" # ~100 years
     worker:
@@ -69,3 +78,12 @@ keydb:
 traefik:
   log:
     level: DEBUG
+  service:
+    spec:
+      type: ClusterIP
+
+ingress:
+  hostname: localhost
+
+smokescreen:
+  opts: --unsafe-ip-filter-bypassed-domain=moto --unsafe-ip-filter-bypassed-domain=webhooks.internal

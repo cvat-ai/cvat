@@ -321,14 +321,12 @@ class TestTaskUsecases(TestDatasetExport):
                 pytest.param(
                     fixture_ref("fxt_new_task"),
                     Location.CLOUD_STORAGE,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
             (
                 pytest.param(
                     fixture_ref("fxt_new_task_with_target_storage"),
                     None,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
             (fixture_ref("fxt_new_task_with_target_storage"), Location.LOCAL),
@@ -336,7 +334,6 @@ class TestTaskUsecases(TestDatasetExport):
                 pytest.param(
                     fixture_ref("fxt_new_task_with_target_storage"),
                     Location.CLOUD_STORAGE,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
         ],
@@ -494,7 +491,6 @@ class TestTaskUsecases(TestDatasetExport):
             s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes
         )
 
-    @pytest.mark.with_external_services
     def test_can_import_annotations_from_cloud_storage(
         self,
         fxt_new_task: Task,
@@ -518,7 +514,6 @@ class TestTaskUsecases(TestDatasetExport):
         assert len(fxt_new_task.get_annotations().shapes) == 1
         assert self.stdout.getvalue() == ""
 
-    @pytest.mark.with_external_services
     def test_can_import_annotations_locally_into_task_with_cloud_source_storage(
         self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
     ):
@@ -533,7 +528,6 @@ class TestTaskUsecases(TestDatasetExport):
         assert len(fxt_new_task_with_source_storage.get_annotations().shapes) == 1
         assert self.stdout.getvalue() == ""
 
-    @pytest.mark.with_external_services
     def test_import_annotations_from_cloud_storage_reports_missing_file(self, fxt_new_task: Task):
         key = "sdk_cloud_import/no_such_file.json"
 

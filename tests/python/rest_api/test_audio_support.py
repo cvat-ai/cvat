@@ -90,7 +90,6 @@ class TestAudioTasks:
         assert task.mode == "interpolation"
         assert task.size > 0
 
-    @pytest.mark.with_external_services
     @parametrize(
         "cloud_storage_id",
         [

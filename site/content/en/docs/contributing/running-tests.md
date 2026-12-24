@@ -65,6 +65,13 @@ pytest tests/python
 
 This command will automatically start all necessary docker containers.
 
+To run the Python suite in Kubernetes, install Minikube, kubectl and Helm
+on a POSIX host with Docker. Build the local images with `pytest tests/python build`,
+then run `pytest tests/python --platform=kube --timeout=30`. Pytest creates
+a dedicated Minikube cluster and removes it when the run finishes.
+See the [test README](https://github.com/cvat-ai/cvat/blob/develop/tests/python/README.md#kubernetes-runs)
+for cluster reuse and resource options.
+
 Use these commands to manage the local test runtime:
 
 | Command | Behavior |

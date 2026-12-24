@@ -119,14 +119,12 @@ class TestJobUsecases(TestDatasetExport):
                 pytest.param(
                     fixture_ref("fxt_new_task"),
                     Location.CLOUD_STORAGE,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
             (
                 pytest.param(
                     fixture_ref("fxt_new_task_with_target_storage"),
                     None,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
             (fixture_ref("fxt_new_task_with_target_storage"), Location.LOCAL),
@@ -134,7 +132,6 @@ class TestJobUsecases(TestDatasetExport):
                 pytest.param(
                     fixture_ref("fxt_new_task_with_target_storage"),
                     Location.CLOUD_STORAGE,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
         ],
@@ -233,7 +230,6 @@ class TestJobUsecases(TestDatasetExport):
         assert "100%" in pbar_out.getvalue().strip("\r").split("\r")[-1]
         assert self.stdout.getvalue() == ""
 
-    @pytest.mark.with_external_services
     def test_can_import_annotations_from_cloud_storage(
         self,
         fxt_new_task: Task,
@@ -257,7 +253,6 @@ class TestJobUsecases(TestDatasetExport):
         assert len(job.get_annotations().shapes) == 1
         assert self.stdout.getvalue() == ""
 
-    @pytest.mark.with_external_services
     def test_can_import_annotations_locally_into_job_of_task_with_cloud_source_storage(
         self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
     ):

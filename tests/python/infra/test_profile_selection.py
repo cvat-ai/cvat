@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Check the local profile chosen by pytest after deselection (PR #10500)."""
+"""Check the runtime profile chosen by pytest after deselection (PR #10500)."""
 
 import os
 import subprocess
@@ -43,10 +43,13 @@ def collect(*args: str) -> subprocess.CompletedProcess[str]:
         (["-m", "integrity_check", "--infra-profile=standard"], "standard", "simple"),
     ],
 )
-def test_profile_follows_selected_items(args: list[str], expected: str, minimum: str) -> None:
-    result = collect(*args)
+@pytest.mark.parametrize("platform", ["local", "kube"])
+def test_profile_follows_selected_items(
+    platform: str, args: list[str], expected: str, minimum: str
+) -> None:
+    result = collect(f"--platform={platform}", *args)
     assert result.returncode == pytest.ExitCode.OK, result.stderr
-    assert f"CVAT local profile: {expected} (minimum: {minimum})" in result.stdout
+    assert f"CVAT {platform} profile: {expected} (minimum: {minimum})" in result.stdout
 
 
 def test_insufficient_profile_identifies_test(monkeypatch: pytest.MonkeyPatch) -> None:

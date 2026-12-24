@@ -1336,7 +1336,6 @@ class TestExamples:
         assert match, f"no bucket content summary in:\n{stdout}"
         return int(match.group(1)), int(match.group(2))
 
-    @pytest.mark.with_external_services
     def test_cloud_storage_register(self):
         result = self.register_test_bucket()
         assert "Registered cloud storage" in result.stdout
@@ -1344,7 +1343,6 @@ class TestExamples:
         assert "(updated)" in result.stdout
         assert "Deleted cloud storage" in result.stdout
 
-    @pytest.mark.with_external_services
     def test_cloud_storage_register_paginates_bucket_content(self):
         entries, pages = self.parse_bucket_content(self.register_test_bucket().stdout)
         assert entries > 1
@@ -1554,7 +1552,6 @@ class TestExamples:
             cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
         )
 
-    @pytest.mark.with_external_services
     def test_task_import_annotations_from_cloud(self):
         task = self.make_task()
         self.seed_rectangle(task)
@@ -1580,7 +1577,6 @@ class TestExamples:
         assert f"Task {task.id}: 1 objects after import" in result.stdout
         assert len(task.get_annotations().shapes) == 1
 
-    @pytest.mark.with_external_services
     def test_task_import_annotations_from_cloud_uses_the_task_source_storage(self):
         task = self.make_task(
             source_storage=models.StorageRequest(
@@ -1601,7 +1597,6 @@ class TestExamples:
         assert f"Reading '{key}' from cloud storage {IMPORT_EXPORT_BUCKET_ID}" in result.stdout
         assert len(task.get_annotations().shapes) == 1
 
-    @pytest.mark.with_external_services
     def test_task_import_annotations_from_cloud_reports_a_missing_key(self):
         task = self.make_task()
         result = self.run_recipe(
@@ -1743,7 +1738,6 @@ class TestExamples:
         )
         assert "1 people currently assigned, 1 reworks" in result.stdout
 
-    @pytest.mark.with_external_services
     def test_task_create_from_cloud(self):
         result = self.run_recipe(
             "task_create_from_cloud.py",
@@ -1759,7 +1753,6 @@ class TestExamples:
         assert "with 2 frames" in result.stdout
         assert "Deleted task" in result.stdout
 
-    @pytest.mark.with_external_services
     def test_tasks_bulk_from_cloud(self):
         project = self.make_project()
         result = self.run_recipe(
@@ -1778,7 +1771,6 @@ class TestExamples:
         assert "Created 2 tasks in project" in result.stdout
         assert "Deleted 2 tasks" in result.stdout
 
-    @pytest.mark.with_external_services
     def test_tasks_bulk_from_cloud_task_pattern(self):
         project = self.make_project()
         # The bucket ships a manifest next to two .png images; the server expands
@@ -1826,7 +1818,6 @@ class TestExamples:
         )
         assert "at least one --task or --task-pattern is required" in result.stderr
 
-    @pytest.mark.with_external_services
     def test_project_export_dataset(self):
         project = self.make_project_with_task()
         task = project.get_tasks()[0]
@@ -1847,7 +1838,6 @@ class TestExamples:
         assert f"to cloud storage {IMPORT_EXPORT_BUCKET_ID}" in result.stdout
         assert "Exported 1 task dataset(s) from project" in result.stdout
 
-    @pytest.mark.with_external_services
     def test_project_export_dataset_filters_by_task_id(self):
         project = self.make_project_with_task()
         extra_task = self.make_task_in_project(project, name="Extra task")
@@ -2035,7 +2025,6 @@ class TestExamples:
         assert (str(task.id), "Stats recipe task", "defect", "rectangle", "1") in body
         assert (str(task.id), "Stats recipe task", "defect", "tag", "1") in body
 
-    @pytest.mark.with_external_services
     @pytest.mark.infra_profile("full")
     def test_register_webhook(self):
         project = self.make_project()
@@ -2055,7 +2044,6 @@ class TestExamples:
         assert "1 deliveries, by status: 200 x1" in result.stdout
         assert "Deleted webhook" in result.stdout
 
-    @pytest.mark.with_external_services
     @pytest.mark.infra_profile("full")
     def test_register_webhook_organization(self):
         org = self.client.organizations.create(models.OrganizationWriteRequest(slug="recipeswhorg"))

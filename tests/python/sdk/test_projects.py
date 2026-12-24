@@ -202,7 +202,6 @@ class TestProjectUsecases(TestDatasetExport):
             [s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes]
         )
 
-    @pytest.mark.with_external_services
     def test_can_import_dataset_from_cloud_storage(
         self,
         fxt_new_project: Project,
@@ -227,7 +226,6 @@ class TestProjectUsecases(TestDatasetExport):
         assert fxt_new_project.get_tasks()[0].size == 1
         assert self.stdout.getvalue() == ""
 
-    @pytest.mark.with_external_services
     def test_can_import_dataset_locally_into_project_with_cloud_source_storage(
         self, fxt_new_project_with_source_storage: Project, fxt_coco_dataset: Path
     ):
@@ -320,14 +318,12 @@ class TestProjectUsecases(TestDatasetExport):
                 pytest.param(
                     fixture_ref("fxt_new_project"),
                     Location.CLOUD_STORAGE,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
             (
                 pytest.param(
                     fixture_ref("fxt_new_project_with_target_storage"),
                     None,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
             (fixture_ref("fxt_new_project_with_target_storage"), Location.LOCAL),
@@ -335,7 +331,6 @@ class TestProjectUsecases(TestDatasetExport):
                 pytest.param(
                     fixture_ref("fxt_new_project_with_target_storage"),
                     Location.CLOUD_STORAGE,
-                    marks=pytest.mark.with_external_services,
                 )
             ),
         ],

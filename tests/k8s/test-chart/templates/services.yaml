@@ -1,0 +1,80 @@
+{{- if .Values.webhooks }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: webhook-receiver
+data:
+  server.py: |
+    {{- required "Set receiver to webhook_receiver/server.py" .Values.receiver | nindent 4 }}
+---
+{{- end }}
+{{- $ports := dict "moto" 9000 }}
+{{- if .Values.webhooks }}
+{{- $_ := set $ports "webhooks" 2020 }}
+{{- end }}
+{{- range $name, $port := $ports }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    app: {{ $name }}
+  ports:
+  - name: http
+    port: {{ $port }}
+  {{- if eq $name "webhooks" }}
+  # Seeded webhook URLs omit the port. Sender tests address the receiver directly.
+  - name: default-http
+    port: 80
+    targetPort: {{ $port }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+      {{- if eq $name "webhooks" }}
+      annotations:
+        checksum/receiver: {{ $.Values.receiver | sha256sum }}
+      {{- end }}
+    spec:
+      containers:
+      - name: {{ $name }}
+        readinessProbe:
+          tcpSocket:
+            port: {{ $port }}
+          periodSeconds: 2
+        {{- if eq $name "moto" }}
+        image: ghcr.io/getmoto/motoserver:5.2.3
+        env:
+        - name: MOTO_PORT
+          value: {{ $port | quote }}
+        - name: S3_IGNORE_SUBDOMAIN_BUCKETNAME
+          value: "true"
+        {{- else }}
+        image: python:3.10-slim
+        command: ["python", "/receiver/server.py"]
+        env:
+        - name: SERVER_PORT
+          value: {{ $port | quote }}
+        - name: PAYLOAD_ENDPOINT
+          value: payload
+        volumeMounts:
+        - name: receiver
+          mountPath: /receiver
+      volumes:
+      - name: receiver
+        configMap:
+          name: webhook-receiver
+        {{- end }}
+---
+{{- end }}
