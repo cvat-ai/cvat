@@ -53,30 +53,6 @@ allow if {
     organizations.is_member
 }
 
-base_filter := {} if { # Django Q object to filter list of entries
-    utils.is_admin
-} else := qobject if {
-    utils.is_sandbox
-    user := input.auth.user
-    qobject := ["|",
-        {"owner": user.id},
-        {"membership__user": user.id},
-    ]
-} else := {} if {
-    utils.is_organization
-    organizations.is_staff
-    utils.has_perm(utils.USER)
-} else := qobject if {
-    utils.is_organization
-    user := input.auth.user
-    qobject := ["|",
-        {"owner": user.id},
-        {"membership__user": user.id},
-    ]
-}
-
-filter := utils.add_organization_filter(base_filter, ["membership__organization"])
-
 allow if {
     input.scope == utils.CREATE
     input.auth.organization.id == input.resource.organization.id
@@ -161,3 +137,27 @@ allow if {
     input.auth.organization.id == input.resource.organization.id
     input.resource.invitee.id == input.auth.user.id
 }
+
+base_filter := {} if { # Django Q object to filter list of entries
+    utils.is_admin
+} else := qobject if {
+    utils.is_sandbox
+    user := input.auth.user
+    qobject := ["|",
+        {"owner": user.id},
+        {"membership__user": user.id},
+    ]
+} else := {} if {
+    utils.is_organization
+    organizations.is_staff
+    utils.has_perm(utils.USER)
+} else := qobject if {
+    utils.is_organization
+    user := input.auth.user
+    qobject := ["|",
+        {"owner": user.id},
+        {"membership__user": user.id},
+    ]
+}
+
+filter := utils.add_organization_filter(base_filter, ["membership__organization"])

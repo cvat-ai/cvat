@@ -23,6 +23,7 @@ from deepdiff import DeepDiff
 from urllib3 import HTTPResponse
 
 from shared.utils.config import USER_PASS, make_api_client, post_method
+from shared.utils.helpers import generate_image_files, generate_point_clouds
 
 DEFAULT_RETRIES = 50
 DEFAULT_INTERVAL = 0.1
@@ -587,6 +588,103 @@ def create_task(username, spec, data, content_type="application/json", **kwargs)
         assert request_details.status.value == "finished", request_details.message
 
     return task.id, response_.headers.get("X-Request-Id")
+
+
+def generate_task_files(annotation_type: str, count: int) -> list[BytesIO]:
+    """Generate media for annotations of the given type: images or point clouds."""
+    match annotation_type:
+        case "rectangle":
+            return generate_image_files(count)
+        case "cuboid":
+            return [generate_point_clouds(count)]
+        case _:
+            raise AssertionError(f"Unexpected annotation type {annotation_type}")
+
+
+def create_annotation_task(
+    user: str,
+    annotation_type: str,
+    *,
+    project_id: int | None = None,
+    attributes: list[dict[str, Any]] | None = None,
+    validation_mode: str | None = None,
+    frames_per_job_count: int = 1,
+    filtered: bool = False,
+    use_cache: bool = True,
+) -> int:
+    """
+    Create a task with generated media for annotations of the given type.
+
+    The task uses the project labels, if there is a project. Otherwise, it gets
+    the "car" and "person" labels with the given attributes.
+    If a validation mode is set, the task has 2 validation frames. In the "gt_pool" mode,
+    each annotation job also gets frames_per_job_count honeypots.
+    A filtered task includes only 4 of the uploaded frames.
+    """
+    spec: dict[str, Any] = {"name": f"{annotation_type} task"}
+    if project_id is not None:
+        spec["project_id"] = project_id
+    else:
+        spec["labels"] = [
+            {"name": name, "type": annotation_type, "attributes": attributes or []}
+            for name in ("car", "person")
+        ]
+
+    frame_count = 16 if filtered or validation_mode is not None else 4
+    data: dict[str, Any] = {
+        "image_quality": 100,
+        "client_files": generate_task_files(annotation_type, frame_count),
+    }
+    if filtered:
+        data.update(start_frame=8, stop_frame=14, frame_filter="step=2")
+    if validation_mode is not None:
+        # In an unfiltered task with 2 validation frames and 1 honeypot per job, the last job
+        # fits in one chunk (2 + 1 frames), while the others need two (4 + 1 frames).
+        spec["segment_size"] = 4
+        data.update(
+            sorting_method="random",
+            use_cache=use_cache,
+            chunk_size=3,
+            validation_params={
+                "mode": validation_mode,
+                "frame_selection_method": "random_uniform",
+                "frame_count": 2,
+                "random_seed": 42,
+            },
+        )
+        if validation_mode == "gt_pool":
+            data["validation_params"]["frames_per_job_count"] = frames_per_job_count
+
+    task_id, _ = create_task(user, spec, data)
+    return task_id
+
+
+def make_shape(
+    annotation_type: str,
+    label_id: int,
+    *,
+    x: float = 0,
+    frame: int = 0,
+    angles: tuple[float, float, float] = (0, 0, 0),
+    size: tuple[float, float, float] = (2, 2, 2),
+    **fields: Any,
+) -> dict[str, Any]:
+    if annotation_type == "cuboid":
+        points = [x, 0, 0, *angles, *size, *([0] * 7)]
+    else:
+        assert annotation_type == "rectangle"
+        points = [x, 0, x + size[0], size[1]]
+    return {
+        "type": annotation_type,
+        "frame": frame,
+        "label_id": label_id,
+        "points": points,
+        "occluded": False,
+        "outside": False,
+        "attributes": [],
+        "source": "manual",
+        **fields,
+    }
 
 
 def compare_annotations(

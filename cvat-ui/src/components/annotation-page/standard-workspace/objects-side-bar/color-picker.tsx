@@ -50,6 +50,10 @@ function ColorPicker(props: Props, ref: React.Ref<any>): JSX.Element {
     const colors = [...core.enums.colors];
 
     const changeVisible = (_visible: boolean): void => {
+        if (_visible) {
+            setColorState(value);
+        }
+
         if (typeof onVisibleChange === 'function') {
             onVisibleChange(_visible);
         } else {

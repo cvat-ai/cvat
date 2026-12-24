@@ -11,8 +11,14 @@ import Text from 'antd/lib/typography/Text';
 import Slider from 'antd/lib/slider';
 import Select from 'antd/lib/select';
 import Tag from 'antd/lib/tag';
+import Button from 'antd/lib/button';
+import Badge from 'antd/lib/badge';
+import Icon from '@ant-design/icons';
 
 import { DimensionType } from 'cvat-core-wrapper';
+import { RoiSettings } from 'cvat-canvas3d-wrapper';
+import { ColorizeIcon } from 'icons';
+import ColorPicker from 'components/annotation-page/standard-workspace/objects-side-bar/color-picker';
 import {
     MAX_ACCURACY,
 } from 'components/annotation-page/standard-workspace/controls-side-bar/approximation-accuracy';
@@ -20,6 +26,8 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { clamp } from 'utils/math';
 
 interface Props {
+    roi: RoiSettings;
+    onChangeRoi(roi: RoiSettings): void;
     autoSave: boolean;
     autoSaveInterval: number;
     focusedObjectPadding: number;
@@ -64,6 +72,7 @@ function DimensionTags({ dimensions }: { dimensions: DimensionType[] }): JSX.Ele
 
 function WorkspaceSettingsComponent(props: Props): JSX.Element {
     const {
+        roi,
         autoSave,
         autoSaveInterval,
         focusedObjectPadding,
@@ -94,6 +103,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         onChangeTextContent,
         onSwitchShowingConflictRequirements,
         onSwitchShowingTagsOnFrame,
+        onChangeRoi,
     } = props;
 
     const minAutoSaveInterval = 1;
@@ -102,6 +112,10 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
     const maxFocusedObjectPadding = 1000;
     const minControlPointsSize = 2;
     const maxControlPointsSize = 10;
+    const minRoiRadius = 1;
+    const maxRoiRadius = 1000;
+    const minRoiThickness = 1;
+    const maxRoiThickness = 5;
 
     return (
         <div className='cvat-workspace-settings'>
@@ -348,6 +362,63 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         tooltip={{ formatter: (value): string => `${Math.round(value * 100)}%` }}
                         onChange={onChangePointCloudSizeScale}
                     />
+                </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_3D]} />
+            </Row>
+            <Row className='cvat-player-setting'>
+                <Col span={24}>
+                    <Checkbox
+                        checked={roi.enabled}
+                        onChange={(event: CheckboxChangeEvent): void => {
+                            onChangeRoi({ ...roi, enabled: event.target.checked });
+                        }}
+                    >
+                        Show region of interest
+                    </Checkbox>
+                </Col>
+                <Col span={24} className='cvat-workspace-settings-roi-controls'>
+                    <Text>Radius </Text>
+                    <InputNumber
+                        size='small'
+                        min={minRoiRadius}
+                        max={maxRoiRadius}
+                        step={1}
+                        value={roi.radius}
+                        onChange={(value: number | null): void => {
+                            if (value !== null) {
+                                onChangeRoi({ ...roi, radius: value });
+                            }
+                        }}
+                    />
+                    <Text> Thickness </Text>
+                    <InputNumber
+                        size='small'
+                        min={minRoiThickness}
+                        max={maxRoiThickness}
+                        step={1}
+                        precision={0}
+                        value={roi.thickness}
+                        onChange={(value: number | null): void => {
+                            if (value !== null && Number.isInteger(value)) {
+                                onChangeRoi({ ...roi, thickness: value });
+                            }
+                        }}
+                    />
+                    <ColorPicker
+                        value={roi.color}
+                        onChange={(color): void => onChangeRoi({ ...roi, color })}
+                        resetVisible={false}
+                    >
+                        <Button size='small' aria-label='Change ROI color'>
+                            <Badge color={roi.color} text={<Icon component={ColorizeIcon} />} />
+                        </Button>
+                    </ColorPicker>
+                </Col>
+                <Col span={24}>
+                    <Text type='secondary'>
+                        A ring centered at the origin. Radius is in point cloud units;
+                        thickness is in tenths of a unit.
+                    </Text>
                 </Col>
                 <DimensionTags dimensions={[DimensionType.DIMENSION_3D]} />
             </Row>
