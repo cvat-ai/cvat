@@ -196,8 +196,8 @@ class TestRequestExceptions(SimpleTestCase):
                     self.assertEqual(event["user_id"], 17)
                     self.assertEqual(event["user_name"], "test-user")
                     self.assertEqual(event["user_email"], "user@example.com")
-                    self.assertIsNone(event["org_id"])
-                    self.assertIsNone(event["org_slug"])
+                    self.assertEqual(event["org_id"], 31)
+                    self.assertEqual(event["org_slug"], "test-org")
                     self.assertEqual(
                         event["request_info"],
                         {
@@ -294,7 +294,7 @@ class TestRequestExceptions(SimpleTestCase):
                     self.record.assert_called_once()
                     event = self.record.call_args.kwargs
                     self.assertEqual(event["user_id"], 17)
-                    self.assertIsNone(event["org_id"])
+                    self.assertEqual(event["org_id"], 31)
                     self.assertEqual(event["payload"]["basename"], "exception")
                     self.assertEqual(event["payload"]["action"], "list")
                     self.assertEqual(event["payload"]["status_code"], 500)

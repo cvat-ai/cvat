@@ -21,24 +21,19 @@ class TestHandleViewsetException(unittest.TestCase):
         invalid_context = SimpleLazyObject(
             Mock(side_effect=NotFound("Organization does not exist"))
         )
-        organization_context = {"org_id": org.id, "org_slug": org.slug}
-        personal_context = {"org_id": None, "org_slug": None}
         cases = [
-            ("authorized organization", invalid_context, organization_context, org.id, org.slug),
-            ("personal workspace", {"organization": org}, personal_context, None, None),
-            ("requested organization only", {"organization": org}, None, None, None),
-            ("missing context", None, None, None, None),
-            ("invalid organization", invalid_context, None, None, None),
+            ("organization", {"organization": org}, 35127, "chaindetection"),
+            ("personal workspace", {"organization": None}, None, None),
+            ("missing context", None, None, None),
+            ("invalid organization", invalid_context, None, None),
         ]
 
-        for name, iam_context, authorized_context, expected_org_id, expected_org_slug in cases:
+        for name, iam_context, expected_org_id, expected_org_slug in cases:
             with self.subTest(name=name):
                 request = RequestFactory().patch(
                     "/api/jobs/4592943/annotations", content_type="application/json"
                 )
                 request.iam_context = iam_context
-                if authorized_context is not None:
-                    request.authorized_iam_context = authorized_context
                 request.user = SimpleNamespace(id=1, username="user", email="user@example.com")
                 with (
                     patch.object(handlers, "record_server_event") as record,

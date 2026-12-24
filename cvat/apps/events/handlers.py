@@ -738,7 +738,9 @@ def record_request_exception(
         return
 
     try:
-        authorized_iam_context = getattr(django_request, "authorized_iam_context", None) or {}
+        org = None
+        with suppress(Exception):
+            org = request.iam_context["organization"]
 
         user_info = {"user_id": None, "user_name": None, "user_email": None}
         with suppress(Exception):
@@ -770,8 +772,8 @@ def record_request_exception(
             scope="send:exception",
             request_info=request_info(django_request),
             count=1,
-            org_id=authorized_iam_context.get("org_id"),
-            org_slug=authorized_iam_context.get("org_slug"),
+            org_id=getattr(org, "id", None),
+            org_slug=getattr(org, "slug", None),
             payload=payload,
             **user_info,
         )
@@ -784,7 +786,7 @@ def record_request_exception(
 
 
 def handle_client_events_push(request, data: dict):
-    authorized_iam_context = getattr(request, "authorized_iam_context", None) or {}
+    org = request.iam_context["organization"]
 
     working_time_per_ids = compute_working_time_per_ids(data)
 
@@ -793,8 +795,8 @@ def handle_client_events_push(request, data: dict):
             "user_id": request.user.id,
             "user_name": request.user.username,
             "user_email": request.user.email or None,
-            "org_id": authorized_iam_context.get("org_id"),
-            "org_slug": authorized_iam_context.get("org_slug"),
+            "org_id": getattr(org, "id", None),
+            "org_slug": getattr(org, "slug", None),
         }
 
         for ids, working_time in working_time_per_ids.items():

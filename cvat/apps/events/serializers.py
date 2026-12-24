@@ -72,10 +72,10 @@ class ClientEventsSerializer(serializers.Serializer):
     def to_internal_value(self, data):
         data = super().to_internal_value(data)
         request = self.context.get("request")
-        authorized_iam_context = getattr(request, "authorized_iam_context", None) or {}
+        org = request.iam_context["organization"]
         user_and_org_data = {
-            "org_id": authorized_iam_context.get("org_id"),
-            "org_slug": authorized_iam_context.get("org_slug"),
+            "org_id": getattr(org, "id", None),
+            "org_slug": getattr(org, "slug", None),
             "user_id": request.user.id,
             "user_name": request.user.username,
             "user_email": request.user.email,

@@ -314,7 +314,7 @@ class OpenPolicyAgentPermission(metaclass=ABCMeta):
 
 class PolicyEnforcer(BasePermission):
     def _check_permission(
-        self, request: ExtendedRequest, view: ViewSet, obj: Any
+        self, request: ExtendedRequest, view: ViewSet, obj
     ) -> tuple[bool, list[OpenPolicyAgentPermission]]:
         def _check_permissions():
             # DRF can send OPTIONS request. Internally it will try to get
@@ -338,15 +338,8 @@ class PolicyEnforcer(BasePermission):
                 if not result.allow:
                     return False
 
-            if checked_permissions and view.basename not in settings.OBJECTS_NOT_RELATED_WITH_ORG:
-                request._request.authorized_iam_context = {
-                    "org_id": iam_context["org_id"],
-                    "org_slug": iam_context["org_slug"],
-                }
-
             return True
 
-        request._request.authorized_iam_context = None
         checked_permissions = []
         allow = _check_permissions()
         return allow, checked_permissions
