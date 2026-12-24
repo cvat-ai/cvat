@@ -162,6 +162,20 @@ def test_can_use_string_enums_in_requests(shape_type: str):
 
 
 @pytest.mark.parametrize(
+    "new_type", [models.ShapeType.ELLIPSE, "ellipse"], ids=["member", "string"]
+)
+def test_can_assign_new_values_to_string_enum_fields(new_type: str):
+    shape = models.LabeledShapeRequest(
+        type="rectangle", frame=0, label_id=1, points=[0.0, 0.0, 5.0, 5.0]
+    )
+
+    shape.type = new_type
+
+    assert shape.type is models.ShapeType.ELLIPSE
+    assert to_json(shape)["type"] == "ellipse"
+
+
+@pytest.mark.parametrize(
     "value, expected",
     [
         ("points", models.AnnotationTypeEnum.POINTS),
