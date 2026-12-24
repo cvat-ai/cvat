@@ -45,7 +45,7 @@ function AnnotationGuidePage(): JSX.Element {
         setValue(updatedValue);
     }, []);
 
-    const updateGuide = useCallback((updatedGuide: AnnotationGuide): void => {
+    const updateGuide = useCallback((updatedGuide: AnnotationGuide | null): void => {
         guideRef.current = updatedGuide;
         setGuide(updatedGuide);
     }, []);
@@ -85,34 +85,41 @@ function AnnotationGuidePage(): JSX.Element {
     }), [checkForUnsavedChanges, location, history]);
 
     useEffect(() => {
-        const promise = instanceType === 'project' ? core.projects.get({ id }) : core.tasks.get({ id });
-        promise.then((result) => {
-            const [instance] = result;
-            const guidePromise = instance.guide();
-            setResource(instance);
-            return guidePromise;
-        })
-            .then((existingGuide: AnnotationGuide | null) => {
-                if (!existingGuide) {
-                    const newGuide = new AnnotationGuide({
+        let active = true;
+        async function loadGuide(): Promise<void> {
+            try {
+                const [instance] = instanceType === 'project' ?
+                    await core.projects.get({ id }) : await core.tasks.get({ id });
+                if (!active) return;
+                setResource(instance);
+                let guideInstance = await instance.guide();
+                if (!active) return;
+                if (!guideInstance) {
+                    guideInstance = await new AnnotationGuide({
                         ...(instanceType === 'project' ? { project_id: id } : { task_id: id }),
                         markdown: '',
-                    });
-                    return newGuide.save();
+                    }).save();
+                    if (!active) return;
                 }
-
-                return existingGuide;
-            }).then((guideInstance: AnnotationGuide) => {
                 updateValue(guideInstance.markdown);
                 updateGuide(guideInstance);
-            }).catch((error: unknown) => {
+            } catch (error: unknown) {
+                if (!active) return;
                 notification.error({
                     message: `Could not receive guide for the ${instanceType} ${id}`,
                     description: error instanceof Error ? error.message : '',
                 });
-            }).finally(() => {
-                setFetching(false);
-            });
+            } finally {
+                if (active) setFetching(false);
+            }
+        }
+
+        setFetching(true);
+        setResource(null);
+        updateGuide(null);
+        updateValue('');
+        loadGuide();
+        return () => { active = false; };
     }, [id, instanceType, updateGuide, updateValue]);
 
     const submit = useCallback((updatedValue: string) => {
@@ -203,13 +210,7 @@ function AnnotationGuidePage(): JSX.Element {
             { fetching && <CVATLoadingSpinner /> }
             <Col {...dimensions}>
                 <div className='cvat-guide-page-card'>
-                    <ResourcePageNavigation
-                        resource={
-                            resource?.id === id && (resource instanceof Project) === (instanceType === 'project') ?
-                                resource : null
-                        }
-                        section='Annotation guide'
-                    />
+                    <ResourcePageNavigation resource={resource} section='Annotation guide' />
                     <div className='cvat-guide-page-editor-wrapper'>
                         <MDEditor
                             visibleDragbar={false}
