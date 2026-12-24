@@ -14,7 +14,8 @@ import {
 } from './canvas3dModel';
 import {
     createRotationHelper, removeRotationHelper,
-    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners, CUBOID_SIDE_PLANE_ANGLES,
+    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners,
+    CUBOID_DEPTH_AXES, CUBOID_SIDE_PLANE_ANGLES,
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
@@ -146,19 +147,13 @@ const BOTTOM_VIEWS = [
     ViewType.FRONT,
 ] as const;
 
-const CUBOID_CAMERA_VIEWS = {
-    [ViewType.TOP]: { depthAxis: 'z', rotation: new THREE.Quaternion() },
-    [ViewType.SIDE]: {
-        depthAxis: 'y',
-        rotation: new THREE.Quaternion().setFromEuler(new THREE.Euler(...CUBOID_SIDE_PLANE_ANGLES)),
-    },
-    [ViewType.FRONT]: {
-        depthAxis: 'x',
-        rotation: new THREE.Quaternion().setFromRotationMatrix(
-            new THREE.Matrix4().lookAt(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)),
-        ),
-    },
-} as const;
+const CUBOID_CAMERA_ROTATIONS = {
+    [ViewType.TOP]: new THREE.Quaternion(),
+    [ViewType.SIDE]: new THREE.Quaternion().setFromEuler(new THREE.Euler(...CUBOID_SIDE_PLANE_ANGLES)),
+    [ViewType.FRONT]: new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().lookAt(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)),
+    ),
+};
 
 const CUBOID_CAMERA_DISTANCE_FACTOR = 2;
 
@@ -393,6 +388,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }: OrthographicFocusOptions = {},
     ): void {
         const target = new THREE.Vector3().copy(center);
+        const size = cuboid ? new THREE.Vector3().copy(cuboid.size) : null;
         const cuboidRotation = cuboid && alignment !== OrthographicFocusAlignment.VIEW ?
             new THREE.Quaternion().setFromEuler(
                 new THREE.Euler(cuboid.rotation.x, cuboid.rotation.y, cuboid.rotation.z),
@@ -407,7 +403,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             const { camera } = this.views[view];
             if (view === skipView || !(camera instanceof THREE.OrthographicCamera)) continue;
 
-            if (!cuboid) {
+            if (!size) {
                 const { z } = target.clone().project(camera);
                 const viewCenter = new THREE.Vector3(0, 0, z).unproject(camera);
                 camera.position.add(target.clone().sub(viewCenter));
@@ -415,15 +411,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 continue;
             }
 
-            const distance = Math.max(2, Math.hypot(cuboid.size.x, cuboid.size.y, cuboid.size.z));
+            const distance = Math.max(2, Math.hypot(size.x, size.y, size.z));
             if (cuboidRotation) {
-                const { depthAxis, rotation } = CUBOID_CAMERA_VIEWS[view];
-                const offset = new THREE.Vector3();
-                offset[depthAxis] = cuboid.size[depthAxis] * CUBOID_CAMERA_DISTANCE_FACTOR;
+                const depthAxis = CUBOID_DEPTH_AXES[view];
+                const offset = new THREE.Vector3().setComponent(
+                    depthAxis, size.getComponent(depthAxis) * CUBOID_CAMERA_DISTANCE_FACTOR,
+                );
                 camera.position.copy(target).add(offset.applyQuaternion(cuboidRotation));
 
                 if (alignment === OrthographicFocusAlignment.CUBOID) {
-                    const orientation = cuboidRotation.clone().multiply(rotation);
+                    const orientation = cuboidRotation.clone().multiply(CUBOID_CAMERA_ROTATIONS[view]);
                     if (view === ViewType.SIDE) {
                         camera.lookAt(target);
                         camera.rotation.z = new THREE.Euler().setFromQuaternion(orientation).z;

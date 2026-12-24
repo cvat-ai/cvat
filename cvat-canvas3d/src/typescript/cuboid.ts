@@ -54,13 +54,12 @@ export const CUBOID_EDGES = [
     [6, 7],
 ] as const;
 
-function hiddenAxisForView(view: ViewType): number | null {
-    return {
-        [ViewType.TOP]: 2, // z
-        [ViewType.SIDE]: 1, // y
-        [ViewType.FRONT]: 0, // x
-    }[view] ?? null;
-}
+export const CUBOID_DEPTH_AXES = {
+    [ViewType.TOP]: 2, // z
+    [ViewType.SIDE]: 1, // y
+    [ViewType.FRONT]: 0, // x
+    [ViewType.PERSPECTIVE]: null,
+} as const;
 
 function resizeHelperPoints(hiddenAxis: number): THREE.Vector3[] {
     const corners = makeCornerPointsMatrix(1, 1, 1).map((point) => new THREE.Vector3().fromArray(point));
@@ -197,7 +196,7 @@ export class CuboidModel {
     public setResizeHelpers(view: ViewType, visible: boolean, depthTest = true): void {
         const helpers = this.resizeHelpers[view];
         if (visible && !helpers) {
-            const hiddenAxis = hiddenAxisForView(view);
+            const hiddenAxis = CUBOID_DEPTH_AXES[view];
             if (hiddenAxis === null) return;
 
             const material = new THREE.SpriteMaterial({
@@ -222,7 +221,7 @@ export class CuboidModel {
 
     public updateResizeHelpers(): void {
         for (const [view, helpers] of Object.entries(this.resizeHelpers)) {
-            const hiddenAxis = hiddenAxisForView(view as ViewType);
+            const hiddenAxis = CUBOID_DEPTH_AXES[view as ViewType];
             if (hiddenAxis === null) continue;
             const positions = this.getResizeHelperPositions(view as ViewType, hiddenAxis);
             helpers.forEach((helper, index) => helper.position.copy(positions[index]));
@@ -231,7 +230,7 @@ export class CuboidModel {
 
     public resizeDirection(view: ViewType, raycaster: THREE.Raycaster): THREE.Vector2 | null {
         const helpers = this.resizeHelpers[view];
-        const hiddenAxis = hiddenAxisForView(view);
+        const hiddenAxis = CUBOID_DEPTH_AXES[view];
         if (!helpers || hiddenAxis === null) return null;
         const [hit] = raycaster.intersectObjects(helpers, false);
         if (!hit) return null;
@@ -249,7 +248,7 @@ export class CuboidModel {
 
     public beginResize(view: ViewType, raycaster: THREE.Raycaster): CuboidResize | null {
         const helpers = this.resizeHelpers[view];
-        const hiddenAxis = hiddenAxisForView(view);
+        const hiddenAxis = CUBOID_DEPTH_AXES[view];
         if (!helpers || hiddenAxis === null) return null;
         const [hit] = raycaster.intersectObjects(helpers, false);
         if (!hit) return null;
