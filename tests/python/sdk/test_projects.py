@@ -196,12 +196,8 @@ class TestProjectUsecases(TestDatasetExport):
 
         task = project.get_tasks()[0]
         imported_annotations = task.get_annotations()
-        assert all(
-            [
-                s.type == models.ShapeType.POLYGON if convert else "mask"
-                for s in imported_annotations.shapes
-            ]
-        )
+        expected_type = models.ShapeType.POLYGON if convert else models.ShapeType.MASK
+        assert all(s.type == expected_type for s in imported_annotations.shapes)
 
     @pytest.mark.with_external_services
     def test_can_import_dataset_from_cloud_storage(

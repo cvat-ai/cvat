@@ -215,12 +215,8 @@ class TestJobUsecases(TestDatasetExport):
         assert self.stdout.getvalue() == ""
 
         imported_annotations = fxt_new_task.get_jobs()[0].get_annotations()
-        assert all(
-            [
-                s.type == models.ShapeType.POLYGON if convert else "mask"
-                for s in imported_annotations.shapes
-            ]
-        )
+        expected_type = models.ShapeType.POLYGON if convert else models.ShapeType.MASK
+        assert all(s.type == expected_type for s in imported_annotations.shapes)
 
     def test_can_upload_annotations(self, fxt_new_task: Task, fxt_coco_file: Path):
         pbar_out = io.StringIO()

@@ -488,10 +488,8 @@ class TestTaskUsecases(TestDatasetExport):
         assert self.stdout.getvalue() == ""
 
         imported_annotations = fxt_new_task.get_jobs()[0].get_annotations()
-        assert all(
-            s.type == models.ShapeType.POLYGON if convert else "mask"
-            for s in imported_annotations.shapes
-        )
+        expected_type = models.ShapeType.POLYGON if convert else models.ShapeType.MASK
+        assert all(s.type == expected_type for s in imported_annotations.shapes)
 
     @pytest.mark.with_external_services
     def test_can_import_annotations_from_cloud_storage(
