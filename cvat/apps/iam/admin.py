@@ -11,7 +11,7 @@ from django.utils.translation import gettext_lazy as _
 
 from cvat.apps.engine.models import Profile
 from cvat.apps.iam.account_deletion import delete_user_requested_deletion_timers
-from cvat.apps.iam.models import User
+from cvat.apps.iam.models import User, UserDeletionTimer
 
 
 class ProfileInline(admin.StackedInline):
@@ -20,10 +20,25 @@ class ProfileInline(admin.StackedInline):
     fieldsets = ((None, {"fields": ("has_analytics_access",)}),)
 
 
+class UserDeletionTimerInline(admin.TabularInline):
+    model = UserDeletionTimer
+    extra = 0
+    fields = (
+        "reason",
+        "deletion_date",
+        "last_notification_sent_date",
+        "refusal_notification_sent_at",
+    )
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 class CustomUserAdmin(UserAdmin):
-    inlines = (ProfileInline,)
+    inlines = (ProfileInline, UserDeletionTimerInline)
     list_display = ("username", "email", "first_name", "last_name", "is_active", "is_staff")
-    readonly_fields = ("created_via",)
+    readonly_fields = ("created_via", "is_active")
     fieldsets = (
         (None, {"fields": ("username", "password", "created_via")}),
         (_("Personal info"), {"fields": ("first_name", "last_name", "email")}),
@@ -64,11 +79,6 @@ class CustomUserAdmin(UserAdmin):
         user_ids = list(queryset.values_list("pk", flat=True))
         User.objects.filter(pk__in=user_ids).update(is_active=is_active)
         delete_user_requested_deletion_timers(user_ids)
-
-    def save_model(self, request, obj, form, change):
-        super().save_model(request, obj, form, change)
-        if change and "is_active" in form.changed_data:
-            delete_user_requested_deletion_timers([obj.pk])
 
 
 class CustomGroupAdmin(GroupAdmin):

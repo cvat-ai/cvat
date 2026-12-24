@@ -6,7 +6,8 @@ import data.utils
 import data.organizations
 
 # input: {
-#     "scope": <"list"|"view"|"delete"|"update:email"|"update:personal_data"|"update:permissions"> or null,
+#     "scope": <"list"|"view"|"delete"|"schedule:deletion"|"update:email"|"update:personal_data"|
+#         "update:permissions"> or null,
 #     "auth": {
 #         "user": {
 #             "id": <num>,
@@ -69,6 +70,6 @@ allow if {
 }
 
 allow if {
-    input.scope in {utils.UPDATE_PERSONAL_DATA, utils.DELETE}
+    input.scope in {utils.UPDATE_PERSONAL_DATA, utils.DELETE, utils.SCHEDULE_DELETION}
     input.auth.user.id == input.resource.id
 }

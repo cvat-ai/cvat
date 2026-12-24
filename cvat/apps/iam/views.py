@@ -15,13 +15,16 @@ from django.conf import settings
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.views.decorators.http import etag as django_etag
 from drf_spectacular.contrib.rest_auth import get_token_serializer_class
-from drf_spectacular.utils import extend_schema
-from rest_framework import views
-from rest_framework.exceptions import ValidationError
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import status, views
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import AllowAny
+from rest_framework.request import Request
+from rest_framework.response import Response
 
 from cvat.apps.engine.log import ServerLogManager
 
+from .serializers import AccountPendingDeletionSerializer, CancelAccountDeletionSerializer
 from .utils import get_opa_bundle
 
 slogger = ServerLogManager(__name__)
@@ -40,7 +43,15 @@ class LoginViewEx(LoginView):
     Return the REST Framework Token Object's key.
     """
 
-    @extend_schema(responses=get_token_serializer_class())
+    @extend_schema(
+        responses={
+            "200": get_token_serializer_class(),
+            "403": OpenApiResponse(
+                AccountPendingDeletionSerializer,
+                description="The account is scheduled for deletion",
+            ),
+        }
+    )
     def post(self, request, *args, **kwargs):
         self.request = request
         self.serializer = self.get_serializer(data=self.request.data)
@@ -65,12 +76,37 @@ class LoginViewEx(LoginView):
             # because redirect will make a POST request and we'll get a 404 code
             # (although in the browser request method will be displayed like GET)
             return HttpResponseBadRequest("Unverified email")
+        except APIException:
+            raise
         # FUTURE-TODO: check why we need to handle exceptions here
         except Exception as ex:
             slogger.glob.warning(str(ex), exc_info=True)
 
         self.login()
         return self.get_response()
+
+
+class CancelAccountDeletionView(views.APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @extend_schema(
+        summary="Cancel the deletion of an account",
+        request=CancelAccountDeletionSerializer,
+        responses={
+            "204": OpenApiResponse(description="The deletion has been cancelled"),
+            "400": OpenApiResponse(
+                description="The ticket is invalid or expired, "
+                "or the account is not scheduled for deletion"
+            ),
+        },
+    )
+    def post(self, request: Request) -> Response:
+        serializer = CancelAccountDeletionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class RegisterViewEx(RegisterView):
