@@ -1984,7 +1984,8 @@ class JobValidationLayoutWriteSerializer(serializers.Serializer):
                     )
 
             context_image_chunks_to_be_removed = [
-                {"db_data": db_data, "frame_number": f} for f in updated_honeypots
+                {"db_data": db_data, "frame_number": image.frame}
+                for image in updated_honeypots.values()
             ]
 
             if bulk_context:
