@@ -15,7 +15,7 @@ function CreateWebhookPage(): JSX.Element {
     const location = useLocation();
     const params = new URLSearchParams(location.search);
     let defaultProjectId : number | null = null;
-    if (params.get('projectId')?.match(/^[1-9]+[0-9]*$/)) {
+    if (params.get('projectId')?.match(/^[1-9][0-9]*$/)) {
         defaultProjectId = +(params.get('projectId') as string);
     }
 
