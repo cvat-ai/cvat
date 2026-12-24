@@ -9,6 +9,9 @@ from typing import Generic, TypeVar
 
 import attrs
 import numpy as np
+from rest_framework.exceptions import ValidationError
+
+from cvat.apps.engine import models
 
 _K = TypeVar("_K")
 
@@ -118,3 +121,59 @@ class HoneypotFrameSelector(Generic[_K]):
         Selects 'count' least used items randomly, without repetition
         """
         return self._counter.select_next_least_used(count)
+
+
+def select_gt_frames_per_job(
+    task: models.Task,
+    *,
+    frame_count: int | None,
+    frame_share: float | None,
+    rng: np.random.Generator,
+) -> list[int]:
+    """Select task-relative GT frames, counting shared frames towards both jobs."""
+    if frame_count is not None:
+        # Tasks with a custom job file mapping have no fixed segment size.
+        limit = task.segment_size or task.require_data().size
+        if frame_count > limit:
+            raise ValidationError(
+                f"The requested number of GT frames per job ({frame_count}) "
+                f"must not exceed the segment size ({limit})."
+            )
+    elif frame_share:
+        frame_count = max(1, int(frame_share * task.segment_size))
+    else:
+        raise ValidationError("The number of validation frames is not specified")
+
+    segments = [
+        range(start, stop + 1)
+        for start, stop in task.segment_set.order_by("start_frame").values_list(
+            "start_frame", "stop_frame"
+        )
+    ]
+
+    def select(ordered_segments: Iterable[range]) -> list[int] | None:
+        frames: set[int] = set()
+        for index, segment in enumerate(ordered_segments):
+            selected = frames.intersection(segment)
+            missing = min(len(segment), frame_count) - len(selected)
+            if missing == 0:
+                continue
+
+            # The preceding job already fixed which frames in the overlap are selected.
+            overlap = task.overlap if index else 0
+            # Retain the original candidate ordering for seeded selections.
+            candidates = set(segment[overlap:]).difference(selected)
+            if missing > len(candidates):
+                return None
+            frames.update(rng.choice(tuple(candidates), size=missing, replace=False).tolist())
+
+        return sorted(frames)
+
+    # Preserve existing seeded selections whenever possible. A short final job may
+    # need more shared frames than its neighbor chose. Starting there instead leaves
+    # only full-sized jobs, which can always fill the remaining quota.
+    frames = select(segments)
+    if frames is None:
+        frames = select(segment[::-1] for segment in reversed(segments))
+        assert frames is not None
+    return frames

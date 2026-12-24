@@ -184,6 +184,9 @@ Parameters:
 
 This method selects frames into the validation set randomly from each annotation job in the task.
 
+A selected frame in the overlap counts towards the requested number in both jobs.
+If the final job has fewer frames than requested, all its frames are used.
+
 It solves one of the issues with the simple Random method that some of the jobs can get
 no validation frames, which makes it impossible to estimate quality in such jobs. Note
 that using this method can result in increased total size of the validation set.
@@ -233,7 +236,7 @@ Here is a brief comparison of the validation modes:
 | Ground Truth job management options | create, delete | create |
 | Task frame requirements | - | random ordering only |
 | Annotations | any | tracks are not supported |
-| Minimum validation frames count | - `manual` and `random_uniform` - any</br>&nbsp;(but some jobs can get no validation frames)</br>- `random_per_job` - jobs count * GT frames per job | not less than honeypots count per job |
+| Minimum validation frames count | `manual` and `random_uniform` can leave some jobs without validation frames. `random_per_job` selects up to the requested count in each job, counting shared frames in both jobs. | not less than honeypots count per job |
 | Task annotation import | GT annotations and regular annotations do not affect each other | Annotations are imported both into the GT job and regular jobs. Annotations for validation frames are copied into corresponding honeypot frames. |
 | Task annotation export | GT annotations and regular annotations do not affect each other | Annotations for non-validation frames are exported as is. Annotations for validation frames are taken from the GT frames. Honeypot frames are skipped. |
 
