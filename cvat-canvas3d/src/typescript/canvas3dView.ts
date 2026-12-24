@@ -352,22 +352,19 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     public focusOrthographicViews(
         position: number[], { preserveZoom = false }: OrthographicFocusOptions = {},
     ): void {
+        const target = new THREE.Vector3(...position.slice(0, 3));
+        const isCuboid = isIssueCuboid(position);
+
         BOTTOM_VIEWS.forEach((view) => {
             const { camera } = this.views[view];
-            if (!camera) return;
-            // Point issues only need to be centered in the view plane.
-            const anchor = new THREE.Vector3(...position.slice(0, 3));
-            const projected = anchor.clone().project(camera);
-            const center = new THREE.Vector3(0, 0, projected.z).unproject(camera);
-            camera.position.add(anchor.sub(center));
-            if (isIssueCuboid(position)) {
-                const ortho = camera as THREE.OrthographicCamera;
-                const target = new THREE.Vector3(...position.slice(0, 3));
+            if (!(camera instanceof THREE.OrthographicCamera)) return;
+
+            if (isCuboid) {
                 const direction = camera.getWorldDirection(new THREE.Vector3());
                 const distance = Math.max(2, new THREE.Vector3(...position.slice(6, 9)).length());
-                camera.position.copy(target.clone().addScaledVector(direction, -distance));
-                ortho.near = 0;
-                ortho.far = distance * 2;
+                camera.position.copy(target).addScaledVector(direction, -distance);
+                camera.near = 0;
+                camera.far = distance * 2;
                 if (!preserveZoom) {
                     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
                     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -376,12 +373,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                         Math.min(...corners.map((corner) => corner.dot(right)));
                     const height = Math.max(...corners.map((corner) => corner.dot(up))) -
                         Math.min(...corners.map((corner) => corner.dot(up)));
-                    ortho.zoom = Math.min(
-                        (ortho.right - ortho.left) / width, (ortho.top - ortho.bottom) / height,
+                    camera.zoom = Math.min(
+                        (camera.right - camera.left) / width, (camera.top - camera.bottom) / height,
                     ) / 1.5;
                 }
-                ortho.updateProjectionMatrix();
+                camera.updateProjectionMatrix();
                 this.updateHelperPointsSize(view);
+            } else {
+                const { z } = target.clone().project(camera);
+                const center = new THREE.Vector3(0, 0, z).unproject(camera);
+                camera.position.add(target.clone().sub(center));
             }
             camera.updateMatrixWorld();
         });

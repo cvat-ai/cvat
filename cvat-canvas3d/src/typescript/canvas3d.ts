@@ -19,8 +19,8 @@ import {
 } from './canvas3dModel';
 import {
     Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView, IssueCuboidResize,
+    type OrthographicFocusOptions,
 } from './canvas3dView';
-import type { OrthographicFocusOptions } from './canvas3dView';
 import {
     cameraRayFromImagePoint, projectCuboid, projectPoint,
 } from './geometry/camera-projection';
