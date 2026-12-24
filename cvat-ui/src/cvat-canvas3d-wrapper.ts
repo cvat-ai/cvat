@@ -15,6 +15,7 @@ import {
     CUBOID_FACES,
     projectCuboid,
     projectPoint,
+    focusTargetFromIssuePosition,
     isIssueCuboid,
     isIssuePoint,
 } from 'cvat-canvas3d/src/typescript/canvas3d';
@@ -29,6 +30,7 @@ export {
     CUBOID_FACES,
     projectCuboid,
     projectPoint,
+    focusTargetFromIssuePosition,
     isIssueCuboid,
     isIssuePoint,
     Canvas3d,

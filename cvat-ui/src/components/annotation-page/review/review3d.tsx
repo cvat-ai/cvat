@@ -11,7 +11,7 @@ import {
     CombinedState, ActiveControl, ContextMenuType, NewIssueSource, Workspace,
 } from 'reducers';
 import {
-    Canvas3d, CanvasMode, ViewType, IssueCuboidResize, isIssueCuboid, isIssuePoint,
+    Canvas3d, CanvasMode, ViewType, IssueCuboidResize, focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
 } from 'cvat-canvas3d-wrapper';
 import { Issue, DimensionType } from 'cvat-core-wrapper';
 import {
@@ -219,9 +219,10 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             }
             try {
                 if (!cancel && drag.moved && drag.position.some((value, index) => value !== drag.origin[index])) {
+                    const target = focusTargetFromIssuePosition(drag.position);
                     // Realign the views before saving so later camera changes are preserved.
-                    if (isIssueCuboid(drag.position)) {
-                        canvas.focusOrthographicViews(drag.position, { preserveZoom: true });
+                    if (target?.cuboid) {
+                        canvas.focusOrthographicViews(target, { preserveZoom: true });
                     }
                     if (drag.id !== DRAFT_ISSUE_ID) {
                         await dispatch(moveIssueAsync(drag.id, drag.position));

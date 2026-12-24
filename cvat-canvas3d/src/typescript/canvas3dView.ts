@@ -23,7 +23,7 @@ import type { PointCloudPoints } from './utils';
 import { deserializeGeometry, serializeGeometry } from './processed-pcd-store';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
-    isIssueCuboid, isIssuePoint,
+    focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
 
 const PERSPECTIVE_POINT_CLOUD_SIZE = 0.05;
@@ -40,14 +40,30 @@ export interface Canvas3dView {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    focusOrthographicViews(position: number[], options?: OrthographicFocusOptions): void;
+    focusOrthographicViews(target: OrthographicFocusTarget, options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
 }
 
+export interface OrthographicFocusTarget {
+    center: THREE.Vector3Like;
+    cuboid?: {
+        rotation: THREE.Vector3Like;
+        size: THREE.Vector3Like;
+    };
+}
+
+interface OrthographicViewPlacement {
+    position: THREE.Vector3Like;
+    orientation?: THREE.QuaternionLike | { lookAt: THREE.Vector3Like; roll: number };
+}
+
 export interface OrthographicFocusOptions {
     preserveZoom?: boolean;
+    preserveClipping?: boolean;
+    // When supplied, update only the views with an explicit placement.
+    placements?: Partial<Record<ViewType, OrthographicViewPlacement>>;
 }
 
 export interface PerspectiveView {
@@ -206,8 +222,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             ) as Record<ViewType, THREE.Scene>);
         }
         this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
-        if (activeRegion && activeRegion.id !== previousID) {
-            this.focusOrthographicViews(activeRegion.position);
+        const target = activeRegion && activeRegion.id !== previousID ?
+            focusTargetFromIssuePosition(activeRegion.position) : null;
+        if (target) {
+            this.focusOrthographicViews(target);
         } else if (activeRegion?.resizable) {
             BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
         }
@@ -344,31 +362,59 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     public focusPosition(position: number[]): void {
-        if (!isIssuePoint(position) && !isIssueCuboid(position)) return;
-        this.views.perspective.controls?.moveTo(position[0], position[1], position[2], true);
-        this.focusOrthographicViews(position);
+        const target = focusTargetFromIssuePosition(position);
+        if (!target) return;
+
+        this.views.perspective.controls?.moveTo(target.center.x, target.center.y, target.center.z, true);
+        this.focusOrthographicViews(target);
     }
 
     public focusOrthographicViews(
-        position: number[], { preserveZoom = false }: OrthographicFocusOptions = {},
+        { center, cuboid }: OrthographicFocusTarget,
+        { preserveZoom = false, preserveClipping = false, placements }: OrthographicFocusOptions = {},
     ): void {
-        const target = new THREE.Vector3(...position.slice(0, 3));
-        const isCuboid = isIssueCuboid(position);
+        const target = new THREE.Vector3().copy(center);
+        const corners = cuboid && !preserveZoom ? cuboidCorners([
+            0, 0, 0,
+            cuboid.rotation.x, cuboid.rotation.y, cuboid.rotation.z,
+            cuboid.size.x, cuboid.size.y, cuboid.size.z,
+        ]) : null;
 
-        BOTTOM_VIEWS.forEach((view) => {
+        for (const view of BOTTOM_VIEWS) {
             const { camera } = this.views[view];
-            if (!(camera instanceof THREE.OrthographicCamera)) return;
+            const placement = placements?.[view];
+            if (!(camera instanceof THREE.OrthographicCamera) || (placements && !placement)) continue;
 
-            if (isCuboid) {
-                const direction = camera.getWorldDirection(new THREE.Vector3());
-                const distance = Math.max(2, new THREE.Vector3(...position.slice(6, 9)).length());
-                camera.position.copy(target).addScaledVector(direction, -distance);
-                camera.near = 0;
-                camera.far = distance * 2;
-                if (!preserveZoom) {
+            if (!cuboid) {
+                const { z } = target.clone().project(camera);
+                const viewCenter = new THREE.Vector3(0, 0, z).unproject(camera);
+                camera.position.add(target.clone().sub(viewCenter));
+            } else {
+                const distance = Math.max(2, Math.hypot(cuboid.size.x, cuboid.size.y, cuboid.size.z));
+                if (placement) {
+                    const { position, orientation } = placement;
+                    camera.position.copy(position);
+                    if (orientation) {
+                        if ('lookAt' in orientation) {
+                            const { x, y, z } = orientation.lookAt;
+                            camera.lookAt(x, y, z);
+                            camera.rotation.z = orientation.roll;
+                        } else {
+                            camera.quaternion.copy(orientation);
+                        }
+                        camera.scale.setScalar(1);
+                    }
+                } else {
+                    const direction = camera.getWorldDirection(new THREE.Vector3());
+                    camera.position.copy(target).addScaledVector(direction, -distance);
+                }
+                if (!preserveClipping) {
+                    camera.near = 0;
+                    camera.far = distance * 2;
+                }
+                if (corners) {
                     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
                     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-                    const corners = cuboidCorners(position).map((corner) => corner.sub(target));
                     const width = Math.max(...corners.map((corner) => corner.dot(right))) -
                         Math.min(...corners.map((corner) => corner.dot(right)));
                     const height = Math.max(...corners.map((corner) => corner.dot(up))) -
@@ -376,16 +422,12 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                     camera.zoom = Math.min(
                         (camera.right - camera.left) / width, (camera.top - camera.bottom) / height,
                     ) / 1.5;
+                    this.updateHelperPointsSize(view);
                 }
                 camera.updateProjectionMatrix();
-                this.updateHelperPointsSize(view);
-            } else {
-                const { z } = target.clone().project(camera);
-                const center = new THREE.Vector3(0, 0, z).unproject(camera);
-                camera.position.add(target.clone().sub(center));
             }
             camera.updateMatrixWorld();
-        });
+        }
     }
 
     public getView(): PerspectiveView | null {
@@ -1444,7 +1486,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             }),
         );
 
-        // this.adjustPerspectiveCameras();
         this.translateReferencePlane(new THREE.Vector3(x, y, z));
         this.resetActions();
     }
@@ -1637,7 +1678,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.activatedElementID = +clientID;
             if (this.activeIssueCuboidID === null) {
                 this.rotatePlane(null, null);
-                this.detachCamera();
+                this.focusSelectedCuboid({ alignOrientation: true });
                 this.updateCameraFrustumPlane();
             }
         }
@@ -2498,31 +2539,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         });
     }
 
-    private adjustPerspectiveCameras(): void {
-        const { camera: cameraTop } = this.views.top;
-        const { camera: cameraSide } = this.views.side;
-        const { camera: cameraFront } = this.views.front;
-        const { selectedCuboid } = this;
-
-        const coordinatesTop = this.selectedCuboid.getReferenceCoordinates(ViewType.TOP);
-        const sphericalTop = new THREE.Spherical();
-        sphericalTop.setFromVector3(coordinatesTop);
-        cameraTop.position.setFromSpherical(sphericalTop);
-        cameraTop.updateProjectionMatrix();
-
-        const coordinatesSide = selectedCuboid.getReferenceCoordinates(ViewType.SIDE);
-        const sphericalSide = new THREE.Spherical();
-        sphericalSide.setFromVector3(coordinatesSide);
-        cameraSide.position.setFromSpherical(sphericalSide);
-        cameraSide.updateProjectionMatrix();
-
-        const coordinatesFront = selectedCuboid.getReferenceCoordinates(ViewType.FRONT);
-        const sphericalFront = new THREE.Spherical();
-        sphericalFront.setFromVector3(coordinatesFront);
-        cameraFront.position.setFromSpherical(sphericalFront);
-        cameraFront.updateProjectionMatrix();
-    }
-
     private renderTranslateAction(view: ViewType, { camera, rayCaster }: RenderView): void {
         const { origin, pointerOrigin } = this.action.translation;
         const cuboid = this.selectedCuboid.perspective;
@@ -2531,7 +2547,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (position.equals(cuboid.position)) return;
 
         this.moveObject(position);
-        this.detachCamera(view);
+        this.focusSelectedCuboid({ alignOrientation: true, skipView: view });
         this.updateCameraFrustumPlane(view);
     }
 
@@ -2550,7 +2566,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         cuboid.setScale(resized.scale.x, resized.scale.y, resized.scale.z);
         this.moveObject(resized.position);
-        this.adjustPerspectiveCameras();
+        this.focusSelectedCuboid();
         this.updateCameraFrustumPlane(view);
     }
 
@@ -2606,85 +2622,42 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
-    private detachCamera(view?: ViewType): void {
-        const coordTop = this.selectedCuboid.getReferenceCoordinates(ViewType.TOP);
-        const sphericaltop = new THREE.Spherical();
-        sphericaltop.setFromVector3(coordTop);
+    private focusSelectedCuboid(
+        { alignOrientation = false, skipView }: { alignOrientation?: boolean; skipView?: ViewType } = {},
+    ): void {
+        const cuboid = this.selectedCuboid;
+        const { position: center, rotation, scale: size } = cuboid.perspective;
+        const placements: OrthographicFocusOptions['placements'] = {};
 
-        const coordSide = this.selectedCuboid.getReferenceCoordinates(ViewType.SIDE);
-        const sphericalside = new THREE.Spherical();
-        sphericalside.setFromVector3(coordSide);
+        for (const view of BOTTOM_VIEWS) {
+            if (view === skipView) continue;
 
-        const coordFront = this.selectedCuboid.getReferenceCoordinates(ViewType.FRONT);
-        const sphericalfront = new THREE.Spherical();
-        sphericalfront.setFromVector3(coordFront);
-
-        const { side: objectSideView, front: objectFrontView, top: objectTopView } = this.selectedCuboid;
-        const sideWorld = objectSideView.getWorldPosition(new THREE.Vector3());
-        const frontWorld = objectFrontView.getWorldPosition(new THREE.Vector3());
-        const topWorld = objectTopView.getWorldPosition(new THREE.Vector3());
-
-        const { camera: sideCamera } = this.views.side;
-        const { camera: frontCamera } = this.views.front;
-        const { camera: topCamera } = this.views.top;
-
-        const camFrontRotate = objectFrontView
-            .getObjectByName('camRefRot')
-            .getWorldQuaternion(new THREE.Quaternion());
-        switch (view) {
-            case ViewType.TOP: {
-                sideCamera.position.setFromSpherical(sphericalside);
-                sideCamera.lookAt(objectSideView.position.x, objectSideView.position.y, objectSideView.position.z);
-                sideCamera.rotation.z = this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z;
-                sideCamera.scale.set(1, 1, 1);
-
-                frontCamera.position.setFromSpherical(sphericalfront);
-                frontCamera.lookAt(objectFrontView.position.x, objectFrontView.position.y, objectFrontView.position.z);
-                frontCamera.setRotationFromQuaternion(camFrontRotate);
-                frontCamera.scale.set(1, 1, 1);
-                break;
+            const mesh = cuboid[view];
+            const placement: OrthographicViewPlacement = { position: cuboid.getReferenceCoordinates(view) };
+            if (alignOrientation) {
+                switch (view) {
+                    case ViewType.TOP:
+                        placement.orientation = mesh.quaternion;
+                        break;
+                    case ViewType.SIDE:
+                        placement.orientation = {
+                            lookAt: skipView ? mesh.position : mesh.getWorldPosition(new THREE.Vector3()),
+                            roll: this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z,
+                        };
+                        break;
+                    case ViewType.FRONT:
+                        placement.orientation = mesh.getObjectByName('camRefRot').getWorldQuaternion(new THREE.Quaternion());
+                        break;
+                    default:
+                        break;
+                }
             }
-            case ViewType.SIDE: {
-                frontCamera.position.setFromSpherical(sphericalfront);
-                frontCamera.lookAt(objectFrontView.position.x, objectFrontView.position.y, objectFrontView.position.z);
-                frontCamera.setRotationFromQuaternion(camFrontRotate);
-                frontCamera.scale.set(1, 1, 1);
-
-                topCamera.position.setFromSpherical(sphericaltop);
-                topCamera.lookAt(objectTopView.position.x, objectTopView.position.y, objectTopView.position.z);
-                topCamera.setRotationFromEuler(objectTopView.rotation);
-                topCamera.scale.set(1, 1, 1);
-                break;
-            }
-            case ViewType.FRONT: {
-                sideCamera.position.setFromSpherical(sphericalside);
-                sideCamera.lookAt(objectSideView.position.x, objectSideView.position.y, objectSideView.position.z);
-                sideCamera.rotation.z = this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z;
-                sideCamera.scale.set(1, 1, 1);
-
-                topCamera.position.setFromSpherical(sphericaltop);
-                topCamera.lookAt(objectTopView.position.x, objectTopView.position.y, objectTopView.position.z);
-                topCamera.setRotationFromEuler(objectTopView.rotation);
-                topCamera.scale.set(1, 1, 1);
-                break;
-            }
-            default: {
-                sideCamera.position.setFromSpherical(sphericalside);
-                sideCamera.lookAt(sideWorld.x, sideWorld.y, sideWorld.z);
-                sideCamera.rotation.z = this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z;
-                sideCamera.scale.set(1, 1, 1);
-
-                topCamera.position.setFromSpherical(sphericaltop);
-                topCamera.lookAt(topWorld.x, topWorld.y, topWorld.z);
-                topCamera.setRotationFromEuler(objectTopView.rotation);
-                topCamera.scale.set(1, 1, 1);
-
-                frontCamera.position.setFromSpherical(sphericalfront);
-                frontCamera.lookAt(frontWorld.x, frontWorld.y, frontWorld.z);
-                frontCamera.setRotationFromQuaternion(camFrontRotate);
-                frontCamera.scale.set(1, 1, 1);
-            }
+            placements[view] = placement;
         }
+
+        this.focusOrthographicViews({ center, cuboid: { rotation, size } }, {
+            placements, preserveZoom: true, preserveClipping: true,
+        });
     }
 
     private rotatePlane(direction: number, view: ViewType): void {
@@ -2783,7 +2756,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         this.selectedCuboid.updateResizeHelpers();
         this.updateRotationHelperPos();
-        this.detachCamera();
+        this.focusSelectedCuboid({ alignOrientation: true });
         this.updateCameraFrustumPlane();
 
         this.action.rotation.screenInit.x = this.action.rotation.screenMove.x;
