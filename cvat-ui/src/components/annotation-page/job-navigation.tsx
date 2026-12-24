@@ -10,7 +10,7 @@ import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 import { useHistory, useLocation } from 'react-router';
 
-import { getCore, Job, ServerError } from 'cvat-core-wrapper';
+import type { Job } from 'cvat-core-wrapper';
 import { keepNavigationKeys } from 'utils/mousetrap-react';
 import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import CVATTooltip from 'components/common/cvat-tooltip';
@@ -18,12 +18,13 @@ import { ResourceFilterHOC, SortingComponent } from 'components/resource-sorting
 import {
     config, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
 } from 'components/jobs-page/jobs-filter-configuration';
+import { getJobQueue, JobDestination, JobQueue } from './job-queue';
 
 import './job-navigation.scss';
 
-const core = getCore();
 const JobQueueFilter = ResourceFilterHOC(config, localStorageRecentKeyword, localStorageRecentCapacity);
-const DEFAULT_PAGE_SIZE = 12;
+
+type JobMenu = 'filter' | 'sort' | null;
 
 interface JobNavigationLocationState {
     jobFilter?: string | null;
@@ -32,117 +33,7 @@ interface JobNavigationLocationState {
     jobProgress?: { position: number; total: number };
 }
 
-interface JobDestination extends Pick<Job, 'id' | 'taskId' | 'taskName' | 'projectName'> {
-    page?: number;
-}
-
-interface JobQueue {
-    previous?: JobDestination;
-    next?: JobDestination;
-    total: number;
-    position: number | null;
-}
-
-async function getJobQueue(jobId: number, filter: string | null): Promise<JobQueue> {
-    const rules = filter === null ? [] : [JSON.parse(filter)];
-    const [beforeOrAt, after] = await Promise.all([
-        core.jobs.get({
-            pageSize: 2,
-            sort: '-id',
-            filter: JSON.stringify({ and: [...rules, { '<=': [{ var: 'id' }, jobId] }] }),
-        }),
-        core.jobs.get({
-            pageSize: 1,
-            sort: 'id',
-            filter: JSON.stringify({ and: [...rules, { '>': [{ var: 'id' }, jobId] }] }),
-        }),
-    ]);
-    const total = beforeOrAt.count + after.count;
-    if (beforeOrAt[0]?.id === jobId) {
-        return {
-            previous: beforeOrAt[1],
-            next: after[0],
-            total,
-            position: beforeOrAt.count,
-        };
-    }
-
-    const first = beforeOrAt.count ? await core.jobs.get({
-        pageSize: 1,
-        sort: 'id',
-        ...(filter === null ? {} : { filter }),
-    }) : after;
-    return { next: first[0], total, position: null };
-}
-
-function destination(job: Job | undefined, page: number): JobDestination | undefined {
-    return job && {
-        id: job.id,
-        taskId: job.taskId,
-        taskName: job.taskName,
-        projectName: job.projectName,
-        page,
-    };
-}
-
-async function getSortedJobQueue(jobId: number, filter: string | null, sort: string, page: number): Promise<JobQueue> {
-    const pageSize = DEFAULT_PAGE_SIZE;
-    const request = {
-        sort: sort.split(',').some((field) => field === 'id' || field === '-id') ? sort : `${sort},-id`,
-        ...(filter === null ? {} : { filter }),
-    };
-    const getPage = (pageNumber: number): Promise<(Job[] & { count: number }) | null> => (
-        core.jobs.get({ ...request, page: pageNumber, pageSize }).catch((error: unknown) => {
-            if (pageNumber > 1 && error instanceof ServerError && error.code === 404) return null;
-            throw error;
-        })
-    );
-
-    const jobs = await getPage(page);
-    const index = jobs?.findIndex((job) => job.id === jobId) ?? -1;
-    if (!jobs || index === -1) {
-        const rules = filter === null ? [] : [JSON.parse(filter)];
-        const matching = await core.jobs.get({
-            ...request,
-            pageSize: 1,
-            filter: JSON.stringify({ and: [...rules, { '==': [{ var: 'id' }, jobId] }] }),
-        });
-        if (!matching.length) {
-            const firstPage = page === 1 && jobs ? jobs : await getPage(1);
-            return { next: destination(firstPage?.[0], 1), total: firstPage?.count ?? 0, position: null };
-        }
-
-        // Changing the sort order can move the current job to another page.
-        const ordered = await core.jobs.get(request, true);
-        const current = ordered.findIndex((job) => job.id === jobId);
-        return {
-            previous: destination(ordered[current - 1], Math.ceil(current / pageSize)),
-            next: destination(ordered[current + 1], Math.ceil((current + 2) / pageSize)),
-            total: ordered.count,
-            position: current < 0 ? null : current + 1,
-        };
-    }
-
-    const position = (page - 1) * pageSize + index + 1;
-    const [before, after] = await Promise.all([
-        index === 0 && page > 1 ? getPage(page - 1) : null,
-        index === jobs.length - 1 && position < jobs.count ? getPage(page + 1) : null,
-    ]);
-
-    return {
-        previous: destination(jobs[index - 1], page) ?? destination(before?.at(-1), page - 1),
-        next: destination(jobs[index + 1], page) ?? destination(after?.[0], page + 1),
-        total: jobs.count,
-        position,
-    };
-}
-
-function jobPath(target: JobDestination | undefined): string | undefined {
-    return target?.taskId == null ? undefined : `/tasks/${target.taskId}/jobs/${target.id}`;
-}
-
-function renderJobPreview(target: JobDestination | undefined, action?: string): JSX.Element | undefined {
-    if (target?.taskId == null) return undefined;
+function renderJobPreview(target: JobDestination, action?: string): JSX.Element {
     const { projectName, taskName } = target;
     return (
         <>
@@ -174,9 +65,8 @@ function describeSorting(sort: string): string {
 export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const history = useHistory<JobNavigationLocationState>();
     const location = useLocation<JobNavigationLocationState>();
-    const [builderVisible, setBuilderVisible] = useState(false);
+    const [openMenu, setOpenMenu] = useState<JobMenu>(null);
     const [recentVisible, setRecentVisible] = useState(false);
-    const [sortingVisible, setSortingVisible] = useState(false);
     const [queue, setQueue] = useState<JobQueue | null>(null);
     const [failed, setFailed] = useState(false);
     const {
@@ -195,31 +85,13 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
         let active = true;
         setQueue(null);
         setFailed(false);
-        const request = sort === 'id' ? getJobQueue(id, filter) : getSortedJobQueue(id, filter, sort, page);
-        request.then((result) => {
+        getJobQueue(id, filter, sort, page).then((result) => {
             if (active) setQueue(result);
         }).catch(() => {
             if (active) setFailed(true);
         });
         return () => { active = false; };
     }, [id, filter, sort, page, stage, state, assignee]);
-
-    function goToJob(direction: 'previous' | 'next'): void {
-        const target = queue?.[direction];
-        const pathname = jobPath(target);
-        if (!queue || !target || !pathname) return;
-
-        const position = queue.position === null ? 1 : queue.position + (direction === 'next' ? 1 : -1);
-        history.push({
-            pathname,
-            state: {
-                jobFilter: filter,
-                jobSort: sort,
-                jobPage: target.page,
-                jobProgress: { position, total: queue.total },
-            },
-        });
-    }
 
     function applyQueue(value: string | null, nextSort: string): void {
         if (value === filter && nextSort === sort) return;
@@ -228,18 +100,10 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
         history.replace({ ...location, state: { jobFilter: value, jobSort: nextSort } });
     }
 
-    function showBuilder(visible: boolean): void {
-        if (visible) setSortingVisible(false);
-        else setRecentVisible(false);
-        setBuilderVisible(visible);
-    }
-
-    function showSorting(visible: boolean): void {
-        if (visible) {
-            showBuilder(false);
-            setDraftSort(sort);
-        }
-        setSortingVisible(visible);
+    function showMenu(menu: JobMenu): void {
+        setRecentVisible(false);
+        if (menu === 'sort') setDraftSort(sort);
+        setOpenMenu(menu);
     }
 
     const progress = queue ?? jobProgress;
@@ -249,16 +113,26 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     else if (progress?.position) status = `${progress.position} of ${progress.total}`;
     else if (progress) status = progress.total ? `${progress.total} matches` : 'No matches';
 
-    const menuOpen = builderVisible || sortingVisible;
-
     function renderJobArrow(direction: 'previous' | 'next'): JSX.Element {
         const target = queue?.[direction];
-        const href = jobPath(target);
+        const href = target?.taskId == null ? undefined : `/tasks/${target.taskId}/jobs/${target.id}`;
         const previous = direction === 'previous';
         const action = !previous && queue?.position === null ? 'Open first matching job' : undefined;
+
+        function goToJob(): void {
+            if (!queue || !target || !href) return;
+            const position = queue.position === null ? 1 : queue.position + (previous ? -1 : 1);
+            history.push(href, {
+                jobFilter: filter,
+                jobSort: sort,
+                jobPage: target.page,
+                jobProgress: { position, total: queue.total },
+            });
+        }
+
         return (
             <CVATTooltip
-                title={menuOpen ? undefined : renderJobPreview(target, action)}
+                title={!openMenu && target && href ? renderJobPreview(target, action) : undefined}
                 trigger={['hover', 'focus']}
                 rootClassName='cvat-job-navigation-tooltip'
             >
@@ -273,12 +147,12 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                             return;
                         }
                         event.preventDefault();
-                        goToJob(direction);
+                        goToJob();
                     }}
                     onKeyDown={(event) => {
                         if (event.key === ' ') {
                             event.preventDefault();
-                            if (!event.repeat) goToJob(direction);
+                            if (!event.repeat) goToJob();
                         }
                     }}
                 />
@@ -294,9 +168,8 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
             onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                     event.stopPropagation();
-                    showBuilder(false);
-                    setSortingVisible(false);
-                } else if (menuOpen) {
+                    showMenu(null);
+                } else if (openMenu) {
                     event.stopPropagation();
                 } else {
                     keepNavigationKeys(event);
@@ -315,15 +188,15 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                 placement='bottomRight'
                 fresh
                 destroyTooltipOnHide
-                open={sortingVisible}
-                onOpenChange={showSorting}
+                open={openMenu === 'sort'}
+                onOpenChange={(visible) => showMenu(visible ? 'sort' : null)}
                 title={(
                     <Space>
                         <Text>Sort by</Text>
                         <Text type='secondary'>{describeSorting(draftSort ?? 'id')}</Text>
                     </Space>
                 )}
-                content={sortingVisible && (
+                content={openMenu === 'sort' && (
                     <Space className='cvat-job-navigation-sorting' direction='vertical' align='end'>
                         <SortingComponent
                             inline
@@ -335,7 +208,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                             size='small'
                             type='primary'
                             onClick={() => {
-                                setSortingVisible(false);
+                                showMenu(null);
                                 applyQueue(filter, draftSort ?? 'id');
                             }}
                         >
@@ -348,7 +221,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                     type='text'
                     icon={<OrderedListOutlined />}
                     aria-label='Sort jobs'
-                    aria-expanded={sortingVisible}
+                    aria-expanded={openMenu === 'sort'}
                     title='Sort jobs'
                 />
             </Popover>
@@ -356,9 +229,9 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                 compact
                 value={filter}
                 resetValue={taskFilter}
-                builderVisible={builderVisible}
+                builderVisible={openMenu === 'filter'}
                 recentVisible={recentVisible}
-                onBuilderVisibleChange={showBuilder}
+                onBuilderVisibleChange={(visible) => showMenu(visible ? 'filter' : null)}
                 onRecentVisibleChange={setRecentVisible}
                 onApplyFilter={(value) => applyQueue(value, sort)}
             />
