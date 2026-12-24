@@ -1,4 +1,4 @@
 ### Changed
 
-- Submitting client events for an organization now requires active membership or server administrator access
-  (<https://github.com/cvat-ai/cvat/pull/XXXX>).
+- Submitting client events for an organization now requires active membership
+  (<https://github.com/cvat-ai/cvat/pull/11670>).
