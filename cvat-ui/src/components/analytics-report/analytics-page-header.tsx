@@ -7,13 +7,13 @@ import Button from 'antd/lib/button';
 import DatePicker from 'antd/lib/date-picker';
 import { DownloadOutlined } from '@ant-design/icons';
 
-import { Project, Task, Job } from 'cvat-core-wrapper';
+import type { ProjectOrTaskOrJob } from 'cvat-core-wrapper';
 import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 
 interface Props {
     onExportEvents(): void;
     onUpdateTimePeriod(from: Date | null, to: Date | null): void;
-    resource: Project | Task | Job | null;
+    resource: ProjectOrTaskOrJob | null;
     exporting: boolean;
     fetching: boolean;
 }

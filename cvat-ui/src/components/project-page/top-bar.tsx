@@ -13,13 +13,13 @@ import { Project } from 'cvat-core-wrapper';
 import ResourceBreadcrumb from 'components/common/resource-breadcrumb';
 import ActionsMenu from 'components/projects-page/actions-menu';
 
-interface DetailsComponentProps {
+interface Props {
     projectInstance: Project;
     onUpdateProject: (project: Project) => Promise<Project>;
     extras: React.ReactNode;
 }
 
-export default function ProjectTopBar(props: DetailsComponentProps): JSX.Element {
+export default function ProjectTopBar(props: Readonly<Props>): JSX.Element {
     const { projectInstance, onUpdateProject, extras } = props;
     const [projectName, setProjectName] = useState(projectInstance.name);
 

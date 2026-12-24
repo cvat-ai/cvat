@@ -78,7 +78,7 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
 
     const openTask = useCallback(() => {
         history.push(listUrl(`/tasks/${jobInstance.taskId}`));
-    }, [jobInstance.taskId, listUrl]);
+    }, [history, jobInstance.taskId, listUrl]);
 
     const uploadAnnotations = useCallback(() => {
         dispatch(importActions.openImportDatasetModal(jobInstance));

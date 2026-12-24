@@ -49,6 +49,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
     } = props;
 
     const isMounted = useIsMounted();
+    const listUrl = useResourceListUrl();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
 
     const [importingState, setImportingState] = useState<ImportingState | null>(
@@ -101,7 +102,6 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
     }
 
     const { id } = taskInstance;
-    const listUrl = useResourceListUrl();
     const owner = taskInstance.owner ? taskInstance.owner.username : null;
     const updated = dayjs(taskInstance.updatedDate).fromNow();
     const created = dayjs(taskInstance.createdDate).format('MMMM Do YYYY');

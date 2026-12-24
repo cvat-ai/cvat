@@ -70,6 +70,8 @@ function keepFilterInLocalStorage(filter: string, storageKey: string, capacity: 
 function receiveRecentFilters(
     storageKeys: string[], config: Config, capacity: number,
 ): { value: string; label: string }[] {
+    if (!capacity) return [];
+
     const recent = new Map<string, string>();
     for (const saved of storageKeys.flatMap(readStoredFilters)) {
         try {
@@ -83,10 +85,12 @@ function receiveRecentFilters(
             }
 
             const tree = QbUtils.loadFromJsonLogic(logic, config);
-            const label = tree && QbUtils.isValidTree(tree, config) ? QbUtils.queryString(tree, config) : undefined;
+            if (!tree || !QbUtils.isValidTree(tree, config)) continue;
+            const label = QbUtils.queryString(tree, config);
             if (label) recent.set(JSON.stringify(logic), label);
             if (recent.size === capacity) break;
         } catch {
+            // A malformed saved rule must not hide other recent filters.
             continue;
         }
     }
@@ -166,7 +170,7 @@ function renderBuilder(builderProps: any): JSX.Element {
  * or construct a custom filter with the query builder. Selecting one filtering mode replaces selections made in
  * the others, while multiple quick filters can be combined. The component keeps its controls synchronized with
  * the filter supplied by the parent and reports newly applied or cleared filters through the provided callback.
- * Clearing the active filter does not remove entries from the recent filters list.
+ * The first storage key receives new filters. Additional keys supply previously saved filters.
  */
 export default function ResourceFilterHOC(
     filtrationCfg: Partial<Config>,
@@ -175,7 +179,8 @@ export default function ResourceFilterHOC(
     predefinedFilterValues?: Record<string, string>,
 ): React.FunctionComponent<ResourceFilterProps> {
     const config: Config = { ...AntdConfig, ...filtrationCfg };
-    const storageKeys = [localStorageRecentKeyword].flat();
+    const storageKeys = typeof localStorageRecentKeyword === 'string' ?
+        [localStorageRecentKeyword] : localStorageRecentKeyword;
     const defaultTree = QbUtils.checkTree(
         QbUtils.loadTree({ id: QbUtils.uuid(), type: 'group' }), config,
     ) as ImmutableTree;
@@ -407,7 +412,7 @@ export default function ResourceFilterHOC(
                                     onClick={() => {
                                         const filter = QbUtils.jsonLogicFormat(state, config).logic;
                                         const stringified = filter ? JSON.stringify(filter) : null;
-                                        if (stringified) {
+                                        if (stringified && localStorageRecentCapacity) {
                                             keepFilterInLocalStorage(
                                                 stringified, storageKeys[0], localStorageRecentCapacity,
                                             );
