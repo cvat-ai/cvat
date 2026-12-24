@@ -184,6 +184,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }>;
     private hoverNeedsUpdate: boolean;
     private cameraRayHelpers: ThickArrowHelper[];
+    private roiMesh: THREE.Mesh | null = null;
     private issueCuboids: IssueCuboids | null = null;
     private activeIssueCuboidID: number | null = null;
 
@@ -196,7 +197,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 this.updateOrthographicCuboidVisibility(cuboid, data.clientID === this.activatedElementID);
             }
         }
-        if (!this.issueCuboids && regions.length && this.views.perspective.scene.children.length) {
+        if (!this.issueCuboids && regions.length && this.hasPointCloud(ViewType.PERSPECTIVE)) {
             this.issueCuboids = new IssueCuboids(Object.fromEntries(
                 Object.values(ViewType).map((view) => [view, this.views[view].scene]),
             ) as Record<ViewType, THREE.Scene>);
@@ -1921,6 +1922,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             }
         } else if (reason === UpdateReasons.CONFIG_UPDATED) {
             const config = { ...model.data.configuration };
+            this.updateRoi();
             for (const key of Object.keys(this.drawnObjects)) {
                 const clientID = +key;
                 const { cuboid, data } = this.drawnObjects[clientID];
@@ -2081,6 +2083,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
+    private hasPointCloud(view: ViewType): boolean {
+        return this.views[view].scene.children[0] instanceof THREE.Points;
+    }
+
     private clearScene(): void {
         this.issueCuboids?.clear();
         this.issueCuboids = null;
@@ -2092,11 +2098,36 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.drawnObjects = {};
         this.activatedElementID = null;
         this.cameraRayHelpers = [];
+        this.roiMesh = null;
 
         Object.keys(this.views).forEach((view: string): void => {
             const viewData = this.views[view as keyof Views];
             disposeScene(viewData.scene);
         });
+    }
+
+    private updateRoi(): void {
+        if (this.roiMesh) {
+            this.views.perspective.scene.remove(this.roiMesh);
+            disposeObject3D(this.roiMesh);
+            this.roiMesh = null;
+        }
+
+        const { roi } = this.model.data.configuration;
+        if (!roi?.enabled || !this.hasPointCloud(ViewType.PERSPECTIVE)) return;
+
+        const circumferenceSegments = 128;
+        const thicknessInCloudUnits = roi.thickness / 10;
+        const tubeRadius = thicknessInCloudUnits / 2;
+
+        const mesh = new THREE.Mesh(
+            new THREE.TorusGeometry(roi.radius, tubeRadius, undefined, circumferenceSegments),
+            new THREE.MeshBasicMaterial({ color: roi.color, side: THREE.DoubleSide }),
+        );
+        // ignore ray intersection with ROI
+        mesh.raycast = (): void => {};
+        this.views.perspective.scene.add(mesh);
+        this.roiMesh = mesh;
     }
 
     private updateCameraRayHelpers(cameraRays: CameraRayData[]): void {
@@ -2149,8 +2180,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const helperWorldPointsSize = this.computeHelperSphereWorldSize(viewType);
         if (BOTTOM_VIEWS.includes(viewType)) {
             const { scene } = this.views[viewType];
-            const isSceneRendered = scene.children.length > 0;
-            if (!isSceneRendered) {
+            if (!this.hasPointCloud(viewType)) {
                 return;
             }
 
@@ -2321,6 +2351,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const frontCloud = points.clone();
         this.views.front.scene.add(frontCloud);
         this.views.front.scene.add(frontScenePlane);
+
+        this.updateRoi();
 
         if (this.mode === Mode.DRAW) {
             this.views[ViewType.PERSPECTIVE].scene.children[0].add(this.cube.perspective);

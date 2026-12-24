@@ -29,6 +29,9 @@ const defaultState: SettingsState = {
         },
     },
     workspace: {
+        roi: {
+            enabled: false, radius: 50, color: '#ffff00', thickness: 2,
+        },
         autoSave: false,
         autoSaveInterval: 15 * 60 * 1000,
         focusedObjectPadding: 50,
@@ -307,6 +310,9 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                     saturationLevel: action.payload.level,
                 },
             };
+        }
+        case SettingsActionTypes.CHANGE_ROI: {
+            return { ...state, workspace: { ...state.workspace, roi: action.payload.roi } };
         }
         case SettingsActionTypes.SWITCH_AUTO_SAVE: {
             return {

@@ -21,7 +21,7 @@ import {
 import type {
     CameraCalibration, CameraRayData, ProjectedPoint, IssueCuboidResize,
 } from 'cvat-canvas3d/src/typescript/canvas3d';
-import { OrientationVisibility } from 'cvat-canvas3d/src/typescript/canvas3dModel';
+import { OrientationVisibility, RoiSettings } from 'cvat-canvas3d/src/typescript/canvas3dModel';
 
 export {
     cameraRayFromImagePoint,
@@ -39,5 +39,5 @@ export {
 };
 
 export type {
-    ViewsDOM, OrientationVisibility, CameraCalibration, CameraRayData, ProjectedPoint, IssueCuboidResize,
+    ViewsDOM, OrientationVisibility, RoiSettings, CameraCalibration, CameraRayData, ProjectedPoint, IssueCuboidResize,
 };
