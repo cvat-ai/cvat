@@ -387,14 +387,24 @@ class ModelStringEnum(OpenApiModel, enum.StrEnum):
 
     @classmethod
     def _missing_(cls, value: typing.Any) -> typing.NoReturn:
+        if not isinstance(value, str):
+            raise get_type_error(value, ['value'], (str,))
+
         raise ApiValueError(
             f"Invalid value for {cls.__name__} ({value!r}), "
             f"must be one of {[member.value for member in cls]}"
         )
 
     @classmethod
-    def _new_from_openapi_data(cls, value: typing.Any, **kwargs) -> typing.Self:
-        # The deserialization options in kwargs are not applicable to enums
+    def _new_from_openapi_data(
+        cls, value: typing.Any, *, _path_to_item: typing.Sequence[str | int], **kwargs
+    ) -> typing.Self:
+        # The other deserialization options in kwargs are not applicable to enums
+
+        if not isinstance(value, str):
+            # Report the location of the value in the input data
+            raise get_type_error(value, [*_path_to_item, 'value'], (str,))
+
         return cls(value)
 
 
