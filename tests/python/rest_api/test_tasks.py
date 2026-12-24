@@ -38,6 +38,7 @@ from cvat_sdk.core.proxies.annotations import AnnotationUpdateAction
 from cvat_sdk.core.proxies.tasks import ResourceType, Task
 from cvat_sdk.core.uploading import Uploader
 from deepdiff import DeepDiff
+from infra.fixtures import container_exec_cvat
 from PIL import Image
 from pytest_cases import fixture, fixture_ref, parametrize
 
@@ -54,7 +55,6 @@ from rest_api.utils import (
     import_job_annotations,
     import_task_annotations,
 )
-from shared.fixtures.init import container_exec_cvat
 from shared.fixtures.params import CACHE
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import SourceDataType

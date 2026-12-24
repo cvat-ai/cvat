@@ -12,9 +12,9 @@ import pytest
 from cvat_sdk import models
 from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from deepdiff import DeepDiff
+from infra.fixtures import container_exec_cvat
 from requests import Response
 
-from shared.fixtures.init import container_exec_cvat
 from shared.utils.config import (
     get_method,
     get_paginated_collection,

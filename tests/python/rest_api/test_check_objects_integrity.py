@@ -10,6 +10,7 @@ import pytest
 from deepdiff import DeepDiff
 
 from shared.utils import config
+from shared.utils.config import normalize_asset_urls
 
 
 @pytest.mark.usefixtures(
@@ -34,7 +35,7 @@ class TestGetResources:
                 endpoint = "auth/access_tokens"
 
             if endpoint == "annotations":
-                objects = json.load(f)
+                objects = normalize_asset_urls(json.load(f))
                 for jid, annotations in objects["job"].items():
                     response = config.get_method("admin1", f"jobs/{jid}/annotations").json()
                     assert (
@@ -47,7 +48,7 @@ class TestGetResources:
                         == {}
                     )
             elif endpoint == "auth/access_tokens":
-                objects = json.load(f)
+                objects = normalize_asset_urls(json.load(f))
                 assert set(objects) == {"user"}
 
                 for username, tokens in objects["user"].items():
@@ -66,7 +67,7 @@ class TestGetResources:
                     request_params["include_legacy"] = "true"
 
                 resp_results = config.get_paginated_collection("admin1", endpoint, **request_params)
-                json_objs = json.load(f)
+                json_objs = normalize_asset_urls(json.load(f))
 
                 if endpoint == "quality/settings":
                     for collection in (json_objs["results"], resp_results):

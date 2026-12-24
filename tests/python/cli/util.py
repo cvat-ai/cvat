@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from cvat_sdk import make_client
 
-from shared.utils.config import BASE_URL, USER_PASS
+from shared.utils import config
+from shared.utils.config import USER_PASS
 from shared.utils.helpers import generate_image_file
 
 
@@ -53,7 +54,7 @@ class TestCliBase:
     ):
         self.tmp_path = tmp_path
         self.stdout = fxt_stdout
-        self.host, self.port = BASE_URL.rsplit(":", maxsplit=1)
+        self.host, self.port = config.BASE_URL.rsplit(":", maxsplit=1)
         self.user = admin_user
         self.password = USER_PASS
         self.client = make_client(
