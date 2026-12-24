@@ -14,7 +14,7 @@ import {
 } from './canvas3dModel';
 import {
     createRotationHelper, removeRotationHelper,
-    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners,
+    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners, CUBOID_SIDE_PLANE_ANGLES,
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
@@ -54,16 +54,17 @@ export interface OrthographicFocusTarget {
     };
 }
 
-interface OrthographicViewPlacement {
-    position: THREE.Vector3Like;
-    orientation?: THREE.QuaternionLike | { lookAt: THREE.Vector3Like; roll: number };
+export enum OrthographicFocusAlignment {
+    VIEW = 'view',
+    CUBOID = 'cuboid',
+    CUBOID_POSITION = 'cuboid-position',
 }
 
 export interface OrthographicFocusOptions {
     preserveZoom?: boolean;
     preserveClipping?: boolean;
-    // When supplied, update only the views with an explicit placement.
-    placements?: Partial<Record<ViewType, OrthographicViewPlacement>>;
+    alignment?: OrthographicFocusAlignment;
+    skipView?: ViewType;
 }
 
 export interface PerspectiveView {
@@ -143,7 +144,19 @@ const BOTTOM_VIEWS = [
     ViewType.TOP,
     ViewType.SIDE,
     ViewType.FRONT,
-];
+] as const;
+
+const CUBOID_DEPTH_AXES = {
+    [ViewType.TOP]: 'z',
+    [ViewType.SIDE]: 'y',
+    [ViewType.FRONT]: 'x',
+} as const;
+
+const CUBOID_CAMERA_DISTANCE_FACTOR = 2;
+const SIDE_PLANE_ROTATION = new THREE.Quaternion().setFromEuler(new THREE.Euler(...CUBOID_SIDE_PLANE_ANGLES));
+const FRONT_CUBOID_CAMERA_ROTATION = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().lookAt(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)),
+);
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
 
@@ -371,9 +384,15 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     public focusOrthographicViews(
         { center, cuboid }: OrthographicFocusTarget,
-        { preserveZoom = false, preserveClipping = false, placements }: OrthographicFocusOptions = {},
+        {
+            preserveZoom = false, preserveClipping = false, alignment = OrthographicFocusAlignment.VIEW, skipView,
+        }: OrthographicFocusOptions = {},
     ): void {
         const target = new THREE.Vector3().copy(center);
+        const cuboidRotation = cuboid && alignment !== OrthographicFocusAlignment.VIEW ?
+            new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(cuboid.rotation.x, cuboid.rotation.y, cuboid.rotation.z),
+            ) : null;
         const corners = cuboid && !preserveZoom ? cuboidCorners([
             0, 0, 0,
             cuboid.rotation.x, cuboid.rotation.y, cuboid.rotation.z,
@@ -382,8 +401,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         for (const view of BOTTOM_VIEWS) {
             const { camera } = this.views[view];
-            const placement = placements?.[view];
-            if (!(camera instanceof THREE.OrthographicCamera) || (placements && !placement)) continue;
+            if (view === skipView || !(camera instanceof THREE.OrthographicCamera)) continue;
 
             if (!cuboid) {
                 const { z } = target.clone().project(camera);
@@ -391,16 +409,28 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 camera.position.add(target.clone().sub(viewCenter));
             } else {
                 const distance = Math.max(2, Math.hypot(cuboid.size.x, cuboid.size.y, cuboid.size.z));
-                if (placement) {
-                    const { position, orientation } = placement;
-                    camera.position.copy(position);
-                    if (orientation) {
-                        if ('lookAt' in orientation) {
-                            const { x, y, z } = orientation.lookAt;
-                            camera.lookAt(x, y, z);
-                            camera.rotation.z = orientation.roll;
-                        } else {
-                            camera.quaternion.copy(orientation);
+                if (cuboidRotation) {
+                    const axis = CUBOID_DEPTH_AXES[view];
+                    const offset = new THREE.Vector3();
+                    offset[axis] = cuboid.size[axis] * CUBOID_CAMERA_DISTANCE_FACTOR;
+                    camera.position.copy(target).add(offset.applyQuaternion(cuboidRotation));
+
+                    if (alignment === OrthographicFocusAlignment.CUBOID) {
+                        switch (view) {
+                            case ViewType.TOP:
+                                camera.quaternion.copy(cuboidRotation);
+                                break;
+                            case ViewType.SIDE: {
+                                const planeRotation = cuboidRotation.clone().multiply(SIDE_PLANE_ROTATION);
+                                camera.lookAt(target);
+                                camera.rotation.z = new THREE.Euler().setFromQuaternion(planeRotation).z;
+                                break;
+                            }
+                            case ViewType.FRONT:
+                                camera.quaternion.copy(cuboidRotation).multiply(FRONT_CUBOID_CAMERA_ROTATION);
+                                break;
+                            default:
+                                throw new Error(`Unsupported orthographic view: ${view}`);
                         }
                         camera.scale.setScalar(1);
                     }
@@ -1618,7 +1648,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         cuboid.setPosition(state.points[0], state.points[1], state.points[2]);
         cuboid.setScale(state.points[6], state.points[7], state.points[8]);
         cuboid.setRotation(state.points[3], state.points[4], state.points[5]);
-        cuboid.attachCameraReference();
         cuboid.setOrientationVisibility(orientationVisibility);
 
         cuboid[ViewType.PERSPECTIVE].visible = !(state.hidden || state.outside);
@@ -1678,7 +1707,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.activatedElementID = +clientID;
             if (this.activeIssueCuboidID === null) {
                 this.rotatePlane(null, null);
-                this.focusSelectedCuboid({ alignOrientation: true });
+                this.focusSelectedCuboid();
                 this.updateCameraFrustumPlane();
             }
         }
@@ -2198,7 +2227,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     private updateHelperPointsSize(viewType: ViewType): void {
         const helperWorldPointsSize = this.computeHelperSphereWorldSize(viewType);
-        if (BOTTOM_VIEWS.includes(viewType)) {
+        if (viewType !== ViewType.PERSPECTIVE) {
             const { scene } = this.views[viewType];
             const isSceneRendered = scene.children.length > 0;
             if (!isSceneRendered) {
@@ -2547,7 +2576,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (position.equals(cuboid.position)) return;
 
         this.moveObject(position);
-        this.focusSelectedCuboid({ alignOrientation: true, skipView: view });
+        this.focusSelectedCuboid(OrthographicFocusAlignment.CUBOID, view);
         this.updateCameraFrustumPlane(view);
     }
 
@@ -2566,7 +2595,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         cuboid.setScale(resized.scale.x, resized.scale.y, resized.scale.z);
         this.moveObject(resized.position);
-        this.focusSelectedCuboid();
+        this.focusSelectedCuboid(OrthographicFocusAlignment.CUBOID_POSITION);
         this.updateCameraFrustumPlane(view);
     }
 
@@ -2623,40 +2652,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private focusSelectedCuboid(
-        { alignOrientation = false, skipView }: { alignOrientation?: boolean; skipView?: ViewType } = {},
+        alignment = OrthographicFocusAlignment.CUBOID, skipView?: ViewType,
     ): void {
-        const cuboid = this.selectedCuboid;
-        const { position: center, rotation, scale: size } = cuboid.perspective;
-        const placements: OrthographicFocusOptions['placements'] = {};
-
-        for (const view of BOTTOM_VIEWS) {
-            if (view === skipView) continue;
-
-            const mesh = cuboid[view];
-            const placement: OrthographicViewPlacement = { position: cuboid.getReferenceCoordinates(view) };
-            if (alignOrientation) {
-                switch (view) {
-                    case ViewType.TOP:
-                        placement.orientation = mesh.quaternion;
-                        break;
-                    case ViewType.SIDE:
-                        placement.orientation = {
-                            lookAt: skipView ? mesh.position : mesh.getWorldPosition(new THREE.Vector3()),
-                            roll: this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z,
-                        };
-                        break;
-                    case ViewType.FRONT:
-                        placement.orientation = mesh.getObjectByName('camRefRot').getWorldQuaternion(new THREE.Quaternion());
-                        break;
-                    default:
-                        break;
-                }
-            }
-            placements[view] = placement;
-        }
-
+        const { position: center, rotation, scale: size } = this.selectedCuboid.perspective;
         this.focusOrthographicViews({ center, cuboid: { rotation, size } }, {
-            placements, preserveZoom: true, preserveClipping: true,
+            alignment, skipView, preserveZoom: true, preserveClipping: true,
         });
     }
 
@@ -2756,7 +2756,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         this.selectedCuboid.updateResizeHelpers();
         this.updateRotationHelperPos();
-        this.focusSelectedCuboid({ alignOrientation: true });
+        this.focusSelectedCuboid();
         this.updateCameraFrustumPlane();
 
         this.action.rotation.screenInit.x = this.action.rotation.screenMove.x;

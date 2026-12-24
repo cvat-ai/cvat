@@ -9,6 +9,8 @@ import constants from './consts';
 import getCircleTexture from './controlPointTexture';
 import { disposeObject3D, disposeObjectResources } from './utils';
 
+export const CUBOID_SIDE_PLANE_ANGLES = [-Math.PI / 2, 0, Math.PI] as const;
+
 export interface Indexable {
     [key: string]: any;
 }
@@ -158,7 +160,7 @@ export class CuboidModel {
         planeTop.name = constants.PLANE_ROTATION_HELPER;
 
         this.side.add(planeSide);
-        planeSide.rotation.set(-Math.PI / 2, 0, Math.PI);
+        planeSide.rotation.set(...CUBOID_SIDE_PLANE_ANGLES);
         planeTop.position.set(0, 0.5, 0);
         planeSide.name = constants.PLANE_ROTATION_HELPER;
 
@@ -166,13 +168,6 @@ export class CuboidModel {
         planeFront.rotation.set(0, Math.PI / 2, 0);
         planeTop.position.set(0.5, 0, 0);
         planeFront.name = constants.PLANE_ROTATION_HELPER;
-
-        const camRotateHelper = new THREE.Object3D();
-        camRotateHelper.translateX(-2);
-        camRotateHelper.name = 'camRefRot';
-        camRotateHelper.up = new THREE.Vector3(0, 0, 1);
-        camRotateHelper.lookAt(new THREE.Vector3(0, 0, 0));
-        this.front.add(camRotateHelper.clone());
     }
 
     private createArrows(): ObjectArrowHelper {
@@ -328,28 +323,6 @@ export class CuboidModel {
         [ViewType.PERSPECTIVE, ViewType.TOP, ViewType.SIDE, ViewType.FRONT].forEach((view): void => {
             (this as Indexable)[view].rotation.set(x, y, z);
         });
-    }
-
-    public attachCameraReference(): void {
-        const topCameraReference = new THREE.Object3D();
-        topCameraReference.translateZ(2);
-        topCameraReference.name = constants.CAMERA_REFERENCE;
-        this.top.add(topCameraReference);
-
-        const sideCameraReference = new THREE.Object3D();
-        sideCameraReference.translateY(2);
-        sideCameraReference.name = constants.CAMERA_REFERENCE;
-        this.side.add(sideCameraReference);
-
-        const frontCameraReference = new THREE.Object3D();
-        frontCameraReference.translateX(2);
-        frontCameraReference.name = constants.CAMERA_REFERENCE;
-        this.front.add(frontCameraReference);
-    }
-
-    public getReferenceCoordinates(viewType: string): THREE.Vector3 {
-        const camRef = (this as Indexable)[viewType].getObjectByName(constants.CAMERA_REFERENCE);
-        return camRef.getWorldPosition(new THREE.Vector3());
     }
 
     public setName(clientId: any): void {

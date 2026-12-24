@@ -204,6 +204,8 @@ export {
 
 export type {
     ViewsDOM, CameraCalibration, CameraRayData, ProjectedPoint, PerspectiveView, IssueCuboidResize,
+    OrthographicFocusOptions, OrthographicFocusTarget,
 };
 
+export { OrthographicFocusAlignment } from './canvas3dView';
 export { focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint } from './issueCuboid';
