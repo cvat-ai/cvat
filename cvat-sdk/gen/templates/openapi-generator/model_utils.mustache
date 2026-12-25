@@ -2,12 +2,14 @@
 
 from datetime import date, datetime  # noqa: F401
 from copy import copy, deepcopy
+import enum
 import inspect
 import io
 import os
 import pprint
 import re
 import tempfile
+import typing
 import uuid
 
 from {{packageName}}.exceptions import (
@@ -74,7 +76,7 @@ def allows_single_value_input(cls):
     TODO: lru_cache this
     """
     if (
-        issubclass(cls, ModelSimple) or
+        issubclass(cls, (ModelSimple, ModelStringEnum)) or
         cls in PRIMITIVE_TYPES
     ):
         return True
@@ -91,7 +93,7 @@ def composed_model_input_classes(cls):
     inputs.
     TODO: lru_cache this
     """
-    if issubclass(cls, ModelSimple) or cls in PRIMITIVE_TYPES:
+    if issubclass(cls, (ModelSimple, ModelStringEnum)) or cls in PRIMITIVE_TYPES:
         return [cls]
     elif issubclass(cls, ModelNormal):
         if cls.discriminator is None:
@@ -118,6 +120,10 @@ class IModelData:
 
 class OpenApiModel(object):
     """The base class for all OpenAPIModels"""
+
+
+class ModelWithDataStore(OpenApiModel):
+    """The base class for models that keep their field values in instance attributes"""
 
 {{> model_templates/method_set_attribute }}
 
@@ -360,7 +366,7 @@ class OpenApiModel(object):
         # exist in an uninitialized object.
         self.__dict__.update(state)
 
-class ModelSimple(OpenApiModel):
+class ModelSimple(ModelWithDataStore):
     """the parent class of models whose type != object in their
     swagger/openapi"""
 
@@ -369,7 +375,37 @@ class ModelSimple(OpenApiModel):
 {{> model_templates/methods_tostr_eq_simple }}
 
 
-class ModelNormal(OpenApiModel):
+class ModelStringEnum(OpenApiModel, enum.StrEnum):
+    """
+    The parent class of string enum models.
+
+    Members are ordinary strings, equal to the values used in the server API.
+    """
+
+    discriminator = enum.nonmember(None)
+    _nullable = enum.nonmember(False)
+
+    @classmethod
+    def _missing_(cls, value: typing.Any) -> typing.NoReturn:
+        raise ApiValueError(
+            f"Invalid value for {cls.__name__} ({value!r}), "
+            f"must be one of {[member.value for member in cls]}"
+        )
+
+    @classmethod
+    def _new_from_openapi_data(
+        cls, value: typing.Any, *, _path_to_item: typing.Sequence[str | int], **kwargs
+    ) -> typing.Self:
+        # The other deserialization options in kwargs are not applicable to enums
+
+        if not isinstance(value, str):
+            # Report the location of the value in the input data
+            raise get_type_error(value, [*_path_to_item, 'value'], (str,))
+
+        return cls(value)
+
+
+class ModelNormal(ModelWithDataStore):
     """the parent class of models whose type == object in their
     swagger/openapi"""
 
@@ -378,7 +414,7 @@ class ModelNormal(OpenApiModel):
 {{> model_templates/methods_todict_tostr_eq_shared}}
 
 
-class ModelComposed(OpenApiModel):
+class ModelComposed(ModelWithDataStore):
     """the parent class of models whose type == object in their
     swagger/openapi and have oneOf/allOf/anyOf
 
@@ -758,7 +794,7 @@ def order_response_types(required_types):
                 and issubclass(class_or_instance, ModelNormal)):
             return COERCION_INDEX_BY_TYPE[ModelNormal]
         elif (inspect.isclass(class_or_instance)
-                and issubclass(class_or_instance, ModelSimple)):
+                and issubclass(class_or_instance, (ModelSimple, ModelStringEnum))):
             return COERCION_INDEX_BY_TYPE[ModelSimple]
         elif class_or_instance in COERCION_INDEX_BY_TYPE:
             return COERCION_INDEX_BY_TYPE[class_or_instance]
@@ -803,7 +839,7 @@ def remove_uncoercible(required_types_classes, current_item, spec_property_namin
                 required_type_class_simplified = ModelComposed
             elif issubclass(required_type_class_simplified, ModelNormal):
                 required_type_class_simplified = ModelNormal
-            elif issubclass(required_type_class_simplified, ModelSimple):
+            elif issubclass(required_type_class_simplified, (ModelSimple, ModelStringEnum)):
                 required_type_class_simplified = ModelSimple
 
         if required_type_class_simplified == current_type_simple:
@@ -1060,7 +1096,7 @@ def deserialize_model(model_data, model_class, path_to_item, check_type,
                    _configuration=configuration,
                    _spec_property_naming=spec_property_naming)
 
-    if issubclass(model_class, ModelSimple):
+    if issubclass(model_class, (ModelSimple, ModelStringEnum)):
         return model_class._new_from_openapi_data(model_data, **kw_args)
     elif isinstance(model_data, list):
         return model_class._new_from_openapi_data(*model_data, **kw_args)
@@ -1393,10 +1429,13 @@ def model_to_dict(model_instance, serialize=True):
             if isinstance(value, list):
                 res = []
                 for v in value:
-                    if isinstance(v, PRIMITIVE_TYPES) or v is None:
+                    if isinstance(v, (int, float)):
+                        # Checked first for the same reason as in to_json()
                         res.append(v)
-                    elif isinstance(v, ModelSimple):
+                    elif isinstance(v, (ModelSimple, ModelStringEnum)):
                         res.append(v.value)
+                    elif isinstance(v, PRIMITIVE_TYPES) or v is None:
+                        res.append(v)
                     elif isinstance(v, dict):
                         res.append(dict(map(
                             extract_item,
@@ -1410,7 +1449,7 @@ def model_to_dict(model_instance, serialize=True):
                     extract_item,
                     value.items()
                 ))
-            elif isinstance(value, ModelSimple):
+            elif isinstance(value, (ModelSimple, ModelStringEnum)):
                 result[attr] = value.value
             elif hasattr(value, '_data_store'):
                 result[attr] = model_to_dict(value, serialize=serialize)
@@ -1567,6 +1606,8 @@ def get_oneof_instance(cls, model_kwargs, constant_kwargs, model_arg=None):
                             model_arg, **constant_kwargs)
                     else:
                         oneof_instance = oneof_class(model_arg, **constant_kwargs)
+                elif issubclass(oneof_class, ModelStringEnum):
+                    oneof_instance = oneof_class(model_arg)
                 elif oneof_class in PRIMITIVE_TYPES:
                     oneof_instance = validate_and_convert_types(
                         model_arg,
@@ -1775,12 +1816,16 @@ def to_json(obj, *, read_files: bool = True):
             return get_file_data_and_close_file(obj)
         else:
             return obj
-    elif isinstance(obj, (str, int, float, none_type, bool)):
+    elif isinstance(obj, (int, float, none_type)):
+        # Numbers are checked before enums, because isinstance() is slower for enum classes,
+        # and there can be many numbers, e.g. in shape points
+        return obj
+    elif isinstance(obj, (ModelSimple, ModelStringEnum)):
+        return to_json(obj.value, read_files=read_files)
+    elif isinstance(obj, str):
         return obj
     elif isinstance(obj, (datetime, date)):
         return obj.isoformat()
-    elif isinstance(obj, ModelSimple):
-        return to_json(obj.value, read_files=read_files)
     elif isinstance(obj, (list, tuple)):
         return [to_json(item, read_files=read_files) for item in obj]
     if isinstance(obj, dict):

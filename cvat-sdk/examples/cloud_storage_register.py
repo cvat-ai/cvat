@@ -106,7 +106,7 @@ def main() -> None:
             next_token = content.next
         print(f"Bucket {args.bucket!r} contains {len(files)} entries in {pages} page(s):")
         for f in files:
-            print(f"  {f.type.value:>3} {f.name}")
+            print(f"  {f.type:>3} {f.name}")
 
         # 5. Update the display name (PATCH — only the passed fields change)
         updated, _ = api.partial_update(

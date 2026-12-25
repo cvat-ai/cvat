@@ -15,6 +15,4 @@ class Location(str, enum.Enum):
         return self.value
 
 
-assert all(
-    [getattr(Location, k) == v for k, v in RawLocationEnum.allowed_values[("value",)].items()]
-), 'SDK "Location" enum should be updated'
+assert set(Location) == set(RawLocationEnum), 'SDK "Location" enum should be updated'

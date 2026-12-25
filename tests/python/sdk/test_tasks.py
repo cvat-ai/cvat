@@ -488,9 +488,8 @@ class TestTaskUsecases(TestDatasetExport):
         assert self.stdout.getvalue() == ""
 
         imported_annotations = fxt_new_task.get_jobs()[0].get_annotations()
-        assert all(
-            s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes
-        )
+        expected_type = models.ShapeType.POLYGON if convert else models.ShapeType.MASK
+        assert [s.type for s in imported_annotations.shapes] == [expected_type]
 
     @pytest.mark.with_external_services
     def test_can_import_annotations_from_cloud_storage(
@@ -522,9 +521,7 @@ class TestTaskUsecases(TestDatasetExport):
     ):
         # A local import must not read the file
         # from the task's cloud source storage
-        assert (
-            fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
-        )
+        assert fxt_new_task_with_source_storage.source_storage.location == Location.CLOUD_STORAGE
 
         fxt_new_task_with_source_storage.import_annotations("COCO 1.0", fxt_coco_file)
 
@@ -651,7 +648,7 @@ class TestTaskUsecases(TestDatasetExport):
         anns = fxt_task_with_shapes.get_annotations()
 
         assert len(anns.shapes) == 1
-        assert anns.shapes[0].type.value == "rectangle"
+        assert anns.shapes[0].type == models.ShapeType.RECTANGLE
         assert self.stdout.getvalue() == ""
 
     def test_can_set_annotations(self, fxt_new_task: Task):

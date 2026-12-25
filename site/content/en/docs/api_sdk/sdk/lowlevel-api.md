@@ -94,10 +94,10 @@ with ApiClient(configuration) as api_client:
         request_details, response = api_client.requests_api.retrieve(result.rq_id)
         status, message = request_details.status, request_details.message
 
-        if status.value in {'finished', 'failed'}:
+        if status in {models.RequestStatus.FINISHED, models.RequestStatus.FAILED}:
             break
         sleep(0.1)
-    assert status.value == 'finished', status.message
+    assert status == models.RequestStatus.FINISHED, message
 
     # Update the task object and check the task size
     (task, _) = api_client.tasks_api.retrieve(task.id)
@@ -362,6 +362,18 @@ api_client.tasks_api.create({
 
 You can mix these variants.
 
+String enums are represented by Python enums, which provide the possible values as members.
+The members are also ordinary strings, equal to the values used in the server API:
+
+```python
+models.ShapeType.RECTANGLE == "rectangle"
+models.ShapeType("rectangle") is models.ShapeType.RECTANGLE
+[shape_type.value for shape_type in models.ShapeType]  # ["rectangle", "polygon", ...]
+```
+
+Some model fields, such as `state` and `stage` of a job, contain plain strings instead of
+enum members. Such fields can be compared with the members using `==`, but not `is`.
+
 Most models provide corresponding interface classes called like `I<model name>`. They can be
 used to implement your own classes or describe APIs. They just provide type annotations
 and descriptions for model fields.
@@ -572,15 +584,15 @@ with ApiClient(
     while True:
         (background_request, response) = api_client.requests_api.retrieve(rq_id)
         assert response.status == HTTPStatus.OK
-        process_status = background_request.status.value
+        process_status = background_request.status
         if process_status in (
-            models.RequestStatus.allowed_values[("value",)]["FINISHED"],
-            models.RequestStatus.allowed_values[("value",)]["FAILED"],
+            models.RequestStatus.FINISHED,
+            models.RequestStatus.FAILED,
         ):
             break
         sleep(interval)
 
-    if process_status != models.RequestStatus.allowed_values[("value",)]["FINISHED"]:
+    if process_status != models.RequestStatus.FINISHED:
         exception_msg = f"Export failed with status: {process_status}"
         if background_request.message:
             exception_msg += f". Details: {background_request.message}"

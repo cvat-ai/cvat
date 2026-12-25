@@ -196,9 +196,8 @@ class TestProjectUsecases(TestDatasetExport):
 
         task = project.get_tasks()[0]
         imported_annotations = task.get_annotations()
-        assert all(
-            [s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes]
-        )
+        expected_type = models.ShapeType.POLYGON if convert else models.ShapeType.MASK
+        assert [s.type for s in imported_annotations.shapes] == [expected_type]
 
     @pytest.mark.with_external_services
     def test_can_import_dataset_from_cloud_storage(
@@ -231,10 +230,7 @@ class TestProjectUsecases(TestDatasetExport):
     ):
         # A local import must not read the file
         # from the project's cloud source storage
-        assert (
-            fxt_new_project_with_source_storage.source_storage.location.value
-            == Location.CLOUD_STORAGE
-        )
+        assert fxt_new_project_with_source_storage.source_storage.location == Location.CLOUD_STORAGE
 
         fxt_new_project_with_source_storage.import_dataset("COCO 1.0", fxt_coco_dataset)
 
