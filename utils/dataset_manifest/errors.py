@@ -23,6 +23,12 @@ class InvalidVideoError(BasicError):
     """
 
 
+class TooFewKeyframesError(InvalidVideoError):
+    """
+    Indicates that a video has too few keyframes for smooth decoding
+    """
+
+
 class InvalidPcdError(Exception):
     """
     Indicates an invalid point cloud

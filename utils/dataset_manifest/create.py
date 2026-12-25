@@ -28,6 +28,7 @@ import re
 from pathlib import Path
 
 from dataset_manifest.core import ImageManifestManager, VideoManifestManager
+from dataset_manifest.errors import TooFewKeyframesError
 from dataset_manifest.utils import (
     SortingMethod,
     build_related_images_manifest_meta,
@@ -139,16 +140,13 @@ def main():
             manifest.link(media_file=source, force=args.force)
             try:
                 manifest.create(_tqdm=tqdm)
-            except AssertionError as ex:
-                if str(ex) == "Too few keyframes":
-                    msg = (
-                        "NOTE: prepared manifest file contains too few key frames for smooth decoding.\n"
-                        "Use --force flag if you still want to prepare a manifest file."
-                    )
-                    print(msg)
-                    sys.exit(2)
-                else:
-                    raise
+            except TooFewKeyframesError:
+                msg = (
+                    "NOTE: the video contains too few key frames for smooth decoding.\n"
+                    "Use --force flag if you still want to prepare a manifest file."
+                )
+                print(msg)
+                sys.exit(2)
         except Exception as ex:
             sys.exit(str(ex))
 
