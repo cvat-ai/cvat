@@ -238,7 +238,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const target = activeRegion && activeRegion.id !== previousID ?
             focusTargetFromIssuePosition(activeRegion.position) : null;
         if (target) {
-            this.focusOrthographicViews(target);
+            this.focusOrthographicViews(target, { alignment: OrthographicFocusAlignment.CUBOID });
         } else if (activeRegion?.resizable) {
             BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
         }
@@ -379,7 +379,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (!target) return;
 
         this.views.perspective.controls?.moveTo(target.center.x, target.center.y, target.center.z, true);
-        this.focusOrthographicViews(target);
+        this.focusOrthographicViews(target, { alignment: OrthographicFocusAlignment.CUBOID });
     }
 
     public focusOrthographicViews(
@@ -437,7 +437,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
             if (!preserveClipping) {
                 camera.near = 0;
-                camera.far = distance * 2;
+                camera.far = camera.position.distanceTo(target) + distance;
             }
             if (corners) {
                 const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
