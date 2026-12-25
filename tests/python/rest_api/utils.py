@@ -22,7 +22,13 @@ from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 from urllib3 import HTTPResponse
 
-from shared.utils.config import DEFAULT_INTERVAL, USER_PASS, make_api_client, post_method
+from shared.utils.config import (
+    DEFAULT_INTERVAL,
+    TEST_REQUEST_TIMEOUT,
+    USER_PASS,
+    make_api_client,
+    post_method,
+)
 
 DEFAULT_RETRIES = 50
 
@@ -85,7 +91,9 @@ def wait_and_download_v2(
     api_client.update_params_for_auth(headers=headers, queries=query_params)
     assert not query_params  # query auth is not expected
 
-    response = requests.get(background_request.result_url, headers=headers)
+    response = requests.get(
+        background_request.result_url, headers=headers, timeout=TEST_REQUEST_TIMEOUT
+    )
     assert response.status_code == HTTPStatus.OK, f"Status: {response.status_code}"
     return response.content
 

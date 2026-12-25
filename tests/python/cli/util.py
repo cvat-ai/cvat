@@ -16,9 +16,8 @@ from typing import Any
 import pytest
 import requests
 from cvat_sdk import make_client
-from cvat_sdk.core.client import Config
 
-from shared.utils.config import BASE_URL, DEFAULT_INTERVAL, TEST_REQUEST_TIMEOUT, USER_PASS
+from shared.utils.config import BASE_URL, DEFAULT_INTERVAL, USER_PASS, make_sdk_client_config
 from shared.utils.helpers import generate_image_file
 
 
@@ -116,16 +115,14 @@ class TestCliBase:
         # HTTP request timeout via the Config it constructs. This makes a request
         # blocked on a dead connection fail fast instead of stalling until the
         # pytest-timeout fires with an opaque error.
-        def config_with_test_timeout(**kwargs):
-            kwargs.setdefault("request_timeout", TEST_REQUEST_TIMEOUT)
-            return Config(**kwargs)
-
-        monkeypatch.setattr("cvat_cli._internal.common.Config", config_with_test_timeout)
+        monkeypatch.setattr("cvat_cli._internal.common.Config", make_sdk_client_config)
 
         self.client = make_client(
-            host=self.host, port=self.port, credentials=(self.user, self.password)
+            host=self.host,
+            port=self.port,
+            credentials=(self.user, self.password),
+            config=make_sdk_client_config(status_check_period=DEFAULT_INTERVAL),
         )
-        self.client.config.status_check_period = DEFAULT_INTERVAL
 
         yield
 

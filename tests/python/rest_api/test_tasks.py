@@ -59,6 +59,7 @@ from shared.tasks.types import SourceDataType
 from shared.tasks.utils import parse_frame_step, to_rel_frames
 from shared.utils.config import (
     ASSETS_DIR,
+    TEST_REQUEST_TIMEOUT,
     USER_PASS,
     delete_method,
     get_api_url,
@@ -2804,7 +2805,12 @@ class TestPreviewPreferHeader:
     @staticmethod
     def _request_preview(username: str, endpoint: str, *, prefer: str | None):
         headers = {"Prefer": prefer} if prefer is not None else {}
-        return requests.get(get_api_url(endpoint), headers=headers, auth=(username, USER_PASS))
+        return requests.get(
+            get_api_url(endpoint),
+            headers=headers,
+            auth=(username, USER_PASS),
+            timeout=TEST_REQUEST_TIMEOUT,
+        )
 
     @staticmethod
     def _pick_entity(tasks, jobs, *, instance_type: str, media_type: str):
