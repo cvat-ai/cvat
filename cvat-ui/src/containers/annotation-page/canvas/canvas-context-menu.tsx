@@ -19,7 +19,7 @@ import { ThunkDispatch } from 'utils/redux';
 import { getQuickIssuePresets, QuickIssueMenuItem } from 'utils/review/quick-issues';
 import { Canvas } from 'cvat-canvas-wrapper';
 import {
-    ObjectState, ShapeType, QualityConflict,
+    ObjectState, ShapeType, QualityConflict, DimensionType,
 } from 'cvat-core-wrapper';
 
 interface StateToProps {
@@ -94,7 +94,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
         workspace,
         latestComments,
         quickIssuePresets: getQuickIssuePresets(job?.dimension, objectState),
-        frameConflicts,
+        frameConflicts: job?.dimension === DimensionType.DIMENSION_3D && !state.settings.shapes.showGroundTruth ?
+            [] : frameConflicts,
     };
 }
 
@@ -379,6 +380,7 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
                     visible={visible}
                     objectState={objectState}
                     frameConflicts={frameConflicts}
+                    allowCopy={!!this.props.canvasInstance}
                     workspace={workspace}
                     latestComments={latestComments}
                     quickIssuePresets={quickIssuePresets}

@@ -230,6 +230,10 @@
 }
 
 .cvat-objects-sidebar-conflict-item {
+    &[role="button"] {
+        cursor: pointer;
+    }
+
     width: 100%;
     margin: 0;
     padding: $grid-unit-size;

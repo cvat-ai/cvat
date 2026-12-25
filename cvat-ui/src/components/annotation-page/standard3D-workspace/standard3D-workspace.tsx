@@ -32,6 +32,7 @@ export default function StandardWorkspace3DComponent(): JSX.Element {
         }
         focusObject(objectState, canvas);
     }, [canvas]);
+    const revealMainView = useCallback(() => layoutRef.current?.revealMainView(), []);
     const focusIssue = useCallback((issue: Issue): void => {
         if (canvas instanceof Canvas3d && issue.position) canvas.focusPosition(issue.position);
     }, [canvas]);
@@ -44,7 +45,7 @@ export default function StandardWorkspace3DComponent(): JSX.Element {
                 objectsList={<ObjectsListContainer onFocusObject={onFocusObject} />}
                 onFocusIssue={focusIssue}
             />
-            <Review3D />
+            <Review3D revealMainView={revealMainView} />
             <PropagateConfirmComponent />
             <CanvasContextMenuContainer />
             <CanvasPointContextMenuComponent />

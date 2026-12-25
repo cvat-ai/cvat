@@ -1336,7 +1336,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                     renderData: getAnnotationsRenderData(nextStates, state.annotations.filters),
                     activatedStateID: null,
                     activatedAttributeID: null,
-
+                    highlightedConflict: null,
                 },
                 canvas: {
                     ...state.canvas,
@@ -1392,7 +1392,8 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
         }
         case AnnotationActionTypes.HIGHLIGHT_CONFLICT: {
             const { conflict } = action.payload;
-            if (conflict) {
+            // Hovering over a 3D conflict must not activate a cuboid and move the cameras.
+            if (conflict && state.job.instance.dimension !== DimensionType.DIMENSION_3D) {
                 const { annotationConflicts: [mainConflict] } = conflict;
 
                 // object may be hidden using annotations filter

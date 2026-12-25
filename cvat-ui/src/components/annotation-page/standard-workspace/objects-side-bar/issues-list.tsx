@@ -50,6 +50,8 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
         activeControl,
         is3D,
         activeIssueId,
+        activeConflictId,
+        navigationBlocked,
     } = useSelector((state: CombinedState) => ({
         job: state.annotation.job.instance,
         frame: state.annotation.player.frame.number,
@@ -66,6 +68,8 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
         activeControl: state.annotation.canvas.activeControl,
         is3D: state.annotation.job.instance?.dimension === DimensionType.DIMENSION_3D,
         activeIssueId: state.review.activeIssueId,
+        activeConflictId: state.review.activeConflictId,
+        navigationBlocked: state.annotation.player.navigationBlocked,
     }), shallowEqual);
 
     if (workspace === Workspace.AUDIO) {
@@ -77,19 +81,18 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
         dispatch(reviewActions.selectIssue(issue.id));
     };
 
-    let frames = issues
-        .filter((issue: Issue) => !issuesResolvedHidden || !issue.resolved)
-        .map((issue: Issue) => issue.frame)
-        .sort((a: number, b: number) => +a - +b);
-
+    const frames = issues
+        .filter((issue) => !issuesResolvedHidden || !issue.resolved)
+        .map((issue) => issue.frame);
     if (showGroundTruth) {
-        // conflict frame is nullable for audio tasks
-        // but this component cannot be rendered in audio workspace
-        const conflictFrames = conflicts
-            .map((conflict) => conflict.frame!)
-            .sort((a, b) => a - b);
-        frames = [...new Set([...frames, ...conflictFrames])];
+        for (const conflict of conflicts) {
+            if (conflict.frame !== null) frames.push(conflict.frame);
+        }
     }
+    frames.sort((a, b) => a - b);
+
+    const canFocusConflict = is3D && ready && activeControl === ActiveControl.CURSOR && !navigationBlocked;
+    const currentConflictId = highlightedConflict?.id ?? activeConflictId;
     const nearestLeft = frames.filter((_frame: number): boolean => _frame < frame).reverse()[0];
     const dynamicLeftProps: any = Number.isInteger(nearestLeft) ?
         {
@@ -119,7 +122,7 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
             <div className='cvat-objects-sidebar-issues-list-header'>
                 <Row justify='space-between' align='middle'>
                     <Col span={24}>
-                        <Text>{`Items: ${frameIssues.length}`}</Text>
+                        <Text>{`Items: ${frameIssues.length + (showGroundTruth ? frameConflicts.length : 0)}`}</Text>
                     </Col>
                     <Col span={24}>
                         <Row className='cvat-objects-sidebar-issues-toolbar' justify='space-around' align='middle'>
@@ -169,7 +172,7 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
                                 </CVATTooltip>
                             </Col>
                             {
-                                workspace === Workspace.REVIEW && !is3D ? (
+                                workspace === Workspace.REVIEW ? (
                                     <Col>
                                         <CVATTooltip title='Show Ground truth annotations and conflicts'>
                                             <Icon
@@ -288,17 +291,31 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
                             className={
                                 `${frameConflict.severity === ConflictSeverity.WARNING ?
                                     'cvat-objects-sidebar-warning-item' : 'cvat-objects-sidebar-conflict-item'}
-                                  ${frameConflict.id === highlightedConflict?.id ? 'cvat-objects-sidebar-item-active' : ''}  `
+                                  ${frameConflict.id === currentConflictId ? 'cvat-objects-sidebar-item-active' : ''}  `
                             }
+                            {...(canFocusConflict ? {
+                                role: 'button',
+                                tabIndex: 0,
+                                onClick: (event: React.MouseEvent) => {
+                                    if (!(event.target as Element).closest('button, a')) {
+                                        dispatch(reviewActions.selectConflict(frameConflict.id));
+                                    }
+                                },
+                                onKeyDown: (event: React.KeyboardEvent) => {
+                                    if (event.target === event.currentTarget &&
+                                        (event.key === 'Enter' || event.key === ' ')) {
+                                        event.preventDefault();
+                                        dispatch(reviewActions.selectConflict(frameConflict.id));
+                                    }
+                                },
+                            } : {})}
                             onMouseEnter={() => {
                                 if (ready && activeControl === ActiveControl.CURSOR) {
                                     dispatch(highlightConflict(frameConflict));
                                 }
                             }}
                             onMouseLeave={() => {
-                                if (ready && activeControl === ActiveControl.CURSOR) {
-                                    dispatch(highlightConflict(null));
-                                }
+                                dispatch(highlightConflict(null));
                             }}
                         >
                             <Row>
