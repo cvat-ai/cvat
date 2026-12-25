@@ -382,7 +382,6 @@ class ModelStringEnum(OpenApiModel, enum.StrEnum):
     Members are ordinary strings, equal to the values used in the server API.
     """
 
-    discriminator = enum.nonmember(None)
     _nullable = enum.nonmember(False)
 
     @classmethod
@@ -1256,7 +1255,8 @@ def is_valid_type(input_class_simple, valid_classes):
             if input_class_simple is none_type and is_type_nullable(valid_class):
                 # Schema is oneOf/anyOf and the 'null' type is one of the allowed types.
                 return True
-            if not (issubclass(valid_class, OpenApiModel) and valid_class.discriminator):
+            if not (issubclass(valid_class, OpenApiModel) and
+                    getattr(valid_class, 'discriminator', None)):
                 continue
             discr_propertyname_py = list(valid_class.discriminator.keys())[0]
             discriminator_classes = (

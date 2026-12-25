@@ -144,6 +144,11 @@ def test_string_enum_type_errors_include_field_path():
     assert capture.value.path_to_item == ["type", "value"]
 
 
+def test_string_enum_fields_reject_none():
+    with pytest.raises(exceptions.ApiTypeError):
+        models.LabeledShapeRequest(type=None, frame=0, label_id=1, points=[0.0, 0.0, 5.0, 5.0])
+
+
 def test_can_get_string_enum_members_by_original_names():
     assert models.EventsEnum["CREATE:TASK"] is models.EventsEnum.CREATE_TASK
 
