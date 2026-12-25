@@ -95,13 +95,10 @@ export default (state = defaultState, action: ShortcutsActions | BoundariesActio
             const { shortcuts } = action.payload;
             if (!Object.keys(shortcuts).length) return state;
 
-            const activeShortcuts = Object.fromEntries(
-                Object.entries(shortcuts).filter(([key]) => !(key in state.keyMap)),
-            );
             return registerActiveShortcuts({
                 ...state,
                 defaultState: { ...state.defaultState, ...structuredClone(shortcuts) },
-            }, activeShortcuts);
+            }, shortcuts);
         }
 
         case ShortcutsActionsTypes.SWITCH_SHORTCUT_DIALOG: {
