@@ -21,21 +21,22 @@ import CanvasPointContextMenuComponent from 'components/annotation-page/canvas/v
 import RemoveConfirmComponent from 'components/annotation-page/standard-workspace/remove-confirm';
 import PropagateConfirmComponent from 'components/annotation-page/standard-workspace/propagate-confirm';
 import Review3D from 'components/annotation-page/review/review3d';
+import useConflictCuboids from 'components/annotation-page/review/use-conflict-cuboids';
 import { focusObject } from 'utils/annotation';
 
 export default function StandardWorkspace3DComponent(): JSX.Element {
     const canvas = useSelector((state: CombinedState) => state.annotation.canvas.instance);
     const layoutRef = useRef<CanvasLayoutHandle>(null);
-    const onFocusObject = useCallback((objectState: ObjectState): void => {
-        if (canvas instanceof Canvas3d && objectState.shapeType === ShapeType.CUBOID) {
-            layoutRef.current?.revealMainView();
-        }
-        focusObject(objectState, canvas);
-    }, [canvas]);
+    const canvas3D = canvas instanceof Canvas3d ? canvas : null;
     const revealMainView = useCallback(() => layoutRef.current?.revealMainView(), []);
+    const conflictReview = useConflictCuboids(canvas3D, revealMainView);
+    const onFocusObject = useCallback((objectState: ObjectState): void => {
+        if (canvas3D && objectState.shapeType === ShapeType.CUBOID) revealMainView();
+        focusObject(objectState, canvas3D);
+    }, [canvas3D, revealMainView]);
     const focusIssue = useCallback((issue: Issue): void => {
-        if (canvas instanceof Canvas3d && issue.position) canvas.focusPosition(issue.position);
-    }, [canvas]);
+        if (issue.position) canvas3D?.focusPosition(issue.position);
+    }, [canvas3D]);
 
     return (
         <Layout hasSider className='cvat-standard-workspace'>
@@ -44,8 +45,9 @@ export default function StandardWorkspace3DComponent(): JSX.Element {
             <ObjectSideBarComponent
                 objectsList={<ObjectsListContainer onFocusObject={onFocusObject} />}
                 onFocusIssue={focusIssue}
+                conflictActions={conflictReview.conflicts}
             />
-            <Review3D revealMainView={revealMainView} />
+            {canvas3D && <Review3D canvas={canvas3D} {...conflictReview} />}
             <PropagateConfirmComponent />
             <CanvasContextMenuContainer />
             <CanvasPointContextMenuComponent />

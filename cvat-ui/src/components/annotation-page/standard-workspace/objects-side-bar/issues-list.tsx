@@ -28,11 +28,12 @@ import { changeShowGroundTruth } from 'actions/settings-actions';
 import { ShowGroundTruthIcon } from 'icons';
 import ConflictRequirements from '../../review/conflict-requirements';
 
-interface Props {
+export interface IssuesListProps {
     onFocusIssue?(issue: Issue): void;
+    conflictActions?: ReadonlyMap<number, { select(): void }>;
 }
 
-export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Element {
+export default function IssuesListComponent({ onFocusIssue, conflictActions }: IssuesListProps): JSX.Element {
     const dispatch = useDispatch();
     const {
         job,
@@ -91,7 +92,6 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
     }
     frames.sort((a, b) => a - b);
 
-    const canFocusConflict = is3D && ready && activeControl === ActiveControl.CURSOR && !navigationBlocked;
     const currentConflictId = highlightedConflict?.id ?? activeConflictId;
     const nearestLeft = frames.filter((_frame: number): boolean => _frame < frame).reverse()[0];
     const dynamicLeftProps: any = Number.isInteger(nearestLeft) ?
@@ -284,57 +284,61 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
                     },
                 )}
                 {showGroundTruth && frameConflicts.map(
-                    (frameConflict: QualityConflict): JSX.Element => (
-                        <div
-                            key={frameConflict.id}
-                            id={`cvat-objects-sidebar-conflict-item-${frameConflict.id}`}
-                            className={
-                                `${frameConflict.severity === ConflictSeverity.WARNING ?
-                                    'cvat-objects-sidebar-warning-item' : 'cvat-objects-sidebar-conflict-item'}
-                                  ${frameConflict.id === currentConflictId ? 'cvat-objects-sidebar-item-active' : ''}  `
-                            }
-                            {...(canFocusConflict ? {
-                                role: 'button',
-                                tabIndex: 0,
-                                onClick: (event: React.MouseEvent) => {
-                                    if (!(event.target as Element).closest('button, a')) {
-                                        dispatch(reviewActions.selectConflict(frameConflict.id));
-                                    }
-                                },
-                                onKeyDown: (event: React.KeyboardEvent) => {
-                                    if (event.target === event.currentTarget &&
-                                        (event.key === 'Enter' || event.key === ' ')) {
-                                        event.preventDefault();
-                                        dispatch(reviewActions.selectConflict(frameConflict.id));
-                                    }
-                                },
-                            } : {})}
-                            onMouseEnter={() => {
-                                if (ready && activeControl === ActiveControl.CURSOR) {
-                                    dispatch(highlightConflict(frameConflict));
+                    (frameConflict: QualityConflict): JSX.Element => {
+                        const select = navigationBlocked ? undefined : conflictActions?.get(frameConflict.id)?.select;
+                        const canHighlight = is3D ? !!select : ready && activeControl === ActiveControl.CURSOR;
+                        return (
+                            <div
+                                key={frameConflict.id}
+                                id={`cvat-objects-sidebar-conflict-item-${frameConflict.id}`}
+                                className={
+                                    `${frameConflict.severity === ConflictSeverity.WARNING ?
+                                        'cvat-objects-sidebar-warning-item' : 'cvat-objects-sidebar-conflict-item'}
+                                      ${frameConflict.id === currentConflictId ? 'cvat-objects-sidebar-item-active' : ''}`
                                 }
-                            }}
-                            onMouseLeave={() => {
-                                dispatch(highlightConflict(null));
-                            }}
-                        >
-                            <Row>
-                                <Text strong>
-                                    {`#${frameConflict.id} • ${frameConflict.severity === ConflictSeverity.WARNING ?
-                                        'Warning' : 'Conflict'}`}
-                                </Text>
-                            </Row>
-                            <Row>
-                                <Paragraph ellipsis={{ rows: 2 }}>
-                                    {frameConflict.description}
-                                </Paragraph>
-                                <Text />
-                            </Row>
-                            {!!frameConflict.requirements.length && (
-                                <ConflictRequirements job={job} requirements={frameConflict.requirements} />
-                            )}
-                        </div>
-                    ),
+                                {...(select ? {
+                                    role: 'button',
+                                    tabIndex: 0,
+                                    onClick: (event: React.MouseEvent) => {
+                                        if (!(event.target as Element).closest('button, a')) {
+                                            select();
+                                        }
+                                    },
+                                    onKeyDown: (event: React.KeyboardEvent) => {
+                                        if (event.target === event.currentTarget &&
+                                            (event.key === 'Enter' || event.key === ' ')) {
+                                            event.preventDefault();
+                                            select();
+                                        }
+                                    },
+                                } : {})}
+                                onMouseEnter={() => {
+                                    if (canHighlight) {
+                                        dispatch(highlightConflict(frameConflict));
+                                    }
+                                }}
+                                onMouseLeave={() => {
+                                    dispatch(highlightConflict(null));
+                                }}
+                            >
+                                <Row>
+                                    <Text strong>
+                                        {`#${frameConflict.id} • ${frameConflict.severity === ConflictSeverity.WARNING ?
+                                            'Warning' : 'Conflict'}`}
+                                    </Text>
+                                </Row>
+                                <Row>
+                                    <Paragraph ellipsis={{ rows: 2 }}>
+                                        {frameConflict.description}
+                                    </Paragraph>
+                                    <Text />
+                                </Row>
+                                {!!frameConflict.requirements.length && (
+                                    <ConflictRequirements job={job} requirements={frameConflict.requirements} />
+                                )}
+                            </div>
+                        );
+                    },
                 )}
             </div>
         </>
