@@ -47,15 +47,15 @@ is_member if {
     input.auth.organization.user.role != null
 }
 
-get_priority(role) := {
+PRIORITIES := {
     OWNER: 0,
     MAINTAINER: 50,
     SUPERVISOR: 75,
     WORKER: 100
-}[role]
+}
 
 has_perm(role) if {
-    get_priority(input.auth.organization.user.role) <= get_priority(role)
+    PRIORITIES[input.auth.organization.user.role] <= PRIORITIES[role]
 }
 
 is_same_org_as_resource_with_perm(role) if {
