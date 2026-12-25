@@ -220,4 +220,6 @@ export type {
 };
 
 export { OrthographicFocusAlignment } from './canvas3dView';
-export { focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint } from './issueCuboid';
+export {
+    ISSUE_PATTERN, focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
+} from './issueCuboid';

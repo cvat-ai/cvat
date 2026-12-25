@@ -12,6 +12,7 @@ import {
 } from 'reducers';
 import {
     Canvas3d, CanvasMode, ViewType, IssueCuboidResize, focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
+    ISSUE_PATTERN,
 } from 'cvat-canvas3d-wrapper';
 import { Issue, DimensionType, QualityConflict } from 'cvat-core-wrapper';
 import {
@@ -163,8 +164,8 @@ function IssueOverlays({ canvas, revealMainView }: Props & { canvas: Canvas3d })
                 id: issue.id,
                 position: issue.position,
                 previewPosition: preview?.drag.id === issue.id ? preview.position : undefined,
-                highlighted: issue.id === activeIssueId || issue.id === highlightedIssueId ||
-                    preview?.drag.id === issue.id,
+                highlighted: issue.id === highlightedIssueId ||
+                    (workspace !== Workspace.REVIEW && issue.id === activeIssueId),
                 resizable: canDragCuboids,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {
@@ -179,7 +180,7 @@ function IssueOverlays({ canvas, revealMainView }: Props & { canvas: Canvas3d })
         canvas.setupIssueCuboids(regions, isIssueCuboid(newPosition) ? DRAFT_ISSUE_ID : activeIssueId);
     }, [
         canvas, ready, visibleIssues, highlightedIssueId, geometryHighlightId,
-        newPosition, preview, activeIssueId, canDragCuboids, newSource,
+        newPosition, preview, activeIssueId, canDragCuboids, newSource, workspace,
     ]);
 
     useEffect(() => () => canvas.setupIssueCuboids([]), [canvas]);
@@ -618,14 +619,13 @@ function IssueOverlays({ canvas, revealMainView }: Props & { canvas: Canvas3d })
                                     (!isDraft || newSource === NewIssueSource.ISSUE_TOOL);
                                 const clickable = draggable || (view === ViewType.PERSPECTIVE && !!issue &&
                                     activeControl === ActiveControl.CURSOR);
-                                const highlighted = highlightedIssueId === id || preview?.drag.id === id;
                                 const hasDialog = activeIssueId === id && (view === ViewType.PERSPECTIVE || expanded);
                                 const regionProps = {
-                                    className: `cvat-canvas3d-issue-region ${highlighted ?
-                                        'cvat-canvas3d-issue-highlighted' : ''}`,
+                                    className: 'cvat-canvas3d-issue-region',
                                     'data-issue-id': id,
                                     'data-view': view,
                                     style: {
+                                        color: ISSUE_PATTERN.color,
                                         left: x - canvasRect.left,
                                         top: y - canvasRect.top,
                                         visibility: !issue ||
