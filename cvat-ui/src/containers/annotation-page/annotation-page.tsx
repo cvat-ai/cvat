@@ -31,6 +31,7 @@ interface StateToProps {
 interface DispatchToProps {
     getJob(): void;
     changeFrame(frame: number): void;
+    removeOneTimeParameters(): void;
     saveLogs(): void;
     closeJob(): void;
 }
@@ -90,16 +91,6 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
         }
     }
 
-    const initialSize = searchParams.size;
-    searchParams.delete('frame');
-    searchParams.delete('serverID');
-    searchParams.delete('type');
-    searchParams.delete('openGuide');
-
-    if (searchParams.size !== initialSize) {
-        own.history.replace(`${own.history.location.pathname}?${searchParams.toString()}`);
-    }
-
     return {
         getJob(): void {
             dispatch(getJobAsync({
@@ -124,6 +115,17 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
         },
         changeFrame(frame: number): void {
             dispatch(changeFrameAsync(frame));
+        },
+        removeOneTimeParameters(): void {
+            const initialSize = searchParams.size;
+            searchParams.delete('frame');
+            searchParams.delete('serverID');
+            searchParams.delete('type');
+            searchParams.delete('openGuide');
+
+            if (searchParams.size !== initialSize) {
+                own.history.replace(`${own.history.location.pathname}?${searchParams.toString()}`);
+            }
         },
     };
 }

@@ -41,12 +41,13 @@ interface Props {
     saveLogs(): void;
     closeJob(): void;
     changeFrame(frame: number): void;
+    removeOneTimeParameters(): void;
 }
 
 export default function AnnotationPageComponent(props: Props): JSX.Element {
     const {
         job, fetching, annotationsInitialized, workspace, frameNumber,
-        getJob, closeJob, saveLogs, changeFrame,
+        getJob, closeJob, saveLogs, changeFrame, removeOneTimeParameters,
     } = props;
     const prevJob = usePrevious(job);
     const prevFetching = usePrevious(fetching);
@@ -74,6 +75,14 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
             getJob();
         }
     }, [job, fetching]);
+
+    useEffect(() => {
+        // Requesting a job from another workspace reloads the page,
+        // so the parameters must stay in the URL until the job is loaded
+        if (job && !fetching) {
+            removeOneTimeParameters();
+        }
+    }, [job, fetching, removeOneTimeParameters]);
 
     useEffect(() => {
         if (prevFetching && !fetching && !prevJob && job) {
