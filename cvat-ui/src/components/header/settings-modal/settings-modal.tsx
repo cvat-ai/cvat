@@ -19,6 +19,7 @@ import WorkspaceSettingsContainer from 'containers/header/settings-modal/workspa
 import PlayerSettingsContainer from 'containers/header/settings-modal/player-settings';
 import ShortcutsSettingsContainer from 'containers/header/settings-modal/shortcuts-settings';
 import { CombinedState } from 'reducers';
+import { pluginsReady } from 'utils/plugins-ready';
 
 interface SettingsModalProps {
     visible: boolean;
@@ -42,16 +43,30 @@ function SettingsModal(props: SettingsModalProps): JSX.Element {
     }, [settingsInitialized, settings, shortcuts]);
 
     useEffect(() => {
-        try {
-            dispatch(restoreSettingsAsync());
-        } catch {
-            notification.error({
-                message: 'Failed to load settings from local storage',
-                className: 'cvat-notification-notice-load-settings-fail',
-            });
-        } finally {
-            setSettingsInitialized(true);
+        let mounted = true;
+
+        async function initializeSettings(): Promise<void> {
+            await pluginsReady;
+            if (!mounted) return;
+
+            try {
+                await dispatch(restoreSettingsAsync());
+            } catch {
+                notification.error({
+                    message: 'Failed to load settings from local storage',
+                    className: 'cvat-notification-notice-load-settings-fail',
+                });
+            } finally {
+                if (mounted) {
+                    setSettingsInitialized(true);
+                }
+            }
         }
+
+        initializeSettings();
+        return () => {
+            mounted = false;
+        };
     }, []);
 
     const tabItems = [

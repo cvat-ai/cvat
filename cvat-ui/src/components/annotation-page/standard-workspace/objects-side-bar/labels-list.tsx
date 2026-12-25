@@ -19,7 +19,7 @@ import LabelItemContainer from 'containers/annotation-page/standard-workspace/ob
 import GlobalHotKeys, { KeyMapItem } from 'utils/mousetrap-react';
 import Text from 'antd/lib/typography/Text';
 import { ShortcutScope } from 'utils/enums';
-import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { registerComponentShortcuts, updateComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useResetShortcutsOnUnmount } from 'utils/hooks';
 import { getCVATStore } from 'cvat-store';
@@ -110,7 +110,7 @@ function LabelsListComponent(): JSX.Element {
             }
         }
 
-        registerComponentShortcuts(updatedComponentShortcuts);
+        updateComponentShortcuts(updatedComponentShortcuts);
     }, [labels]);
 
     const handleHelper = (event: KeyboardEvent, index: number): void => {

@@ -21,6 +21,15 @@ export interface ObjectArrowHelper {
     z: THREE.ArrowHelper;
 }
 
+export function cuboidToPoints(position: THREE.Vector3, rotation: THREE.Euler, size: THREE.Vector3): number[] {
+    return [
+        position.x, position.y, position.z,
+        rotation.x, rotation.y, rotation.z,
+        size.x, size.y, size.z,
+        0, 0, 0, 0, 0, 0, 0,
+    ];
+}
+
 function makeCornerPointsMatrix(x: number, y: number, z: number): number[][] {
     return ([
         [1 * x, 1 * y, 1 * z],

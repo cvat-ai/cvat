@@ -14,7 +14,7 @@ import InputNumber from 'antd/lib/input-number';
 import GlobalHotKeys, { KeyMap, KeyMapItem } from 'utils/mousetrap-react';
 import config from 'config';
 import { ShortcutScope } from 'utils/enums';
-import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { registerComponentShortcuts, updateComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { isEqual } from 'lodash';
 import { CombinedState } from 'reducers';
@@ -250,7 +250,7 @@ function AttrValuesList(props: ListProps): JSX.Element | null {
                 };
             });
 
-            registerComponentShortcuts({ ...updatedComponentShortcuts });
+            updateComponentShortcuts({ ...updatedComponentShortcuts });
             prevValuesRef.current = values;
         }
     }, [values]);

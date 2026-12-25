@@ -70,24 +70,35 @@ const defaultState: ShortcutsState = {
     defaultState: { ...defaultKeyMap },
 };
 
+function registerActiveShortcuts(state: ShortcutsState, shortcuts: KeyMap): ShortcutsState {
+    const keys = Object.keys(shortcuts);
+    if (!keys.length) return state;
+
+    conflictDetector(shortcuts, state.keyMap);
+    return {
+        ...state,
+        keyMap: { ...state.keyMap, ...shortcuts },
+        normalizedKeyMap: keys.reduce((acc: Record<string, string>, key: string) => {
+            const normalized = formatShortcuts(shortcuts[key]);
+            acc[key] = normalized;
+            return acc;
+        }, { ...state.normalizedKeyMap }),
+    };
+}
+
 export default (state = defaultState, action: ShortcutsActions | BoundariesActions | AuthActions): ShortcutsState => {
     switch (action.type) {
         case ShortcutsActionsTypes.REGISTER_SHORTCUTS: {
+            return registerActiveShortcuts(state, action.payload.shortcuts);
+        }
+        case ShortcutsActionsTypes.REGISTER_DEFAULT_SHORTCUTS: {
             const { shortcuts } = action.payload;
-            const keys = Object.keys(shortcuts);
-            if (!keys.length) {
-                return state;
-            }
-            conflictDetector(shortcuts, state.keyMap);
-            return {
+            if (!Object.keys(shortcuts).length) return state;
+
+            return registerActiveShortcuts({
                 ...state,
-                keyMap: { ...state.keyMap, ...shortcuts },
-                normalizedKeyMap: keys.reduce((acc: Record<string, string>, key: string) => {
-                    const normalized = formatShortcuts(shortcuts[key]);
-                    acc[key] = normalized;
-                    return acc;
-                }, { ...state.normalizedKeyMap }),
-            };
+                defaultState: { ...state.defaultState, ...structuredClone(shortcuts) },
+            }, shortcuts);
         }
 
         case ShortcutsActionsTypes.SWITCH_SHORTCUT_DIALOG: {
@@ -114,15 +125,10 @@ export default (state = defaultState, action: ShortcutsActions | BoundariesActio
                 normalizedKeyMap: { ...state.normalizedKeyMap, [shortcutID]: normalized },
             };
         }
-        case ShortcutsActionsTypes.SET_DEFAULT_SHORTCUTS: {
-            const { shortcuts } = action.payload;
-            return {
-                ...state,
-                defaultState: { ...shortcuts },
-            };
-        }
-        case BoundariesActionTypes.RESET_AFTER_ERROR:
         case AuthActionTypes.LOGOUT_SUCCESS: {
+            return { ...state, visibleShortcutsHelp: false };
+        }
+        case BoundariesActionTypes.RESET_AFTER_ERROR: {
             return { ...defaultState };
         }
         default: {
