@@ -1319,6 +1319,34 @@ class TestPostTaskData:
             assert response.status == HTTPStatus.OK
             assert task.size == expected_task_size
 
+    @pytest.mark.with_external_services
+    @pytest.mark.parametrize("cloud_storage_id", [2])
+    def test_can_create_task_with_cloud_storage_directory_above_nested_default_bucket_prefix(
+        self, cloud_storage_id: int, cloud_storages, request
+    ):
+        cloud_storage = cloud_storages[cloud_storage_id]
+
+        with make_api_client(self._USERNAME) as api_client:
+            _, response = api_client.cloudstorages_api.partial_update(
+                cloud_storage_id,
+                patched_cloud_storage_write_request={
+                    "specific_attributes": f'{cloud_storage["specific_attributes"]}&prefix=test/sub_1/nested/'
+                },
+            )
+            assert response.status == HTTPStatus.OK
+
+        task_id, _ = self._create_task_with_cloud_data(
+            request,
+            cloud_storage,
+            use_manifest=False,
+            server_files=["test/sub_1/"],
+            filenames=[f"nested/img_{i}.png" for i in range(3)],
+        )
+
+        with make_api_client(self._USERNAME) as api_client:
+            task, _ = api_client.tasks_api.retrieve(task_id)
+            assert task.size == 3
+
     @parametrize(
         "frame_selection_method, method_params, per_job_count_param",
         (
