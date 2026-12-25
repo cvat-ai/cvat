@@ -71,9 +71,6 @@ _VALIDATOR_CLASSES = {
     models.InputTypeEnum.TEXT: _TextAttributeValueValidator,
 }
 
-# make sure all possible types are covered
-assert set(models.InputTypeEnum) == _VALIDATOR_CLASSES.keys()
-
 
 def attribute_value_validator(spec: models.IAttributeRequest) -> Callable[[str], bool]:
     """

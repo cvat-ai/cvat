@@ -32,6 +32,16 @@ def test_number_attribute_values_can_reject_bad_values():
         number_attribute_values(0, 10, 3)
 
 
+@pytest.mark.parametrize("input_type", models.InputTypeEnum)
+def test_attribute_value_validator_supports_all_input_types(input_type: models.InputTypeEnum):
+    # These values are valid for every input type
+    values = ["0", "10", "1"]
+
+    attribute_value_validator(
+        models.AttributeRequest(name="a", mutable=False, input_type=input_type, values=values)
+    )
+
+
 def test_attribute_value_validator_checkbox():
     validator = attribute_value_validator(
         models.AttributeRequest(name="a", mutable=False, input_type="checkbox", values=[])
