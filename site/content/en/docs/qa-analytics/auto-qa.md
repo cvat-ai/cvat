@@ -985,9 +985,13 @@ a manual issue or a visible Ground Truth conflict.
 
 In 3D Review, conflict icons appear above the corresponding cuboids in **Perspective**
 and in expanded **Top**, **Side**, or **Front** views. Hover over an icon or a conflict
-in the **Issues** tab to highlight its cuboids. Select it to focus the cameras.
+in the **Issues** tab to highlight its cuboids. Select the conflict to focus the cameras.
+If you move or zoom the view, select the same conflict again to refocus.
 For a label mismatch, the views show the annotation and the dotted Ground Truth
 cuboid together. Press **Esc** or click the point cloud to clear the selection.
+
+If all cuboids referenced by a conflict are hidden or have been deleted since the
+report was generated, the conflict stays in the **Issues** tab but cannot be selected.
 
 For a missing annotation, right-click the Ground Truth cuboid and choose
 **Quick issue: Missing annotation** to create a manual issue at that location.
