@@ -9,7 +9,8 @@
 
 - \[SDK\] A new `Config.request_timeout` option to set or disable the HTTP request timeout,
   and a `timeout` argument for `Client.wait_for_completion()` that bounds how long it
-  polls a background request before raising `TimeoutError`
+  polls a background request before raising `TimeoutError`. The time is checked between
+  status requests
   (<https://github.com/cvat-ai/cvat/pull/10701>)
 
 ### Changed

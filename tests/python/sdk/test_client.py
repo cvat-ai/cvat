@@ -332,14 +332,6 @@ def test_organization_context_manager():
     assert client.organization_slug == "abc"
 
 
-def _fake_request(status_value: int, *, message: str = "", op_type: str = "import"):
-    return SimpleNamespace(
-        status=SimpleNamespace(value=status_value),
-        message=message,
-        operation=SimpleNamespace(type=op_type),
-    )
-
-
 def test_configuration_enables_keepalive_and_default_timeout():
     config = Configuration(host=BASE_URL)
 
@@ -369,28 +361,72 @@ def test_can_configure_request_timeout(request_timeout):
         assert client.api_client.configuration.timeout == request_timeout
 
 
-def test_wait_for_completion_times_out(monkeypatch):
-    client = Client(BASE_URL, check_server_version=False)
-    monkeypatch.setattr(
-        client.api_client.requests_api,
-        "retrieve",
-        lambda rq_id: (_fake_request("started"), None),
-    )
+@pytest.fixture
+def fxt_request_statuses(monkeypatch: pytest.MonkeyPatch, fxt_offline_client: Client) -> list[str]:
+    """
+    Statuses of a background request to be returned by fxt_offline_client, one per status check.
+    The last one is repeated.
+    """
+    statuses = []
+
+    def retrieve(rq_id: str):
+        status = statuses.pop(0) if len(statuses) > 1 else statuses[0]
+        request = SimpleNamespace(
+            status=models.RequestStatus(status),
+            message="",
+            operation=SimpleNamespace(type="import"),
+        )
+        return request, "resp"
+
+    monkeypatch.setattr(fxt_offline_client.api_client.requests_api, "retrieve", retrieve)
+
+    return statuses
+
+
+@pytest.fixture
+def fxt_sleep_calls(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """
+    Durations of the sleep() calls made by Client, in seconds.
+    The calls return immediately and only advance the clock used by Client.
+    """
+    sleep_calls = []
+
+    monkeypatch.setattr("cvat_sdk.core.client.monotonic", lambda: sum(sleep_calls))
+    monkeypatch.setattr("cvat_sdk.core.client.sleep", sleep_calls.append)
+
+    return sleep_calls
+
+
+def test_wait_for_completion_times_out(
+    fxt_offline_client: Client, fxt_request_statuses: list[str], fxt_sleep_calls: list[float]
+):
+    fxt_request_statuses.append("started")
 
     with pytest.raises(TimeoutError):
-        client.wait_for_completion("test", status_check_period=0.01, timeout=0.1)
+        fxt_offline_client.wait_for_completion("test", status_check_period=5, timeout=12)
+
+    assert fxt_sleep_calls == [5, 5, 2]
 
 
-def test_wait_for_completion_returns_when_finished(monkeypatch):
-    finished = models.RequestStatus.allowed_values[("value",)]["FINISHED"]
-    statuses = iter(["started", "started", finished])
-    client = Client(BASE_URL, check_server_version=False)
-    monkeypatch.setattr(
-        client.api_client.requests_api,
-        "retrieve",
-        lambda rq_id: (_fake_request(next(statuses)), "resp"),
-    )
+def test_wait_for_completion_returns_when_finished(
+    fxt_offline_client: Client, fxt_request_statuses: list[str], fxt_sleep_calls: list[float]
+):
+    fxt_request_statuses.extend(["started", "started", "finished"])
 
     # No timeout -> unbounded polling preserved; returns the final response.
-    _, response = client.wait_for_completion("test", status_check_period=0.01)
+    _, response = fxt_offline_client.wait_for_completion("test", status_check_period=5)
+
     assert response == "resp"
+    assert fxt_request_statuses == ["finished"]
+    assert fxt_sleep_calls == [5, 5]
+
+
+def test_wait_for_completion_checks_status_at_deadline(
+    fxt_offline_client: Client, fxt_request_statuses: list[str], fxt_sleep_calls: list[float]
+):
+    fxt_request_statuses.extend(["started", "finished"])
+
+    _, response = fxt_offline_client.wait_for_completion("test", status_check_period=5, timeout=2)
+
+    assert response == "resp"
+    assert fxt_sleep_calls == [2]

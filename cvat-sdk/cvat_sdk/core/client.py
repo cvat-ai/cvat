@@ -293,6 +293,17 @@ class Client:
         timeout: float | None = None,
         log_prefix: str | None = None,
     ) -> tuple[models.Request, urllib3.HTTPResponse]:
+        """
+        Poll the background request until it finishes.
+
+        If it does not finish within timeout seconds, TimeoutError is raised. The request itself
+        is not cancelled in this case. By default, the waiting time is not limited.
+
+        The time is only checked between status requests. If the server does not respond to
+        a status request, the method can take longer and raise a different error, depending on
+        Config.request_timeout.
+        """
+
         if status_check_period is None:
             status_check_period = self.config.status_check_period
 
@@ -314,13 +325,18 @@ class Client:
             elif status.value == models.RequestStatus.allowed_values[("value",)]["FAILED"]:
                 raise BackgroundRequestException(message)
 
-            if deadline is not None and monotonic() + status_check_period >= deadline:
-                raise TimeoutError(
-                    f"{log_prefix} did not finish within {timeout}s "
-                    f"(last status: {status.value})"
-                )
+            sleep_time = status_check_period
+            if deadline is not None:
+                remaining_time = deadline - monotonic()
+                if remaining_time <= 0:
+                    raise TimeoutError(
+                        f"{log_prefix} did not finish within {timeout}s "
+                        f"(last status: {status.value})"
+                    )
 
-            sleep(status_check_period)
+                sleep_time = min(sleep_time, remaining_time)
+
+            sleep(sleep_time)
 
         return request, response
 
