@@ -38,8 +38,10 @@ export interface Canvas3dView {
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
-    pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
-    projectPosition(position: number[], view: ViewType): [number, number] | null;
+    pick(clientX: number, clientY: number, view?: ViewType, cuboidIDs?: ReadonlySet<number>): PickResult | null;
+    projectPosition(position: number[], view: ViewType, anchor?: 'center' | 'top'): [number, number] | null;
+    highlight(clientIDs: number[], color: string | null): void;
+    focusCuboids(clientIDs: number[]): void;
     focusPosition(position: number[]): void;
     focusOrthographicViews(target: OrthographicFocusTarget, options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
@@ -219,6 +221,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     private roiMesh: THREE.Mesh | null = null;
     private issueCuboids: IssueCuboids | null = null;
     private activeIssueCuboidID: number | null = null;
+    private highlightedIDs = new Set<number>();
+    private highlightColor: string | null = null;
 
     public setupIssueCuboids(regions: IssueCuboid[], activeID: number | null = null): void {
         const previousID = this.activeIssueCuboidID;
@@ -304,14 +308,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         };
     }
 
-    public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
+    public pick(
+        clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE, cuboidIDs?: ReadonlySet<number>,
+    ): PickResult | null {
         const hitTest = this.raycasterFromClientPoint(clientX, clientY, view);
         if (!hitTest) return null;
         const { scene } = this.views[view];
         const {
             camera, rect, raycaster, pointer,
         } = hitTest;
-        const cuboidHit = raycaster.intersectObjects(this.getAllVisibleCuboids(view), false).find((hit) => (
+        const cuboidHit = raycaster.intersectObjects(this.getAllVisibleCuboids(view, cuboidIDs), false).find((hit) => (
             Math.abs(hit.point.clone().project(camera).z) <= 1
         ));
         if (cuboidHit) {
@@ -347,7 +353,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return null;
     }
 
-    public projectPosition(position: number[], view: ViewType): [number, number] | null {
+    public projectPosition(
+        position: number[], view: ViewType, anchor: 'center' | 'top' = 'center',
+    ): [number, number] | null {
         const { camera, renderer } = this.views[view];
         const cuboid = isIssueCuboid(position);
         if (!camera || (!cuboid && !isIssuePoint(position))) return null;
@@ -362,6 +370,21 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             if (frustum.planes.some((plane) => corners.every((corner) => plane.distanceToPoint(corner) < 0))) {
                 return null;
             }
+            if (anchor === 'top') {
+                const bounds = new THREE.Box2();
+                for (const corner of corners) {
+                    const { x, y, z } = corner.project(camera);
+                    if (!Number.isFinite(x) || !Number.isFinite(y) || z > 1 || z < -1) continue;
+                    bounds.expandByPoint(new THREE.Vector2(x, y));
+                }
+                if (bounds.isEmpty()) return null;
+
+                const { clientWidth, clientHeight } = renderer.domElement;
+                return [
+                    ((bounds.getCenter(new THREE.Vector2()).x + 1) / 2) * clientWidth,
+                    ((1 - bounds.max.y) / 2) * clientHeight,
+                ];
+            }
         }
         const projected = new THREE.Vector3(...position.slice(0, 3)).project(camera);
         // Orthographic cloud views may be clipped to the selected cuboid's depth.
@@ -372,6 +395,33 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             ((projected.x + 1) / 2) * renderer.domElement.clientWidth,
             ((1 - projected.y) / 2) * renderer.domElement.clientHeight,
         ];
+    }
+
+    public focusCuboids(clientIDs: number[]): void {
+        const points = clientIDs.map((id) => this.drawnObjects[id]?.data.points).filter(isIssueCuboid);
+        if (!points.length) return;
+
+        // Fit both objects in the primary cuboid's axes, including rotated Ground Truth boxes.
+        const rotation = new THREE.Euler(...points[0].slice(3, 6));
+        const inverse = new THREE.Quaternion().setFromEuler(rotation).invert();
+        const corners = points.flatMap(cuboidCorners);
+        const bounds = new THREE.Box3().setFromPoints(corners.map((corner) => corner.clone().applyQuaternion(inverse)));
+        const center = bounds.getCenter(new THREE.Vector3()).applyEuler(rotation);
+        const size = bounds.getSize(new THREE.Vector3());
+        this.focusOrthographicViews({ center, cuboid: { rotation, size } }, {
+            alignment: OrthographicFocusAlignment.CUBOID,
+        });
+        this.views.perspective.controls?.fitToSphere(new THREE.Sphere().setFromPoints(corners, center), true);
+    }
+
+    public highlight(clientIDs: number[], color: string | null): void {
+        if (!clientIDs.length && !this.highlightedIDs.size) return;
+        this.highlightedIDs = new Set(color ? clientIDs : []);
+        this.highlightColor = color;
+        for (const { cuboid, data } of Object.values(this.drawnObjects)) {
+            this.updateCuboidAppearance(cuboid, data);
+            this.updateOrthographicCuboidVisibility(cuboid, data.clientID === this.activatedElementID);
+        }
     }
 
     public focusPosition(position: number[]): void {
@@ -437,7 +487,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
             if (!preserveClipping) {
                 camera.near = 0;
-                camera.far = distance * 2;
+                camera.far = camera.position.distanceTo(target) + distance;
             }
             if (corners) {
                 const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -1175,9 +1225,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         );
     }
 
-    private getAllVisibleCuboids(view: ViewType = ViewType.PERSPECTIVE): THREE.Mesh[] {
+    private getAllVisibleCuboids(view: ViewType = ViewType.PERSPECTIVE, cuboidIDs?: ReadonlySet<number>): THREE.Mesh[] {
         return Object.values(this.drawnObjects)
-            .map(({ cuboid }) => cuboid[view]).filter((mesh: THREE.Mesh) => mesh.visible);
+            .filter(({ cuboid, data }) => cuboid[view].visible && (!cuboidIDs || cuboidIDs.has(data.clientID)))
+            .map(({ cuboid }) => cuboid[view]);
     }
 
     private updateCameraFrustumPlane(viewType?: ViewType): void {
@@ -1241,7 +1292,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private updateSideViewsZoom(): void {
-        if (this.activatedElementID !== null && this.activeIssueCuboidID === null) {
+        if (this.activatedElementID !== null && this.activeIssueCuboidID === null && !this.highlightedIDs.size) {
             const { selectedCuboid } = this;
             const { top, front, side } = this.views;
 
@@ -1630,21 +1681,34 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return state.color;
     }
 
-    private addCuboid(state: ObjectState): CuboidModel {
+    private updateCuboidAppearance(cuboid: CuboidModel, data: DrawnObjectData | ObjectState): void {
         const {
-            shapeOpacity, outlinedBorders, orientationVisibility,
-        } = this.model.data.configuration;
-        const clientID = String(state.clientID);
-        const cuboid = new CuboidModel(state.occluded ? 'dashed' : 'line', outlinedBorders || '#ffffff');
-        const color = this.receiveShapeColor(state);
-
-        cuboid.setName(clientID);
+            outlinedBorders, selectedShapeOpacity, shapeOpacity, orientationVisibility,
+        } =
+            this.model.data.configuration;
+        const highlighted = this.highlightedIDs.has(data.clientID);
+        const active = highlighted || data.clientID === this.activatedElementID;
+        let color = this.receiveShapeColor(data);
+        if (this.highlightedIDs.size && this.highlightColor) {
+            color = highlighted ? this.highlightColor : consts.SHADED_COLOR;
+        }
         cuboid.setColor(color);
-        cuboid.setOpacity(shapeOpacity);
+        cuboid.setOpacity(active ? selectedShapeOpacity : shapeOpacity);
+        if (outlinedBorders && !this.highlightedIDs.size && !cuboid.isGroundTruth) {
+            cuboid.setOutlineColor(outlinedBorders);
+        }
+        cuboid.setOrientationVisibility(orientationVisibility);
+    }
+
+    private addCuboid(state: ObjectState): CuboidModel {
+        const { outlinedBorders } = this.model.data.configuration;
+        const outline = state.occluded ? 'dashed' : 'line';
+        const cuboid = new CuboidModel(outline, outlinedBorders || '#ffffff', state.isGroundTruth);
+        cuboid.setName(String(state.clientID));
+        this.updateCuboidAppearance(cuboid, state);
         cuboid.setPosition(state.points[0], state.points[1], state.points[2]);
         cuboid.setScale(state.points[6], state.points[7], state.points[8]);
         cuboid.setRotation(state.points[3], state.points[4], state.points[5]);
-        cuboid.setOrientationVisibility(orientationVisibility);
 
         cuboid[ViewType.PERSPECTIVE].visible = !(state.hidden || state.outside);
         for (const view of BOTTOM_VIEWS) {
@@ -1655,16 +1719,32 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private updateOrthographicCuboidVisibility(cuboid: CuboidModel, activated: boolean): void {
-        const visible = cuboid.perspective.visible && (activated || this.activeIssueCuboidID !== null);
+        const highlighted = this.highlightedIDs.has(Number(cuboid.perspective.name));
+        const visible = cuboid.perspective.visible && (this.highlightedIDs.size ?
+            highlighted : activated || this.activeIssueCuboidID !== null);
         for (const view of BOTTOM_VIEWS) {
             const mesh = cuboid[view];
-            if (mesh.visible === visible) continue;
+            if (cuboid.isGroundTruth) {
+                mesh.visible = visible;
+                continue;
+            }
 
-            mesh.visible = visible;
+            if (mesh.visible !== visible) {
+                mesh.visible = visible;
+                if (visible) {
+                    createCuboidEdges(mesh);
+                } else {
+                    removeCuboidEdges(mesh);
+                }
+            }
             if (visible) {
-                createCuboidEdges(mesh);
-            } else {
-                removeCuboidEdges(mesh);
+                const edge = mesh.getObjectByName(consts.CUBOID_EDGE_NAME) as THREE.LineSegments;
+                const line = edge.material as THREE.LineBasicMaterial;
+                if (highlighted) {
+                    line.color.copy(cuboid.wireframe.material.color);
+                } else {
+                    line.color.set('#ffffff');
+                }
             }
         }
     }
@@ -1701,7 +1781,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             }
 
             this.activatedElementID = +clientID;
-            if (this.activeIssueCuboidID === null) {
+            if (this.activeIssueCuboidID === null && !this.highlightedIDs.size) {
                 this.rotatePlane(null, null);
                 this.focusSelectedCuboid();
                 this.updateCameraFrustumPlane();
@@ -1722,7 +1802,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private updateObjects(states: ObjectState[]): void {
-        const { outlinedBorders } = this.model.data.configuration;
         states.forEach((state: ObjectState) => {
             const {
                 clientID, points, color, label, group, occluded, outside, hidden,
@@ -1742,11 +1821,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 group.id !== data.groupID ||
                 group.color !== data.groupColor
             ) {
-                const newColor = this.receiveShapeColor(state);
-                cuboid.setColor(newColor);
-                if (outlinedBorders) {
-                    cuboid.setOutlineColor(outlinedBorders);
-                }
+                this.updateCuboidAppearance(cuboid, state);
             }
 
             if (outside !== data.outside || hidden !== data.hidden) {
@@ -1754,7 +1829,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 this.updateOrthographicCuboidVisibility(cuboid, clientID === this.activatedElementID);
             }
 
-            if (occluded !== data.occluded) {
+            if (!cuboid.isGroundTruth && occluded !== data.occluded) {
                 this.deleteObjects([clientID]);
                 this.createObjects([state]);
                 return;
@@ -2001,17 +2076,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             for (const key of Object.keys(this.drawnObjects)) {
                 const clientID = +key;
                 const { cuboid, data } = this.drawnObjects[clientID];
-                const newColor = this.receiveShapeColor(data);
-                cuboid.setColor(newColor);
-                cuboid.setOpacity(
-                    ((clientID === this.activatedElementID) ? config.selectedShapeOpacity : config.shapeOpacity),
-                );
-
-                if (config.outlinedBorders) {
-                    cuboid.setOutlineColor(config.outlinedBorders || consts.DEFAULT_OUTLINE_COLOR);
-                }
-
-                cuboid.setOrientationVisibility(config.orientationVisibility);
+                this.updateCuboidAppearance(cuboid, data);
             }
 
             const perspectivePointSize = PERSPECTIVE_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
@@ -2163,6 +2228,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private clearScene(): void {
+        this.highlightedIDs.clear();
+        this.highlightColor = null;
         this.issueCuboids?.clear();
         this.issueCuboids = null;
         this.activeIssueCuboidID = null;
@@ -2498,7 +2565,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     private renderRayCaster = (viewType: RenderView): void => {
-        if (this.activeIssueCuboidID !== null && this.mode === Mode.IDLE) return;
+        if ((this.activeIssueCuboidID !== null || this.highlightedIDs.size) && this.mode === Mode.IDLE) return;
         viewType.rayCaster.renderer.setFromCamera(viewType.rayCaster.mouseVector, viewType.camera);
         if (this.mode === Mode.DRAW) {
             const [intersection] = viewType.rayCaster.renderer

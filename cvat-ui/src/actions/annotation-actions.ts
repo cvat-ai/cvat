@@ -95,6 +95,7 @@ export enum AnnotationActionTypes {
     GET_JOB = 'GET_JOB',
     GET_JOB_SUCCESS = 'GET_JOB_SUCCESS',
     GET_JOB_FAILED = 'GET_JOB_FAILED',
+    GET_QUALITY_CONFLICTS_FAILED = 'GET_QUALITY_CONFLICTS_FAILED',
     UPDATE_JOB_SUCCESS = 'UPDATE_CURRENT_SUCCESS',
     CLOSE_JOB = 'CLOSE_JOB',
     CHANGE_FRAME = 'CHANGE_FRAME',
@@ -1452,11 +1453,17 @@ export function getJobAsync({
             }
 
             let conflicts: QualityConflict[] = [];
-            // TODO: Display quality conflicts in 3D review alongside manually created issues.
-            if (gtJob && job.dimension !== DimensionType.DIMENSION_3D) {
-                const [report] = await cvat.analytics.quality.reports({ jobID: job.id, target: 'job' });
-                if (report) {
-                    conflicts = await cvat.analytics.quality.conflicts({ reportID: report.id });
+            if (gtJob) {
+                try {
+                    const [report] = await cvat.analytics.quality.reports({ jobID: job.id, target: 'job' });
+                    if (report) {
+                        conflicts = await cvat.analytics.quality.conflicts({ reportID: report.id });
+                    }
+                } catch (error) {
+                    dispatch({
+                        type: AnnotationActionTypes.GET_QUALITY_CONFLICTS_FAILED,
+                        payload: { error },
+                    });
                 }
             }
 

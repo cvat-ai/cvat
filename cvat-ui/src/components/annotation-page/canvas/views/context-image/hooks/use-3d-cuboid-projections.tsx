@@ -103,6 +103,7 @@ export default function useCuboidProjections({
                         outlined={outlined}
                         outlineColor={outlineColor}
                         occluded={annotation.occluded}
+                        isGroundTruth={annotation.isGroundTruth}
                         scale={scale}
                         imageSize={imageSize}
                     />

@@ -715,6 +715,7 @@ export interface NotificationsState {
         annotation: {
             saving: null | ErrorState;
             jobFetching: null | ErrorState;
+            conflictsFetching: null | ErrorState;
             jobUpdating: null | ErrorState;
             frameFetching: null | ErrorState;
             changingLabelColor: null | ErrorState;
@@ -1176,6 +1177,7 @@ export enum NewIssueSource {
 
 export interface ReviewState {
     activeIssueId: number | null;
+    activeConflictId: number | null;
     highlightedIssueId: number | null;
     issues: Issue[];
     frameIssues: Issue[];

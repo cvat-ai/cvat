@@ -4,10 +4,25 @@
 // SPDX-License-Identifier: MIT
 
 import * as THREE from 'three';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry';
 import { OrientationVisibility, ViewType } from './canvas3dModel';
 import constants from './consts';
 import getCircleTexture from './controlPointTexture';
 import { disposeObject3D, disposeObjectResources } from './utils';
+
+// Draw issue regions before annotation outlines and translucent fills (default order 0).
+export const CUBOID_RENDER_ORDER = {
+    issue: -2,
+    outline: -1,
+    groundTruth: 2,
+} as const;
+
+const OCCLUDED_DASH_SIZE = 0.05;
+// Match the 2D canvas ratio between Ground Truth dots and occluded dashes (1:5).
+const GROUND_TRUTH_DASH_SIZE = OCCLUDED_DASH_SIZE / 5;
+const GROUND_TRUTH_LINE_WIDTH = 1.25;
 
 export const CUBOID_SIDE_PLANE_ANGLES = [-Math.PI / 2, 0, Math.PI] as const;
 
@@ -84,7 +99,8 @@ export class CuboidModel {
     public top: THREE.Mesh;
     public side: THREE.Mesh;
     public front: THREE.Mesh;
-    public wireframe: THREE.LineSegments;
+    public wireframe: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial> | LineSegments2;
+    public readonly isGroundTruth: boolean;
     private resizeHelpers: Partial<Record<ViewType, THREE.Sprite[]>> = {};
 
     public orientationArrows: Record<ViewType, ObjectArrowHelper> = {
@@ -94,7 +110,8 @@ export class CuboidModel {
         [ViewType.FRONT]: null,
     };
 
-    public constructor(outline: string, outlineColor: string) {
+    public constructor(outline: 'line' | 'dashed', outlineColor: string, isGroundTruth = false) {
+        this.isGroundTruth = isGroundTruth;
         const geometry = new THREE.BoxGeometry(1, 1, 1);
         const material = new THREE.MeshBasicMaterial({
             color: 0x00ff00,
@@ -104,18 +121,36 @@ export class CuboidModel {
         });
 
         this.perspective = new THREE.Mesh(geometry, material);
-        const geo = new THREE.EdgesGeometry(this.perspective.geometry);
-        this.wireframe = new THREE.LineSegments(
-            geo,
-            outline === 'line' ? new THREE.LineBasicMaterial({ color: outlineColor, linewidth: 4 }) :
-                new THREE.LineDashedMaterial({
+        const edges = new THREE.EdgesGeometry(geometry);
+        if (isGroundTruth) {
+            // Center dashes on the corners so opposite edges line up in orthographic views.
+            material.depthWrite = false;
+            this.wireframe = new LineSegments2(
+                new LineSegmentsGeometry().fromEdgesGeometry(edges),
+                new LineMaterial({
                     color: outlineColor,
-                    dashSize: 0.05,
-                    gapSize: 0.05,
+                    linewidth: GROUND_TRUTH_LINE_WIDTH,
+                    dashed: true,
+                    dashSize: GROUND_TRUTH_DASH_SIZE,
+                    dashOffset: GROUND_TRUTH_DASH_SIZE / 2,
+                    gapSize: GROUND_TRUTH_DASH_SIZE,
+                    depthTest: false,
+                    depthWrite: false,
                 }),
-        );
+            );
+            edges.dispose();
+        } else {
+            this.wireframe = new THREE.LineSegments(
+                edges,
+                outline === 'line' ? new THREE.LineBasicMaterial({ color: outlineColor, linewidth: 4 }) :
+                    new THREE.LineDashedMaterial({
+                        color: outlineColor, dashSize: OCCLUDED_DASH_SIZE, gapSize: OCCLUDED_DASH_SIZE,
+                    }),
+            );
+        }
         this.wireframe.computeLineDistances();
-        this.wireframe.renderOrder = 1;
+        this.wireframe.material.transparent = true;
+        this.wireframe.renderOrder = isGroundTruth ? CUBOID_RENDER_ORDER.groundTruth : CUBOID_RENDER_ORDER.outline;
         this.perspective.add(this.wireframe);
 
         this.top = new THREE.Mesh(geometry, material);
@@ -123,6 +158,9 @@ export class CuboidModel {
         this.front = new THREE.Mesh(geometry, material);
 
         [ViewType.PERSPECTIVE, ViewType.TOP, ViewType.SIDE, ViewType.FRONT].forEach((view): void => {
+            if (isGroundTruth && view !== ViewType.PERSPECTIVE) {
+                this[view].add(this.wireframe.clone());
+            }
             this.orientationArrows[view] = this.createArrows();
             Object.values(this.orientationArrows[view]).forEach((arrow) => {
                 this[view].add(arrow);
@@ -289,7 +327,7 @@ export class CuboidModel {
         [ViewType.PERSPECTIVE, ViewType.TOP, ViewType.SIDE, ViewType.FRONT].forEach((view): void => {
             Object.entries(this.orientationArrows[view]).forEach(([axis, arrow]) => {
                 // eslint-disable-next-line no-param-reassign
-                arrow.visible = orientationVisibility[axis];
+                arrow.visible = !this.isGroundTruth && orientationVisibility[axis];
             });
         });
     }
@@ -338,10 +376,14 @@ export class CuboidModel {
     }
 
     public setOutlineColor(color: string): void {
-        (this.wireframe.material as THREE.MeshBasicMaterial).color.set(color);
+        this.wireframe.material.color.set(color);
     }
 
     public setOpacity(opacity: number): void {
+        if (this.isGroundTruth) {
+            (this.perspective.material as THREE.MeshBasicMaterial).opacity = 0;
+            return;
+        }
         [ViewType.PERSPECTIVE, ViewType.TOP, ViewType.SIDE, ViewType.FRONT].forEach((view): void => {
             ((this as Indexable)[view].material as THREE.MeshBasicMaterial).opacity = opacity / 100;
         });
@@ -371,6 +413,8 @@ export class CuboidModel {
 export function createCuboidEdges(instance: THREE.Mesh): THREE.LineSegments {
     const geometry = new THREE.EdgesGeometry(instance.geometry);
     const edges = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#ffffff', linewidth: 3 }));
+    edges.material.transparent = true;
+    edges.renderOrder = CUBOID_RENDER_ORDER.outline;
     edges.name = constants.CUBOID_EDGE_NAME;
     instance.add(edges);
     return edges;

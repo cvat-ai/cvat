@@ -48,8 +48,10 @@ interface Canvas3d {
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
     selectRegion(enabled: boolean): void;
-    pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
-    projectPosition(position: number[], view: ViewType): [number, number] | null;
+    pick(clientX: number, clientY: number, view?: ViewType, cuboidIDs?: ReadonlySet<number>): PickResult | null;
+    projectPosition(position: number[], view: ViewType, anchor?: 'center' | 'top'): [number, number] | null;
+    highlight(clientIDs: number[], color: string | null): void;
+    focusCuboids(clientIDs: number[]): void;
     focusPosition(position: number[]): void;
     focusOrthographicViews(target: OrthographicFocusTarget, options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
@@ -153,12 +155,24 @@ class Canvas3dImpl implements Canvas3d {
         this.model.mode = enabled ? Mode.SELECT_REGION : Mode.IDLE;
     }
 
-    public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
-        return this.view.pick(clientX, clientY, view);
+    public pick(
+        clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE, cuboidIDs?: ReadonlySet<number>,
+    ): PickResult | null {
+        return this.view.pick(clientX, clientY, view, cuboidIDs);
     }
 
-    public projectPosition(position: number[], view: ViewType): [number, number] | null {
-        return this.view.projectPosition(position, view);
+    public projectPosition(
+        position: number[], view: ViewType, anchor?: 'center' | 'top',
+    ): [number, number] | null {
+        return this.view.projectPosition(position, view, anchor);
+    }
+
+    public highlight(clientIDs: number[], color: string | null): void {
+        this.view.highlight(clientIDs, color);
+    }
+
+    public focusCuboids(clientIDs: number[]): void {
+        this.view.focusCuboids(clientIDs);
     }
 
     public focusPosition(position: number[]): void {
@@ -208,4 +222,6 @@ export type {
 };
 
 export { OrthographicFocusAlignment } from './canvas3dView';
-export { focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint } from './issueCuboid';
+export {
+    ISSUE_PATTERN, focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
+} from './issueCuboid';
