@@ -1432,7 +1432,10 @@ def model_to_dict(model_instance, serialize=True):
             if isinstance(value, list):
                 res = []
                 for v in value:
-                    if isinstance(v, (ModelSimple, ModelStringEnum)):
+                    if isinstance(v, (int, float)):
+                        # Checked first for the same reason as in to_json()
+                        res.append(v)
+                    elif isinstance(v, (ModelSimple, ModelStringEnum)):
                         res.append(v.value)
                     elif isinstance(v, PRIMITIVE_TYPES) or v is None:
                         res.append(v)
@@ -1816,9 +1819,13 @@ def to_json(obj, *, read_files: bool = True):
             return get_file_data_and_close_file(obj)
         else:
             return obj
+    elif isinstance(obj, (int, float, none_type)):
+        # Numbers are checked before enums, because isinstance() is slower for enum classes,
+        # and there can be many numbers, e.g. in shape points
+        return obj
     elif isinstance(obj, (ModelSimple, ModelStringEnum)):
         return to_json(obj.value, read_files=read_files)
-    elif isinstance(obj, (str, int, float, none_type, bool)):
+    elif isinstance(obj, str):
         return obj
     elif isinstance(obj, (datetime, date)):
         return obj.isoformat()
