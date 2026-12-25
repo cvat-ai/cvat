@@ -980,7 +980,17 @@ The associated label and the `(Ground Truth)` marker are shown on hovering.
 Upon hovering over an issue on the right-side panel with your mouse,
 the corresponding annotations are highlighted.
 
-Use arrows in the Issue toolbar to move between GT conflicts.
+Use the arrows in the **Issues** tab to jump to the previous or next frame with
+a manual issue or a visible Ground Truth conflict.
+
+In 3D Review, conflict icons appear above the corresponding cuboids in **Perspective**
+and in expanded **Top**, **Side**, or **Front** views. Hover over an icon or a conflict
+in the **Issues** tab to highlight its cuboids. Select it to focus the cameras.
+For a label mismatch, the views show the annotation and the dotted Ground Truth
+cuboid together. Press **Esc** or click the point cloud to clear the selection.
+
+For a missing annotation, right-click the Ground Truth cuboid and choose
+**Quick issue: Missing annotation** to create a manual issue at that location.
 
 To create an issue related to the conflict, right-click on the bounding box and from the
 menu select the type of issue you want to create.
