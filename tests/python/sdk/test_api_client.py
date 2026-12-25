@@ -131,14 +131,9 @@ def test_string_enum_member_names_are_valid_python_names(member: enum.StrEnum, v
     assert member.value == value
 
 
-def test_string_enums_reject_unknown_values():
+@pytest.mark.parametrize("value", ["circle", 5, None, ["rectangle"]])
+def test_string_enums_reject_invalid_values(value: str | int | list[str] | None):
     with pytest.raises(exceptions.ApiValueError, match="Invalid value for ShapeType"):
-        models.ShapeType("circle")
-
-
-@pytest.mark.parametrize("value", [5, None, ["rectangle"]])
-def test_string_enums_reject_values_of_wrong_types(value: int | list[str] | None):
-    with pytest.raises(exceptions.ApiTypeError, match="Required value type is str"):
         models.ShapeType(value)
 
 

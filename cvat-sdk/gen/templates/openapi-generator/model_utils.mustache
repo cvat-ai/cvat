@@ -387,9 +387,6 @@ class ModelStringEnum(OpenApiModel, enum.StrEnum):
 
     @classmethod
     def _missing_(cls, value: typing.Any) -> typing.NoReturn:
-        if not isinstance(value, str):
-            raise get_type_error(value, ['value'], (str,))
-
         raise ApiValueError(
             f"Invalid value for {cls.__name__} ({value!r}), "
             f"must be one of {[member.value for member in cls]}"
