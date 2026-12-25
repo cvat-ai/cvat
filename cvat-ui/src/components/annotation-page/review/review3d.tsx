@@ -25,14 +25,15 @@ import { ThunkDispatch, shallowEqual } from 'utils/redux';
 import { useIsMounted } from 'utils/hooks';
 import { clamp } from 'utils/math';
 import { isReviewableCuboid } from 'utils/review/reviewable-cuboid';
-import { showIssueGeometry, visibleFrameIssues } from 'utils/review/issue-visibility';
+import {
+    DRAFT_ISSUE_ID, isIssueCuboidHighlighted, showIssueGeometry, visibleFrameIssues,
+} from 'utils/review/issue-visibility';
 import CreateIssueDialog from './create-issue-dialog';
 import HiddenIssueLabel from './hidden-issue-label';
 import IssueDialog from './issue-dialog';
 import ConflictLabel from './conflict-label';
 import useConflictCuboids from './use-conflict-cuboids';
 
-const DRAFT_ISSUE_ID = 0;
 const ISSUE_DRAG_THRESHOLD = 3;
 const OVERLAY_GAP = 15;
 const FALLBACK_INSET_TOP = 24;
@@ -164,8 +165,7 @@ function IssueOverlays({ canvas, revealMainView }: Props & { canvas: Canvas3d })
                 id: issue.id,
                 position: issue.position,
                 previewPosition: preview?.drag.id === issue.id ? preview.position : undefined,
-                highlighted: issue.id === highlightedIssueId ||
-                    (workspace !== Workspace.REVIEW && issue.id === activeIssueId),
+                highlighted: isIssueCuboidHighlighted(issue.id, activeIssueId, highlightedIssueId, workspace),
                 resizable: canDragCuboids,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {

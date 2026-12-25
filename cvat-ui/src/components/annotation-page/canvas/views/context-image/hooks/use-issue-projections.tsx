@@ -11,13 +11,14 @@ import {
 import { CombinedState } from 'reducers';
 import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 import { shallowEqual } from 'utils/redux';
-import { showIssueGeometry, visibleFrameIssues } from 'utils/review/issue-visibility';
+import {
+    DRAFT_ISSUE_ID, isIssueCuboidHighlighted, showIssueGeometry, visibleFrameIssues,
+} from 'utils/review/issue-visibility';
 import type { ContextImageOverlayProps } from '../context-image';
 import { SVGObjectType } from '../context-image-svg-overlay';
 import type { SVGObject } from '../context-image-svg-overlay';
 import CuboidProjection from '../cuboid-projection';
 
-const DRAFT_ISSUE_ID = 0;
 const CUBOID_PROJECTION_CLASS = 'cvat-context-image-issue-cuboid';
 
 interface IssueProjectionInteraction {
@@ -33,7 +34,7 @@ export default function useIssueProjections({
 }): IssueProjectionInteraction {
     const {
         canvas, ready, frameIssues, issuesHidden, issuesResolvedHidden, activeIssueId, highlightedIssueId,
-        draft, calibration,
+        draft, calibration, workspace,
     } = useSelector((state: CombinedState) => ({
         canvas: state.annotation.canvas.instance,
         ready: state.annotation.canvas.ready,
@@ -43,6 +44,7 @@ export default function useIssueProjections({
         activeIssueId: state.review.activeIssueId,
         highlightedIssueId: state.review.highlightedIssueId,
         draft: state.review.newIssue.position,
+        workspace: state.annotation.workspace,
         calibration: getRelatedImageMetadata(
             state.annotation.player.frame.data?.calibratedRelatedImagesMetadata || [], contextImageName,
         ),
@@ -85,7 +87,7 @@ export default function useIssueProjections({
                 }];
             }
 
-            const highlighted = id === activeIssueId || id === highlightedIssueId;
+            const highlighted = isIssueCuboidHighlighted(id, activeIssueId, highlightedIssueId, workspace);
             const color = highlighted ? ISSUE_PATTERN.highlightColor : ISSUE_PATTERN.color;
             const patternId = `${patternPrefix}-issue-${id}`;
             const { spacing, strokeWidth } = ISSUE_PATTERN;
@@ -126,7 +128,7 @@ export default function useIssueProjections({
         });
     }, [
         ready, calibration, frameIssues, issuesHidden, issuesResolvedHidden,
-        activeIssueId, highlightedIssueId, draft, width, height, patternPrefix,
+        activeIssueId, highlightedIssueId, draft, width, height, patternPrefix, workspace,
     ]);
 
     const onDoubleClick = useCallback((event: React.MouseEvent<SVGSVGElement>): void => {

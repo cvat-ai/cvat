@@ -9,6 +9,7 @@ import type { OrthographicFocusTarget } from './canvas3dView';
 
 export const ISSUE_PATTERN = {
     spacing: 14,
+    stripesPerLongestEdge: 9,
     strokeWidth: 1,
     opacity: 0.55,
     color: 'red',
@@ -46,17 +47,19 @@ export function applyIssueCuboidStyle(cuboid: CuboidModel): void {
                 ? vec2(local.x * normal.z, local.y)
                 : vec2(dot(local.xy, vec2(-normal.y, normal.x)), local.z);
             float longestEdge = max(size.x, max(size.y, size.z));
-            hatchPhase = (face.x - face.y) * 9.0 / longestEdge;
+            hatchPhase = (face.x - face.y) * float(${ISSUE_PATTERN.stripesPerLongestEdge}) / longestEdge;
         `);
         const fragmentShader = varying + shader.fragmentShader.replace('#include <alphamap_fragment>', `
-            // Filter subpixel stripes without changing their positions on the face.
+            // Fade to average coverage as the stripe period approaches one pixel.
+            const vec2 fadeRange = vec2(0.25, 0.75);
+            const float minDerivative = 1e-6;
             float width = float(${ISSUE_PATTERN.strokeWidth}) / float(${ISSUE_PATTERN.spacing});
-            float pixel = max(fwidth(hatchPhase), 1e-6);
+            float pixel = max(fwidth(hatchPhase), minDerivative);
             float stripe = abs(fract(hatchPhase) - 0.5);
             float hatch = clamp(0.5 + (0.5 * width - stripe) / pixel, 0.0, min(1.0, width / pixel));
-            hatch = mix(hatch, width, smoothstep(0.25, 0.75, pixel));
+            hatch = mix(hatch, width, smoothstep(fadeRange.x, fadeRange.y, pixel));
             // Draw only the edges of visible faces without writing issue depth over annotations.
-            vec2 edge = min(faceUV, 1.0 - faceUV) / max(fwidth(faceUV), vec2(1e-6));
+            vec2 edge = min(faceUV, 1.0 - faceUV) / max(fwidth(faceUV), vec2(minDerivative));
             float border = 1.0 - smoothstep(0.0, 1.0, min(edge.x, edge.y));
             diffuseColor.a *= mix(hatch * ${ISSUE_PATTERN.opacity}, 1.0, border);
         `);
