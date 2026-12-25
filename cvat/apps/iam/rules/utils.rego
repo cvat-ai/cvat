@@ -62,16 +62,15 @@ VIEW_METADATA := "view:metadata"
 VIEW_STATUS := "view:status"
 VIEW_VALIDATION_LAYOUT := "view:validation_layout"
 
-
-get_priority(privilege) := {
+PRIORITIES := {
     ADMIN: 0,
     USER: 75,
     WORKER: 100,
     null: 1000
-}[privilege]
+}
 
 has_perm(group) if {
-    get_priority(input.auth.user.privilege) <= get_priority(group)
+    PRIORITIES[input.auth.user.privilege] <= PRIORITIES[group]
 }
 
 is_admin if {
