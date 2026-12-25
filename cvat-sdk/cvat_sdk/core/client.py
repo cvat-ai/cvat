@@ -50,11 +50,6 @@ class Config:
     status_check_period: float = 5
     """Operation status check period, in seconds"""
 
-    request_timeout: float | tuple[float, float] | None = None
-    """Timeout for individual HTTP requests, in seconds. A single value sets the
-    total timeout; a (connect, read) tuple sets them separately. If None, the
-    default of (60, 120) is used."""
-
     allow_unsupported_server: bool = True
     """Allow to use SDK with an unsupported server version. If disabled, raise an exception"""
 
@@ -63,6 +58,14 @@ class Config:
 
     cache_dir: Path = attrs.field(converter=Path, default=_DEFAULT_CACHE_DIR)
     """Directory in which to store cached server data"""
+
+    request_timeout: float | tuple[float | None, float | None] | None = (
+        Configuration.DEFAULT_TIMEOUT
+    )
+    """Timeout for individual HTTP requests, in seconds. A single value sets the
+    total timeout, including the time to send the request body;
+    a (connect, read) tuple limits the time without progress.
+    None, also as a tuple element, means no timeout."""
 
 
 class Credentials(metaclass=ABCMeta):
@@ -125,13 +128,11 @@ class Client:
         self.api_map = CVAT_API_V2(url)
         """Handles server API URL interaction logic"""
 
-        configuration = Configuration(host=self.api_map.host, verify_ssl=self.config.verify_ssl)
-        if self.config.request_timeout is not None:
-            if isinstance(self.config.request_timeout, tuple):
-                connect, read = self.config.request_timeout
-                configuration.timeout = urllib3.Timeout(connect=connect, read=read)
-            else:
-                configuration.timeout = urllib3.Timeout(total=self.config.request_timeout)
+        configuration = Configuration(
+            host=self.api_map.host,
+            verify_ssl=self.config.verify_ssl,
+            timeout=self.config.request_timeout,
+        )
 
         self.api_client = ApiClient(configuration)
         """Provides low-level access to the CVAT server"""
@@ -429,6 +430,7 @@ def make_client(
     port: int | None = None,
     credentials: Credentials | tuple[str, str] | None = None,
     access_token: str | None = None,
+    config: Config | None = None,
 ) -> Client:
     """
     Create a Client object with the specified parameters.
@@ -442,6 +444,7 @@ def make_client(
       that contains a port component (e.g. localhost:80).
     :param credentials: will automatically log in the client with the specified credentials.
     :param access_token: a Personal Access Token (PAT) to be used for authentication.
+    :param config: allows to configure the client, e.g. to change the request timeout.
 
     Returns: a new Client object
     """
@@ -463,7 +466,7 @@ def make_client(
 
         url = f"{url}:{port}"
 
-    client = Client(url=url)
+    client = Client(url=url, config=config)
 
     if access_token is not None:
         credentials = AccessTokenCredentials(access_token)

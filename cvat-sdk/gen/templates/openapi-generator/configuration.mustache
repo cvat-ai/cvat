@@ -82,6 +82,7 @@ class Configuration:
       The validation of enums is performed for variables with defined enum values before.
     :param ssl_ca_cert: the path to a file of concatenated CA certificates in PEM format
     :param verify_ssl: whether to verify server SSL certificates or not.
+    :param timeout: default timeout for HTTP requests, in seconds. See the `timeout` attribute.
 
 {{#hasAuthMethods}}
     :Example:
@@ -184,6 +185,9 @@ class Configuration:
 
     _default = None
 
+    DEFAULT_TIMEOUT = (60.0, 120.0)
+    """Default (connect, read) timeouts for HTTP requests, in seconds"""
+
     def __init__(self,
         host: typing.Optional[str] = None,
         api_key: typing.Optional[dict[str, str]] = None,
@@ -202,6 +206,9 @@ class Configuration:
         server_operation_variables: typing.Optional[dict[str, str]] = None,
         ssl_ca_cert: typing.Optional[str] = None,
         verify_ssl: typing.Optional[bool] = None,
+        timeout: typing.Union[
+            float, tuple[typing.Optional[float], typing.Optional[float]], None
+        ] = DEFAULT_TIMEOUT,
     ) -> None:
         self._base_path = self._fix_host_url("{{{basePath}}}" if host is None else host)
         """Default Base url"""
@@ -332,12 +339,15 @@ class Configuration:
         )
         """Adding retries to override urllib3 default value 3"""
 
-        self.timeout = urllib3.Timeout(connect=60.0, read=120.0)
-        """Default timeout for HTTP requests. A finite read timeout ensures a
-           request blocked on a silently-dropped (e.g. by a load balancer or
-           NAT) keep-alive connection eventually fails - and is retried for
-           idempotent methods - instead of hanging forever. Can be overridden
-           per request via the `_request_timeout` argument.
+        self.timeout = timeout
+        """Default timeout for HTTP requests, in seconds. It is either a single
+           number for the total timeout, or a pair (tuple) of (connection, read)
+           timeouts. None, also as a tuple element, means no timeout.
+           A finite timeout ensures that a request fails instead of hanging
+           forever, if the server does not respond in time or if a keep-alive
+           connection was silently dropped (e.g. by a load balancer or NAT).
+           The timeout applies to each attempt separately, see `retries`.
+           Can be overridden per request via the `_request_timeout` argument.
         """
 
         # Enable client side validation

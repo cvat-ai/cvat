@@ -4,6 +4,7 @@
 
 import io
 import socket
+from collections.abc import Generator
 from contextlib import ExitStack
 from logging import Logger
 from types import SimpleNamespace
@@ -345,30 +346,27 @@ def test_configuration_enables_keepalive_and_default_timeout():
     # A finite read timeout keeps a request blocked on a dead connection from
     # hanging forever; TCP keepalive lets the OS eventually evict dead idle
     # connections from the pool.
-    assert config.timeout.connect_timeout == 60.0
-    assert config.timeout.read_timeout == 120.0
+    assert config.timeout == (60.0, 120.0)
     assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1) in config.socket_options
 
 
-@pytest.mark.parametrize(
-    "request_timeout, expected_connect_read",
-    [
-        (None, (60.0, 120.0)),  # falls back to the api_client default
-        ((5.0, 10.0), (5.0, 10.0)),
-    ],
-)
-def test_config_request_timeout_is_applied(request_timeout, expected_connect_read):
+@pytest.fixture
+def fxt_offline_client() -> Generator[Client, None, None]:
+    """A client that has not sent any requests to the server"""
+    with Client(BASE_URL, check_server_version=False) as client:
+        yield client
+
+
+def test_client_uses_default_request_timeout(fxt_offline_client: Client):
+    assert fxt_offline_client.api_client.configuration.timeout == Configuration.DEFAULT_TIMEOUT
+
+
+@pytest.mark.parametrize("request_timeout", [None, 12.0, (5.0, 10.0)])
+def test_can_configure_request_timeout(request_timeout):
     config = Config(request_timeout=request_timeout)
-    client = Client(BASE_URL, config=config, check_server_version=False)
 
-    timeout = client.api_client.configuration.timeout
-    assert (timeout.connect_timeout, timeout.read_timeout) == expected_connect_read
-
-
-def test_config_request_timeout_accepts_single_value():
-    client = Client(BASE_URL, config=Config(request_timeout=12.0), check_server_version=False)
-
-    assert client.api_client.configuration.timeout.total == 12.0
+    with make_client(BASE_URL, config=config) as client:
+        assert client.api_client.configuration.timeout == request_timeout
 
 
 def test_wait_for_completion_times_out(monkeypatch):

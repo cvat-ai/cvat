@@ -96,7 +96,8 @@ An instance of `Client` can be created directly by calling the class constructor
 or with the utility function `cvat_sdk.core.client.make_client()` which can handle
 some configuration for you. A `Client` can be configured with
 the `cvat_sdk.core.client.Config` class instance. A `Config` object can be passed to
-the `Client` constructor and then it will be available in the `Client.config` field.
+the `Client` constructor or to `make_client()`, and then it will be available in the `Client.config`
+field.
 
 The `Client` class implements the [context manager protocol](https://docs.python.org/3/reference/datamodel.html#context-managers).
 When the context is closed, the session is finished, and the user is logged out

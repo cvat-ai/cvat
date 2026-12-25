@@ -17,6 +17,25 @@ from {{packageName}}.exceptions import ApiException, UnauthorizedException, Forb
 
 logger = logging.getLogger(__name__)
 
+
+def _make_timeout(
+    value: typing.Union[
+        float,
+        tuple[typing.Optional[float], typing.Optional[float]],
+        list[typing.Optional[float]],
+        None,
+    ],
+) -> urllib3.Timeout:
+    if value is None:
+        value = (None, None)
+
+    if isinstance(value, (tuple, list)):
+        connect, read = value
+        return urllib3.Timeout(connect=connect, read=read)
+
+    return urllib3.Timeout(total=value)
+
+
 class RESTClientObject(object):
 
     def __init__(self, configuration, pools_size=4, maxsize=None):
@@ -42,9 +61,7 @@ class RESTClientObject(object):
         if configuration.socket_options is not None:
             addition_pool_args['socket_options'] = configuration.socket_options
 
-        # Default timeout applied to every request when the caller does not
-        # pass an explicit `_request_timeout`.
-        self.default_timeout = getattr(configuration, 'timeout', None)
+        self.default_timeout = _make_timeout(configuration.timeout)
 
         if maxsize is None:
             if configuration.connection_pool_maxsize is not None:
@@ -87,7 +104,9 @@ class RESTClientObject(object):
         post_params: typing.Optional[typing.Union[list[typing.Any], dict]] = None,
         *,
         _parse_response: bool = True,
-        _request_timeout: typing.Optional[typing.Union[float, tuple[float, float]]] = None,
+        _request_timeout: typing.Union[
+            float, tuple[typing.Optional[float], typing.Optional[float]], None
+        ] = None,
         _check_status: bool = True
     ) -> urllib3.HTTPResponse:
         """Perform requests.
@@ -107,7 +126,9 @@ class RESTClientObject(object):
         :param _request_timeout: timeout setting for this request. If one
                                  number provided, it will be total request
                                  timeout. It can also be a pair (tuple) of
-                                 (connection, read) timeouts.
+                                 (connection, read) timeouts, where None
+                                 means no timeout. By default,
+                                 `Configuration.timeout` is used.
         :param _check_status: if True, raise an error on unsuccessful response status
         """
 
@@ -123,14 +144,10 @@ class RESTClientObject(object):
         post_params = post_params or {}
         headers = headers or {}
 
-        timeout = self.default_timeout
-        if _request_timeout:
-            if isinstance(_request_timeout, (int, float)):  # noqa: E501,F821
-                timeout = urllib3.Timeout(total=_request_timeout)
-            elif (isinstance(_request_timeout, tuple) and
-                  len(_request_timeout) == 2):
-                timeout = urllib3.Timeout(
-                    connect=_request_timeout[0], read=_request_timeout[1])
+        if _request_timeout is not None:
+            timeout = _make_timeout(_request_timeout)
+        else:
+            timeout = self.default_timeout
 
         try:
             # For `POST`, `PUT`, `PATCH`, `OPTIONS`, `DELETE`

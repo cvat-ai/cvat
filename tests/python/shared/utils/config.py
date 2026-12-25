@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import requests
-import urllib3
 from cvat_sdk.api_client import ApiClient, Configuration
 from cvat_sdk.core.client import Client, Config
 
@@ -126,10 +125,7 @@ def make_api_client(
         sum([bool(access_token), bool(user)]) <= 1
     ), "Expected only one of the 'access_token' and 'user' args"
 
-    configuration = Configuration(host=BASE_URL)
-    configuration.timeout = urllib3.Timeout(
-        connect=TEST_REQUEST_TIMEOUT[0], read=TEST_REQUEST_TIMEOUT[1]
-    )
+    configuration = Configuration(host=BASE_URL, timeout=TEST_REQUEST_TIMEOUT)
     if access_token:
         configuration.access_token = access_token
     else:

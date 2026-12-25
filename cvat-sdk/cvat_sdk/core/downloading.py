@@ -79,13 +79,16 @@ class Downloader:
         url: str,
         output_path: Path,
         *,
-        timeout: int = 60,
+        timeout: float | tuple[float | None, float | None] | None = None,
         pbar: ProgressReporter | None = None,
     ) -> Path:
         """
         Downloads the file from url into a temporary file, then renames it to the requested name.
         If output_path is a directory, saves the file into the directory with
         the server-defined name.
+
+        The timeout is a (connect, read) tuple, or a single number for both, in seconds.
+        None means using Config.request_timeout. To disable the timeout, use (None, None).
 
         Returns: path to the downloaded file
         """
