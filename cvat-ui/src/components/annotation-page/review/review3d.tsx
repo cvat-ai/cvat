@@ -376,15 +376,17 @@ function IssueOverlays({ canvas, revealMainView }: Props & { canvas: Canvas3d })
             event.preventDefault();
             event.stopImmediatePropagation();
             if (activeControl !== ActiveControl.CURSOR || navigationBlocked) return;
-            const pick = canvas.pick(event.clientX, event.clientY, view);
-            const object = objects.find((candidate) => (
-                candidate.clientID === pick?.clientID && isReviewableCuboid(candidate) &&
-                (!candidate.isGroundTruth || conflicts.some(({ clientIDs }) => clientIDs.includes(candidate.clientID)))
-            ));
-            dispatch(activateObject(object?.clientID ?? null, null, null));
+            const candidates = new Set(objects.filter((object) => (
+                !object.isGroundTruth && isReviewableCuboid(object)
+            )).map((object) => object.clientID));
+            for (const { clientIDs } of conflicts.values()) {
+                clientIDs.forEach((id) => candidates.add(id));
+            }
+            const clientID = canvas.pick(event.clientX, event.clientY, view, candidates)?.clientID ?? null;
+            dispatch(activateObject(clientID, null, null));
             setDraftView(view);
             dispatch(updateCanvasContextMenu(
-                !!object, event.clientX, event.clientY, null, ContextMenuType.CANVAS_SHAPE,
+                clientID !== null, event.clientX, event.clientY, null, ContextMenuType.CANVAS_SHAPE,
             ));
         };
         const listeners = Object.values(ViewType).map((view) => {

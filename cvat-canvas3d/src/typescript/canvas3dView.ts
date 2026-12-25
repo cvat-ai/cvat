@@ -38,7 +38,7 @@ export interface Canvas3dView {
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
-    pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
+    pick(clientX: number, clientY: number, view?: ViewType, cuboidIDs?: ReadonlySet<number>): PickResult | null;
     projectPosition(position: number[], view: ViewType, anchor?: 'center' | 'top'): [number, number] | null;
     highlight(clientIDs: number[], color: string | null): void;
     focusCuboids(clientIDs: number[]): void;
@@ -308,14 +308,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         };
     }
 
-    public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
+    public pick(
+        clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE, cuboidIDs?: ReadonlySet<number>,
+    ): PickResult | null {
         const hitTest = this.raycasterFromClientPoint(clientX, clientY, view);
         if (!hitTest) return null;
         const { scene } = this.views[view];
         const {
             camera, rect, raycaster, pointer,
         } = hitTest;
-        const cuboidHit = raycaster.intersectObjects(this.getAllVisibleCuboids(view), false).find((hit) => (
+        const cuboidHit = raycaster.intersectObjects(this.getAllVisibleCuboids(view, cuboidIDs), false).find((hit) => (
             Math.abs(hit.point.clone().project(camera).z) <= 1
         ));
         if (cuboidHit) {
@@ -1223,9 +1225,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         );
     }
 
-    private getAllVisibleCuboids(view: ViewType = ViewType.PERSPECTIVE): THREE.Mesh[] {
+    private getAllVisibleCuboids(view: ViewType = ViewType.PERSPECTIVE, cuboidIDs?: ReadonlySet<number>): THREE.Mesh[] {
         return Object.values(this.drawnObjects)
-            .map(({ cuboid }) => cuboid[view]).filter((mesh: THREE.Mesh) => mesh.visible);
+            .filter(({ cuboid, data }) => cuboid[view].visible && (!cuboidIDs || cuboidIDs.has(data.clientID)))
+            .map(({ cuboid }) => cuboid[view]);
     }
 
     private updateCameraFrustumPlane(viewType?: ViewType): void {

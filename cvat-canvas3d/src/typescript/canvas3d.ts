@@ -48,7 +48,7 @@ interface Canvas3d {
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
     selectRegion(enabled: boolean): void;
-    pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
+    pick(clientX: number, clientY: number, view?: ViewType, cuboidIDs?: ReadonlySet<number>): PickResult | null;
     projectPosition(position: number[], view: ViewType, anchor?: 'center' | 'top'): [number, number] | null;
     highlight(clientIDs: number[], color: string | null): void;
     focusCuboids(clientIDs: number[]): void;
@@ -155,8 +155,10 @@ class Canvas3dImpl implements Canvas3d {
         this.model.mode = enabled ? Mode.SELECT_REGION : Mode.IDLE;
     }
 
-    public pick(clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE): PickResult | null {
-        return this.view.pick(clientX, clientY, view);
+    public pick(
+        clientX: number, clientY: number, view: ViewType = ViewType.PERSPECTIVE, cuboidIDs?: ReadonlySet<number>,
+    ): PickResult | null {
+        return this.view.pick(clientX, clientY, view, cuboidIDs);
     }
 
     public projectPosition(
