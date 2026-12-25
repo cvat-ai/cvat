@@ -17,33 +17,46 @@ from cvat_sdk.masks import encode_mask
 from ._torchvision import TorchvisionFunction
 
 
-def _is_positively_oriented(contour: np.ndarray) -> bool:
+def _signed_area(contour: np.ndarray) -> float:
     ys, xs = contour.T
 
-    # This is the shoelace formula, except we only need the sign of the result,
-    # so we compare instead of subtracting. Compared to the typical formula,
-    # the sign is inverted, because the Y axis points downwards.
-    return np.sum(xs * np.roll(ys, -1)) < np.sum(ys * np.roll(xs, -1))
+    # This is the shoelace formula. For contours returned by find_contours,
+    # the result is positive for outer boundaries and negative for holes.
+    return (np.sum(xs * np.roll(ys, -1)) - np.sum(ys * np.roll(xs, -1))) / 2
 
 
 def _generate_shapes(
     context: cvataa.DetectionFunctionContext, box: Tensor, mask: Tensor, label: Tensor
 ) -> Iterator[models.LabeledShapeRequest]:
     LEVEL = 0.5
+    MIN_AREA_RATIO = 0.9
 
     if context.conv_mask_to_poly:
         # Since we treat mask values of exactly LEVEL as true, we'd like them
         # to also be considered high by find_contours. And for that, the level
         # parameter must be slightly less than LEVEL.
-        contours = measure.find_contours(mask[0].detach().numpy(), level=math.nextafter(LEVEL, 0))
+        # A background border closes contours that touch an image edge.
+        padded_mask = np.pad(mask[0].detach().numpy(), 1, constant_values=0)
+        contours = measure.find_contours(padded_mask, level=math.nextafter(LEVEL, 0))
 
         for contour in contours:
-            if len(contour) < 3 or _is_positively_oriented(contour):
+            # find_contours puts pixel centers at integer coordinates, while in the output,
+            # pixel i must span from i to i + 1. So add 0.5, and subtract 1 for the padding.
+            contour += 0.5 - 1
+
+            area = _signed_area(contour)
+            if area <= 0:
                 continue
 
-            approx_contour = measure.approximate_polygon(contour, tolerance=2.5)
-
-            if len(approx_contour) < 3:
+            # Simplification can collapse a thin object into a line or a triangle,
+            # or fill a notch in it. If the area changes too much, retry with a subpixel
+            # tolerance, which still removes the redundant points on straight edges.
+            for tolerance in (2.5, 0.25):
+                approx_contour = measure.approximate_polygon(contour, tolerance=tolerance)
+                area_ratio = _signed_area(approx_contour) / area
+                if MIN_AREA_RATIO <= area_ratio <= 1 / MIN_AREA_RATIO:
+                    break
+            else:
                 approx_contour = contour
 
             yield cvataa.polygon(label.item(), approx_contour[:, ::-1].ravel().tolist())
