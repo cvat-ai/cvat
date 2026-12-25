@@ -17,6 +17,7 @@ import {
 import AutomaticAnnotationProgress from 'components/tasks-page/automatic-annotation-progress';
 import MdGuideControl from 'components/md-guide/md-guide-control';
 import Preview from 'components/common/preview';
+import ResourceBreadcrumb from 'components/common/resource-breadcrumb';
 import { cancelInferenceAsync } from 'actions/models-actions';
 import { CombinedState, ActiveInference } from 'reducers';
 import { usePlugins } from 'utils/hooks';
@@ -114,27 +115,30 @@ class DetailsComponent extends React.PureComponent<Props, State> {
 
     private renderTaskName(): JSX.Element {
         const { name } = this.state;
-        const { task: taskInstance, onUpdateTask } = this.props;
-        const taskName = name;
+        const { task, onUpdateTask } = this.props;
 
         return (
             <Row>
                 <Col>
+                    <ResourceBreadcrumb resource={task} />
                     <Title
                         level={4}
                         editable={{
                             onChange: (value: string): void => {
-                                this.setState({
-                                    name: value,
-                                });
+                                if (!value || value === task.name) return;
 
-                                taskInstance.name = value;
-                                onUpdateTask(taskInstance);
+                                const previousName = task.name;
+                                task.name = value;
+                                this.setState({ name: value });
+                                onUpdateTask(task).catch(() => {
+                                    task.name = previousName;
+                                    this.setState({ name: previousName });
+                                });
                             },
                         }}
                         className='cvat-text-color cvat-task-name'
                     >
-                        {taskName}
+                        {name}
                     </Title>
                 </Col>
             </Row>

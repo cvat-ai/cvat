@@ -8,7 +8,7 @@
 import { fullMatch } from './utils';
 
 Cypress.Commands.add('goToProjectsList', () => {
-    cy.get('[value="projects"]').click();
+    cy.browseWorkspace('Projects');
     cy.url().should('include', '/projects');
     cy.get('.cvat-spinner').should('not.exist');
 });
@@ -257,6 +257,7 @@ Cypress.Commands.add('deleteProjectViaActions', (projectName) => {
     cy.get('.cvat-modal-confirm-remove-project').within(() => {
         cy.contains('button', 'Delete').click();
     });
+    cy.location('pathname').should('equal', '/projects');
     cy.contains('.cvat-projects-project-item-title', projectName).should('not.exist');
 });
 

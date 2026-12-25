@@ -15,7 +15,7 @@ import { Task, RQStatus, Request } from 'cvat-core-wrapper';
 import Preview from 'components/common/preview';
 import { ActiveInference } from 'reducers';
 import StatusMessage from 'components/requests-page/request-status';
-import { useContextMenuClick, useIsMounted } from 'utils/hooks';
+import { useContextMenuClick, useIsMounted, useResourceListUrl } from 'utils/hooks';
 import AutomaticAnnotationProgress from './automatic-annotation-progress';
 import TaskActionsComponent from './actions-menu';
 
@@ -49,6 +49,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
     } = props;
 
     const isMounted = useIsMounted();
+    const listUrl = useResourceListUrl();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
 
     const [importingState, setImportingState] = useState<ImportingState | null>(
@@ -215,7 +216,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
             <Col span={3}>
                 <Row justify='end'>
                     <Col>
-                        <Link to={`/tasks/${id}`}>
+                        <Link to={listUrl(`/tasks/${id}`)}>
                             <Button
                                 disabled={!!importingState}
                                 className='cvat-item-open-task-button'

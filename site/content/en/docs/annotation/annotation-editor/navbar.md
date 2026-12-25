@@ -9,6 +9,16 @@ aliases:
 
 The navigation panel and drop-down **Menu**, allow you to switch
 between frames, change the annotation mode, save your work, and more.
+The header shows the current job ID and links to its task and project when you have access.
+When you open a job from a list or a direct link, the arrows follow jobs in the current task
+in ascending ID order, excluding replicas. List filters and sorting stay on the list.
+Hover over an arrow or focus it to see the destination job and its available project and task names.
+To open the destination in a new tab, middle-click the arrow or hold **Ctrl** (**Cmd** on Mac) while clicking.
+The new tab starts with the destination task’s default queue.
+Use **Filter jobs** to move through a different set of jobs across tasks or projects.
+Use **Sort jobs** to choose the order, then select **Apply**. The current job stays open.
+Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
+Select the compass icon in the header to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
 
 ![CVAT Navbar](/images/cvat_job_menu.png)
 

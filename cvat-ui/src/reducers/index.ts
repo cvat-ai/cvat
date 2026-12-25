@@ -954,6 +954,7 @@ export interface AnnotationState {
         openTime: null | number;
         labels: Label[];
         requestedId: number | null;
+        loadRequest: object | null;
         meta: FramesMetaData | null;
         instance: Job | null | undefined;
         frameNumbers: number[];
@@ -1287,6 +1288,7 @@ export interface RequestsState {
 
 export interface NavigationState {
     prevLocation: string | null;
+    listSearchByPath: Partial<Record<string, string>>;
 }
 
 export interface CombinedState {

@@ -7,15 +7,10 @@
 .cvat-create-job-page {
     width: 100%;
     height: 100%;
-    padding-top: $grid-unit-size * 5;
-
-    .cvat-title {
-        font-size: 36px;
-    }
+    padding-top: $grid-unit-size * 2;
 }
 
 .cvat-create-job-form-wrapper {
-    margin-top: $grid-unit-size * 3;
     height: auto;
     border: 1px solid $border-color-1;
     border-radius: $border-radius-base;

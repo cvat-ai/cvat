@@ -1,0 +1,140 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+import type { PaginatedResource } from 'cvat-core/src/core-types';
+import { getCore, Job, ServerError } from 'cvat-core-wrapper';
+
+const core = getCore();
+const PAGE_SIZE = 12;
+
+// Match the maximum page size in cvat/settings/base.py when locating a job after sorting.
+const LOOKUP_PAGE_SIZE = 500;
+
+export interface JobDestination extends Pick<Job, 'id' | 'taskId' | 'taskName' | 'projectName'> {
+    page?: number;
+}
+
+export interface JobQueue {
+    previous?: JobDestination;
+    next?: JobDestination;
+    total: number;
+    position: number | null;
+}
+
+async function getQueueById(jobId: number, filter: string | null, sort: 'id' | '-id'): Promise<JobQueue> {
+    const ascending = sort === 'id';
+    const rules = filter === null ? [] : [JSON.parse(filter)];
+    const [beforeOrAt, after] = await Promise.all([
+        core.jobs.get({
+            pageSize: 2,
+            sort: ascending ? '-id' : 'id',
+            filter: JSON.stringify({ and: [...rules, { [ascending ? '<=' : '>=']: [{ var: 'id' }, jobId] }] }),
+        }),
+        core.jobs.get({
+            pageSize: 1,
+            sort,
+            filter: JSON.stringify({ and: [...rules, { [ascending ? '>' : '<']: [{ var: 'id' }, jobId] }] }),
+        }),
+    ]);
+    const total = beforeOrAt.count + after.count;
+    if (beforeOrAt[0]?.id === jobId) {
+        return {
+            previous: beforeOrAt[1],
+            next: after[0],
+            total,
+            position: beforeOrAt.count,
+        };
+    }
+
+    const first = beforeOrAt.count ? await core.jobs.get({
+        pageSize: 1,
+        sort,
+        ...(filter === null ? {} : { filter }),
+    }) : after;
+    return { next: first[0], total, position: null };
+}
+
+function destination(job: Job | undefined, position: number): JobDestination | undefined {
+    return job && {
+        id: job.id,
+        taskId: job.taskId,
+        taskName: job.taskName,
+        projectName: job.projectName,
+        page: Math.ceil(position / PAGE_SIZE),
+    };
+}
+
+type GetPage = (page: number, pageSize: number) => Promise<PaginatedResource<Job> | null>;
+
+async function findJobPage(jobId: number, filter: string | null, page: number, getPage: GetPage): Promise<{
+    jobs: PaginatedResource<Job> | null;
+    index: number;
+    pageNumber: number;
+    pageSize: number;
+}> {
+    const jobs = await getPage(page, PAGE_SIZE);
+    const index = jobs?.findIndex((job) => job.id === jobId) ?? -1;
+    const initial = {
+        jobs, index, pageNumber: page, pageSize: PAGE_SIZE,
+    };
+    if (jobs && (index !== -1 || jobs.count === jobs.length)) return initial;
+
+    // Avoid scanning the queue if the current job no longer matches the filter.
+    const rules = filter === null ? [] : [JSON.parse(filter)];
+    const matching = await core.jobs.get({
+        pageSize: 1,
+        filter: JSON.stringify({ and: [...rules, { '==': [{ var: 'id' }, jobId] }] }),
+    });
+    if (!matching.length) return initial;
+
+    for (let pageNumber = 1; ; pageNumber++) {
+        const batch = await getPage(pageNumber, LOOKUP_PAGE_SIZE);
+        if (!batch) return initial;
+        const offset = batch.findIndex((job) => job.id === jobId);
+        if (offset !== -1) {
+            return {
+                jobs: batch, index: offset, pageNumber, pageSize: LOOKUP_PAGE_SIZE,
+            };
+        }
+        if (pageNumber * LOOKUP_PAGE_SIZE >= batch.count) return initial;
+    }
+}
+
+export async function getJobQueue(
+    jobId: number, filter: string | null, sort: string, page: number,
+): Promise<JobQueue> {
+    if (sort === 'id' || sort === '-id') return getQueueById(jobId, filter, sort);
+
+    const request = {
+        sort: sort.split(',').some((field) => field === 'id' || field === '-id') ? sort : `${sort},-id`,
+        ...(filter === null ? {} : { filter }),
+    };
+    const getPage: GetPage = (pageNumber, pageSize) => (
+        core.jobs.get({ ...request, page: pageNumber, pageSize }).catch((error: unknown) => {
+            if (pageNumber > 1 && error instanceof ServerError && error.code === 404) return null;
+            throw error;
+        })
+    );
+
+    const {
+        jobs, index, pageNumber, pageSize,
+    } = await findJobPage(jobId, filter, page, getPage);
+    if (!jobs || index === -1) {
+        const firstPage = pageNumber === 1 && jobs ? jobs : await getPage(1, 1);
+        return { next: destination(firstPage?.[0], 1), total: firstPage?.count ?? 0, position: null };
+    }
+
+    const position = (pageNumber - 1) * pageSize + index + 1;
+    const [before, after] = await Promise.all([
+        index === 0 && pageNumber > 1 ? getPage(pageNumber - 1, pageSize) : null,
+        index === jobs.length - 1 && position < jobs.count ? getPage(pageNumber + 1, pageSize) : null,
+    ]);
+
+    return {
+        previous: destination(jobs[index - 1] ?? before?.at(-1), position - 1),
+        next: destination(jobs[index + 1] ?? after?.[0], position + 1),
+        total: jobs.count,
+        position,
+    };
+}

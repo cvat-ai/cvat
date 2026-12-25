@@ -86,7 +86,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
         pageSize: 10,
         sort: null,
         search: null,
-        filter: '{"and":[{"!":{"var":"parent_job_id"}}]}',
+        filter: predefinedFilterValues['Not a replica'],
     };
     const query = useResourceQuery<JobsQuery>(defaultQuery, defaultQuery);
 

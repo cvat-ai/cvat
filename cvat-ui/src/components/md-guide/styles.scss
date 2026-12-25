@@ -20,14 +20,21 @@
         flex-direction: column;
         height: 100%;
 
-        .cvat-guide-page-top {
+        .cvat-guide-page-card {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            min-height: 0;
             margin-top: $grid-unit-size * 2;
-            margin-bottom: $grid-unit-size * 2;
+            padding: $grid-unit-size * 2;
+            background: $background-color-1;
+            border: 1px solid $border-color-1;
+            border-radius: $border-radius-base;
         }
 
         .cvat-guide-page-editor-wrapper {
             flex: 1;
-            height: calc(100% - $grid-unit-size * 16);
+            min-height: 0;
         }
 
         .cvat-guide-page-bottom {

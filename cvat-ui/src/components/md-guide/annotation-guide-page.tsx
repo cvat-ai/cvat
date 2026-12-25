@@ -15,9 +15,11 @@ import Space from 'antd/lib/space';
 import MDEditor, { commands } from '@uiw/react-md-editor';
 import rehypeSanitize from 'rehype-sanitize';
 
-import { getCore, AnnotationGuide } from 'cvat-core-wrapper';
+import {
+    getCore, AnnotationGuide, Project, Task,
+} from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
-import GoBackButton from 'components/common/go-back-button';
+import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 import dimensions from 'utils/dimensions';
 
 const core = getCore();
@@ -30,6 +32,7 @@ function AnnotationGuidePage(): JSX.Element {
     const [value, setValue] = useState('');
     const instanceType = location.pathname.includes('projects') ? 'project' : 'task';
     const id = +useParams<{ id: string }>().id;
+    const [resource, setResource] = useState<Project | Task | null>(null);
     const [guide, setGuide] = useState<AnnotationGuide | null>(null);
     const [fetching, setFetching] = useState(true);
     // keep value and guide available in ref also so we can read actual
@@ -42,7 +45,7 @@ function AnnotationGuidePage(): JSX.Element {
         setValue(updatedValue);
     }, []);
 
-    const updateGuide = useCallback((updatedGuide: AnnotationGuide): void => {
+    const updateGuide = useCallback((updatedGuide: AnnotationGuide | null): void => {
         guideRef.current = updatedGuide;
         setGuide(updatedGuide);
     }, []);
@@ -82,29 +85,41 @@ function AnnotationGuidePage(): JSX.Element {
     }), [checkForUnsavedChanges, location, history]);
 
     useEffect(() => {
-        const promise = instanceType === 'project' ? core.projects.get({ id }) : core.tasks.get({ id });
-        promise.then((result) => result[0].guide())
-            .then((existingGuide: AnnotationGuide | null) => {
-                if (!existingGuide) {
-                    const newGuide = new AnnotationGuide({
+        let active = true;
+        async function loadGuide(): Promise<void> {
+            try {
+                const [instance] = instanceType === 'project' ?
+                    await core.projects.get({ id }) : await core.tasks.get({ id });
+                if (!active) return;
+                setResource(instance);
+                let guideInstance = await instance.guide();
+                if (!active) return;
+                if (!guideInstance) {
+                    guideInstance = await new AnnotationGuide({
                         ...(instanceType === 'project' ? { project_id: id } : { task_id: id }),
                         markdown: '',
-                    });
-                    return newGuide.save();
+                    }).save();
+                    if (!active) return;
                 }
-
-                return existingGuide;
-            }).then((guideInstance: AnnotationGuide) => {
                 updateValue(guideInstance.markdown);
                 updateGuide(guideInstance);
-            }).catch((error: unknown) => {
+            } catch (error: unknown) {
+                if (!active) return;
                 notification.error({
                     message: `Could not receive guide for the ${instanceType} ${id}`,
                     description: error instanceof Error ? error.message : '',
                 });
-            }).finally(() => {
-                setFetching(false);
-            });
+            } finally {
+                if (active) setFetching(false);
+            }
+        }
+
+        setFetching(true);
+        setResource(null);
+        updateGuide(null);
+        updateValue('');
+        loadGuide();
+        return () => { active = false; };
     }, [id, instanceType, updateGuide, updateValue]);
 
     const submit = useCallback((updatedValue: string) => {
@@ -194,38 +209,38 @@ function AnnotationGuidePage(): JSX.Element {
         >
             { fetching && <CVATLoadingSpinner /> }
             <Col {...dimensions}>
-                <div className='cvat-guide-page-top'>
-                    <GoBackButton />
-                </div>
-                <div className='cvat-guide-page-editor-wrapper'>
-                    <MDEditor
-                        visibleDragbar={false}
-                        height='100%'
-                        data-color-mode='light'
-                        ref={mdEditorRef}
-                        value={value}
-                        onChange={(val: string | undefined) => {
-                            updateValue(val || '');
-                        }}
-                        onPaste={(event: React.ClipboardEvent) => {
-                            const { clipboardData } = event;
-                            const { files } = clipboardData;
-                            if (files.length) {
-                                event.preventDefault();
-                                handleInsertFiles(files);
-                            }
-                        }}
-                        onDrop={(event: React.DragEvent) => {
-                            const { dataTransfer } = event;
-                            const { files } = dataTransfer;
-                            if (files.length) {
-                                event.preventDefault();
-                                handleInsertFiles(files);
-                            }
-                        }}
-                        style={{ whiteSpace: 'pre-wrap' }}
-                        previewOptions={{ rehypePlugins: [[rehypeSanitize]] }}
-                    />
+                <div className='cvat-guide-page-card'>
+                    <ResourcePageNavigation resource={resource} section='Annotation guide' />
+                    <div className='cvat-guide-page-editor-wrapper'>
+                        <MDEditor
+                            visibleDragbar={false}
+                            height='100%'
+                            data-color-mode='light'
+                            ref={mdEditorRef}
+                            value={value}
+                            onChange={(val: string | undefined) => {
+                                updateValue(val || '');
+                            }}
+                            onPaste={(event: React.ClipboardEvent) => {
+                                const { clipboardData } = event;
+                                const { files } = clipboardData;
+                                if (files.length) {
+                                    event.preventDefault();
+                                    handleInsertFiles(files);
+                                }
+                            }}
+                            onDrop={(event: React.DragEvent) => {
+                                const { dataTransfer } = event;
+                                const { files } = dataTransfer;
+                                if (files.length) {
+                                    event.preventDefault();
+                                    handleInsertFiles(files);
+                                }
+                            }}
+                            style={{ whiteSpace: 'pre-wrap' }}
+                            previewOptions={{ rehypePlugins: [[rehypeSanitize]] }}
+                        />
+                    </div>
                 </div>
                 <Space align='end' className='cvat-guide-page-bottom'>
                     <Button

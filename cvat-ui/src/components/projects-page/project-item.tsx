@@ -13,7 +13,7 @@ import { MoreOutlined } from '@ant-design/icons';
 
 import { CombinedState } from 'reducers';
 import { Project } from 'cvat-core-wrapper';
-import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
+import { useCardHeightHOC, useContextMenuClick, useResourceListUrl } from 'utils/hooks';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import ProjectActionsComponent from './actions-menu';
@@ -40,13 +40,14 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
     } = props;
 
     const history = useHistory();
+    const listUrl = useResourceListUrl();
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
     const ownerName = instance.owner?.username;
     const updated = dayjs(instance.updatedDate).fromNow();
     const deletes = useSelector((state: CombinedState) => state.projects.activities.deletes);
     const deletingOrDeleted = instance.id in deletes;
-    const projectURL = `/projects/${instance.id}`;
+    const projectURL = listUrl(`/projects/${instance.id}`);
 
     const onOpenProject = useCallback((event: React.MouseEvent): void => {
         event.stopPropagation();
