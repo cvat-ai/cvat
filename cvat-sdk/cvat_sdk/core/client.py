@@ -62,10 +62,11 @@ class Config:
     request_timeout: float | tuple[float | None, float | None] | None = (
         Configuration.DEFAULT_TIMEOUT
     )
-    """Timeout for individual HTTP requests, in seconds. A single value sets the
-    total timeout, including the time to send the request body;
-    a (connect, read) tuple limits the time without progress.
-    None, also as a tuple element, means no timeout."""
+    """Timeout for individual HTTP requests, in seconds. It is either
+    a (connect, read) tuple, or a single number for both. The timeouts limit the time
+    without progress. None, also as a tuple element, means no timeout.
+    A short read timeout can interrupt uploads over a slow connection.
+    The value is only read when the client is created."""
 
 
 class Credentials(metaclass=ABCMeta):

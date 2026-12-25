@@ -340,9 +340,9 @@ class Configuration:
         """Adding retries to override urllib3 default value 3"""
 
         self.timeout = timeout
-        """Default timeout for HTTP requests, in seconds. It is either a single
-           number for the total timeout, or a pair (tuple) of (connection, read)
-           timeouts. None, also as a tuple element, means no timeout.
+        """Default timeout for HTTP requests, in seconds. It is either a pair
+           (tuple) of (connection, read) timeouts, or a single number for both.
+           None, also as a tuple element, means no timeout.
            A finite timeout ensures that a request fails instead of hanging
            forever, if the server does not respond in time or if a keep-alive
            connection was silently dropped (e.g. by a load balancer or NAT).

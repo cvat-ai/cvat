@@ -128,6 +128,21 @@ with Client("https://app.cvat.ai", config=config) as client:
     ...
 ```
 
+HTTP requests have a timeout, which is controlled by `config.request_timeout`, in seconds:
+
+- A tuple sets the (connection, read) timeouts. They limit the time without progress and not
+  the whole transfer time, so they do not need to be increased for big files.
+  The default is `(60, 120)`.
+- A single number sets both timeouts to this value.
+- `None` disables the timeout.
+
+The value is only read when the client is created. A short read timeout can interrupt uploads
+over a slow connection, because the client starts waiting for the response before the last part
+of the data (up to several MB) reaches the server.
+
+The timeout applies to each attempt separately: if the server does not respond, idempotent
+requests (such as `GET`) are retried up to 3 times.
+
 {{% alert title="Note" color="primary" %}}
 Historically, the SDK has allowed the URL scheme (`http:` or `https:`)
 to be omitted, and would attempt to automatically detect the protocol.

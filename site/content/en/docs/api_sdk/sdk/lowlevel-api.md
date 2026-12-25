@@ -417,10 +417,11 @@ extra common arguments which control invocation logic:
 - `_validate_outputs` (`bool`): specifies if type checking should be done on the data
   received from the server. Default is `True`.
 - `_request_timeout` (`None | int | float | Tuple[int | float, int | float]`) -
-  Allows to control timeouts. If one number is provided, it will be the total request timeout. It can also
-  be a tuple with (connection, read) timeouts, where `None` means no timeout. Default is `None`,
-  which means using `Configuration.timeout` (60 seconds for connection, 120 seconds for reading,
-  unless changed). To disable the timeout for a request, use `(None, None)`.
+  Allows to control timeouts. If one number is provided, it will be used for both the connection
+  and read timeouts. It can also be a tuple with (connection, read) timeouts, where `None` means
+  no timeout. Default is `None`, which means using `Configuration.timeout` (60 seconds for
+  connection, 120 seconds for reading, unless changed). To disable the timeout for a request,
+  use `(None, None)`.
 - `_content_type` (`None | str`) - Allows to specify the `Content-Type` header value
   for the request. Endpoints can support different content types and behave differently
   depending on the value. For file uploads `_content_type="multipart/form-data"` must be specified.

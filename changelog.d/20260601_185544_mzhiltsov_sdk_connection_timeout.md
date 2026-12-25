@@ -14,6 +14,10 @@
 
 ### Changed
 
+- \[SDK\] A single number in the `_request_timeout` argument now sets both the connection
+  and read timeouts, instead of limiting the total request time
+  (<https://github.com/cvat-ai/cvat/pull/10701>)
+
 - \[SDK\] `None` in the `_request_timeout` argument and in the `timeout` argument of
   `Downloader.download_file()` now means the timeout of the client. To disable the timeout,
   use `(None, None)`. `0` is no longer accepted

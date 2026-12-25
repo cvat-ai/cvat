@@ -442,10 +442,10 @@ class ApiClient(object):
                                  processed (cookies as well). Default is True.
         :type _parse_response: bool, optional
         :param _request_timeout: timeout setting for this request. If one
-                                 number provided, it will be total request
-                                 timeout. It can also be a pair (tuple) of
-                                 (connection, read) timeouts, where None
-                                 means no timeout. By default,
+                                 number provided, it will be used for both
+                                 the connection and read timeouts. It can
+                                 also be a pair (tuple) of (connection, read)
+                                 timeouts, where None means no timeout. By default,
                                  `Configuration.timeout` is used.
         :param _check_type: boolean describing if the data back from the server
             should have its type checked.
@@ -953,9 +953,9 @@ class Endpoint(object):
                 None is returned for data.
                 Default is True.
             _request_timeout (int/float/tuple): timeout setting for this request. If
-                one number provided, it will be total request timeout. It can also
-                be a pair (tuple) of (connection, read) timeouts, where None
-                means no timeout.
+                one number provided, it will be used for both the connection and read
+                timeouts. It can also be a pair (tuple) of (connection, read) timeouts,
+                where None means no timeout.
                 Default is None, which means using `Configuration.timeout`.
             _validate_inputs (bool): specifies if type checking
                 should be done one the data sent to the server.
