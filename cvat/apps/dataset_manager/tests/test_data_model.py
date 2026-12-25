@@ -18,7 +18,14 @@ from cvat.apps.dataset_manager.data_model.adapters.datumaro import (
 
 class TestAnnotationHierarchy(unittest.TestCase):
     def test_abstract_annotations_require_an_implementation(self):
-        for annotation_class in (cdm.Annotation, cdm.Interval, cdm.Dataset, cdm.Sample):
+        for annotation_class in (
+            cdm.Annotation,
+            cdm.Annotation2D,
+            cdm.Annotation3D,
+            cdm.Interval,
+            cdm.Dataset,
+            cdm.Sample,
+        ):
             with self.subTest(annotation_class=annotation_class):
                 self.assertRaises(TypeError, annotation_class)
 

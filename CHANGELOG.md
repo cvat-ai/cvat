@@ -16,6 +16,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-2.87.0'></a>
+## \[2.87.0\] - 2026-12-22
+
+### Added
+
+- \[CLI\] Agents now terminate gracefully upon receiving SIGTERM
+  (<https://github.com/cvat-ai/cvat/pull/11590>, <https://github.com/cvat-ai/cvat/pull/11629>)
+
+- A workspace setting to adjust point cloud points size in 3D views
+  (<https://github.com/cvat-ai/cvat/pull/11628>)
+
+- Added 2D and 3D applicability tags to workspace settings
+  (<https://github.com/cvat-ai/cvat/pull/11626>)
+
+- Support for 3D cuboids resizing along one dimension using side handles.
+  (<https://github.com/cvat-ai/cvat/pull/11635>)
+
+- \[Helm\] Support for an externally managed analytics Secret.
+  (<https://github.com/cvat-ai/cvat/pull/11638>)
+
+### Changed
+
+- \[Compose, Helm\] Updated Traefik to v3.8.x
+  (<https://github.com/cvat-ai/cvat/pull/10913>)
+
+- \[Server API\] The reported chunk type for original media chunks in simple Ground Truth
+  jobs of video tasks is now `imageset`
+  (<https://github.com/cvat-ai/cvat/pull/11636>)
+
+- \[Server API\] Changing the parent of a quality requirement is prohibited
+  for already existing requirements
+  (<https://github.com/cvat-ai/cvat/pull/11637>)
+
+- Cloud storage credentials are no longer shown in the admin panel
+  (<https://github.com/cvat-ai/cvat/pull/11640>)
+
+- \[Compose, Helm\] Updated the default versions of Vector, Grafana, Kvrocks
+  and Open Policy Agent to 0.64.0, 13.4.0, 2.17.0 and 1.23.3, respectively
+  (<https://github.com/cvat-ai/cvat/pull/11655>)
+
+### Fixed
+
+- Python SDK uploads could fail after several transient errors even when the
+  server confirmed progress between retries
+  (<https://github.com/cvat-ai/cvat/pull/11446>)
+
+- \[SDK\] The Python SDK could use excessive memory or raise `OverflowError` instead of `ValueError`
+  when decoding a mask whose total run length exceeded its bounding box area.
+  (<https://github.com/cvat-ai/cvat/pull/11478>)
+
+- SDK `Task.remove_annotations` and `Job.remove_annotations` now emit a warning and delete
+  nothing when given an empty ID sequence. Omitting `ids` or passing `None` still deletes
+  all annotations.
+  (<https://github.com/cvat-ai/cvat/pull/11488>)
+
+- Preserved frame rotation when navigating away from a deleted frame or restoring it.
+  (<https://github.com/cvat-ai/cvat/pull/11505>)
+
+- Disabled Rotate and Snap Tools, including their keyboard shortcuts, while viewing deleted frames.
+  Snap Tools are also disabled in jobs without labels.
+  (<https://github.com/cvat-ai/cvat/pull/11505>)
+
+- \[CLI\] `cvat-cli profile create` no longer fails after saving a profile when no default profile is set
+  (<https://github.com/cvat-ai/cvat/pull/11512>)
+
+- Ground Truth jobs added through the API now use task frame indices in the validation layout,
+  so frames can be excluded even when the task uses a start frame or frame step
+  (<https://github.com/cvat-ai/cvat/pull/11584>)
+- Task backups preserve excluded Ground Truth validation frames separately from deleted task frames
+  (<https://github.com/cvat-ai/cvat/pull/11584>)
+
+- Exporting 3D tasks and projects failed if their owner had been deleted
+  (<https://github.com/cvat-ai/cvat/pull/11612>)
+
+- Quality reports failed when a job contained multiple honeypots showing the same validation
+  frame or images whose filenames differed only by extension (e.g. `frame.jpg` and `frame.png`)
+  (<https://github.com/cvat-ai/cvat/pull/11613>)
+
+- Media chunks, both compressed and original ones, for simple Ground Truth jobs
+  in video tasks with static chunks (`use_cache=False` at task creation) created at task creation
+  are now created as image archives. The server reported `imageset` for the compressed chunks,
+  which contradicted the video contents of the actual chunks.
+  (<https://github.com/cvat-ai/cvat/pull/11636>)
+
+- Media chunks and frames, both compressed and original ones, for simple Ground Truth jobs
+  created manually after task creation in tasks with static chunks
+  (`use_cache=False` at task creation) can now be downloaded from the server. This works for
+  the existing tasks too, a new chunk will be created on access.
+  (<https://github.com/cvat-ai/cvat/pull/11636>)
+
+### Security
+
+- Fixed an SSRF vulnerability related to Google Cloud key files
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-h9qq-p49c-26p6>)
+
+- Fixed a vulnerability allowing arbitrary media file writes
+  (<https://github.com/cvat-ai/cvat/security/advisories/GHSA-mqhv-85v6-2vmm>)
+
 <a id='changelog-2.86.0'></a>
 ## \[2.86.0\] - 2026-12-14
 

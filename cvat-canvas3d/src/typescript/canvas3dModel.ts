@@ -82,12 +82,21 @@ export interface OrientationVisibility {
     z: boolean;
 }
 
+export interface RoiSettings {
+    enabled: boolean;
+    radius: number;
+    color: string;
+    thickness: number;
+}
+
 export interface Configuration {
+    roi: RoiSettings | null;
     colorBy: string;
     shapeOpacity: number;
     outlinedBorders: string | false;
     selectedShapeOpacity: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     focusedObjectPadding: number;
     orientationVisibility: OrientationVisibility;
     cuboidEditingEnabled: boolean;
@@ -209,12 +218,14 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
             },
             cameraRays: [],
             configuration: {
+                roi: null,
                 colorBy: 'Label',
                 shapeOpacity: 40,
                 outlinedBorders: false,
                 selectedShapeOpacity: 60,
                 focusedObjectPadding: 50,
                 controlPointsSize: consts.BASE_POINT_SIZE,
+                pointCloudSizeScale: 1,
                 cuboidEditingEnabled: true,
                 orientationVisibility: {
                     x: false,
@@ -425,6 +436,10 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
     }
 
     public configure(configuration: Partial<Configuration>): void {
+        if (configuration.roi !== undefined) {
+            this.data.configuration.roi = configuration.roi;
+        }
+
         if (typeof configuration.shapeOpacity === 'number') {
             this.data.configuration.shapeOpacity = Math.max(0, Math.min(configuration.shapeOpacity, 100));
         }
@@ -445,6 +460,10 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
 
         if (typeof configuration.controlPointsSize === 'number') {
             this.data.configuration.controlPointsSize = configuration.controlPointsSize;
+        }
+
+        if (typeof configuration.pointCloudSizeScale === 'number') {
+            this.data.configuration.pointCloudSizeScale = configuration.pointCloudSizeScale;
         }
 
         if (typeof configuration.orientationVisibility === 'object') {

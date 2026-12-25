@@ -38,7 +38,7 @@ import { shallowEqual } from 'utils/redux';
 import {
     cameraRayFromImagePoint,
     OrientationVisibility, CameraAction, Canvas3d, ViewsDOM,
-    CameraRayData,
+    CameraRayData, RoiSettings,
 } from 'cvat-canvas3d-wrapper';
 
 import CVATTooltip from 'components/common/cvat-tooltip';
@@ -134,6 +134,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 interface StateToProps {
+    roi: RoiSettings;
     opacity: number;
     selectedOpacity: number;
     outlined: boolean;
@@ -141,6 +142,7 @@ interface StateToProps {
     colorBy: ColorBy;
     orientationVisibility: OrientationVisibility;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     focusedObjectPadding: number;
     frameFetching: boolean;
     canvasInstance: Canvas3d;
@@ -200,7 +202,9 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 resetZoom,
             },
             workspace: {
+                roi,
                 controlPointsSize,
+                pointCloudSizeScale,
                 focusedObjectPadding,
             },
             shapes: {
@@ -225,7 +229,9 @@ function mapStateToProps(state: CombinedState): StateToProps {
         outlined,
         outlineColor,
         orientationVisibility,
+        roi,
         controlPointsSize,
+        pointCloudSizeScale,
         focusedObjectPadding,
         activeLabelID,
         activatedStateID,
@@ -649,7 +655,9 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
         outlined,
         outlineColor,
         orientationVisibility,
+        roi,
         controlPointsSize,
+        pointCloudSizeScale,
         focusedObjectPadding,
         selectedOpacity,
         colorBy,
@@ -878,18 +886,20 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     useEffect(() => {
         canvasInstance.configure({
             colorBy,
+            roi,
             shapeOpacity: opacity,
             selectedShapeOpacity: selectedOpacity,
             orientationVisibility,
             outlinedBorders: outlined ? outlineColor : false,
             controlPointsSize,
+            pointCloudSizeScale,
             focusedObjectPadding,
             cuboidEditingEnabled: workspace !== Workspace.REVIEW,
         });
     }, [
         opacity, outlined, outlineColor,
         selectedOpacity, colorBy, focusedObjectPadding,
-        orientationVisibility, controlPointsSize, workspace,
+        orientationVisibility, controlPointsSize, pointCloudSizeScale, workspace, roi,
     ]);
 
     useEffect(() => {

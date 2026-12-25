@@ -187,7 +187,7 @@ _Other SDK options:_
 | `cloudstorages_api.retrieve_content_v2(id, prefix=...)` | List a bucket's objects, to check a key before importing it. |
 | `Task.set_annotations(LabeledDataRequest(...))` | Replace a task's annotations with the given objects. |
 | `Task.update_annotations(PatchedLabeledDataRequest(...), action=AnnotationUpdateAction.CREATE \| UPDATE \| DELETE)` | Partial update: create, update, or delete only the objects in the request. |
-| `Task.remove_annotations(ids=[...])` | Delete specific objects by id — or all of them when `ids` is omitted. |
+| `Task.remove_annotations(ids=[...])` | Delete objects by ID. An empty sequence emits a warning and deletes nothing. Omitting `ids` or passing `None` deletes all annotations. |
 | `Project.get_annotations()` | Read the annotations of every task in a project in one call. |
 | `Task.get_frames_info()` | Frame names and sizes — useful to report a duplicate by file name rather than by frame index. |
 | `Task.get_jobs()` | Job frame ranges and states, so a reported duplicate can name the job to fix. |

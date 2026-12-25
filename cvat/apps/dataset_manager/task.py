@@ -5,8 +5,9 @@
 
 import io
 import itertools
+import math
 from collections import OrderedDict, defaultdict
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import nullcontext
 from copy import deepcopy
 from enum import Enum
@@ -30,6 +31,7 @@ from cvat.apps.dataset_manager.util import (
     format_import_exception,
 )
 from cvat.apps.engine import models, serializers
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS
 from cvat.apps.engine.log import DatasetLogManager
 from cvat.apps.engine.plugins import plugin_decorator
 from cvat.apps.engine.utils import av_scan_paths, take_by
@@ -124,8 +126,18 @@ def merge_table_rows(rows, keys_for_merge, field_id):
     return list(merged_rows.values())
 
 
+def _iter_annotations_with_elements(annotations: Iterable[dict]) -> Iterator[dict]:
+    for annotation in annotations:
+        yield annotation
+        yield from _iter_annotations_with_elements(annotation.get("elements", ()))
+
+
 def _validate_input_annotations(
-    annotations: AnnotationIR | dict, *, db_data: models.Data, dimension: models.DimensionType
+    annotations: AnnotationIR | dict,
+    *,
+    db_data: models.Data,
+    dimension: models.DimensionType,
+    action: PatchAction | None = None,
 ) -> AnnotationIR:
     if not isinstance(annotations, AnnotationIR):
         annotations = AnnotationIR(dimension, annotations)
@@ -137,6 +149,29 @@ def _validate_input_annotations(
                 models.ValidationMode.GT_POOL
             )
         )
+
+    if dimension == models.DimensionType.DIM_3D and action != PatchAction.DELETE:
+        shapes = itertools.chain(
+            _iter_annotations_with_elements(annotations.shapes),
+            (
+                shape
+                for track in _iter_annotations_with_elements(annotations.tracks)
+                for shape in track["shapes"]
+            ),
+        )
+        for shape in shapes:
+            if shape["type"] != models.ShapeType.CUBOID:
+                continue
+
+            points = shape["points"]
+            try:
+                finite = all(map(math.isfinite, points))
+            except OverflowError:
+                finite = False
+            if not finite:
+                raise ValidationError({"points": "Cuboid coordinates must be finite."})
+            if any(length < 0 for length in points[CUBOID_3D_DIMENSIONS]):
+                raise ValidationError({"points": "Cuboid side lengths must be nonnegative."})
 
     if annotations.intervals:
         task_start = db_data.start_frame
@@ -1046,8 +1081,8 @@ class TaskAnnotation:
     def reset(self):
         self.ir_data.reset()
 
-    def _patch_data(self, data: AnnotationIR | dict, action: PatchAction | None):
-        data = self._validate_input_annotations(data)
+    def _patch_data(self, data: AnnotationIR | dict, action: PatchAction | None) -> None:
+        data = self._validate_input_annotations(data, action=action)
 
         if self.db_task.data.validation_mode == models.ValidationMode.GT_POOL:
             self._preprocess_input_annotations_for_gt_pool_task(data, action=action)
@@ -1167,9 +1202,14 @@ class TaskAnnotation:
 
         return data
 
-    def _validate_input_annotations(self, data: AnnotationIR | dict) -> AnnotationIR:
+    def _validate_input_annotations(
+        self, data: AnnotationIR | dict, *, action: PatchAction | None
+    ) -> AnnotationIR:
         return _validate_input_annotations(
-            data, db_data=self.db_task.require_data(), dimension=self.db_task.dimension
+            data,
+            db_data=self.db_task.require_data(),
+            dimension=self.db_task.dimension,
+            action=action,
         )
 
     def update(self, data):

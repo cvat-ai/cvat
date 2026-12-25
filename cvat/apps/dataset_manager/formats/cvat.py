@@ -6,10 +6,10 @@
 import os
 import os.path as osp
 import zipfile
-from collections import OrderedDict
 from collections.abc import Callable
 from glob import glob
 from io import BufferedWriter
+from pathlib import Path
 
 from datumaro.components.annotation import (
     AnnotationType,
@@ -42,6 +42,7 @@ from cvat.apps.dataset_manager.bindings import (
 from cvat.apps.dataset_manager.util import make_zip_archive
 from cvat.apps.engine.media_io.frame_provider import FrameOutputType, make_frame_provider
 from cvat.apps.engine.models import FrameQuality, TaskMode
+from cvat.utils.paths import join_untrusted_path
 
 from .registry import dm_env, exporter, importer
 
@@ -60,9 +61,7 @@ class CvatExtractor(DatasetBase):
     def __init__(self, path, subsets=None, *, ctx: ImportContext | None = None):
         assert osp.isfile(path), path
         rootpath = osp.dirname(path)
-        images_dir = ""
-        if osp.isdir(osp.join(rootpath, CvatPath.IMAGES_DIR)):
-            images_dir = osp.join(rootpath, CvatPath.IMAGES_DIR)
+        images_dir = osp.join(rootpath, CvatPath.IMAGES_DIR)
         self._images_dir = images_dir
         self._path = path
 
@@ -86,7 +85,7 @@ class CvatExtractor(DatasetBase):
         return len(self._items)
 
     def get(self, _id, subset=DEFAULT_SUBSET_NAME):
-        assert subset in self._subsets, "{} not in {}".format(subset, ", ".join(self._subsets))
+        assert subset in self._subsets, f"{subset} not in {', '.join(self._subsets)}"
         return super().get(_id, subset)
 
     @staticmethod
@@ -108,10 +107,10 @@ class CvatExtractor(DatasetBase):
 
     @staticmethod
     def _parse_images(image_dir, subsets):
-        items = OrderedDict()
+        items = {}
 
         def parse_image_dir(image_dir, subset):
-            for file in sorted(glob(image_dir), key=osp.basename):
+            for file in sorted(glob(osp.join(image_dir, "*.*")), key=osp.basename):
                 name, ext = osp.splitext(osp.basename(file))
                 if ext.lower() in CvatPath.MEDIA_EXTS:
                     items[(subset, name)] = DatasetItem(
@@ -124,10 +123,10 @@ class CvatExtractor(DatasetBase):
         if subsets == [DEFAULT_SUBSET_NAME] and not osp.isdir(
             osp.join(image_dir, DEFAULT_SUBSET_NAME)
         ):
-            parse_image_dir(osp.join(image_dir, "*.*"), None)
+            parse_image_dir(image_dir, None)
         else:
             for subset in subsets:
-                parse_image_dir(osp.join(image_dir, subset, "*.*"), subset)
+                parse_image_dir(join_untrusted_path(image_dir, subset), subset)
         return items
 
     @classmethod
@@ -137,7 +136,7 @@ class CvatExtractor(DatasetBase):
 
         categories, tasks_info, attribute_types = cls._parse_meta(context)
 
-        items = OrderedDict()
+        items = {}
 
         track = None
         track_shapes = None
@@ -376,7 +375,7 @@ class CvatExtractor(DatasetBase):
         frame_size = [None, None]
         task_id = None
         mode = None
-        labels = OrderedDict()
+        labels = {}
         label = None
 
         # Recursive descent parser
@@ -611,12 +610,11 @@ class CvatExtractor(DatasetBase):
 
     def _load_items(self, parsed, image_items):
         for (subset, frame_id), item_desc in parsed.items():
-            name = item_desc.get("name", "frame_%06d.PNG" % int(frame_id))
-            image = (
-                osp.join(self._images_dir, subset, name)
-                if subset
-                else osp.join(self._images_dir, name)
+            subset_dir = (
+                join_untrusted_path(self._images_dir, subset) if subset else self._images_dir
             )
+            name = item_desc.get("name", "frame_%06d.PNG" % int(frame_id))
+            image = os.fspath(join_untrusted_path(subset_dir, name))
             image_size = (item_desc.get("height"), item_desc.get("width"))
             if all(image_size):
                 image = Image.from_file(path=image, size=tuple(map(int, image_size)))
@@ -836,115 +834,69 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
 
     for frame_annotation in annotations.group_by_frame(include_empty=True):
         frame_id = frame_annotation.frame
-        image_attrs = OrderedDict([("id", str(frame_id)), ("name", frame_annotation.name)])
+        image_attrs = {"id": str(frame_id), "name": frame_annotation.name}
         if isinstance(annotations, ProjectData):
-            image_attrs.update(
-                OrderedDict(
-                    [
-                        ("subset", frame_annotation.subset),
-                        ("task_id", str(frame_annotation.task_id)),
-                    ]
-                )
-            )
-        image_attrs.update(
-            OrderedDict(
-                [("width", str(frame_annotation.width)), ("height", str(frame_annotation.height))]
-            )
-        )
+            image_attrs["subset"] = frame_annotation.subset
+            image_attrs["task_id"] = str(frame_annotation.task_id)
+        image_attrs["width"] = str(frame_annotation.width)
+        image_attrs["height"] = str(frame_annotation.height)
 
         dumper.open_image(image_attrs)
 
         def dump_labeled_shapes(shapes, is_skeleton=False):
             for shape in shapes:
-                dump_data = OrderedDict([("label", shape.label), ("source", shape.source)])
+                dump_data = {"label": shape.label, "source": shape.source}
                 if is_skeleton:
-                    dump_data.update(OrderedDict([("outside", str(int(shape.outside)))]))
+                    dump_data["outside"] = str(int(shape.outside))
 
                 if shape.type != "skeleton":
-                    dump_data.update(OrderedDict([("occluded", str(int(shape.occluded)))]))
+                    dump_data["occluded"] = str(int(shape.occluded))
 
                 if shape.type == "rectangle":
                     dump_data.update(
-                        OrderedDict(
-                            [
-                                ("xtl", "{:.2f}".format(shape.points[0])),
-                                ("ytl", "{:.2f}".format(shape.points[1])),
-                                ("xbr", "{:.2f}".format(shape.points[2])),
-                                ("ybr", "{:.2f}".format(shape.points[3])),
-                            ]
-                        )
+                        {
+                            name: f"{shape.points[index]:.2f}"
+                            for index, name in enumerate(("xtl", "ytl", "xbr", "ybr"))
+                        }
                     )
 
                     if shape.rotation:
-                        dump_data.update(
-                            OrderedDict([("rotation", "{:.2f}".format(shape.rotation))])
-                        )
+                        dump_data["rotation"] = f"{shape.rotation:.2f}"
                 elif shape.type == "ellipse":
                     dump_data.update(
-                        OrderedDict(
-                            [
-                                ("cx", "{:.2f}".format(shape.points[0])),
-                                ("cy", "{:.2f}".format(shape.points[1])),
-                                ("rx", "{:.2f}".format(shape.points[2] - shape.points[0])),
-                                ("ry", "{:.2f}".format(shape.points[1] - shape.points[3])),
-                            ]
-                        )
+                        {
+                            "cx": f"{shape.points[0]:.2f}",
+                            "cy": f"{shape.points[1]:.2f}",
+                            "rx": f"{shape.points[2] - shape.points[0]:.2f}",
+                            "ry": f"{shape.points[1] - shape.points[3]:.2f}",
+                        }
                     )
 
                     if shape.rotation:
-                        dump_data.update(
-                            OrderedDict([("rotation", "{:.2f}".format(shape.rotation))])
-                        )
+                        dump_data["rotation"] = f"{shape.rotation:.2f}"
                 elif shape.type == "cuboid":
                     dump_data.update(
-                        OrderedDict(
-                            [
-                                ("xtl1", "{:.2f}".format(shape.points[0])),
-                                ("ytl1", "{:.2f}".format(shape.points[1])),
-                                ("xbl1", "{:.2f}".format(shape.points[2])),
-                                ("ybl1", "{:.2f}".format(shape.points[3])),
-                                ("xtr1", "{:.2f}".format(shape.points[4])),
-                                ("ytr1", "{:.2f}".format(shape.points[5])),
-                                ("xbr1", "{:.2f}".format(shape.points[6])),
-                                ("ybr1", "{:.2f}".format(shape.points[7])),
-                                ("xtl2", "{:.2f}".format(shape.points[8])),
-                                ("ytl2", "{:.2f}".format(shape.points[9])),
-                                ("xbl2", "{:.2f}".format(shape.points[10])),
-                                ("ybl2", "{:.2f}".format(shape.points[11])),
-                                ("xtr2", "{:.2f}".format(shape.points[12])),
-                                ("ytr2", "{:.2f}".format(shape.points[13])),
-                                ("xbr2", "{:.2f}".format(shape.points[14])),
-                                ("ybr2", "{:.2f}".format(shape.points[15])),
-                            ]
-                        )
+                        {
+                            name: f"{shape.points[index]:.2f}"
+                            for index, name in enumerate(
+                                ("xtl1", "ytl1", "xbl1", "ybl1", "xtr1", "ytr1", "xbr1", "ybr1")
+                                + ("xtl2", "ytl2", "xbl2", "ybl2", "xtr2", "ytr2", "xbr2", "ybr2")
+                            )
+                        }
                     )
                 elif shape.type == "mask":
                     dump_data.update(
-                        OrderedDict(
-                            [
-                                ("rle", f"{list(int (v) for v in shape.points[:-4])}"[1:-1]),
-                                ("left", f"{int(shape.points[-4])}"),
-                                ("top", f"{int(shape.points[-3])}"),
-                                ("width", f"{int(shape.points[-2] - shape.points[-4]) + 1}"),
-                                ("height", f"{int(shape.points[-1] - shape.points[-3]) + 1}"),
-                            ]
-                        )
+                        {
+                            "rle": f"{list(int (v) for v in shape.points[:-4])}"[1:-1],
+                            "left": f"{int(shape.points[-4])}",
+                            "top": f"{int(shape.points[-3])}",
+                            "width": f"{int(shape.points[-2] - shape.points[-4]) + 1}",
+                            "height": f"{int(shape.points[-1] - shape.points[-3]) + 1}",
+                        }
                     )
                 elif shape.type != "skeleton":
-                    dump_data.update(
-                        OrderedDict(
-                            [
-                                (
-                                    "points",
-                                    ";".join(
-                                        (
-                                            ",".join(("{:.2f}".format(x), "{:.2f}".format(y)))
-                                            for x, y in pairwise(shape.points)
-                                        )
-                                    ),
-                                ),
-                            ]
-                        )
+                    dump_data["points"] = ";".join(
+                        f"{x:.2f},{y:.2f}" for x, y in pairwise(shape.points)
                     )
 
                 if not is_skeleton:
@@ -973,7 +925,7 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
                     raise NotImplementedError("unknown shape type")
 
                 for attr in shape.attributes:
-                    dumper.add_attribute(OrderedDict([("name", attr.name), ("value", attr.value)]))
+                    dumper.add_attribute({"name": attr.name, "value": attr.value})
 
                 if shape.type == "rectangle":
                     dumper.close_box()
@@ -997,13 +949,13 @@ def dump_as_cvat_annotation(dumper, annotations: JobData | TaskData | ProjectDat
         dump_labeled_shapes(frame_annotation.labeled_shapes)
 
         for tag in frame_annotation.tags:
-            tag_data = OrderedDict([("label", tag.label), ("source", tag.source)])
+            tag_data = {"label": tag.label, "source": tag.source}
             if tag.group:
                 tag_data["group_id"] = str(tag.group)
             dumper.open_tag(tag_data)
 
             for attr in tag.attributes:
-                dumper.add_attribute(OrderedDict([("name", attr.name), ("value", attr.value)]))
+                dumper.add_attribute({"name": attr.name, "value": attr.value})
 
             dumper.close_tag()
 
@@ -1016,96 +968,61 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
     dumper.add_meta(annotations.meta)
 
     def dump_shape(shape, element_shapes=None, label=None):
-        dump_data = OrderedDict()
+        dump_data = {}
         if label is None:
-            dump_data.update(OrderedDict([("frame", str(shape.frame))]))
+            dump_data["frame"] = str(shape.frame)
         else:
-            dump_data.update(OrderedDict([("label", label)]))
-        dump_data.update(OrderedDict([("keyframe", str(int(shape.keyframe)))]))
+            dump_data["label"] = label
+        dump_data["keyframe"] = str(int(shape.keyframe))
 
         if shape.type != "skeleton":
-            dump_data.update(
-                OrderedDict(
-                    [("outside", str(int(shape.outside))), ("occluded", str(int(shape.occluded)))]
-                )
-            )
+            dump_data["outside"] = str(int(shape.outside))
+            dump_data["occluded"] = str(int(shape.occluded))
 
         if shape.type == "rectangle":
             dump_data.update(
-                OrderedDict(
-                    [
-                        ("xtl", "{:.2f}".format(shape.points[0])),
-                        ("ytl", "{:.2f}".format(shape.points[1])),
-                        ("xbr", "{:.2f}".format(shape.points[2])),
-                        ("ybr", "{:.2f}".format(shape.points[3])),
-                    ]
-                )
+                {
+                    name: f"{shape.points[index]:.2f}"
+                    for index, name in enumerate(("xtl", "ytl", "xbr", "ybr"))
+                }
             )
 
             if shape.rotation:
-                dump_data.update(OrderedDict([("rotation", "{:.2f}".format(shape.rotation))]))
+                dump_data["rotation"] = f"{shape.rotation:.2f}"
         elif shape.type == "ellipse":
             dump_data.update(
-                OrderedDict(
-                    [
-                        ("cx", "{:.2f}".format(shape.points[0])),
-                        ("cy", "{:.2f}".format(shape.points[1])),
-                        ("rx", "{:.2f}".format(shape.points[2] - shape.points[0])),
-                        ("ry", "{:.2f}".format(shape.points[1] - shape.points[3])),
-                    ]
-                )
+                {
+                    "cx": f"{shape.points[0]:.2f}",
+                    "cy": f"{shape.points[1]:.2f}",
+                    "rx": f"{shape.points[2] - shape.points[0]:.2f}",
+                    "ry": f"{shape.points[1] - shape.points[3]:.2f}",
+                }
             )
 
             if shape.rotation:
-                dump_data.update(OrderedDict([("rotation", "{:.2f}".format(shape.rotation))]))
+                dump_data["rotation"] = f"{shape.rotation:.2f}"
         elif shape.type == "mask":
             dump_data.update(
-                OrderedDict(
-                    [
-                        ("rle", f"{list(int (v) for v in shape.points[:-4])}"[1:-1]),
-                        ("left", f"{int(shape.points[-4])}"),
-                        ("top", f"{int(shape.points[-3])}"),
-                        ("width", f"{int(shape.points[-2] - shape.points[-4]) + 1}"),
-                        ("height", f"{int(shape.points[-1] - shape.points[-3]) + 1}"),
-                    ]
-                )
+                {
+                    "rle": f"{list(int (v) for v in shape.points[:-4])}"[1:-1],
+                    "left": f"{int(shape.points[-4])}",
+                    "top": f"{int(shape.points[-3])}",
+                    "width": f"{int(shape.points[-2] - shape.points[-4]) + 1}",
+                    "height": f"{int(shape.points[-1] - shape.points[-3]) + 1}",
+                }
             )
         elif shape.type == "cuboid":
             dump_data.update(
-                OrderedDict(
-                    [
-                        ("xtl1", "{:.2f}".format(shape.points[0])),
-                        ("ytl1", "{:.2f}".format(shape.points[1])),
-                        ("xbl1", "{:.2f}".format(shape.points[2])),
-                        ("ybl1", "{:.2f}".format(shape.points[3])),
-                        ("xtr1", "{:.2f}".format(shape.points[4])),
-                        ("ytr1", "{:.2f}".format(shape.points[5])),
-                        ("xbr1", "{:.2f}".format(shape.points[6])),
-                        ("ybr1", "{:.2f}".format(shape.points[7])),
-                        ("xtl2", "{:.2f}".format(shape.points[8])),
-                        ("ytl2", "{:.2f}".format(shape.points[9])),
-                        ("xbl2", "{:.2f}".format(shape.points[10])),
-                        ("ybl2", "{:.2f}".format(shape.points[11])),
-                        ("xtr2", "{:.2f}".format(shape.points[12])),
-                        ("ytr2", "{:.2f}".format(shape.points[13])),
-                        ("xbr2", "{:.2f}".format(shape.points[14])),
-                        ("ybr2", "{:.2f}".format(shape.points[15])),
-                    ]
-                )
+                {
+                    name: f"{shape.points[index]:.2f}"
+                    for index, name in enumerate(
+                        ("xtl1", "ytl1", "xbl1", "ybl1", "xtr1", "ytr1", "xbr1", "ybr1")
+                        + ("xtl2", "ytl2", "xbl2", "ybl2", "xtr2", "ytr2", "xbr2", "ybr2")
+                    )
+                }
             )
         elif shape.type != "skeleton":
-            dump_data.update(
-                OrderedDict(
-                    [
-                        (
-                            "points",
-                            ";".join(
-                                ["{:.2f},{:.2f}".format(x, y) for x, y in pairwise(shape.points)]
-                            ),
-                        )
-                    ]
-                )
-            )
+            dump_data["points"] = ";".join(f"{x:.2f},{y:.2f}" for x, y in pairwise(shape.points))
 
         if label is None:
             dump_data["z_order"] = str(shape.z_order)
@@ -1139,7 +1056,7 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
             or shape.type != "skeleton"
         ):
             for attr in shape.attributes:
-                dumper.add_attribute(OrderedDict([("name", attr.name), ("value", attr.value)]))
+                dumper.add_attribute({"name": attr.name, "value": attr.value})
 
         if shape.type == "rectangle":
             dumper.close_box()
@@ -1163,20 +1080,12 @@ def dump_as_cvat_interpolation(dumper, annotations: CommonData | ProjectData):
 
     def dump_track(idx, track):
         track_id = idx
-        dump_data = OrderedDict(
-            [("id", str(track_id)), ("label", track.label), ("source", track.source)]
-        )
+        dump_data = {"id": str(track_id), "label": track.label, "source": track.source}
 
         if hasattr(track, "task_id"):
             (task,) = filter(lambda task: task.id == track.task_id, annotations.tasks)
-            dump_data.update(
-                OrderedDict(
-                    [
-                        ("task_id", str(track.task_id)),
-                        ("subset", get_defaulted_subset(task.subset, annotations.subsets)),
-                    ]
-                )
-            )
+            dump_data["task_id"] = str(track.task_id)
+            dump_data["subset"] = get_defaulted_subset(task.subset, annotations.subsets)
 
         if track.group:
             dump_data["group_id"] = str(track.group)
@@ -1407,10 +1316,10 @@ def load_anno(file_object, annotations):
                     shape_element["points"].append(float(el.attrib["cx"]))
                     shape_element["points"].append(float(el.attrib["cy"]))
                     shape_element["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cx"]) + float(el.attrib["rx"])))
+                        float(f"{float(el.attrib['cx']) + float(el.attrib['rx']):.2f}")
                     )
                     shape_element["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cy"]) - float(el.attrib["ry"])))
+                        float(f"{float(el.attrib['cy']) - float(el.attrib['ry']):.2f}")
                     )
                 elif el.tag == "cuboid":
                     shape_element["points"].append(float(el.attrib["xtl1"]))
@@ -1472,10 +1381,10 @@ def load_anno(file_object, annotations):
                     shape["points"].append(float(el.attrib["cx"]))
                     shape["points"].append(float(el.attrib["cy"]))
                     shape["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cx"]) + float(el.attrib["rx"])))
+                        float(f"{float(el.attrib['cx']) + float(el.attrib['rx']):.2f}")
                     )
                     shape["points"].append(
-                        float("{:.2f}".format(float(el.attrib["cy"]) - float(el.attrib["ry"])))
+                        float(f"{float(el.attrib['cy']) - float(el.attrib['ry']):.2f}")
                     )
                 elif el.tag == "mask":
                     shape["points"] = list(map(int, el.attrib["rle"].split(",")))
@@ -1564,7 +1473,7 @@ def dump_project_anno(dst_file: BufferedWriter, project_data: ProjectData, callb
 
 
 def dump_media_files(
-    instance_data: TaskData | JobData, img_dir: str, project_data: ProjectData = None
+    instance_data: TaskData | JobData, img_dir: Path, project_data: ProjectData = None
 ):
     frame_provider = make_frame_provider(instance_data.db_instance)
 
@@ -1572,24 +1481,17 @@ def dump_media_files(
     if instance_data.meta[instance_data.META_FIELD]["mode"] == TaskMode.INTERPOLATION:
         ext = frame_provider.VIDEO_FRAME_EXT
 
-    frames = frame_provider.iterate_frames(
-        start_frame=instance_data.start,
-        stop_frame=instance_data.stop,
-        quality=FrameQuality.ORIGINAL,
-        out_type=FrameOutputType.BUFFER,
-    )
-    included_frames = instance_data.get_included_frames()
-
-    for frame_id, frame in zip(instance_data.rel_range, frames):
-        # exclude deleted frames and honeypots
-        if frame_id not in included_frames:
-            continue
-        frame_name = (
-            instance_data.frame_info[frame_id]["path"]
-            if project_data is None
-            else project_data.frame_info[(instance_data.db_instance.id, frame_id)]["path"]
+    # The frames are requested in order for efficient access.
+    for rel_frame in sorted(instance_data.get_included_frames()):
+        frame = frame_provider.get_frame(
+            rel_frame, quality=FrameQuality.ORIGINAL, out_type=FrameOutputType.BUFFER
         )
-        img_path = osp.join(img_dir, frame_name + ext)
+        frame_name = (
+            instance_data.frame_info[rel_frame]["path"]
+            if project_data is None
+            else project_data.frame_info[(instance_data.db_instance.id, rel_frame)]["path"]
+        )
+        img_path = join_untrusted_path(img_dir, frame_name + ext)
         os.makedirs(osp.dirname(img_path), exist_ok=True)
         with open(img_path, "wb") as f:
             f.write(frame.data.getvalue())
@@ -1600,7 +1502,7 @@ def _export_task_or_job(dst_file, temp_dir, instance_data, anno_callback, save_i
         dump_task_or_job_anno(f, instance_data, anno_callback)
 
     if save_images:
-        dump_media_files(instance_data, osp.join(temp_dir, "images"))
+        dump_media_files(instance_data, Path(temp_dir, "images"))
 
     make_zip_archive(temp_dir, dst_file)
 
@@ -1618,7 +1520,7 @@ def _export_project(
     if save_images:
         for task_data in project_data.all_task_data:
             subset = get_defaulted_subset(task_data.db_instance.subset, project_data.subsets)
-            subset_dir = osp.join(temp_dir, "images", subset)
+            subset_dir = join_untrusted_path(Path(temp_dir, "images"), subset)
             os.makedirs(subset_dir, exist_ok=True)
             dump_media_files(task_data, subset_dir, project_data)
 

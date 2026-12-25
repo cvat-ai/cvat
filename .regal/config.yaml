@@ -12,6 +12,10 @@ rules:
             - variable
       level: error
   idiomatic:
+    directory-package-mismatch:
+      # Fixing this rule would require adding another directory nesting level,
+      # which would not help with readability.
+      level: ignore
     no-defined-entrypoint:
       # This would likely be the allow rule in each package
       # Not critical though, so ignoring for the time being

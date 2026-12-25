@@ -13,6 +13,7 @@ from django.db import models as django_models
 from django.db import transaction
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import fields, serializers
+from rest_framework.settings import api_settings
 
 from cvat.apps.engine import field_validation
 from cvat.apps.engine import serializers as engine_serializers
@@ -25,14 +26,16 @@ from cvat.apps.quality_control.attribute_comparison import (
     attribute_comparison_may_compare,
     normalize_attribute_comparison,
 )
+from cvat.apps.quality_control.backends.capabilities import (
+    UnsupportedRequirementParameterError,
+    get_backend_capabilities,
+)
 from cvat.apps.quality_control.comparison_report import (
     RequirementCalculationReason,
     RequirementCalculationStatus,
 )
 from cvat.apps.quality_control.filters import RequirementJsonLogicFilter
-from cvat.apps.quality_control.quality_handlers import INHERITED_REQUIREMENT_FIELDS
 from cvat.apps.quality_control.threshold_policy import (
-    ADAPTIVE_IOU_TYPES,
     MAX_THRESHOLD_POINTS,
     ThresholdPolicyMode,
 )
@@ -505,10 +508,11 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
         help_text=(
-            "The minimal IoU for distinction between matched / unmatched objects. "
+            "The minimum IoU for two shapes to match. "
             f"Only used with the '{models.ShapeSimilarityMetricType.IOU}' similarity metric. "
-            "A constant threshold or an IoU policy by GT shape area "
-            "(rectangle, polygon, mask, ellipse). "
+            "Provide a number between 0 and 1 for a fixed threshold. "
+            "IoU policy objects, including constant policies, are supported only "
+            "for rectangles, polygons, masks, and ellipses. "
             "Null inherits the whole threshold from the parent."
         ),
     )
@@ -545,6 +549,7 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         required=False,
         help_text=textwrap.dedent("""
             The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
             """).strip(),
     )
     point_size = serializers.FloatField(
@@ -660,6 +665,23 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         effective_requirement = resolve_effective_requirement(obj)
         return serialize_requirement_parameters(effective_requirement)
+
+    def validate_name(self, value: str) -> str:
+        if self.instance is not None:
+            if value == self.instance.name:
+                return value
+            if self.instance.is_base:
+                raise serializers.ValidationError(
+                    "Base quality requirement names cannot be changed."
+                )
+        if value in {
+            models.get_base_requirement_name(annotation_type)
+            for annotation_type in models.QualityRequirementAnnotationType
+        }:
+            raise serializers.ValidationError(
+                "This name is reserved for a base quality requirement."
+            )
+        return value
 
     def validate_filter(self, value):
         annotation_type = self.initial_data.get("annotation_type")
@@ -932,40 +954,32 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         extra_kwargs.setdefault("boundary_f_tolerance", {}).setdefault("min_value", 0)
 
-    def _validate_similarity_metric(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        similarity_metric = attrs.get("similarity_metric")
-        if similarity_metric is None:
-            return
-
-        supported_metrics = models.QualityRequirement.get_supported_similarity_metrics()[
-            models.QualityRequirementAnnotationType(annotation_type)
-        ]
-        if similarity_metric not in supported_metrics:
-            raise serializers.ValidationError(
-                {
-                    "similarity_metric": (
-                        f"The '{similarity_metric}' similarity metric is not supported "
-                        f"for '{annotation_type}' requirements. Supported metrics: "
-                        + ", ".join(f"'{metric}'" for metric in sorted(supported_metrics))
-                        + "."
-                    )
-                }
+    def _validate_requirement_parameters(self, attrs: dict[str, Any], annotation_type: str) -> None:
+        parameters = {
+            field_name: attrs.get(field_name, getattr(self.instance, field_name, None))
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS
+        }
+        try:
+            get_backend_capabilities(annotation_type).validate_requirement_parameters(
+                annotation_type, parameters
             )
+        except UnsupportedRequirementParameterError as error:
+            raise serializers.ValidationError(
+                {self._field_to_public_name(error.field_name): str(error)}
+            ) from error
 
-    def _validate_similarity_threshold(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        if isinstance(attrs.get("iou_threshold"), dict):
-            if annotation_type not in ADAPTIVE_IOU_TYPES:
-                raise serializers.ValidationError(
-                    {
-                        "iou_threshold": (
-                            "IoU policies only support {} requirements.".format(
-                                ", ".join(t.value for t in ADAPTIVE_IOU_TYPES)
-                            )
-                        )
-                    }
-                )
+    def validate_parent_requirement(
+        self, parent: models.QualityRequirement | None
+    ) -> models.QualityRequirement | None:
+        if self.instance is None:
+            return parent
 
-    def validate(self, attrs):
+        parent_id = parent.pk if parent is not None else None
+        if parent_id != self.instance.parent_id:
+            raise serializers.ValidationError("The parent requirement cannot be changed.")
+        return parent
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
 
         if self.instance is None:
@@ -989,18 +1003,13 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"parent_requirement": "This field is required for custom requirements."}
             )
-        elif self.instance is not None and self.instance.is_base:
-            if parent_requirement is not None:
-                raise serializers.ValidationError(
-                    {"parent_requirement": "Base quality requirements cannot have a parent."}
-                )
-            if annotation_type != self.instance.annotation_type:
-                raise serializers.ValidationError(
-                    {"annotation_type": "Base quality requirement type cannot be changed."}
-                )
-        elif parent_requirement is None:
+        if (
+            self.instance is not None
+            and self.instance.is_base
+            and annotation_type != self.instance.annotation_type
+        ):
             raise serializers.ValidationError(
-                {"parent_requirement": "Custom quality requirements must have a parent."}
+                {"annotation_type": "Base quality requirement type cannot be changed."}
             )
 
         if "attribute_comparison" in attrs:
@@ -1043,29 +1052,14 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
                 {"annotation_type": "This field is required for root requirements."}
             )
 
-        self._validate_similarity_metric(attrs, effective_annotation_type)
-        self._validate_similarity_threshold(attrs, effective_annotation_type)
-
-        if self.instance and parent_requirement is not None:
-            current_parent = parent_requirement
-            visited_parent_ids: set[int] = set()
-            while current_parent is not None:
-                if current_parent.id == self.instance.id:
-                    raise serializers.ValidationError(
-                        {"parent_requirement": "A requirement cannot reference itself as a parent."}
-                    )
-
-                if current_parent.id in visited_parent_ids:
-                    raise serializers.ValidationError(
-                        {"parent_requirement": "Requirement parent cycle is not allowed."}
-                    )
-
-                visited_parent_ids.add(current_parent.id)
-                current_parent = current_parent.parent
+        self._validate_requirement_parameters(attrs, effective_annotation_type)
 
         if parent_requirement is None:
-            for field_name in INHERITED_REQUIREMENT_FIELDS:
+            capabilities = get_backend_capabilities(effective_annotation_type)
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS:
                 if field_name == "attribute_comparison":
+                    continue
+                if field_name not in capabilities.supported_parameters:
                     continue
 
                 if field_name in attrs and attrs[field_name] is None:
@@ -1084,9 +1078,9 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
             if self.instance:
                 qs = qs.exclude(id=self.instance.id)
 
-            retained_requirement_ids = self.context.get("retained_requirement_ids")
-            if retained_requirement_ids is not None:
-                qs = qs.filter(id__in=retained_requirement_ids)
+            pending_requirement_ids = self.context.get("pending_requirement_ids")
+            if pending_requirement_ids is not None:
+                qs = qs.filter(id__in=pending_requirement_ids)
 
             if qs.exists():
                 raise serializers.ValidationError(
@@ -1378,11 +1372,6 @@ class QualitySettingsRequirementsSerializer(QualityRequirementListSerializer):
         if not attrs:
             raise serializers.ValidationError("At least one quality requirement must be specified.")
 
-        if len(attrs) > QualityRequirementSerializer._get_requirement_limit():
-            raise serializers.ValidationError(
-                QualityRequirementSerializer.get_requirement_limit_error_message()
-            )
-
         return attrs
 
 
@@ -1444,14 +1433,14 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
         *,
         settings: models.QualitySettings,
         data: dict,
-        retained_requirement_ids: set[int],
+        pending_requirement_ids: set[int],
         known_used_attribute_ids: set[int] | None = None,
         instance: models.QualityRequirement | None = None,
     ) -> QualityRequirementSerializer:
         serializer_context = {
             **self.context,
             "touch_settings": False,
-            "retained_requirement_ids": retained_requirement_ids,
+            "pending_requirement_ids": pending_requirement_ids,
             "skip_requirement_limit_validation": True,
             "known_used_attribute_ids": known_used_attribute_ids,
         }
@@ -1465,74 +1454,6 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
             context=serializer_context,
         )
 
-    @staticmethod
-    def _parse_requirement_id(value: Any) -> int | None:
-        if value is None:
-            return None
-
-        try:
-            return int(value)
-        except (TypeError, ValueError):
-            return None
-
-    def _get_initial_requirement_parent_id(
-        self, child_serializer: QualityRequirementSerializer
-    ) -> int | None:
-        if "parent_requirement" in child_serializer.initial_data:
-            return self._parse_requirement_id(child_serializer.initial_data["parent_requirement"])
-
-        parent = getattr(child_serializer.instance, "parent", None)
-        return getattr(parent, "id", None)
-
-    def _sort_requirement_serializers_for_save(
-        self,
-        child_serializers: list[QualityRequirementSerializer],
-    ) -> list[QualityRequirementSerializer]:
-        serializers_by_requirement_id = {
-            child_serializer.instance.id: child_serializer
-            for child_serializer in child_serializers
-            if child_serializer.instance is not None
-        }
-        positions_by_serializer_id = {
-            id(child_serializer): index for index, child_serializer in enumerate(child_serializers)
-        }
-
-        def serializer_key(
-            child_serializer: QualityRequirementSerializer,
-        ) -> tuple[str, int]:
-            requirement_id = getattr(child_serializer.instance, "id", None)
-            if requirement_id is not None:
-                return ("existing", requirement_id)
-
-            return ("new", positions_by_serializer_id[id(child_serializer)])
-
-        ordered_serializers: list[QualityRequirementSerializer] = []
-        visited_serializer_keys: set[tuple[str, int]] = set()
-        visiting_serializer_keys: set[tuple[str, int]] = set()
-
-        def visit(child_serializer: QualityRequirementSerializer) -> None:
-            key = serializer_key(child_serializer)
-            if key in visited_serializer_keys:
-                return
-            if key in visiting_serializer_keys:
-                raise serializers.ValidationError(
-                    {"requirements": "Requirement parent cycle is not allowed."}
-                )
-
-            visiting_serializer_keys.add(key)
-            parent_id = self._get_initial_requirement_parent_id(child_serializer)
-            if parent_serializer := serializers_by_requirement_id.get(parent_id):
-                visit(parent_serializer)
-
-            visiting_serializer_keys.remove(key)
-            visited_serializer_keys.add(key)
-            ordered_serializers.append(child_serializer)
-
-        for child_serializer in child_serializers:
-            visit(child_serializer)
-
-        return ordered_serializers
-
     def _sync_requirements(
         self,
         instance: models.QualitySettings,
@@ -1544,8 +1465,6 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
             for requirement in instance.requirements.select_related("parent").all()
         }
         retained_requirement_ids: set[int] = set()
-        seen_requirement_ids: set[int] = set()
-        seen_requirement_names: set[str] = set()
 
         for index, requirement_data in enumerate(requirements_data):
             requirement_id = requirement_data.get("id")
@@ -1559,7 +1478,7 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
                     {"requirements": {index: {"id": "A valid integer is required."}}}
                 ) from exc
 
-            if requirement_id in seen_requirement_ids:
+            if requirement_id in retained_requirement_ids:
                 raise serializers.ValidationError(
                     {"requirements": {index: {"id": "Requirement ids must be unique."}}}
                 )
@@ -1574,19 +1493,37 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
                     }
                 )
 
-            seen_requirement_ids.add(requirement_id)
             retained_requirement_ids.add(requirement_id)
 
-        obsolete_requirement_ids = set(existing_requirements) - retained_requirement_ids
-        obsolete_base_requirements = [
-            existing_requirements[requirement_id].name
-            for requirement_id in obsolete_requirement_ids
-            if existing_requirements[requirement_id].is_base
-        ]
-        if obsolete_base_requirements:
+        # Existing clients can resend the full set they fetched before the cuboid base was added.
+        omitted_base_ids = {
+            requirement_id
+            for requirement_id, requirement in existing_requirements.items()
+            if requirement.is_base and requirement_id not in retained_requirement_ids
+        }
+        if any(
+            existing_requirements[requirement_id].annotation_type
+            != models.QualityRequirementAnnotationType.CUBOID
+            for requirement_id in omitted_base_ids
+        ):
             raise serializers.ValidationError(
                 {"requirements": "Base quality requirements cannot be deleted."}
             )
+        retained_requirement_ids.update(omitted_base_ids)
+        if len(requirements_data) + len(omitted_base_ids) > max(
+            QualityRequirementSerializer._get_requirement_limit(), len(existing_requirements)
+        ):
+            raise serializers.ValidationError(
+                {
+                    "requirements": {
+                        api_settings.NON_FIELD_ERRORS_KEY: [
+                            QualityRequirementSerializer.get_requirement_limit_error_message()
+                        ]
+                    }
+                }
+            )
+
+        obsolete_requirement_ids = set(existing_requirements) - retained_requirement_ids
 
         # Collected before any changes are applied, as the requirements
         # with these rules can be updated or deleted in the same request
@@ -1598,6 +1535,10 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
             )
         }
 
+        # Retained requirements that are not validated yet, whose stored names are still taken.
+        # A rename frees the old name for later items in the same update.
+        pending_requirement_ids = retained_requirement_ids.copy()
+        seen_requirement_names: set[str] = set()
         child_serializers: list[QualityRequirementSerializer] = []
         for index, requirement_data in enumerate(requirements_data):
             requirement_id = requirement_data.get("id")
@@ -1608,72 +1549,57 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
             child_serializer = self._make_requirement_serializer(
                 settings=instance,
                 data=requirement_data,
-                retained_requirement_ids=retained_requirement_ids,
+                pending_requirement_ids=pending_requirement_ids,
                 known_used_attribute_ids=known_used_attribute_ids,
                 instance=requirement_instance,
             )
-            child_serializers.append(child_serializer)
-
-        referenced_parent_ids = {
-            parent_id
-            for child_serializer in child_serializers
-            if (parent_id := self._get_initial_requirement_parent_id(child_serializer)) is not None
-        }
-        missing_parent_ids = referenced_parent_ids - retained_requirement_ids
-        if missing_parent_ids:
-            raise serializers.ValidationError(
-                {
-                    "requirements": (
-                        "Parent requirements must be included in the same bulk settings update."
-                    )
-                }
-            )
-
-        prospective_parent_ids = {}
-        for child_serializer in child_serializers:
-            if child_serializer.instance is None:
-                continue
-
-            prospective_parent_ids[child_serializer.instance.id] = (
-                self._get_initial_requirement_parent_id(child_serializer)
-            )
-
-        for requirement_id in prospective_parent_ids:
-            visited_requirement_ids = set()
-            parent_id = prospective_parent_ids[requirement_id]
-            while parent_id is not None and parent_id in prospective_parent_ids:
-                if parent_id == requirement_id or parent_id in visited_requirement_ids:
-                    raise serializers.ValidationError(
-                        {"requirements": "Requirement parent cycle is not allowed."}
-                    )
-
-                visited_requirement_ids.add(parent_id)
-                parent_id = prospective_parent_ids[parent_id]
-
-        if obsolete_requirement_ids:
-            instance.requirements.filter(id__in=obsolete_requirement_ids).delete()
-
-        for child_serializer in self._sort_requirement_serializers_for_save(child_serializers):
             child_serializer.is_valid(raise_exception=True)
 
-            requirement_name = child_serializer.validated_data.get(
-                "name",
-                getattr(child_serializer.instance, "name", None),
-            )
+            if requirement_instance is None:
+                parent_id = child_serializer.validated_data["parent"].pk
+                requirement_name = child_serializer.validated_data["name"]
+            else:
+                parent_id = requirement_instance.parent_id
+                requirement_name = child_serializer.validated_data.get(
+                    "name", requirement_instance.name
+                )
+                pending_requirement_ids.remove(requirement_instance.pk)
+
+            if parent_id is not None and parent_id not in retained_requirement_ids:
+                raise serializers.ValidationError(
+                    {
+                        "requirements": {
+                            index: {
+                                "parent_requirement": (
+                                    "Parent requirements must be included "
+                                    "in the same bulk settings update."
+                                )
+                            }
+                        }
+                    }
+                )
+
             if requirement_name in seen_requirement_names:
-                index = child_serializers.index(child_serializer)
                 raise serializers.ValidationError(
                     {"requirements": {index: {"name": "Requirement names must be unique."}}}
                 )
 
             seen_requirement_names.add(requirement_name)
+            child_serializers.append(child_serializer)
+
+        if obsolete_requirement_ids:
+            instance.requirements.filter(id__in=obsolete_requirement_ids).delete()
+
+        for child_serializer in child_serializers:
             child_serializer.save()
 
-    def to_representation(self, instance):
+    def to_representation(self, instance: models.QualitySettings) -> dict[str, Any]:
         models.ensure_base_quality_requirements(instance)
         return super().to_representation(instance)
 
-    def update(self, instance, validated_data):
+    def update(
+        self, instance: models.QualitySettings, validated_data: dict[str, Any]
+    ) -> models.QualitySettings:
         requirements_data = validated_data.pop("requirements", serializers.empty)
 
         with transaction.atomic():
@@ -1684,10 +1610,5 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
                 self._sync_requirements(instance, requirements_data)
                 db_utils.clear_prefetched_relation_cache(instance, "requirements")
                 instance.touch()
-
-            if instance.task_id:
-                instance.task.touch()
-            elif instance.project_id:
-                instance.project.touch()
 
         return instance

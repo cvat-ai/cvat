@@ -1980,6 +1980,56 @@ class TestJobDataset:
             content = zip_file.read(anno_file_name)
         check_func(content, values_to_be_checked)
 
+    @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
+    @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
+    @pytest.mark.parametrize("export_format", ["CVAT for images 1.1", "CVAT for video 1.1"])
+    def test_can_export_gt_job_with_sparse_frames_in_cvat_formats(self, admin_user, export_format):
+        # Test for regressions on GT job exports for CVAT for images and CVAT for video formats
+        # Files could be missing or saved with wrong names in the exports.
+
+        images = generate_image_files(10)
+
+        gt_frames = [1, 2, 4, 8]
+
+        # Original images are re-encoded for GT jobs, so compare pixels instead of file contents
+        expected_colors = {
+            f"images/{images[frame].name}": Image.open(images[frame]).getpixel((0, 0))
+            for frame in gt_frames
+        }
+        assert len(set(expected_colors.values())) == len(gt_frames)
+
+        for image in images:
+            image.seek(0)
+
+        task_id, _ = create_task(
+            admin_user,
+            spec={"name": "test gt job export", "labels": [{"name": "a"}]},
+            data={
+                "image_quality": 75,
+                "client_files": images,
+                "sorting_method": "predefined",
+            },
+        )
+        with make_api_client(admin_user) as api_client:
+            gt_job, _ = api_client.jobs_api.create(
+                {
+                    "task_id": task_id,
+                    "type": "ground_truth",
+                    "frame_selection_method": "manual",
+                    "frames": gt_frames,
+                }
+            )
+
+        dataset = self._test_export_dataset(admin_user, gt_job.id, format=export_format)
+
+        with zipfile.ZipFile(BytesIO(dataset)) as zip_file:
+            exported_colors = {
+                name: Image.open(BytesIO(zip_file.read(name))).getpixel((0, 0))
+                for name in zip_file.namelist()
+                if name != "annotations.xml"
+            }
+        assert exported_colors == expected_colors
+
 
 @pytest.mark.usefixtures("restore_db_per_class")
 class TestGetJobPreview:
