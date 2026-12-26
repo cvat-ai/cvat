@@ -20,7 +20,7 @@ from cvat.apps.engine.models import (
     Task,
     TimestampedModel,
 )
-from cvat.apps.iam.models import User
+from cvat.apps.iam.models import User, UserDeletionTimer
 from cvat.apps.organizations.models import Invitation, Membership, Organization
 from cvat.apps.webhooks.models import Webhook
 
@@ -43,6 +43,7 @@ def request_exception(sender, *, request, **kwargs):
 @receiver(pre_save, sender=Task)
 @receiver(pre_save, sender=Job)
 @receiver(pre_save, sender=User)
+@receiver(pre_save, sender=UserDeletionTimer)
 @receiver(pre_save, sender=CloudStorage)
 @receiver(pre_save, sender=Issue)
 @receiver(pre_save, sender=Comment)
@@ -95,6 +96,7 @@ def resource_update(sender, *, instance, update_fields, **kwargs):
 @receiver(post_save, sender=Task)
 @receiver(post_save, sender=Job)
 @receiver(post_save, sender=User)
+@receiver(post_save, sender=UserDeletionTimer)
 @receiver(post_save, sender=CloudStorage)
 @receiver(post_save, sender=Issue)
 @receiver(post_save, sender=Comment)
@@ -120,6 +122,7 @@ def resource_create(sender, instance, created, **kwargs):
 @receiver(post_delete, sender=Task)
 @receiver(post_delete, sender=Job)
 @receiver(post_delete, sender=User)
+@receiver(post_delete, sender=UserDeletionTimer)
 @receiver(post_delete, sender=CloudStorage)
 @receiver(post_delete, sender=Issue)
 @receiver(post_delete, sender=Comment)
