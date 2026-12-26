@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 from abc import ABC, abstractmethod
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
+from rest_framework.exceptions import ValidationError
 
 from cvat.apps.engine.models import CloudStorage, Project, Task
 from cvat.apps.iam.models import User
@@ -16,12 +17,21 @@ from cvat.utils.django_database.utils import _ModelT
 _USER_DELETION_VALIDATORS = []
 
 
+class UserDeletionValidationError(ValidationError):
+    def __init__(self, message: str, *, code: str, body: list[dict[str, Any]]):
+        super().__init__(message, code=code)
+        self.code = code
+        self.body = body
+
+
 class UserDeletionValidator(ABC):
     """
     Base class for user deletion validators.
     To add a new validator, inherit from this class and implement the `validate` method.
     Then call classmethod 'register_validator()' to enable the class as validator.
     """
+
+    code: str
 
     @classmethod
     def register_validator(cls):
@@ -33,9 +43,32 @@ class UserDeletionValidator(ABC):
         """
         Perform validation before user deletion.
 
-        If the user cannot be deleted, this method must raise
-        rest_framework.exceptions.ValidationError with a description of the reason.
+        If the user cannot be deleted, this method must raise UserDeletionValidationError.
         """
+
+
+class _OrganizationOwnerValidator(UserDeletionValidator):
+    code = "org_has_members"
+
+    def validate(self, user):
+        db_orgs_with_members = (
+            Organization.objects.filter(owner=user)
+            .annotate(members_count=Count("members"))
+            .filter(members_count__gte=2)
+            .order_by("slug")
+        )
+        if db_orgs_with_members:
+            raise UserDeletionValidationError(
+                "The user owns organizations with other members",
+                code=self.code,
+                body=[
+                    {"organization_slug": db_org.slug, "members_count": db_org.members_count - 1}
+                    for db_org in db_orgs_with_members
+                ],
+            )
+
+
+_OrganizationOwnerValidator.register_validator()
 
 
 class _DeletedResources(TypedDict):
@@ -63,8 +96,15 @@ def delete_user_with_cleanup(user_id: int, dry_run: bool = True) -> _DeletedReso
     }
 
     user = User.objects.select_for_update().get(pk=user_id)
+
+    errors: list[UserDeletionValidationError] = []
     for ValidatorClass in _USER_DELETION_VALIDATORS:
-        ValidatorClass().validate(user)
+        try:
+            ValidatorClass().validate(user)
+        except UserDeletionValidationError as ex:
+            errors.append(ex)
+    if errors:
+        raise ExceptionGroup("The user cannot be deleted", errors)
 
     db_orgs = (
         Organization.objects.filter(owner=user)
