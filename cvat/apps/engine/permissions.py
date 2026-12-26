@@ -138,6 +138,7 @@ class ServerPermission(OpenPolicyAgentPermission):
                 ("annotation_formats", "GET"): Scopes.VIEW,
                 ("about", "GET"): Scopes.VIEW,
                 ("plugins", "GET"): Scopes.VIEW,
+                ("configuration", "GET"): Scopes.VIEW,
                 ("share", "GET"): Scopes.LIST_CONTENT,
             }[(view.action, request.method)]
         ]
@@ -157,6 +158,7 @@ class UserPermission(OpenPolicyAgentPermission):
         UPDATE_PERMISSIONS = "update:permissions"
         UPDATE_PERSONAL_DATA = "update:personal_data"
         DELETE = "delete"
+        SCHEDULE_DELETION = "schedule:deletion"
 
     @classmethod
     def create(
@@ -182,6 +184,7 @@ class UserPermission(OpenPolicyAgentPermission):
             "retrieve": Scopes.VIEW,
             "partial_update": Scopes.UPDATE,
             "destroy": Scopes.DELETE,
+            "schedule_deletion": Scopes.SCHEDULE_DELETION,
         }[view.action]
 
         scopes = []

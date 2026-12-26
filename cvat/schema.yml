@@ -281,6 +281,26 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccessTokenRead'
           description: ''
+  /api/auth/account-deletion/cancel:
+    post:
+      operationId: auth_create_account_deletion_cancel
+      summary: Cancel the deletion of an account
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelAccountDeletionRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '204':
+          description: The deletion has been cancelled
+        '400':
+          description: The ticket is invalid or expired, or the account is not scheduled
+            for deletion
   /api/auth/login:
     post:
       operationId: auth_create_login
@@ -317,6 +337,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Token'
           description: ''
+        '403':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/AccountPendingDeletion'
+          description: The account is scheduled for deletion
   /api/auth/logout:
     post:
       operationId: auth_create_logout
@@ -5954,6 +5980,26 @@ paths:
               schema:
                 $ref: '#/components/schemas/DatasetFormats'
           description: ''
+  /api/server/configuration:
+    get:
+      operationId: server_retrieve_configuration
+      summary: Get server settings used by the UI
+      tags:
+      - server
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/ServerConfiguration'
+          description: ''
   /api/server/plugins:
     get:
       operationId: server_retrieve_plugins
@@ -7432,6 +7478,41 @@ paths:
       responses:
         '204':
           description: The user has been deleted
+  /api/users/{id}/schedule_deletion:
+    post:
+      operationId: users_create_schedule_deletion
+      summary: Schedule the deletion of a user
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this user.
+        required: true
+      tags:
+      - users
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '202':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/ScheduledUserDeletion'
+          description: ''
+        '400':
+          description: The account is already scheduled for deletion or is deactivated
+        '409':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/UserDeletionBlockers'
+          description: The account cannot be deleted yet, the response lists the blockers
   /api/users/self:
     get:
       operationId: users_retrieve_self
@@ -8035,6 +8116,35 @@ components:
           type: boolean
       required:
       - name
+    AccountDeletionConfiguration:
+      type: object
+      properties:
+        cooldown_days:
+          type: integer
+      required:
+      - cooldown_days
+    AccountPendingDeletion:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Always 'account_pending_deletion'
+        detail:
+          type: string
+        username:
+          type: string
+        deletion_date:
+          type: string
+          format: date-time
+        ticket:
+          type: string
+          description: A short-lived ticket to cancel the deletion with /api/auth/account-deletion/cancel
+      required:
+      - code
+      - deletion_date
+      - detail
+      - ticket
+      - username
     AggregationEnum:
       enum:
       - micro
@@ -8541,6 +8651,16 @@ components:
     BlankEnum:
       enum:
       - ''
+    CancelAccountDeletionRequest:
+      type: object
+      properties:
+        ticket:
+          type: string
+          minLength: 1
+          description: The ticket from the response to a sign-in of an account scheduled
+            for deletion
+      required:
+      - ticket
     Chapter:
       type: object
       properties:
@@ -14141,6 +14261,21 @@ components:
         * `Started` - Started
         * `Finished` - Finished
         * `Failed` - Failed
+    ScheduledUserDeletion:
+      type: object
+      properties:
+        deletion_date:
+          type: string
+          format: date-time
+      required:
+      - deletion_date
+    ServerConfiguration:
+      type: object
+      properties:
+        account_deletion:
+          $ref: '#/components/schemas/AccountDeletionConfiguration'
+      required:
+      - account_deletion
     ShapeType:
       enum:
       - rectangle
@@ -15180,6 +15315,21 @@ components:
       required:
       - groups
       - username
+    UserDeletionBlockers:
+      type: object
+      properties:
+        detail:
+          type: string
+        blockers:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: object
+          description: The details of each blocker, grouped by the blocker code
+      required:
+      - blockers
+      - detail
     UserGrowthData:
       type: object
       properties:

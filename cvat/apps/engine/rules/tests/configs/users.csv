@@ -10,3 +10,5 @@ update:personal_data,User,N/A,None,,PATCH,/users/{id},Admin,N/A
 update:personal_data,User,N/A,Self,,PATCH,/users/{id},None,N/A
 delete,User,N/A,None,,DELETE,/users/{id},Admin,N/A
 delete,User,N/A,Self,,DELETE,/users/{id},None,N/A
+schedule:deletion,User,N/A,None,,POST,/users/{id}/schedule_deletion,Admin,N/A
+schedule:deletion,User,N/A,Self,,POST,/users/{id}/schedule_deletion,None,N/A

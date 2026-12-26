@@ -16,7 +16,13 @@ from django.urls.conf import include
 from django.utils.module_loading import import_string
 from django.views.generic import RedirectView
 
-from cvat.apps.iam.views import ConfirmEmailViewEx, LoginViewEx, RegisterViewEx, RulesView
+from cvat.apps.iam.views import (
+    CancelAccountDeletionView,
+    ConfirmEmailViewEx,
+    LoginViewEx,
+    RegisterViewEx,
+    RulesView,
+)
 
 BASIC_LOGIN_PATH_NAME = "rest_login"
 BASIC_REGISTER_PATH_NAME = "rest_register"
@@ -31,6 +37,11 @@ urlpatterns = [
     ),
     path("logout", LogoutView.as_view(), name="rest_logout"),
     path("rules", RulesView.as_view(), name="rules"),
+    path(
+        "account-deletion/cancel",
+        CancelAccountDeletionView.as_view(),
+        name="account_deletion_cancel",
+    ),
 ]
 
 if settings.IAM_TYPE == "BASIC":

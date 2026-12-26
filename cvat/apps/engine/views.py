@@ -19,6 +19,7 @@ from typing import Any, cast
 
 import django_rq
 from attr.converters import to_bool
+from dj_rest_auth.views import LogoutView
 from django.conf import settings
 from django.core.files.storage import storages
 from django.db import IntegrityError, transaction
@@ -142,6 +143,7 @@ from cvat.apps.engine.serializers import (
     ProjectWriteSerializer,
     ReplicaJobCreateSerializer,
     RqStatusSerializer,
+    ServerConfigurationSerializer,
     TaskFileSerializer,
     TaskReadSerializer,
     TaskValidationLayoutReadSerializer,
@@ -158,8 +160,13 @@ from cvat.apps.engine.view_utils import (
     get_410_response_when_checking_process_status,
     tus_chunk_action,
 )
+from cvat.apps.iam.account_deletion import estimate_deletion_date, request_user_deletion
 from cvat.apps.iam.filters import ORGANIZATION_OPEN_API_PARAMETERS
 from cvat.apps.iam.models import User
+from cvat.apps.iam.serializers import (
+    ScheduledUserDeletionSerializer,
+    UserDeletionBlockersSerializer,
+)
 from cvat.apps.redis_handler.serializers import RqIdSerializer
 from cvat.utils import django_database as db_utils
 from cvat.utils.paths import join_untrusted_path, problem_with_untrusted_path
@@ -335,6 +342,18 @@ class ServerViewSet(viewsets.ViewSet):
             ),  # not used anymore, remove later
         }
         return Response(PluginsSerializer(data).data)
+
+    @staticmethod
+    @extend_schema(
+        summary="Get server settings used by the UI",
+        responses={
+            "200": ServerConfigurationSerializer,
+        },
+    )
+    @action(detail=False, methods=["GET"], serializer_class=ServerConfigurationSerializer)
+    def configuration(request: ExtendedRequest) -> Response:
+        data = {"account_deletion": {"cooldown_days": settings.ACCOUNT_DELETION_COOLDOWN_DAYS}}
+        return Response(ServerConfigurationSerializer(data).data)
 
 
 @extend_schema(tags=["projects"])
@@ -3410,6 +3429,46 @@ class UserViewSet(
         serializer_class = self.get_serializer_class()
         serializer = serializer_class(request.user, context={"request": request})
         return Response(serializer.data)
+
+    @extend_schema(
+        summary="Schedule the deletion of a user",
+        request=None,
+        responses={
+            "202": ScheduledUserDeletionSerializer,
+            "400": OpenApiResponse(
+                description="The account is already scheduled for deletion or is deactivated"
+            ),
+            "409": OpenApiResponse(
+                UserDeletionBlockersSerializer,
+                description="The account cannot be deleted yet, the response lists the blockers",
+            ),
+        },
+    )
+    @action(detail=True, methods=["POST"])
+    def schedule_deletion(self, request: ExtendedRequest, pk: int) -> Response:
+        user = self.get_object()
+
+        try:
+            db_timer = request_user_deletion(user_id=user.id)
+        except ExceptionGroup as eg:
+            return Response(
+                data={
+                    "detail": "The account cannot be deleted yet",
+                    "blockers": {error.code: error.body for error in eg.exceptions},
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        # An admin can schedule the deletion of another user and must stay signed in
+        if user.id == request.user.id:
+            LogoutView().logout(request)
+
+        # The timer has no deletion date yet: the countdown starts when the first email is sent,
+        # that is why we estimate the value
+        serializer = ScheduledUserDeletionSerializer(
+            {"deletion_date": estimate_deletion_date(db_timer=db_timer)}
+        )
+        return Response(data=serializer.data, status=status.HTTP_202_ACCEPTED)
 
 
 @extend_schema(tags=["cloudstorages"])

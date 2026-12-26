@@ -45,6 +45,7 @@ from cvat.apps.engine.serializers import (
     TaskReadSerializer,
 )
 from cvat.apps.events import utils
+from cvat.apps.iam.account_deletion import AccountPendingDeletion
 from cvat.apps.iam.models import User
 from cvat.apps.organizations.models import Invitation, Membership, Organization
 from cvat.apps.organizations.serializers import (
@@ -706,7 +707,7 @@ def exception_handler(exc: Exception, context) -> Response | None:
 def handle_viewset_exception(exc: Exception, context):
     response = exception_handler(exc, context)
 
-    IGNORED_EXCEPTION_CLASSES = (NotAuthenticated,)
+    IGNORED_EXCEPTION_CLASSES = (NotAuthenticated, AccountPendingDeletion)
     if isinstance(exc, IGNORED_EXCEPTION_CLASSES):
         return response
 
