@@ -1844,11 +1844,18 @@ Cypress.Commands.add('pasteText', { prevSubject: 'element' }, (subject, text) =>
 });
 
 Cypress.Commands.add('drawMask', (instructions) => {
+    function selectBrush() {
+        const brush = '.cvat-brush-tools-brush';
+        cy.get(brush).click();
+        cy.get(brush).trigger('mouseout');
+        cy.contains('.ant-tooltip-inner', /^Brush tool/).should('not.exist');
+    }
+
     for (const instruction of instructions) {
         const { method } = instruction;
         if (method === 'brush-size') {
             const { value } = instruction;
-            cy.get('.cvat-brush-tools-brush').click();
+            selectBrush();
             cy.get('.cvat-brush-tools-brush-size').within(() => {
                 cy.get('input').clear();
                 cy.get('input').type(`${value}`);
@@ -1874,7 +1881,7 @@ Cypress.Commands.add('drawMask', (instructions) => {
                 if (method === 'eraser') {
                     cy.get('.cvat-brush-tools-eraser').click();
                 } else {
-                    cy.get('.cvat-brush-tools-brush').click();
+                    selectBrush();
                 }
 
                 cy.get('.cvat-canvas-container').then(([$canvas]) => {
