@@ -335,12 +335,12 @@ class CloudStorageClient(ABC):
         search_prefix = prefix
         if self.prefix and (len(prefix) < len(self.prefix)):
             if prefix and "/" in self.prefix[len(prefix) :]:
-                next_layer_and_tail = self.prefix[prefix.find("/") + 1 :].split("/", maxsplit=1)
+                next_layer_and_tail = self.prefix[prefix.rfind("/") + 1 :].split("/", maxsplit=1)
                 if 2 == len(next_layer_and_tail):
                     directory = (
                         next_layer_and_tail[0]
                         if not _use_flat_listing
-                        else self.prefix[: prefix.find("/") + 1] + next_layer_and_tail[0] + "/"
+                        else self.prefix[: prefix.rfind("/") + 1] + next_layer_and_tail[0] + "/"
                     )
                     return {
                         "content": [{"name": directory, "type": "DIR"}],
