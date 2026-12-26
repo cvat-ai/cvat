@@ -203,7 +203,9 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-            node-version: '22.x'
+            node-version: 26
+
+      - uses: yarnpkg/setup-action@c9778d0717d1b46cf29f06ae5ae5ad41c1bb1c1a
 
       - name: Download CVAT server image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -273,7 +275,6 @@ jobs:
       - name: Run tests
         run: |
           cd ./tests
-          corepack enable yarn
           yarn --immutable
 
           CYPRESS_ARGS=(

@@ -76,9 +76,10 @@ jobs:
           tags: cvat/server:${{ env.CVAT_VERSION }}
           outputs: type=docker,dest=/tmp/cvat_server/image.tar
 
+      - uses: yarnpkg/setup-action@c9778d0717d1b46cf29f06ae5ae5ad41c1bb1c1a
+
       - name: Instrumentation of the code then rebuilding the CVAT UI
         run: |
-          corepack enable yarn
           yarn --immutable
           yarn run coverage
 
@@ -339,9 +340,9 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-            node-version: '22.x'
-            # NOTE: corepack is not bundled after Node 25
-            # https://nodejs.org/docs/v22.18.0/api/corepack.html#corepack
+            node-version: 26
+
+      - uses: yarnpkg/setup-action@c9778d0717d1b46cf29f06ae5ae5ad41c1bb1c1a
 
       - name: Download CVAT server image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -395,7 +396,6 @@ jobs:
         run: |
           docker exec -i cvat_server /bin/bash -c "echo \"from django.contrib.auth import get_user_model; get_user_model().objects.create_superuser('${DJANGO_SU_NAME}', '${DJANGO_SU_EMAIL}', '${DJANGO_SU_PASSWORD}')\" | python3 ~/manage.py shell"
           cd ./tests
-          corepack enable yarn
           yarn --immutable
 
           if [[ ${{ matrix.specs }} == canvas3d_* ]]; then
