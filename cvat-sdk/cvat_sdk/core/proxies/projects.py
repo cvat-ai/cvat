@@ -138,7 +138,7 @@ class ProjectsRepo(
         spec: models.IProjectWriteRequest,
         *,
         dataset_path: str = "",
-        dataset_format: str = "CVAT XML 1.1",
+        dataset_format: str = "CVAT 1.1",
         status_check_period: int = None,
         pbar: ProgressReporter | None = None,
         conv_mask_to_poly: bool | None = None,
