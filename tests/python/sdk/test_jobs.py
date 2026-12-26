@@ -297,6 +297,14 @@ class TestJobUsecases(TestDatasetExport):
         assert meta.deleted_frames == [0]
         assert self.stdout.getvalue() == ""
 
+    def test_can_remove_more_frames(self, fxt_new_task_with_3_frames: Task):
+        job = fxt_new_task_with_3_frames.get_jobs()[0]
+
+        job.remove_frames_by_ids([2])
+        job.remove_frames_by_ids([0])
+
+        assert job.get_meta().deleted_frames == [0, 2]
+
     def test_can_get_issues(self, fxt_new_task: Task):
         issue = self.client.issues.create(
             models.IssueWriteRequest(
