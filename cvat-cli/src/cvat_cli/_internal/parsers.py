@@ -22,7 +22,7 @@ def parse_resource_type(s: str) -> ResourceType:
 def parse_label_arg(s):
     """If s is a file load it as JSON, otherwise parse s as JSON."""
     if os.path.exists(s):
-        with open(s, "r") as fp:
+        with open(s, "r", encoding="utf-8") as fp:
             return json.load(fp)
     else:
         return json.loads(s)
