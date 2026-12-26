@@ -4,6 +4,7 @@
 
 import json
 import os
+import textwrap
 import zipfile
 from pathlib import Path
 
@@ -287,6 +288,38 @@ class TestCliTasks(TestCliBase):
 
         annotations = fxt_new_task.get_annotations()
         assert annotations.shapes
+
+    def test_auto_annotate_with_file_defining_dataclass(self, fxt_new_task: Task):
+        function_path = self.tmp_path / "func.py"
+        function_path.write_text(textwrap.dedent("""\
+            from __future__ import annotations
+
+            import dataclasses
+
+            import cvat_sdk.auto_annotation as cvataa
+
+            @dataclasses.dataclass
+            class Detection:
+                label_id: int
+                points: list[float]
+
+            spec = cvataa.DetectionFunctionSpec(labels=[cvataa.label_spec("car", 0)])
+
+            def detect(context, image):
+                detection = Detection(0, [1, 2, 3, 4])
+                return [cvataa.rectangle(detection.label_id, detection.points)]
+            """))
+
+        self.run_cli(
+            "task",
+            "auto-annotate",
+            str(fxt_new_task.id),
+            f"--function-file={function_path}",
+        )
+
+        annotations = fxt_new_task.get_annotations()
+        assert len(annotations.shapes) == fxt_new_task.size
+        assert all(shape.points == [1, 2, 3, 4] for shape in annotations.shapes)
 
     def test_auto_annotate_with_parameters(self, fxt_new_task: Task):
         annotations = fxt_new_task.get_annotations()
