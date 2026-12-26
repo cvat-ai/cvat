@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8" />
+        <title>{% block title %}{% endblock %}</title>
+        <style>
+            body {
+                font-family: "Source Sans Pro", Helvetica, Arial, sans-serif;
+                background-color: #f4f4f7;
+                margin: 0;
+                padding: 0;
+            }
+            .container {
+                max-width: 600px;
+                margin: 40px auto;
+                background: #ffffff;
+                padding: 36px 24px;
+                border-radius: 8px;
+                box-shadow: 0 0 10px rgba(0, 0, 0, 0.05);
+            }
+            h1 {
+                font-weight: 700;
+                font-size: 26px;
+                color: #333333;
+            }
+            p {
+                font-size: 16px;
+                line-height: 1.6;
+                color: #555555;
+            }
+            a {
+                color: #1a82e2;
+                text-decoration: none;
+            }
+            .important {
+                background: #fff3cd;
+                padding: 12px;
+                border-left: 5px solid #ffc107;
+                margin: 24px 0;
+                border-radius: 4px;
+                color: #856404;
+                font-weight: bold;
+            }
+            .button {
+                display: inline-block;
+                margin-top: 20px;
+                background: #fca836;
+                color: #000;
+                padding: 12px 24px;
+                border-radius: 4px;
+                text-decoration: none;
+                font-weight: bold;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>Dear {% firstof user.first_name user.username %},</h1>
+            {% block content %}{% endblock %}
+            <p>
+                Best regards,<br />
+                CVAT Team
+            </p>
+        </div>
+    </body>
+</html>

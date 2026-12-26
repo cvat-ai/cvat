@@ -10,11 +10,12 @@ from django.db.models import Count, Q, QuerySet
 from rest_framework.exceptions import ValidationError
 
 from cvat.apps.engine.models import CloudStorage, Project, Task
-from cvat.apps.iam.models import User
+from cvat.apps.iam.models import User, UserDeletionReason
 from cvat.apps.organizations.models import Organization
 from cvat.utils.django_database.utils import _ModelT
 
 _USER_DELETION_VALIDATORS = []
+USER_DELETION_CANCEL_RULES = []
 
 
 class UserDeletionValidationError(ValidationError):
@@ -69,6 +70,37 @@ class _OrganizationOwnerValidator(UserDeletionValidator):
 
 
 _OrganizationOwnerValidator.register_validator()
+
+
+class UserDeletionCancelRule(ABC):
+    """
+    Base class for rules that cancel a scheduled user deletion.
+    To add a new rule, inherit from this class and implement the `is_cancelled` method.
+    Then call classmethod 'register_rule()' to enable the class as rule.
+    """
+
+    reason: UserDeletionReason
+
+    @classmethod
+    def register_rule(cls):
+        if cls not in USER_DELETION_CANCEL_RULES:
+            USER_DELETION_CANCEL_RULES.append(cls)
+
+    @abstractmethod
+    def is_cancelled(self, user: User) -> bool:
+        """
+        Return True if the deletion scheduled for `reason` must not happen anymore.
+        """
+
+
+class _UserRequestCancelRule(UserDeletionCancelRule):
+    reason = UserDeletionReason.USER_REQUEST
+
+    def is_cancelled(self, user: User) -> bool:
+        return user.is_active
+
+
+_UserRequestCancelRule.register_rule()
 
 
 class _DeletedResources(TypedDict):
