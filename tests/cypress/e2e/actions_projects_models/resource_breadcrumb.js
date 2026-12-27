@@ -159,6 +159,22 @@ context('Resource breadcrumb navigation', () => {
         cy.location('search').should('equal', `?${search}`);
     });
 
+    it('keeps the Jobs sort control in sync with browser history', () => {
+        const sortButton = '.cvat-switch-sort-constructor-button';
+        const direction = '.cvat-switch-sort-order-button:enabled';
+        cy.visit('/jobs?sort=-id&page=1&pageSize=12');
+        cy.get(sortButton).click();
+        cy.get(direction).click();
+        cy.location('search').should('include', 'sort=id');
+        cy.get(direction).find('[aria-label="sort-ascending"]').should('be.visible');
+        cy.get(sortButton).click();
+
+        cy.go('back');
+        cy.location('search').should('include', 'sort=-id');
+        cy.get(sortButton).click();
+        cy.get(direction).find('[aria-label="sort-descending"]').should('be.visible');
+    });
+
     it('applies a new sort order from the separate job sorting popup', () => {
         const { taskId, jobIds } = projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
@@ -438,6 +454,21 @@ context('Resource breadcrumb navigation', () => {
         cy.location('pathname').should('equal', '/jobs');
         cy.location('search').should('equal', search);
         cy.get('.cvat-header-jobs-button').should('have.attr', 'aria-current', 'page');
+    });
+
+    it('clears the active Tasks search when clicking the CVAT logo on Tasks', () => {
+        const search = '.cvat-tasks-page-search-bar input';
+        cy.visit(`/tasks?search=${encodeURIComponent(projectTaskName)}`);
+        cy.get(search).should('have.value', projectTaskName);
+        cy.get('.cvat-item-task-name').should('have.length', 1).and('contain.text', projectTaskName);
+        cy.get('.cvat-header-brand').click();
+        cy.location('search').should('equal', '');
+        cy.get(search).should('have.value', '');
+        cy.get('.cvat-item-task-name').should('have.length.greaterThan', 1);
+
+        cy.go('back');
+        cy.get(search).should('have.value', projectTaskName);
+        cy.get('.cvat-item-task-name').should('have.length', 1).and('contain.text', projectTaskName);
     });
 
     it('opens the filtered Tasks list from Browse with the keyboard', () => {

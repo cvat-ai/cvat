@@ -123,8 +123,16 @@ function SortingComponent(props: Readonly<Props>): JSX.Element {
     const {
         sortingFields, defaultFields, visible, onApplySorting, onVisibleChange, disabled, inline,
     } = props;
+    const defaultSort = defaultFields.join(',');
+    const [previousSort, setPreviousSort] = useState(defaultSort);
     const [items, setItems] = useState(() => getInitialItems(defaultFields, sortingFields));
     useOutsideClick(!!visible, () => onVisibleChange?.(false));
+
+    if (defaultSort !== previousSort) {
+        setPreviousSort(defaultSort);
+        const restored = getInitialItems(defaultFields, sortingFields);
+        if (getActiveSort(restored) !== getActiveSort(items)) setItems(restored);
+    }
 
     function updateItems(nextItems: string[]): void {
         setItems(nextItems);

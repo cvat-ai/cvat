@@ -67,6 +67,7 @@ export default function TopBarComponent(props: Readonly<VisibleTopBarProps>): JS
                 <div className='cvat-tasks-page-filters-wrapper'>
                     <div>
                         <Input.Search
+                            key={query.search}
                             enterButton
                             onSearch={(phrase: string) => {
                                 onApplySearch(phrase);
