@@ -282,6 +282,43 @@ context('Resource breadcrumb navigation', () => {
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
     });
 
+    it('distinguishes a single match outside the current job from being on that match', () => {
+        const { taskId, jobIds: [first, second] } = projectTask;
+        const builder = '.cvat-resource-page-filters-builder';
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('button[aria-label="Filter jobs"]').click();
+        cy.get(builder).contains('.ant-select-selector', 'Task ID').click();
+        cy.get('.ant-select-dropdown:visible').contains('.ant-select-item-option-content', /^ID$/).click();
+        cy.get(builder).find('input[role="spinbutton"]').type(`{selectall}{backspace}${second}`);
+        cy.get(builder).contains('button', 'Apply').click();
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 match');
+        cy.get(queue).find('button[aria-label="Previous job"]').should('be.disabled');
+        cy.get(queue).find(nextLink).focus();
+        cy.contains('.ant-tooltip', 'Open matching job').should('be.visible').and('contain.text', `Job #${second}`);
+        cy.get(queue).find(nextLink).click();
+
+        cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '1/1');
+        cy.get(queue).find('button[aria-label="Previous job"]').should('be.disabled');
+        cy.get(queue).find('button[aria-label="Next job"]').should('be.disabled');
+    });
+
+    it('dismisses the resume prompt when leaving a job', () => {
+        const { taskId, jobIds } = projectTask;
+        const first = Math.min(...jobIds);
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.goCheckFrameNumber(1);
+        cy.get(queue).find(nextLink).click();
+        cy.checkFrameNum(2);
+        cy.get(queue).find(previousLink).click();
+        cy.get('.cvat-notification-continue-job').should('be.visible');
+        cy.get(queue).find(nextLink).click();
+        cy.checkFrameNum(2);
+        cy.get('.cvat-notification-continue-job').should('not.exist');
+    });
+
     it('ignores a delayed job response after navigating back', () => {
         const { taskId, jobIds } = projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);

@@ -22,7 +22,18 @@ export interface JobQueue {
     position: number | null;
 }
 
-async function getQueueById(jobId: number, filter: string | null, sort: 'id' | '-id'): Promise<JobQueue> {
+interface JobQueueQuery {
+    jobId: number;
+    filter: string | null;
+    sort: string;
+    page: number;
+    signal: AbortSignal;
+}
+
+async function getQueueById(query: JobQueueQuery): Promise<JobQueue> {
+    const {
+        jobId, filter, sort, signal,
+    } = query;
     const ascending = sort === 'id';
     const rules = filter === null ? [] : [JSON.parse(filter)];
     const [beforeOrAt, after] = await Promise.all([
@@ -47,6 +58,7 @@ async function getQueueById(jobId: number, filter: string | null, sort: 'id' | '
         };
     }
 
+    signal.throwIfAborted();
     const first = beforeOrAt.count ? await core.jobs.get({
         pageSize: 1,
         sort,
@@ -67,12 +79,13 @@ function destination(job: Job | undefined, position: number): JobDestination | u
 
 type GetPage = (page: number, pageSize: number) => Promise<PaginatedResource<Job> | null>;
 
-async function findJobPage(jobId: number, filter: string | null, page: number, getPage: GetPage): Promise<{
+async function findJobPage(query: JobQueueQuery, getPage: GetPage): Promise<{
     jobs: PaginatedResource<Job> | null;
     index: number;
     pageNumber: number;
     pageSize: number;
 }> {
+    const { jobId, filter, page } = query;
     const jobs = await getPage(page, PAGE_SIZE);
     const index = jobs?.findIndex((job) => job.id === jobId) ?? -1;
     const initial = {
@@ -81,6 +94,7 @@ async function findJobPage(jobId: number, filter: string | null, page: number, g
     if (jobs && (index !== -1 || jobs.count === jobs.length)) return initial;
 
     // Avoid scanning the queue if the current job no longer matches the filter.
+    query.signal.throwIfAborted();
     const rules = filter === null ? [] : [JSON.parse(filter)];
     const matching = await core.jobs.get({
         pageSize: 1,
@@ -101,25 +115,27 @@ async function findJobPage(jobId: number, filter: string | null, page: number, g
     }
 }
 
-export async function getJobQueue(
-    jobId: number, filter: string | null, sort: string, page: number,
-): Promise<JobQueue> {
-    if (sort === 'id' || sort === '-id') return getQueueById(jobId, filter, sort);
+export async function getJobQueue(query: JobQueueQuery): Promise<JobQueue> {
+    const { sort, filter, signal } = query;
+    if (sort === 'id' || sort === '-id') return getQueueById(query);
 
     const request = {
         sort: sort.split(',').some((field) => field === 'id' || field === '-id') ? sort : `${sort},-id`,
         ...(filter === null ? {} : { filter }),
     };
-    const getPage: GetPage = (pageNumber, pageSize) => (
-        core.jobs.get({ ...request, page: pageNumber, pageSize }).catch((error: unknown) => {
+    const getPage: GetPage = async (pageNumber, pageSize) => {
+        signal.throwIfAborted();
+        try {
+            return await core.jobs.get({ ...request, page: pageNumber, pageSize });
+        } catch (error) {
             if (pageNumber > 1 && error instanceof ServerError && error.code === 404) return null;
             throw error;
-        })
-    );
+        }
+    };
 
     const {
         jobs, index, pageNumber, pageSize,
-    } = await findJobPage(jobId, filter, page, getPage);
+    } = await findJobPage(query, getPage);
     if (!jobs || index === -1) {
         const firstPage = pageNumber === 1 && jobs ? jobs : await getPage(1, 1);
         return { next: destination(firstPage?.[0], 1), total: firstPage?.count ?? 0, position: null };

@@ -29,16 +29,16 @@ function formatProgress(progress: JobProgress | undefined, failed: boolean): str
     if (!progress) return 'Loading jobs…';
 
     const { position, total } = progress;
-    if (total === 1) return '1/1';
-    if (position !== null) return `${position} of ${total}`;
-    return total ? `${total} matches` : 'No matches';
+    if (position !== null) return total === 1 ? '1/1' : `${position} of ${total}`;
+    if (!total) return 'No matches';
+    return total === 1 ? '1 match' : `${total} matches`;
 }
 
-function renderJobPreview({ target, isFirstMatch }: JobLink): JSX.Element {
+function renderJobPreview({ target, actionLabel }: JobLink): JSX.Element {
     const { projectName, taskName } = target;
     return (
         <>
-            {isFirstMatch && <div>Open first matching job</div>}
+            {actionLabel && <div>{actionLabel}</div>}
             <div className='cvat-job-navigation-tooltip-path'>
                 {projectName && (
                     <>
@@ -87,6 +87,7 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
                 href={link?.href}
                 disabled={!link}
                 aria-label={isPrevious ? 'Previous job' : 'Next job'}
+                aria-description={link?.actionLabel}
                 icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
                 onClick={handleClick}
                 onKeyDown={handleKeyDown}

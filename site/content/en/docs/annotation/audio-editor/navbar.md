@@ -14,6 +14,9 @@ To open the destination in a new tab, middle-click the arrow or hold **Ctrl** (*
 The new tab starts with the destination task’s default queue.
 Use **Filter jobs** to move through a different set of jobs across tasks or projects.
 Use **Sort jobs** to choose the order, then select **Apply**. The current job stays open.
+If the current job falls outside the filter, the counter shows how many jobs match.
+Select **Next job** to open the first match. With one result, **1 match** means you can jump
+to that job, and **1/1** means you are already there.
 Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
 Select the compass icon in the header to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
 

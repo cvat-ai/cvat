@@ -23,7 +23,7 @@ interface JobNavigationLocationState {
 export interface JobLink {
     target: JobDestination;
     href: string;
-    isFirstMatch: boolean;
+    actionLabel?: string;
     open(): void;
 }
 
@@ -61,15 +61,18 @@ export default function useJobNavigation(job: Job): JobNavigation {
     const [failed, setFailed] = useState(false);
 
     useEffect(() => {
-        let active = true;
+        const controller = new AbortController();
+        const { signal } = controller;
         setQueue(null);
         setFailed(false);
-        getJobQueue(id, filter, sort, page).then((result) => {
-            if (active) setQueue(result);
+        getJobQueue({
+            jobId: id, filter, sort, page, signal,
+        }).then((result) => {
+            if (!signal.aborted) setQueue(result);
         }).catch(() => {
-            if (active) setFailed(true);
+            if (!signal.aborted) setFailed(true);
         });
-        return () => { active = false; };
+        return () => controller.abort();
     }, [id, filter, sort, page, stage, state, assignee]);
 
     function updateQueue(nextFilter: string | null, nextSort: string): void {
@@ -85,12 +88,12 @@ export default function useJobNavigation(job: Job): JobNavigation {
 
         const href = `/tasks/${target.taskId}/jobs/${target.id}`;
         const offset = direction === 'previous' ? -1 : 1;
-        const isFirstMatch = queue.position === null;
-        const position = isFirstMatch ? 1 : queue.position + offset;
+        const position = queue.position === null ? 1 : queue.position + offset;
+        const matchLabel = queue.total === 1 ? 'Open matching job' : 'Open first matching job';
         return {
             target,
             href,
-            isFirstMatch,
+            actionLabel: queue.position === null ? matchLabel : undefined,
             open: () => history.push(href, {
                 jobFilter: filter,
                 jobSort: sort,

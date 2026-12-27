@@ -25,7 +25,6 @@ import AnnotationTopBarContainer from 'containers/annotation-page/top-bar/top-ba
 import PolySimplifyController from 'containers/annotation-page/standard-workspace/poly-simplify-controller';
 import AudioAnnotationPage from 'audio/components/annotation-page/audio-annotation-page';
 import { Workspace } from 'reducers';
-import { usePrevious } from 'utils/hooks';
 import EventRecorder from 'utils/event-recorder';
 import { readLatestFrame } from 'utils/remember-latest-frame';
 import { EventScope } from 'cvat-core/src/enums';
@@ -50,8 +49,6 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
         job, fetching, annotationsInitialized, workspace, frameNumber,
         getJob, closeJob, saveLogs, changeFrame,
     } = props;
-    const prevJob = usePrevious(job);
-    const prevFetching = usePrevious(fetching);
 
     useEffect(() => {
         saveLogs();
@@ -63,7 +60,6 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
         return () => {
             saveLogs();
             closeJob();
-            EventRecorder.logger = null;
 
             if (root) {
                 root.style.minHeight = '';
@@ -78,64 +74,72 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
     }, [job, fetching, getJob]);
 
     useEffect(() => {
-        if (prevFetching && !fetching && !prevJob && job) {
-            const latestFrame = readLatestFrame(job.id);
+        if (!job) return undefined;
 
-            if (typeof latestFrame === 'number' &&
-                latestFrame !== frameNumber &&
-                latestFrame >= job.startFrame &&
-                latestFrame <= job.stopFrame
-            ) {
-                const notificationKey = `cvat-notification-continue-job-${job.id}`;
-                notification.info({
-                    key: notificationKey,
-                    message: `You finished working on frame ${latestFrame}`,
-                    description: (
-                        <span>
-                            Press
-                            <Button
-                                className='cvat-notification-continue-job-button'
-                                type='link'
-                                onClick={() => {
-                                    changeFrame(latestFrame);
-                                    notification.destroy(notificationKey);
-                                }}
-                            >
-                                here
-                            </Button>
-                            if you would like to continue
-                        </span>
-                    ),
-                    placement: 'topRight',
-                    className: 'cvat-notification-continue-job',
-                });
-            }
+        const resumeKey = `cvat-notification-continue-job-${job.id}`;
+        const noLabelsKey = `cvat-notification-no-labels-${job.id}`;
+        const latestFrame = readLatestFrame(job.id);
 
-            EventRecorder.logger = job.logger;
-
-            const applicableLabels = job.dimension === DimensionType.DIMENSION_1D ?
-                filterApplicableForType(LabelType.INTERVAL, job.labels) :
-                job.labels;
-            if (!applicableLabels.length) {
-                notification.warning({
-                    message: 'No labels',
-                    description: (
-                        <span>
-                            {`${job.projectId ? 'Project' : 'Task'} ${
-                                job.projectId || job.taskId
-                            } does not contain any compatible labels. `}
-                            <a href={`/${job.projectId ? 'projects' : 'tasks'}/${job.projectId || job.taskId}/`}>
-                                Add
-                            </a>
-                            {' the first one for editing annotation.'}
-                        </span>
-                    ),
-                    placement: 'topRight',
-                    className: 'cvat-notification-no-labels',
-                });
-            }
+        if (typeof latestFrame === 'number' &&
+            latestFrame !== frameNumber &&
+            latestFrame >= job.startFrame &&
+            latestFrame <= job.stopFrame
+        ) {
+            notification.info({
+                key: resumeKey,
+                message: `You finished working on frame ${latestFrame}`,
+                description: (
+                    <span>
+                        Press
+                        <Button
+                            className='cvat-notification-continue-job-button'
+                            type='link'
+                            onClick={() => {
+                                changeFrame(latestFrame);
+                                notification.destroy(resumeKey);
+                            }}
+                        >
+                            here
+                        </Button>
+                        if you would like to continue
+                    </span>
+                ),
+                placement: 'topRight',
+                className: 'cvat-notification-continue-job',
+            });
         }
-    }, [job, fetching, prevJob, prevFetching]);
+
+        EventRecorder.logger = job.logger;
+
+        const applicableLabels = job.dimension === DimensionType.DIMENSION_1D ?
+            filterApplicableForType(LabelType.INTERVAL, job.labels) :
+            job.labels;
+        if (!applicableLabels.length) {
+            notification.warning({
+                key: noLabelsKey,
+                message: 'No labels',
+                description: (
+                    <span>
+                        {`${job.projectId ? 'Project' : 'Task'} ${
+                            job.projectId || job.taskId
+                        } does not contain any compatible labels. `}
+                        <a href={`/${job.projectId ? 'projects' : 'tasks'}/${job.projectId || job.taskId}/`}>
+                            Add
+                        </a>
+                        {' the first one for editing annotation.'}
+                    </span>
+                ),
+                placement: 'topRight',
+                className: 'cvat-notification-no-labels',
+            });
+        }
+
+        return () => {
+            notification.destroy(resumeKey);
+            notification.destroy(noLabelsKey);
+            EventRecorder.logger = null;
+        };
+    }, [job?.id]);
 
     useEffect(() => {
         if (job) {
