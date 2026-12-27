@@ -7,7 +7,7 @@ import './styles.scss';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import React, { useEffect, useCallback } from 'react';
-import { useHistory, useLocation } from 'react-router';
+import { useHistory } from 'react-router';
 import Spin from 'antd/lib/spin';
 import { Col, Row } from 'antd/lib/grid';
 import Pagination from 'antd/lib/pagination';
@@ -38,7 +38,6 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
 
     const dispatch = useDispatch();
     const history = useHistory();
-    const location = useLocation();
 
     const { currentTasks, deletedTasks, selectedCount } = useSelector((state: CombinedState) => ({
         currentTasks: state.tasks.current,
@@ -66,11 +65,11 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
 
     function setQuery(changes: Partial<TasksQuery>): void {
         const nextQuery = { ...query, page: 1, ...changes };
-        const nextSearch = updateHistoryFromQuery(nextQuery);
-        if (nextSearch === location.search) {
+        if (shallowEqual(nextQuery, query)) {
+            // Restoring a backup can change the list without changing the query.
             dispatch(getTasksAsync(nextQuery));
         } else {
-            history.replace({ search: nextSearch });
+            history.replace({ search: updateHistoryFromQuery(nextQuery) });
         }
     }
 
