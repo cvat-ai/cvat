@@ -38,6 +38,7 @@ type QualityControlTabItem = NonNullable<TabsProps['items']>[0];
 interface QualityControlSubpage {
     title: string;
     parent: { title: string; href: string };
+    resource?: { title: string; href: string };
 }
 
 interface State {
@@ -442,7 +443,9 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         setActiveTab(key);
     }, []);
 
-    const subpage = activeTab === 'requirements' ? breadcrumbSubpage : null;
+    const subpage = breadcrumbSubpage?.parent.href.split('?')[0] === `#${activeTab}` ? breadcrumbSubpage : null;
+    const sectionParents = subpage ? [{ title: 'Quality control', href: '#' }, subpage.parent] : [];
+    if (subpage?.resource) sectionParents.push(subpage.resource);
     let tabs: JSX.Element | null = null;
 
     const {
@@ -579,7 +582,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
                         <ResourcePageNavigation
                             resource={instance}
                             section={subpage?.title ?? 'Quality control'}
-                            sectionParents={subpage ? [{ title: 'Quality control', href: '#' }, subpage.parent] : undefined}
+                            sectionParents={sectionParents}
                         />
                         {tabs}
                     </Col>
