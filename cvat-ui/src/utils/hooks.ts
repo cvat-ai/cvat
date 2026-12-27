@@ -16,7 +16,7 @@ import { navigationActions } from 'actions/navigation-actions';
 import { authQuery } from './auth-query';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
 import { dispatchContextMenuEvent } from './context-menu-helper';
-import { normalizeResourcePath, updateHistoryFromQuery } from './resource-query';
+import { normalizeResourcePath, ResourceQuery, updateHistoryFromQuery } from './resource-query';
 
 export function usePrevious<T>(value: T): T | undefined {
     const ref = useRef<T>();
@@ -243,11 +243,7 @@ export function useDropdownEditField(): DropdownEditField {
     };
 }
 
-interface ResourceQueryDefaultParams {
-    page?: number;
-    pageSize?: number;
-    filter?: string | null;
-}
+type ResourceQueryDefaultParams = Partial<Pick<ResourceQuery, 'page' | 'pageSize' | 'filter'>>;
 
 export function useResourceListUrl(): (pathname: string) => string {
     const listSearchByPath = useSelector((state: CombinedState) => state.navigation.listSearchByPath);
@@ -265,11 +261,9 @@ export function useGoBack(): () => void {
     }, [history, prevLocation, getListUrl]);
 }
 
-export function useResourceQuery<QueryType extends {
-    page: number;
-    pageSize: number;
-    filter?: string;
-}>(query: QueryType, defaultParams: ResourceQueryDefaultParams = {}): QueryType {
+export function useResourceQuery<QueryType extends ResourceQuery>(
+    query: QueryType, defaultParams: ResourceQueryDefaultParams = {},
+): QueryType {
     const {
         page = 1,
         pageSize = 10,

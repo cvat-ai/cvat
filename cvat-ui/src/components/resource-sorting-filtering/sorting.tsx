@@ -13,7 +13,6 @@ import Popover from 'antd/lib/popover';
 import Radio from 'antd/lib/radio';
 
 import CVATTooltip from 'components/common/cvat-tooltip';
-import useOutsideClick from './use-outside-click';
 
 interface SortingFieldsProps {
     sortingFields: string[];
@@ -119,20 +118,9 @@ const SortableList = SortableContainer<SortableListProps>(
     },
 );
 
-function SortingComponent(props: Readonly<Props>): JSX.Element {
-    const {
-        sortingFields, defaultFields, visible, onApplySorting, onVisibleChange, disabled, inline,
-    } = props;
-    const defaultSort = defaultFields.join(',');
-    const [previousSort, setPreviousSort] = useState(defaultSort);
+function SortingEditor(props: Readonly<SortingFieldsProps>): JSX.Element {
+    const { sortingFields, defaultFields, onApplySorting } = props;
     const [items, setItems] = useState(() => getInitialItems(defaultFields, sortingFields));
-    useOutsideClick(!!visible, () => onVisibleChange?.(false));
-
-    if (defaultSort !== previousSort) {
-        setPreviousSort(defaultSort);
-        const restored = getInitialItems(defaultFields, sortingFields);
-        if (getActiveSort(restored) !== getActiveSort(items)) setItems(restored);
-    }
 
     function updateItems(nextItems: string[]): void {
         setItems(nextItems);
@@ -140,7 +128,7 @@ function SortingComponent(props: Readonly<Props>): JSX.Element {
         if (sort !== getActiveSort(items)) onApplySorting(sort || null);
     }
 
-    const editor = (
+    return (
         <SortableList
             items={items}
             onToggle={(index) => {
@@ -164,12 +152,21 @@ function SortingComponent(props: Readonly<Props>): JSX.Element {
             )}
         />
     );
+}
+
+function SortingComponent(props: Readonly<Props>): JSX.Element {
+    const {
+        visible, onVisibleChange, disabled, inline, ...editorProps
+    } = props;
+    const editor = <SortingEditor key={editorProps.defaultFields.join(',')} {...editorProps} />;
     if (inline) return editor;
 
     return (
         <Popover
             destroyTooltipOnHide
+            trigger='click'
             open={visible}
+            onOpenChange={onVisibleChange}
             placement='bottomLeft'
             overlayInnerStyle={{ padding: 0 }}
             content={editor}
@@ -178,7 +175,6 @@ function SortingComponent(props: Readonly<Props>): JSX.Element {
                 disabled={disabled}
                 className='cvat-switch-sort-constructor-button'
                 type='default'
-                onClick={() => onVisibleChange(!visible)}
             >
                 Sort by
                 <OrderedListOutlined />

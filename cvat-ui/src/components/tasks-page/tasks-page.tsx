@@ -54,18 +54,23 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
     }, [currentTasks, deletedTasks]);
 
     const query = useResourceQuery<TasksQuery>(storedQuery);
+    const {
+        id, projectId, page, pageSize, filter, search, sort,
+    } = query;
 
     useEffect(() => {
-        dispatch(getTasksAsync(query));
-    }, [dispatch, location.search]);
+        dispatch(getTasksAsync({
+            id, projectId, page, pageSize, filter, search, sort,
+        }));
+    }, [dispatch, id, projectId, page, pageSize, filter, search, sort]);
 
     function setQuery(changes: Partial<TasksQuery>): void {
         const nextQuery = { ...query, page: 1, ...changes };
-        const search = updateHistoryFromQuery(nextQuery);
-        if (search === location.search) {
+        const nextSearch = updateHistoryFromQuery(nextQuery);
+        if (nextSearch === location.search) {
             dispatch(getTasksAsync(nextQuery));
         } else {
-            history.replace({ search });
+            history.replace({ search: nextSearch });
         }
     }
 
@@ -78,10 +83,10 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
                 <Col md={22} lg={18} xl={16} xxl={14}>
                     <Pagination
                         className='cvat-tasks-pagination'
-                        onChange={(page, pageSize) => setQuery({ page, pageSize })}
+                        onChange={(nextPage, size) => setQuery({ page: nextPage, pageSize: size })}
                         total={count}
-                        pageSize={query.pageSize}
-                        current={query.page}
+                        pageSize={pageSize}
+                        current={page}
                         showQuickJumper
                         showSizeChanger
                     />
@@ -95,9 +100,9 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
     return (
         <div className='cvat-tasks-page'>
             <TopBar
-                onApplySearch={(search) => setQuery({ search })}
-                onApplyFilter={(filter) => setQuery({ filter })}
-                onApplySorting={(sort) => setQuery({ sort })}
+                onApplySearch={(value) => setQuery({ search: value })}
+                onApplyFilter={(value) => setQuery({ filter: value })}
+                onApplySorting={(value) => setQuery({ sort: value })}
                 query={query}
                 importing={importing}
                 selectedCount={selectedCount}

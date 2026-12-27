@@ -2,15 +2,21 @@
 //
 // SPDX-License-Identifier: MIT
 
-import type { Indexable } from 'reducers';
+export interface ResourceQuery {
+    page: number;
+    pageSize: number;
+    filter?: string | null;
+    search?: string | null;
+    sort?: string | null;
+}
 
-const listQueryKeys = ['filter', 'search', 'sort', 'page', 'pageSize'];
+const listQueryKeys = ['filter', 'search', 'sort', 'page', 'pageSize'] as const;
 
 export function normalizeResourcePath(pathname: string): string {
     return pathname.replace(/\/+$/, '') || '/';
 }
 
-export function updateHistoryFromQuery(query: Indexable | URLSearchParams): string {
+export function updateHistoryFromQuery(query: ResourceQuery | URLSearchParams): string {
     const params = new URLSearchParams();
     for (const key of listQueryKeys) {
         const value = query instanceof URLSearchParams ? query.get(key) : query[key];

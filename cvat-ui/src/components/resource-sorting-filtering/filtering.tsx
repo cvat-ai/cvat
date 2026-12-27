@@ -21,7 +21,6 @@ import jsonLogic from 'json-logic-js';
 import { CombinedState } from 'reducers';
 import { User } from 'cvat-core-wrapper';
 import { useScopedState } from 'utils/scoped-state';
-import useOutsideClick from './use-outside-click';
 
 interface ResourceFilterProps {
     stateKey?: string;
@@ -223,10 +222,12 @@ export default function ResourceFilterHOC(
             }
         }, [value]);
 
-        useOutsideClick(builderVisible || !!predefinedVisible, () => {
-            if (builderVisible) onBuilderVisibleChange(false);
-            if (predefinedVisible) onPredefinedVisibleChange?.(false);
-        });
+        function handleBuilderOpenChange(open: boolean): void {
+            if (open) {
+                setRecentFilters(receiveRecentFilters(storageKeys, config, localStorageRecentCapacity));
+            }
+            onBuilderVisibleChange(open);
+        }
 
         function applyFilter(selection: Partial<AppliedFilter>): void {
             const next = { ...defaultAppliedFilter, ...selection };
@@ -248,7 +249,9 @@ export default function ResourceFilterHOC(
                     predefinedFilters && onPredefinedVisibleChange ? (
                         <Popover
                             destroyTooltipOnHide
+                            trigger='click'
                             open={predefinedVisible}
+                            onOpenChange={onPredefinedVisibleChange}
                             overlayInnerStyle={{ padding: 0 }}
                             placement='bottomLeft'
                             content={(
@@ -276,7 +279,6 @@ export default function ResourceFilterHOC(
                             <Button
                                 className='cvat-quick-filters-button'
                                 type='default'
-                                onClick={() => onPredefinedVisibleChange(!predefinedVisible)}
                             >
                                 Quick filters
                                 { appliedFilter.predefined ?
@@ -288,7 +290,9 @@ export default function ResourceFilterHOC(
                 }
                 <Popover
                     placement='bottomRight'
+                    trigger='click'
                     open={builderVisible}
+                    onOpenChange={handleBuilderOpenChange}
                     destroyTooltipOnHide
                     overlayInnerStyle={{ padding: 0 }}
                     content={(
@@ -390,12 +394,6 @@ export default function ResourceFilterHOC(
                         aria-label={compact ? 'Filter jobs' : undefined}
                         title={compact ? 'Filter jobs' : undefined}
                         aria-expanded={builderVisible}
-                        onClick={() => {
-                            if (!builderVisible) {
-                                setRecentFilters(receiveRecentFilters(storageKeys, config, localStorageRecentCapacity));
-                            }
-                            onBuilderVisibleChange(!builderVisible);
-                        }}
                     >
                         {!compact && 'Filter'}
                     </Button>
