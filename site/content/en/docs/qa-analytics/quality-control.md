@@ -109,13 +109,14 @@ Learn more about this functionality
 
 {{< product-badge "online,enterprise" >}}
 
-1. Open the task **Actions** menu > **Quality control**
-1. Find an annotation job to be reviewed, it must have at least 1 validation frame
-1. Select the job link
-1. Switch to the **Review** mode
-1. Enable display of Ground Truth annotations and conflicts
+1. Open the task **Actions** menu and select **Quality control**.
+1. In the **Jobs** tab, open an annotation job with at least one validation frame.
+1. Switch to the **Review** workspace.
+1. Open **Issues** and turn on **Show Ground truth annotations and conflicts**.
 
   ![GT conflict](/images/honeypot06.gif)
 
-Learn more about this functionality
-{{< ilink "/docs/qa-analytics/auto-qa#reviewing-gt-conflicts" "here" >}}.
+See {{< ilink "/docs/qa-analytics/auto-qa#reviewing-gt-conflicts" "Reviewing GT conflicts" >}}
+for the general workflow. For point clouds, see how to
+{{< ilink "/docs/qa-analytics/manual-qa#review-ground-truth-conflicts-in-3d"
+    "compare cuboids and create an issue from a 3D conflict" >}}.
