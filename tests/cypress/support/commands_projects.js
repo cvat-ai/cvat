@@ -241,10 +241,15 @@ Cypress.Commands.add('restoreProject', (archiveWithBackup, sourceStorage = null)
         cy.wait('@restoreProject').its('response.statusCode').should('equal', 202);
     }
 
-    cy.contains('The project has been restored successfully. Click here to open')
-        .should('exist')
-        .and('be.visible');
-    cy.closeNotification('.ant-notification-notice-info');
+    return cy.contains('.ant-notification-notice-info', 'The project has been restored successfully. Click here to open')
+        .should('be.visible')
+        .find('a.cvat-notification-link')
+        .should('have.attr', 'href')
+        .and('match', /^\/projects\/\d+$/)
+        .then((href) => {
+            const projectId = Number(href.split('/').pop());
+            return cy.closeNotification('.ant-notification-notice-info').then(() => projectId);
+        });
 });
 
 Cypress.Commands.add('waitForFileUploadToCloudStorage', () => {
@@ -253,12 +258,18 @@ Cypress.Commands.add('waitForFileUploadToCloudStorage', () => {
 });
 
 Cypress.Commands.add('deleteProjectViaActions', (projectName) => {
-    cy.clickInProjectMenu('Delete', true);
-    cy.get('.cvat-modal-confirm-remove-project').within(() => {
-        cy.contains('button', 'Delete').click();
+    cy.get('.cvat-project-name').should('be.visible').and('have.text', projectName);
+    cy.location('pathname').then((path) => {
+        const projectId = Number(path.split('/').pop());
+        cy.intercept({ method: 'DELETE', pathname: `/api/projects/${projectId}` }).as('deleteProject');
+        cy.clickInProjectMenu('Delete', true);
+        cy.get('.cvat-modal-confirm-remove-project')
+            .should('contain', `The project ${projectId} will be deleted`)
+            .contains('button', 'Delete').click();
+        cy.wait('@deleteProject').its('response.statusCode').should('equal', 204);
+        cy.location('pathname').should('equal', '/projects');
+        cy.get(`.cvat-resource-card-id[title="ID: ${projectId}"]`).should('not.exist');
     });
-    cy.location('pathname').should('equal', '/projects');
-    cy.contains('.cvat-projects-project-item-title', projectName).should('not.exist');
 });
 
 Cypress.Commands.add('assignProjectToUser', (user) => {

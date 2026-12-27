@@ -295,20 +295,22 @@ context('Requests page', () => {
             });
         });
 
-        it('Import backup creates a request. Project can not be opened.', () => {
-            cy.restoreProject(
-                `${backupArchiveName}.zip`,
-            );
+        it('Import backup creates a successful request without a project link.', () => {
+            cy.restoreProject(`${backupArchiveName}.zip`).then((restoredProjectId) => {
+                expect(restoredProjectId).not.to.equal(data.projectId);
+                checkRequestStatus('', () => {
+                    cy.contains('Import Backup').should('exist');
+                    cy.get('.cvat-request-item-progress-success').should('exist');
+                    cy.get('.cvat-requests-name').should('not.exist');
+                }, { checkResourceLink: false });
 
-            checkRequestStatus('', () => {
-                cy.contains('Import Backup').should('exist');
-                cy.get('.cvat-request-item-progress-success').should('exist');
-                cy.get('.cvat-requests-name').should('not.exist');
-            }, { checkResourceLink: false });
-
-            cy.goToProjectsList();
-            cy.openProject(projectName);
-            cy.deleteProjectViaActions(projectName);
+                cy.openProjectById(restoredProjectId);
+                cy.location('pathname').should('equal', `/projects/${restoredProjectId}`);
+                cy.deleteProjectViaActions(projectName);
+                cy.get(`.cvat-resource-card-id[title="ID: ${data.projectId}"]`)
+                    .parents('.cvat-projects-project-item-card')
+                    .should('contain.text', projectName);
+            });
         });
     });
 
