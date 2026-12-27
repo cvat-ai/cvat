@@ -14,6 +14,10 @@ context('Job navigation', () => {
     const nextLink = 'a[aria-label="Next job"]';
     const filterButton = `${queue} button[aria-label="Filter jobs"]`;
 
+    function jobIdsInDefaultOrder(jobIds) {
+        return [...jobIds].sort((a, b) => b - a);
+    }
+
     function visitJobDirectly(path) {
         // With test isolation disabled, revisiting the same URL can retain the previous job queue.
         cy.visit(path, {
@@ -40,11 +44,26 @@ context('Job navigation', () => {
         cy.get(builder).should('not.exist');
     });
 
+    // https://github.com/cvat-ai/cvat/pull/11627
+    it('opens the first job in the default task list at the start of the queue', () => {
+        const { taskId, jobIds } = resources.projectTask;
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
+        cy.visit(`/tasks/${taskId}`);
+        const links = '.cvat-task-job-list .cvat-job-item a';
+        cy.get(links).first().should('have.text', `Job #${first}`).click();
+
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+        cy.get(queue).find('button[aria-label="Previous job"]').should('be.disabled');
+        cy.get(queue).find(nextLink).should('have.attr', 'href', `/tasks/${taskId}/jobs/${second}`).click();
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+        cy.get(queue).find('button[aria-label="Next job"]').should('be.disabled');
+    });
+
     it('starts with the default job queue when opening a filtered task job list item', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         const filter = JSON.stringify({ '==': [{ var: 'id' }, second] });
-        const search = new URLSearchParams({ sort: '-id', filter });
+        const search = new URLSearchParams({ sort: 'id', filter });
         cy.visit(`/tasks/${taskId}?${search}`);
 
         cy.get('.cvat-task-job-list .cvat-job-item').should('have.length', 1);
@@ -64,17 +83,17 @@ context('Job navigation', () => {
         cy.get(breadcrumb).contains('a', projectTaskName).click();
         cy.location('search').should((value) => {
             const params = new URLSearchParams(value);
-            expect(params.get('sort')).to.equal('-id');
+            expect(params.get('sort')).to.equal('id');
             expect(params.get('filter')).to.equal(filter);
         });
     });
 
-    it('uses the current task and ascending job IDs after opening a sorted, filtered Jobs list item', () => {
+    it('uses the current task and descending job IDs after opening a sorted, filtered Jobs list item', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         const filter = JSON.stringify({ '==': [{ var: 'id' }, first] });
         const search = new URLSearchParams({
-            filter, sort: '-id', page: '1', pageSize: '12',
+            filter, sort: 'id', page: '1', pageSize: '12',
         });
         cy.visit(`/jobs?${search}`);
 
@@ -86,7 +105,7 @@ context('Job navigation', () => {
 
         let releaseResponse;
         cy.intercept({
-            method: 'GET', pathname: '/api/jobs', query: { sort: '-id', page_size: '2' }, times: 1,
+            method: 'GET', pathname: '/api/jobs', query: { sort: 'id', page_size: '2' }, times: 1,
         }, (request) => {
             request.continue(() => new Cypress.Promise((resolve) => { releaseResponse = resolve; }));
         }).as('jobQueue');
@@ -109,7 +128,7 @@ context('Job navigation', () => {
 
     it('applies a new sort order from the separate job sorting popup', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         const start = `/tasks/${taskId}/jobs/${first}`;
         visitJobDirectly(start);
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
@@ -125,17 +144,17 @@ context('Job navigation', () => {
         cy.contains('.ant-tooltip', nextPath).should('not.exist');
         cy.get(sortButton).click();
         cy.get(filterButton).should('have.attr', 'aria-expanded', 'false');
-        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
-        cy.get(sortDirection).click();
         cy.contains('.ant-popover-title', 'ID ↑').should('be.visible');
+        cy.get(sortDirection).click();
+        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
 
         cy.get(filterButton).click();
         cy.get(sortButton).should('have.attr', 'aria-expanded', 'false');
         cy.get(sortButton).click();
-        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
-        cy.get(sortDirection).click();
         cy.contains('.ant-popover-title', 'ID ↑').should('be.visible');
+        cy.get(sortDirection).click();
+        cy.contains('.ant-popover-title', 'ID ↓').should('be.visible');
         cy.get(sortPopup).contains('button', 'Apply').click();
         cy.location('pathname').should('equal', start);
         cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
@@ -168,7 +187,7 @@ context('Job navigation', () => {
 
     it('uses the applied filter to move between jobs in different tasks', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         const start = `/tasks/${resources.standaloneTask.taskId}/jobs/${resources.standaloneTask.jobIds[0]}`;
         visitJobDirectly(start);
 
@@ -234,22 +253,22 @@ context('Job navigation', () => {
 
     it('dismisses the resume prompt when leaving a job', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const first = Math.min(...jobIds);
+        const [first] = jobIdsInDefaultOrder(jobIds);
         visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
-        cy.goCheckFrameNumber(1);
+        cy.goCheckFrameNumber(3);
         cy.get(queue).find(nextLink).click();
-        cy.checkFrameNum(2);
+        cy.checkFrameNum(0);
         cy.get(queue).find(previousLink).click();
         cy.get('.cvat-notification-continue-job').should('be.visible');
         cy.get(queue).find(nextLink).click();
-        cy.checkFrameNum(2);
+        cy.checkFrameNum(0);
         cy.get('.cvat-notification-continue-job').should('not.exist');
     });
 
     // https://github.com/cvat-ai/cvat/pull/11627
     it('keeps the active job when a state update finishes after switching jobs', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         let releaseUpdate;
         visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(nextLink).should('be.visible');
@@ -276,7 +295,7 @@ context('Job navigation', () => {
 
     it('ignores a delayed job response after navigating back', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         let releaseResponse;
         visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
@@ -298,7 +317,7 @@ context('Job navigation', () => {
 
     it('shows the job error when a job disappears from the queue', () => {
         const { taskId, jobIds } = resources.projectTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}` }, {
             statusCode: 404,
@@ -314,7 +333,7 @@ context('Job navigation', () => {
     // https://github.com/cvat-ai/cvat/pull/11627
     it('refreshes job details and matches immediately after a job leaves the active filter', () => {
         const { taskId, jobIds } = resources.standaloneTask;
-        const [first, second] = [...jobIds].sort((a, b) => a - b);
+        const [first, second] = jobIdsInDefaultOrder(jobIds);
         const option = '.ant-select-dropdown:visible .ant-select-item-option-content';
         visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(filterButton).click();
@@ -337,7 +356,7 @@ context('Job navigation', () => {
 
     it('prompts before leaving a job with unsaved changes using a job arrow or breadcrumb', () => {
         const { taskId, jobIds } = resources.standaloneTask;
-        const jobId = Math.min(...jobIds);
+        const [jobId] = jobIdsInDefaultOrder(jobIds);
         const jobPath = `/tasks/${taskId}/jobs/${jobId}`;
         visitJobDirectly(jobPath);
         cy.get(nextLink).should('be.visible');

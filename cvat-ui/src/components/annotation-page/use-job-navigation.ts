@@ -6,10 +6,9 @@ import { useEffect, useState } from 'react';
 import { useHistory, useLocation } from 'react-router';
 
 import type { Job } from 'cvat-core-wrapper';
+import { DEFAULT_JOB_SORT } from 'components/jobs-page/jobs-filter-configuration';
 import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import { getJobQueue, JobDestination, JobQueue } from './job-queue';
-
-export const DEFAULT_JOB_SORT = 'id';
 
 export type JobProgress = Pick<JobQueue, 'position' | 'total'>;
 

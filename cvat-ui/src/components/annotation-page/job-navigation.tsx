@@ -14,9 +14,9 @@ import { keepNavigationKeys } from 'utils/mousetrap-react';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { getSortLabel, ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
 import {
-    config, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
+    config, DEFAULT_JOB_SORT, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
 } from 'components/jobs-page/jobs-filter-configuration';
-import useJobNavigation, { DEFAULT_JOB_SORT, JobLink, JobProgress } from './use-job-navigation';
+import useJobNavigation, { JobLink, JobProgress } from './use-job-navigation';
 
 import './job-navigation.scss';
 
