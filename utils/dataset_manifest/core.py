@@ -791,12 +791,16 @@ class ImageManifestManager(_ManifestManager):
     def get_subset(
         self, subset_names: Sequence[PurePath]
     ) -> tuple[list[int], list[dict[str, Any]]]:
+        subset_indices: dict[PurePath, int] = {}
+        for index, name in enumerate(subset_names):
+            subset_indices.setdefault(name, index)
+
         index_list = []
         subset = []
         for _, image in self:
             image_name = PurePosixPath(image.full_name)
-            if image_name in subset_names:
-                index_list.append(subset_names.index(image_name))
+            if image_name in subset_indices:
+                index_list.append(subset_indices[image_name])
                 properties = {
                     "name": f"{image['name']}",
                     "extension": f"{image['extension']}",

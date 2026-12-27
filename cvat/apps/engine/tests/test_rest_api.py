@@ -2681,6 +2681,100 @@ class TaskCloudStorageTestCase(_CloudStorageTestBase, ExportApiTestBase, ImportA
                         (db_data.get_upload_dirname() / expected_unrelated_json_path).exists()
                     )
 
+    def _upload_images_with_manifest(self, directory: str, *, widths: Sequence[int]) -> None:
+        """Each image is named after its width, so it is easy to check the size of a frame"""
+
+        for width in widths:
+            image = generate_image_file("image.jpg", (width, 8))
+            self.mock_aws.create_file(f"{directory}/{width}.jpg", image.read())
+
+        self._upload_image_manifest(
+            f"{directory}/manifest.jsonl",
+            [
+                {"name": str(width), "extension": ".jpg", "width": width, "height": 8}
+                for width in widths
+            ],
+        )
+
+    def _get_frames(self, task_id: int) -> list[tuple[str, int]]:
+        response = self._get_request(f"/api/tasks/{task_id}/data/meta", self.owner)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return [(frame["name"], frame["width"]) for frame in response.data["frames"]]
+
+    def test_can_create_task_with_manifest_and_predefined_sorting(self):
+        self._upload_images_with_manifest("sorting", widths=[10, 11, 12])
+
+        task = self._create_task(
+            {"name": "task with predefined sorting"},
+            {
+                "server_files[0]": "sorting/manifest.jsonl",
+                "server_files[1]": "sorting/12.jpg",
+                "server_files[2]": "sorting/10.jpg",
+                "server_files[3]": "sorting/11.jpg",
+                "sorting_method": SortingMethod.PREDEFINED,
+                "image_quality": 70,
+                "cloud_storage_id": self._create_cloud_storage(),
+                "use_cache": True,
+            },
+        )
+
+        self.assertEqual(
+            self._get_frames(task["id"]),
+            [("sorting/12.jpg", 12), ("sorting/10.jpg", 10), ("sorting/11.jpg", 11)],
+        )
+
+    def test_can_create_task_with_manifest_and_job_file_mapping(self):
+        self._upload_images_with_manifest("mapping", widths=[10, 11, 12, 13])
+
+        task = self._create_task(
+            {"name": "task with job file mapping"},
+            {
+                "server_files[0]": "mapping/manifest.jsonl",
+                "server_files[1]": "mapping/",
+                "job_file_mapping[0][0]": "mapping/13.jpg",
+                "job_file_mapping[0][1]": "mapping/10.jpg",
+                "job_file_mapping[1][0]": "mapping/11.jpg",
+                "image_quality": 70,
+                "cloud_storage_id": self._create_cloud_storage(),
+                "use_cache": True,
+            },
+        )
+
+        self.assertEqual(
+            self._get_frames(task["id"]),
+            [("mapping/13.jpg", 13), ("mapping/10.jpg", 10), ("mapping/11.jpg", 11)],
+        )
+        segments = Segment.objects.filter(task_id=task["id"]).order_by("start_frame")
+        self.assertEqual(
+            list(segments.values_list("start_frame", "stop_frame")),
+            [(0, 1), (2, 2)],
+        )
+
+    def test_cannot_create_task_with_unknown_file_in_job_file_mapping(self):
+        self._upload_images_with_manifest("mapping", widths=[10])
+
+        response = self._post_request("/api/tasks", self.owner, data={"name": "unknown job file"})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        response = self._post_request(
+            f"/api/tasks/{response.data['id']}/data",
+            self.owner,
+            data={
+                "server_files": ["mapping/manifest.jsonl", "mapping/10.jpg"],
+                "job_file_mapping": [["mapping/10.jpg", "mapping/11.jpg"]],
+                "image_quality": 70,
+                "cloud_storage_id": self._create_cloud_storage(),
+                "use_cache": True,
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+
+        response = self._get_request(f"/api/requests/{response.data['rq_id']}", self.owner)
+        self.assertEqual(response.data["status"], RequestStatus.FAILED)
+        self.assertIn(
+            "Job mapping file mapping/11.jpg is not specified in input files",
+            response.data["message"],
+        )
+
     def test_unsafe_paths_in_directory(self):
         cloud_storage_id = self._create_cloud_storage()
 

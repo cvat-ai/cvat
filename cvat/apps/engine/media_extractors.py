@@ -328,14 +328,15 @@ class ImageListReader(IImageReader):
         )
 
         self._source_paths = sort(source_paths, sorting_method, os.fspath)
+        self._source_paths_set = frozenset(self._source_paths)
         self._sorting_method = sorting_method
 
     def __iter__(self) -> Iterator[IMediaReader.ImageFrame]:
         for i in self.frame_range:
             yield (self.get_image(i), self.get_path(i))
 
-    def __contains__(self, media_file):
-        return media_file in self._source_paths
+    def __contains__(self, media_file: Path | str) -> bool:
+        return media_file in self._source_paths_set
 
     def filter(self, callback: Callable[[Path], bool]) -> None:
         source_paths = list(filter(callback, self._source_paths))
