@@ -73,9 +73,9 @@ export default function ResourceBreadcrumb({
         const observer = new ResizeObserver(showCurrent);
         observer.observe(trail);
         return () => observer.disconnect();
-    }, [breadcrumbTarget, resource, section]);
+    }, [breadcrumbTarget, resource, section, singleResourcePage]);
 
-    if (!breadcrumbTarget) return null;
+    if (!breadcrumbTarget || singleResourcePage) return null;
 
     const parents: ResourceBreadcrumbLink[] = [];
     let resourcePath: string | null;
