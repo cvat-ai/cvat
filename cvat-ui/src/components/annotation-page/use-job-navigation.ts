@@ -1,0 +1,115 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+import { useEffect, useState } from 'react';
+import { useHistory, useLocation } from 'react-router';
+
+import type { Job } from 'cvat-core-wrapper';
+import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
+import { getJobQueue, JobDestination, JobQueue } from './job-queue';
+
+export const DEFAULT_JOB_SORT = 'id';
+
+export type JobProgress = Pick<JobQueue, 'position' | 'total'>;
+
+interface JobNavigationLocationState {
+    jobFilter?: string | null;
+    jobSort?: string;
+    jobPage?: number;
+    jobProgress?: JobProgress;
+}
+
+export interface JobLink {
+    target: JobDestination;
+    href: string;
+    isFirstMatch: boolean;
+    open(): void;
+}
+
+interface JobNavigation {
+    previous?: JobLink;
+    next?: JobLink;
+    progress?: JobProgress;
+    failed: boolean;
+    loading: boolean;
+    taskFilter: string | null;
+    filter: string | null;
+    sort: string;
+    applyFilter(filter: string | null): void;
+    applySorting(sort: string): void;
+}
+
+function getTaskFilter(taskId: Job['taskId']): string | null {
+    if (taskId === null) return null;
+    return JSON.stringify({
+        and: [{ '==': [{ var: 'task_id' }, taskId] }, excludeReplicasRule],
+    });
+}
+
+export default function useJobNavigation(job: Job): JobNavigation {
+    const history = useHistory<JobNavigationLocationState>();
+    const location = useLocation<JobNavigationLocationState>();
+    const {
+        id, taskId, stage, state, assignee,
+    } = job;
+    const taskFilter = getTaskFilter(taskId);
+    const {
+        jobFilter: filter = taskFilter, jobSort: sort = DEFAULT_JOB_SORT, jobPage: page = 1, jobProgress,
+    } = location.state ?? {};
+    const [queue, setQueue] = useState<JobQueue | null>(null);
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        setQueue(null);
+        setFailed(false);
+        getJobQueue(id, filter, sort, page).then((result) => {
+            if (active) setQueue(result);
+        }).catch(() => {
+            if (active) setFailed(true);
+        });
+        return () => { active = false; };
+    }, [id, filter, sort, page, stage, state, assignee]);
+
+    function updateQueue(nextFilter: string | null, nextSort: string): void {
+        if (nextFilter === filter && nextSort === sort) return;
+
+        setQueue(null);
+        history.replace({ ...location, state: { jobFilter: nextFilter, jobSort: nextSort } });
+    }
+
+    function getJobLink(direction: 'previous' | 'next'): JobLink | undefined {
+        const target = queue?.[direction];
+        if (!queue || target?.taskId == null) return undefined;
+
+        const href = `/tasks/${target.taskId}/jobs/${target.id}`;
+        const offset = direction === 'previous' ? -1 : 1;
+        const isFirstMatch = queue.position === null;
+        const position = isFirstMatch ? 1 : queue.position + offset;
+        return {
+            target,
+            href,
+            isFirstMatch,
+            open: () => history.push(href, {
+                jobFilter: filter,
+                jobSort: sort,
+                jobPage: target.page,
+                jobProgress: { position, total: queue.total },
+            }),
+        };
+    }
+
+    return {
+        previous: getJobLink('previous'),
+        next: getJobLink('next'),
+        progress: queue ?? jobProgress,
+        failed,
+        loading: !queue && !failed,
+        taskFilter,
+        filter,
+        sort,
+        applyFilter: (value) => updateQueue(value, sort),
+        applySorting: (value) => updateQueue(filter, value),
+    };
+}

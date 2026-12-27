@@ -2,43 +2,43 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { LeftOutlined, OrderedListOutlined, RightOutlined } from '@ant-design/icons';
 import Button from 'antd/lib/button';
 import Popover from 'antd/lib/popover';
 import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
-import { useHistory, useLocation } from 'react-router';
 
 import type { Job } from 'cvat-core-wrapper';
 import { keepNavigationKeys } from 'utils/mousetrap-react';
-import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { getSortLabel, ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
 import {
     config, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
 } from 'components/jobs-page/jobs-filter-configuration';
-import { getJobQueue, JobDestination, JobQueue } from './job-queue';
+import useJobNavigation, { DEFAULT_JOB_SORT, JobLink, JobProgress } from './use-job-navigation';
 
 import './job-navigation.scss';
 
-const DEFAULT_SORT = 'id';
 const JobQueueFilter = ResourceFilterHOC(config, localStorageRecentKeyword, localStorageRecentCapacity);
 
-type JobMenu = 'filter' | 'sort' | null;
+type JobMenu = 'filter' | 'recent' | 'sort' | null;
 
-interface JobNavigationLocationState {
-    jobFilter?: string | null;
-    jobSort?: string;
-    jobPage?: number;
-    jobProgress?: { position: number; total: number };
+function formatProgress(progress: JobProgress | undefined, failed: boolean): string {
+    if (failed) return 'Could not load jobs';
+    if (!progress) return 'Loading jobs…';
+
+    const { position, total } = progress;
+    if (total === 1) return '1/1';
+    if (position !== null) return `${position} of ${total}`;
+    return total ? `${total} matches` : 'No matches';
 }
 
-function renderJobPreview(target: JobDestination, action?: string): JSX.Element {
+function renderJobPreview({ target, isFirstMatch }: JobLink): JSX.Element {
     const { projectName, taskName } = target;
     return (
         <>
-            {action && <div>{action}</div>}
+            {isFirstMatch && <div>Open first matching job</div>}
             <div className='cvat-job-navigation-tooltip-path'>
                 {projectName && (
                     <>
@@ -54,6 +54,47 @@ function renderJobPreview(target: JobDestination, action?: string): JSX.Element 
     );
 }
 
+interface JobArrowProps {
+    direction: 'previous' | 'next';
+    link?: JobLink;
+    showPreview: boolean;
+}
+
+function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
+    const { direction, link, showPreview } = props;
+    const isPrevious = direction === 'previous';
+
+    function handleClick(event: React.MouseEvent): void {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        link?.open();
+    }
+
+    function handleKeyDown(event: React.KeyboardEvent): void {
+        if (event.key !== ' ') return;
+        event.preventDefault();
+        if (!event.repeat) link?.open();
+    }
+
+    return (
+        <CVATTooltip
+            title={showPreview && link ? renderJobPreview(link) : undefined}
+            trigger={['hover', 'focus']}
+            rootClassName='cvat-job-navigation-tooltip'
+        >
+            <Button
+                type='text'
+                href={link?.href}
+                disabled={!link}
+                aria-label={isPrevious ? 'Previous job' : 'Next job'}
+                icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
+                onClick={handleClick}
+                onKeyDown={handleKeyDown}
+            />
+        </CVATTooltip>
+    );
+}
+
 function describeSorting(sort: string): string {
     return sort.split(',').map((field) => {
         const descending = field.startsWith('-');
@@ -62,178 +103,104 @@ function describeSorting(sort: string): string {
     }).join(', ');
 }
 
-export default function JobNavigation({ job }: { job: Job }): JSX.Element {
-    const history = useHistory<JobNavigationLocationState>();
-    const location = useLocation<JobNavigationLocationState>();
-    const [openMenu, setOpenMenu] = useState<JobMenu>(null);
-    const [recentVisible, setRecentVisible] = useState(false);
-    const [queue, setQueue] = useState<JobQueue | null>(null);
-    const [failed, setFailed] = useState(false);
+interface JobSortingProps {
+    sort: string;
+    visible: boolean;
+    onVisibleChange(visible: boolean): void;
+    onApplySorting(sort: string): void;
+}
+
+function JobSorting(props: Readonly<JobSortingProps>): JSX.Element {
     const {
-        jobFilter, jobSort: sort = DEFAULT_SORT, jobPage: page = 1, jobProgress,
-    } = location.state ?? {};
-    const [draftSort, setDraftSort] = useState<string | null>(sort);
-    const {
-        id, taskId, stage, state, assignee,
-    } = job;
-    const taskFilter = taskId === null ? null : JSON.stringify({
-        and: [{ '==': [{ var: 'task_id' }, taskId] }, excludeReplicasRule],
-    });
-    const filter = jobFilter === undefined ? taskFilter : jobFilter;
+        sort, visible, onVisibleChange, onApplySorting,
+    } = props;
+    const [draftSort, setDraftSort] = useState(sort);
 
-    useEffect(() => {
-        let active = true;
-        setQueue(null);
-        setFailed(false);
-        getJobQueue(id, filter, sort, page).then((result) => {
-            if (active) setQueue(result);
-        }).catch(() => {
-            if (active) setFailed(true);
-        });
-        return () => { active = false; };
-    }, [id, filter, sort, page, stage, state, assignee]);
-
-    function updateQueue(nextFilter: string | null, nextSort: string): void {
-        if (nextFilter === filter && nextSort === sort) return;
-
-        setQueue(null);
-        history.replace({ ...location, state: { jobFilter: nextFilter, jobSort: nextSort } });
+    function handleOpenChange(open: boolean): void {
+        if (open) setDraftSort(sort);
+        onVisibleChange(open);
     }
 
-    function showMenu(menu: JobMenu): void {
-        setRecentVisible(false);
-        if (menu === 'sort') setDraftSort(sort);
-        setOpenMenu(menu);
-    }
-
-    const progress = queue ?? jobProgress;
-    let status = 'Loading jobs…';
-    if (failed) status = 'Could not load jobs';
-    else if (progress?.total === 1) status = '1/1';
-    else if (progress?.position) status = `${progress.position} of ${progress.total}`;
-    else if (progress) status = progress.total ? `${progress.total} matches` : 'No matches';
-
-    function renderJobArrow(direction: 'previous' | 'next'): JSX.Element {
-        const target = queue?.[direction];
-        const href = target?.taskId == null ? undefined : `/tasks/${target.taskId}/jobs/${target.id}`;
-        const isPrevious = direction === 'previous';
-        const action = !isPrevious && queue?.position === null ? 'Open first matching job' : undefined;
-
-        function goToJob(): void {
-            if (!queue || !target || !href) return;
-            const position = queue.position === null ? 1 : queue.position + (isPrevious ? -1 : 1);
-            history.push(href, {
-                jobFilter: filter,
-                jobSort: sort,
-                jobPage: target.page,
-                jobProgress: { position, total: queue.total },
-            });
-        }
-
-        return (
-            <CVATTooltip
-                title={!openMenu && target && href ? renderJobPreview(target, action) : undefined}
-                trigger={['hover', 'focus']}
-                rootClassName='cvat-job-navigation-tooltip'
-            >
-                <Button
-                    type='text'
-                    href={href}
-                    disabled={!href}
-                    aria-label={isPrevious ? 'Previous job' : 'Next job'}
-                    icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
-                    onClick={(event) => {
-                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-                            return;
-                        }
-                        event.preventDefault();
-                        goToJob();
-                    }}
-                    onKeyDown={(event) => {
-                        if (event.key === ' ') {
-                            event.preventDefault();
-                            if (!event.repeat) goToJob();
-                        }
-                    }}
-                />
-            </CVATTooltip>
-        );
+    function applySorting(): void {
+        onVisibleChange(false);
+        onApplySorting(draftSort);
     }
 
     return (
-        <div
-            className='cvat-job-navigation'
-            role='toolbar'
-            aria-label='Job navigation'
-            onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                    event.stopPropagation();
-                    showMenu(null);
-                } else if (openMenu) {
-                    event.stopPropagation();
-                } else {
-                    keepNavigationKeys(event);
-                }
-            }}
+        <Popover
+            trigger='click'
+            placement='bottomRight'
+            fresh
+            destroyTooltipOnHide
+            open={visible}
+            onOpenChange={handleOpenChange}
+            title={(
+                <Space>
+                    <Text>Sort by</Text>
+                    <Text type='secondary'>{describeSorting(draftSort)}</Text>
+                </Space>
+            )}
+            content={visible && (
+                <Space className='cvat-job-navigation-sorting' direction='vertical' align='end'>
+                    <SortingComponent
+                        inline
+                        sortingFields={jobSortingFields}
+                        defaultFields={sort.split(',')}
+                        onApplySorting={(value) => setDraftSort(value ?? DEFAULT_JOB_SORT)}
+                    />
+                    <Button size='small' type='primary' onClick={applySorting}>Apply</Button>
+                </Space>
+            )}
         >
+            <Button
+                type='text'
+                icon={<OrderedListOutlined />}
+                aria-label='Sort jobs'
+                aria-expanded={visible}
+                title='Sort jobs'
+            />
+        </Popover>
+    );
+}
+
+export default function JobNavigation({ job }: { job: Job }): JSX.Element {
+    const navigation = useJobNavigation(job);
+    const [openMenu, setOpenMenu] = useState<JobMenu>(null);
+
+    function handleKeyDown(event: React.KeyboardEvent): void {
+        if (!openMenu && event.key !== 'Escape') {
+            keepNavigationKeys(event);
+            return;
+        }
+
+        event.stopPropagation();
+        if (event.key === 'Escape') setOpenMenu(null);
+    }
+
+    return (
+        <div className='cvat-job-navigation' role='toolbar' aria-label='Job navigation' onKeyDown={handleKeyDown}>
             <div className='cvat-job-navigation-stepper'>
-                {renderJobArrow('previous')}
-                <span className='cvat-job-navigation-status' role='status' aria-busy={!queue && !failed}>
-                    {status}
+                <JobArrow direction='previous' link={navigation.previous} showPreview={!openMenu} />
+                <span className='cvat-job-navigation-status' role='status' aria-busy={navigation.loading}>
+                    {formatProgress(navigation.progress, navigation.failed)}
                 </span>
-                {renderJobArrow('next')}
+                <JobArrow direction='next' link={navigation.next} showPreview={!openMenu} />
             </div>
-            <Popover
-                trigger='click'
-                placement='bottomRight'
-                fresh
-                destroyTooltipOnHide
-                open={openMenu === 'sort'}
-                onOpenChange={(visible) => showMenu(visible ? 'sort' : null)}
-                title={(
-                    <Space>
-                        <Text>Sort by</Text>
-                        <Text type='secondary'>{describeSorting(draftSort ?? DEFAULT_SORT)}</Text>
-                    </Space>
-                )}
-                content={openMenu === 'sort' && (
-                    <Space className='cvat-job-navigation-sorting' direction='vertical' align='end'>
-                        <SortingComponent
-                            inline
-                            sortingFields={jobSortingFields}
-                            defaultFields={sort.split(',')}
-                            onApplySorting={setDraftSort}
-                        />
-                        <Button
-                            size='small'
-                            type='primary'
-                            onClick={() => {
-                                showMenu(null);
-                                updateQueue(filter, draftSort ?? DEFAULT_SORT);
-                            }}
-                        >
-                            Apply
-                        </Button>
-                    </Space>
-                )}
-            >
-                <Button
-                    type='text'
-                    icon={<OrderedListOutlined />}
-                    aria-label='Sort jobs'
-                    aria-expanded={openMenu === 'sort'}
-                    title='Sort jobs'
-                />
-            </Popover>
+            <JobSorting
+                sort={navigation.sort}
+                visible={openMenu === 'sort'}
+                onVisibleChange={(visible) => setOpenMenu(visible ? 'sort' : null)}
+                onApplySorting={navigation.applySorting}
+            />
             <JobQueueFilter
                 compact
-                value={filter}
-                resetValue={taskFilter}
-                builderVisible={openMenu === 'filter'}
-                recentVisible={recentVisible}
-                onBuilderVisibleChange={(visible) => showMenu(visible ? 'filter' : null)}
-                onRecentVisibleChange={setRecentVisible}
-                onApplyFilter={(value) => updateQueue(value, sort)}
+                value={navigation.filter}
+                resetValue={navigation.taskFilter}
+                builderVisible={openMenu === 'filter' || openMenu === 'recent'}
+                recentVisible={openMenu === 'recent'}
+                onBuilderVisibleChange={(visible) => setOpenMenu(visible ? 'filter' : null)}
+                onRecentVisibleChange={(visible) => setOpenMenu(visible ? 'recent' : 'filter')}
+                onApplyFilter={navigation.applyFilter}
             />
         </div>
     );
