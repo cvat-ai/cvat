@@ -10,7 +10,7 @@ import notification from 'antd/lib/notification';
 import Button from 'antd/lib/button';
 
 import './styles.scss';
-import { DimensionType, Job, LabelType } from 'cvat-core-wrapper';
+import { DimensionType, LabelType } from 'cvat-core-wrapper';
 import AttributeAnnotationWorkspace from 'components/annotation-page/attribute-annotation-workspace/attribute-annotation-workspace';
 import SingleShapeWorkspace from 'components/annotation-page/single-shape-workspace/single-shape-workspace';
 import ReviewAnnotationsWorkspace from 'components/annotation-page/review-workspace/review-workspace';
@@ -24,7 +24,7 @@ import StatisticsModalComponent from 'components/annotation-page/top-bar/statist
 import AnnotationTopBarContainer from 'containers/annotation-page/top-bar/top-bar';
 import PolySimplifyController from 'containers/annotation-page/standard-workspace/poly-simplify-controller';
 import AudioAnnotationPage from 'audio/components/annotation-page/audio-annotation-page';
-import { Workspace } from 'reducers';
+import { AnnotationState, Workspace } from 'reducers';
 import EventRecorder from 'utils/event-recorder';
 import { readLatestFrame } from 'utils/remember-latest-frame';
 import { EventScope } from 'cvat-core/src/enums';
@@ -33,8 +33,7 @@ import JobNavigation from './job-navigation';
 import SearchFramesModal from './top-bar/search-modal';
 
 interface Props {
-    job: Job | null | undefined;
-    fetching: boolean;
+    jobState: AnnotationState['job'] | null;
     annotationsInitialized: boolean;
     frameNumber: number;
     workspace: Workspace;
@@ -46,9 +45,11 @@ interface Props {
 
 export default function AnnotationPageComponent(props: Props): JSX.Element {
     const {
-        job, fetching, annotationsInitialized, workspace, frameNumber,
+        jobState, annotationsInitialized, workspace, frameNumber,
         getJob, closeJob, saveLogs, changeFrame,
     } = props;
+    const job = jobState ? jobState.instance : null;
+    const fetching = jobState?.fetching;
 
     useEffect(() => {
         saveLogs();

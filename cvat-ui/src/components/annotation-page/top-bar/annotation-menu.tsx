@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useHistory } from 'react-router';
 import Modal from 'antd/lib/modal';
@@ -14,8 +14,8 @@ import Icon from '@ant-design/icons';
 import { MenuProps } from 'antd/lib/menu';
 
 import { MainMenuIcon } from 'icons';
-import { Job, JobState } from 'cvat-core-wrapper';
-import { usePlugins, useResourceListUrl } from 'utils/hooks';
+import { JobState } from 'cvat-core-wrapper';
+import { useIsMounted, usePlugins, useResourceListUrl } from 'utils/hooks';
 
 import { openAnnotationsActionModal } from 'components/annotation-page/annotations-actions/annotations-actions-modal';
 import { CombinedState } from 'reducers';
@@ -48,18 +48,14 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
     const dispatch = useDispatch();
     const history = useHistory();
     const getListUrl = useResourceListUrl();
-    const jobInstance = useSelector((state: CombinedState) => state.annotation.job.instance as Job);
-    const [jobState, setJobState] = useState(jobInstance.state);
+    const isMounted = useIsMounted();
+    const { instance: jobInstance } = useSelector((state: CombinedState) => state.annotation.job);
     const [removeAnnotationsConfirmOpen, setRemoveAnnotationsConfirmOpen] = useState(false);
     const pluginActions = usePlugins(
         (state: CombinedState) => state.plugins.components.annotationPage.menuActions.items,
         { jobInstance },
     );
-    const { stopFrame } = jobInstance;
-
-    useEffect(() => {
-        setJobState(jobInstance.state);
-    }, [jobInstance.state]);
+    const { stopFrame, state: jobState } = jobInstance;
 
     const exportDataset = useCallback(() => {
         dispatch(exportActions.openExportDatasetModal(jobInstance));
@@ -86,9 +82,9 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
 
     const changeState = useCallback((state: JobState) => {
         dispatch(updateJobAsync(jobInstance, { state })).then(() => {
-            message.info('Job state updated', 2);
+            if (isMounted()) message.info('Job state updated', 2);
         });
-    }, [jobInstance]);
+    }, [isMounted, jobInstance]);
 
     const changeJobState = useCallback((state: JobState) => () => {
         Modal.confirm({

@@ -22,9 +22,8 @@ type OwnProps = RouteComponentProps<{
 }>;
 
 interface StateToProps {
-    job: CombinedState['annotation']['job']['instance'];
+    jobState: CombinedState['annotation']['job'] | null;
     frameNumber: number;
-    fetching: boolean;
     annotationsInitialized: boolean;
     workspace: Workspace;
 }
@@ -41,7 +40,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     const jobID = +params.jid;
     const {
         annotation: {
-            job: { requestedId, instance: job, fetching },
+            job,
             workspace,
             player: {
                 frame: {
@@ -54,10 +53,9 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     const annotationsInitialized = workspace === Workspace.AUDIO ?
         true : state.annotation.annotations.initialized;
 
-    const isRequestedJob = jobID === requestedId || (Number.isNaN(jobID) && Number.isNaN(requestedId));
+    const isRequestedJob = jobID === job.requestedId || (Number.isNaN(jobID) && Number.isNaN(job.requestedId));
     return {
-        job: isRequestedJob ? job : null,
-        fetching: isRequestedJob && fetching,
+        jobState: isRequestedJob ? job : null,
         workspace,
         frameNumber,
         annotationsInitialized,
