@@ -23,7 +23,6 @@ interface JobNavigationLocationState {
 export interface JobLink {
     target: JobDestination;
     href: string;
-    actionLabel?: string;
     open(): void;
 }
 
@@ -89,11 +88,9 @@ export default function useJobNavigation(job: Job): JobNavigation {
         const href = `/tasks/${target.taskId}/jobs/${target.id}`;
         const offset = direction === 'previous' ? -1 : 1;
         const position = queue.position === null ? 1 : queue.position + offset;
-        const matchLabel = queue.total === 1 ? 'Open matching job' : 'Open first matching job';
         return {
             target,
             href,
-            actionLabel: queue.position === null ? matchLabel : undefined,
             open: () => history.push(href, {
                 jobFilter: filter,
                 jobSort: sort,

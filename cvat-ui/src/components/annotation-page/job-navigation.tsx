@@ -34,7 +34,7 @@ function formatProgress(progress: JobProgress | undefined, failed: boolean): str
     return total === 1 ? '1 match' : `${total} matches`;
 }
 
-function renderJobPreview({ target, actionLabel }: JobLink): JSX.Element {
+function renderJobPreview({ target }: JobLink, actionLabel?: string): JSX.Element {
     const { projectName, taskName } = target;
     return (
         <>
@@ -57,11 +57,14 @@ function renderJobPreview({ target, actionLabel }: JobLink): JSX.Element {
 interface JobArrowProps {
     direction: 'previous' | 'next';
     link?: JobLink;
+    actionLabel?: string;
     showPreview: boolean;
 }
 
 function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
-    const { direction, link, showPreview } = props;
+    const {
+        direction, link, actionLabel, showPreview,
+    } = props;
     const isPrevious = direction === 'previous';
 
     function handleClick(event: React.MouseEvent): void {
@@ -78,7 +81,7 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
 
     return (
         <CVATTooltip
-            title={showPreview && link ? renderJobPreview(link) : undefined}
+            title={showPreview && link ? renderJobPreview(link, actionLabel) : undefined}
             trigger={['hover', 'focus']}
             rootClassName='cvat-job-navigation-tooltip'
         >
@@ -87,7 +90,7 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
                 href={link?.href}
                 disabled={!link}
                 aria-label={isPrevious ? 'Previous job' : 'Next job'}
-                aria-description={link?.actionLabel}
+                aria-description={actionLabel}
                 icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
                 onClick={handleClick}
                 onKeyDown={handleKeyDown}
@@ -167,6 +170,11 @@ function JobSorting(props: Readonly<JobSortingProps>): JSX.Element {
 export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const navigation = useJobNavigation(job);
     const [openMenu, setOpenMenu] = useState<JobMenu>(null);
+    const { progress } = navigation;
+    let nextAction: string | undefined;
+    if (navigation.next && progress?.position === null) {
+        nextAction = progress.total === 1 ? 'Open matching job' : 'Open first matching job';
+    }
 
     function handleKeyDown(event: React.KeyboardEvent): void {
         if (!openMenu && event.key !== 'Escape') {
@@ -183,9 +191,9 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
             <div className='cvat-job-navigation-stepper'>
                 <JobArrow direction='previous' link={navigation.previous} showPreview={!openMenu} />
                 <span className='cvat-job-navigation-status' role='status' aria-busy={navigation.loading}>
-                    {formatProgress(navigation.progress, navigation.failed)}
+                    {formatProgress(progress, navigation.failed)}
                 </span>
-                <JobArrow direction='next' link={navigation.next} showPreview={!openMenu} />
+                <JobArrow direction='next' link={navigation.next} actionLabel={nextAction} showPreview={!openMenu} />
             </div>
             <JobSorting
                 sort={navigation.sort}

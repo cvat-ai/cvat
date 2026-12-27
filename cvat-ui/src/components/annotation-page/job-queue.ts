@@ -30,22 +30,26 @@ interface JobQueueQuery {
     signal: AbortSignal;
 }
 
+function filterByJobId({ jobId, filter }: JobQueueQuery, operator: '<=' | '>=' | '<' | '>' | '=='): string {
+    const rules = filter === null ? [] : [JSON.parse(filter)];
+    return JSON.stringify({ and: [...rules, { [operator]: [{ var: 'id' }, jobId] }] });
+}
+
 async function getQueueById(query: JobQueueQuery): Promise<JobQueue> {
     const {
         jobId, filter, sort, signal,
     } = query;
     const ascending = sort === 'id';
-    const rules = filter === null ? [] : [JSON.parse(filter)];
     const [beforeOrAt, after] = await Promise.all([
         core.jobs.get({
             pageSize: 2,
             sort: ascending ? '-id' : 'id',
-            filter: JSON.stringify({ and: [...rules, { [ascending ? '<=' : '>=']: [{ var: 'id' }, jobId] }] }),
+            filter: filterByJobId(query, ascending ? '<=' : '>='),
         }),
         core.jobs.get({
             pageSize: 1,
             sort,
-            filter: JSON.stringify({ and: [...rules, { [ascending ? '>' : '<']: [{ var: 'id' }, jobId] }] }),
+            filter: filterByJobId(query, ascending ? '>' : '<'),
         }),
     ]);
     const total = beforeOrAt.count + after.count;
@@ -85,7 +89,7 @@ async function findJobPage(query: JobQueueQuery, getPage: GetPage): Promise<{
     pageNumber: number;
     pageSize: number;
 }> {
-    const { jobId, filter, page } = query;
+    const { jobId, page } = query;
     const jobs = await getPage(page, PAGE_SIZE);
     const index = jobs?.findIndex((job) => job.id === jobId) ?? -1;
     const initial = {
@@ -95,11 +99,7 @@ async function findJobPage(query: JobQueueQuery, getPage: GetPage): Promise<{
 
     // Avoid scanning the queue if the current job no longer matches the filter.
     query.signal.throwIfAborted();
-    const rules = filter === null ? [] : [JSON.parse(filter)];
-    const matching = await core.jobs.get({
-        pageSize: 1,
-        filter: JSON.stringify({ and: [...rules, { '==': [{ var: 'id' }, jobId] }] }),
-    });
+    const matching = await core.jobs.get({ pageSize: 1, filter: filterByJobId(query, '==') });
     if (!matching.length) return initial;
 
     for (let pageNumber = 1; ; pageNumber++) {
