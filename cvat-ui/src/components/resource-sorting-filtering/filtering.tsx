@@ -167,7 +167,11 @@ export default function ResourceFilterHOC(
     localStorageRecentCapacity: number,
     predefinedFilterValues?: Record<string, string>,
 ): React.FunctionComponent<ResourceFilterProps> {
-    const config: Config = { ...AntdConfig, ...filtrationCfg };
+    const config: Config = {
+        ...AntdConfig,
+        ...filtrationCfg,
+        settings: { ...AntdConfig.settings, ...filtrationCfg.settings, showErrorMessage: true },
+    };
     const storageKeys = typeof localStorageRecentKeyword === 'string' ?
         [localStorageRecentKeyword] : localStorageRecentKeyword;
     const defaultTree = QbUtils.checkTree(
@@ -356,6 +360,7 @@ export default function ResourceFilterHOC(
                                 </Button>
                                 <Button
                                     className='cvat-apply-filters-button'
+                                    disabled={!QbUtils.isValidTree(state, config)}
                                     size='small'
                                     type='primary'
                                     onClick={() => {

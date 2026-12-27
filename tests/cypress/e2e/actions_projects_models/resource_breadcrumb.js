@@ -212,6 +212,31 @@ context('Resource breadcrumb navigation', () => {
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
     });
 
+    it('keeps the first bound of a job range while the second bound is being edited', () => {
+        const { taskId, jobIds: [jobId] } = projectTask;
+        const lower = String(taskId + 1);
+        const upper = String(taskId + 2);
+        const filterButton = `${queue} button[aria-label="Filter jobs"]`;
+        const builder = '.cvat-resource-page-filters-builder';
+        const bounds = `${builder} input[role="spinbutton"]`;
+        cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
+        cy.get(filterButton).click();
+        cy.get(builder).contains('.ant-select-selector', '==').click();
+        cy.get('.ant-select-dropdown:visible').contains('.ant-select-item-option-content', 'Between').click();
+
+        cy.get(bounds).first().type(`{selectall}{backspace}${lower}`);
+        cy.get(bounds).last().focus();
+        cy.get(bounds).first().should('have.value', lower);
+        cy.get(builder).contains('button', 'Apply').should('be.disabled');
+        cy.get(bounds).last().type(`{selectall}{backspace}${upper}`);
+        cy.get(bounds).last().blur();
+        cy.get(builder).contains('button', 'Apply').should('be.enabled').click();
+
+        cy.get(filterButton).click();
+        cy.get(bounds).first().should('have.value', lower);
+        cy.get(bounds).last().should('have.value', upper);
+    });
+
     it('uses the applied filter to move between jobs in different tasks', () => {
         const { taskId, jobIds } = projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
