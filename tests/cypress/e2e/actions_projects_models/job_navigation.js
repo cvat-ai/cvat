@@ -14,10 +14,17 @@ context('Job navigation', () => {
     const nextLink = 'a[aria-label="Next job"]';
     const filterButton = `${queue} button[aria-label="Filter jobs"]`;
 
+    function visitJobDirectly(path) {
+        // With test isolation disabled, revisiting the same URL can retain the previous job queue.
+        cy.visit(path, {
+            onBeforeLoad: (win) => win.history.replaceState(null, ''),
+        });
+    }
+
     // https://github.com/cvat-ai/cvat/pull/11627
     it('closes the job filter when opening another menu', () => {
         const { taskId, jobIds: [first] } = resources.projectTask;
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(filterButton).click();
         cy.get(builder).should('be.visible');
         cy.get(browseButton).click();
@@ -104,7 +111,7 @@ context('Job navigation', () => {
         const { taskId, jobIds } = resources.projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
         const start = `/tasks/${taskId}/jobs/${first}`;
-        cy.visit(start);
+        visitJobDirectly(start);
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
 
         const sortButton = `${queue} button[aria-label="Sort jobs"]`;
@@ -141,7 +148,7 @@ context('Job navigation', () => {
         const lower = String(taskId + 1);
         const upper = String(taskId + 2);
         const bounds = `${builder} input[role="spinbutton"]`;
-        cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${jobId}`);
         cy.get(filterButton).click();
         cy.get(builder).contains('.ant-select-selector', '==').click();
         cy.get('.ant-select-dropdown:visible').contains('.ant-select-item-option-content', 'Between').click();
@@ -163,7 +170,7 @@ context('Job navigation', () => {
         const { taskId, jobIds } = resources.projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
         const start = `/tasks/${resources.standaloneTask.taskId}/jobs/${resources.standaloneTask.jobIds[0]}`;
-        cy.visit(start);
+        visitJobDirectly(start);
 
         cy.get(queue).find('[role="status"]').should('contain.text', 'of 2');
         cy.get(filterButton).click();
@@ -205,7 +212,7 @@ context('Job navigation', () => {
 
     it('distinguishes a single match outside the current job from being on that match', () => {
         const { taskId, jobIds: [first, second] } = resources.projectTask;
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(filterButton).click();
         cy.get(builder).contains('.ant-select-selector', 'Task ID').click();
         cy.get('.ant-select-dropdown:visible').contains('.ant-select-item-option-content', /^ID$/).click();
@@ -228,7 +235,7 @@ context('Job navigation', () => {
     it('dismisses the resume prompt when leaving a job', () => {
         const { taskId, jobIds } = resources.projectTask;
         const first = Math.min(...jobIds);
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.goCheckFrameNumber(1);
         cy.get(queue).find(nextLink).click();
         cy.checkFrameNum(2);
@@ -244,7 +251,7 @@ context('Job navigation', () => {
         const { taskId, jobIds } = resources.projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
         let releaseUpdate;
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(nextLink).should('be.visible');
         cy.intercept({ method: 'PATCH', pathname: `/api/jobs/${first}`, times: 1 }, (request) => {
             request.continue(() => new Cypress.Promise((resolve) => { releaseUpdate = resolve; }));
@@ -271,7 +278,7 @@ context('Job navigation', () => {
         const { taskId, jobIds } = resources.projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
         let releaseResponse;
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', `Job #${first}`);
 
         cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}`, times: 1 }, (request) => {
@@ -292,7 +299,7 @@ context('Job navigation', () => {
     it('shows the job error when a job disappears from the queue', () => {
         const { taskId, jobIds } = resources.projectTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.intercept({ method: 'GET', pathname: `/api/jobs/${second}` }, {
             statusCode: 404,
             body: { detail: 'Not found.' },
@@ -309,7 +316,7 @@ context('Job navigation', () => {
         const { taskId, jobIds } = resources.standaloneTask;
         const [first, second] = [...jobIds].sort((a, b) => a - b);
         const option = '.ant-select-dropdown:visible .ant-select-item-option-content';
-        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        visitJobDirectly(`/tasks/${taskId}/jobs/${first}`);
         cy.get(filterButton).click();
         cy.get(builder).contains('button', 'Add rule').click();
         cy.get(builder).find('.rule').last().find('.ant-select-selector').first().click();
@@ -332,7 +339,7 @@ context('Job navigation', () => {
         const { taskId, jobIds } = resources.standaloneTask;
         const jobId = Math.min(...jobIds);
         const jobPath = `/tasks/${taskId}/jobs/${jobId}`;
-        cy.visit(jobPath);
+        visitJobDirectly(jobPath);
         cy.get(nextLink).should('be.visible');
         cy.clickDeleteFrameAnnotationView();
         cy.window().then((win) => {
