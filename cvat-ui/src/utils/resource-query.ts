@@ -6,6 +6,10 @@ import type { Indexable } from 'reducers';
 
 const listQueryKeys = ['filter', 'search', 'sort', 'page', 'pageSize'];
 
+export function normalizeResourcePath(pathname: string): string {
+    return pathname.replace(/\/+$/, '') || '/';
+}
+
 export function updateHistoryFromQuery(query: Indexable | URLSearchParams): string {
     const params = new URLSearchParams();
     for (const key of listQueryKeys) {

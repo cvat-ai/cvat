@@ -20,7 +20,9 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
+import { InstanceType } from 'reducers';
 import dimensions from 'utils/dimensions';
+import { useInstanceType } from 'utils/hooks';
 
 const core = getCore();
 const confirmationMessage = 'You have unsaved changes, please confirm leaving this page.';
@@ -30,7 +32,7 @@ function AnnotationGuidePage(): JSX.Element {
     const history = useHistory();
     const location = useLocation();
     const [value, setValue] = useState('');
-    const instanceType = location.pathname.includes('projects') ? 'project' : 'task';
+    const instanceType = useInstanceType();
     const id = +useParams<{ id: string }>().id;
     const [resource, setResource] = useState<Project | Task | null>(null);
     const [guide, setGuide] = useState<AnnotationGuide | null>(null);
@@ -88,7 +90,7 @@ function AnnotationGuidePage(): JSX.Element {
         let active = true;
         async function loadGuide(): Promise<void> {
             try {
-                const [instance] = instanceType === 'project' ?
+                const [instance] = instanceType === InstanceType.PROJECT ?
                     await core.projects.get({ id }) : await core.tasks.get({ id });
                 if (!active) return;
                 setResource(instance);
@@ -96,7 +98,7 @@ function AnnotationGuidePage(): JSX.Element {
                 if (!active) return;
                 if (!guideInstance) {
                     guideInstance = await new AnnotationGuide({
-                        ...(instanceType === 'project' ? { project_id: id } : { task_id: id }),
+                        ...(instanceType === InstanceType.PROJECT ? { project_id: id } : { task_id: id }),
                         markdown: '',
                     }).save();
                     if (!active) return;

@@ -40,14 +40,14 @@ export default function ProjectItemComponent(props: Props): JSX.Element {
     } = props;
 
     const history = useHistory();
-    const listUrl = useResourceListUrl();
+    const getListUrl = useResourceListUrl();
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
     const ownerName = instance.owner?.username;
     const updated = dayjs(instance.updatedDate).fromNow();
     const deletes = useSelector((state: CombinedState) => state.projects.activities.deletes);
     const deletingOrDeleted = instance.id in deletes;
-    const projectURL = listUrl(`/projects/${instance.id}`);
+    const projectURL = getListUrl(`/projects/${instance.id}`);
 
     const onOpenProject = useCallback((event: React.MouseEvent): void => {
         event.stopPropagation();

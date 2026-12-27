@@ -10,7 +10,7 @@ import notification from 'antd/lib/notification';
 import { Row, Col } from 'antd/lib/grid';
 
 import {
-    Project, Task, Job, getCore, MembershipRole, AnalyticsEventsFilter,
+    Project, Task, ProjectOrTaskOrJob, getCore, MembershipRole, AnalyticsEventsFilter,
 } from 'cvat-core-wrapper';
 import { useInstanceType, useInstanceId } from 'utils/hooks';
 import { shallowEqual } from 'utils/redux';
@@ -27,7 +27,7 @@ function AnalyticsReportPage(): JSX.Element {
     const requestedInstanceId = useInstanceId(requestedInstanceType);
     const [timePeriod, setTimePeriod] = useState<TimePeriod | null>(null);
     const [exporting, setExporting] = useState(false);
-    const [resource, setResource] = useState<Project | Task | Job | null>(null);
+    const [resource, setResource] = useState<ProjectOrTaskOrJob | null>(null);
     const [fetching, setFetching] = useState(true);
     const { user, org } = useSelector((state: CombinedState) => ({
         user: state.auth.user,

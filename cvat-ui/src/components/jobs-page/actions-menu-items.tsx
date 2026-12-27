@@ -5,7 +5,7 @@
 import React from 'react';
 import { MenuProps } from 'antd/lib/menu';
 import { LoadingOutlined } from '@ant-design/icons';
-import { usePlugins } from 'utils/hooks';
+import { usePlugins, useResourceListUrl } from 'utils/hooks';
 import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
 import { LabelWithCountHOF } from 'components/common/label-with-count';
 import { Job, JobType } from 'cvat-core-wrapper';
@@ -14,7 +14,7 @@ interface MenuItemsData {
     jobId: number;
     taskId: number;
     projectId: number | null;
-    listUrl: (pathname: string) => string;
+    getListUrl: ReturnType<typeof useResourceListUrl>;
     pluginActions: ReturnType<typeof usePlugins>;
     isMergingConsensusEnabled: boolean;
     onOpenBugTracker: (() => void) | null;
@@ -58,7 +58,7 @@ export default function JobActionsItems(
         jobId,
         taskId,
         projectId,
-        listUrl,
+        getListUrl,
         pluginActions,
         isMergingConsensusEnabled,
         onOpenBugTracker,
@@ -106,7 +106,7 @@ export default function JobActionsItems(
 
     menuItems.push([{
         key: MenuKeys.TASK,
-        label: withCount('Go to the task', MenuKeys.TASK, listUrl(`/tasks/${taskId}`)),
+        label: withCount('Go to the task', MenuKeys.TASK, getListUrl(`/tasks/${taskId}`)),
         disabled: isDisabled(MenuKeys.TASK),
     }, 0]);
 
@@ -130,7 +130,7 @@ export default function JobActionsItems(
     if (projectId) {
         menuItems.push([{
             key: MenuKeys.PROJECT,
-            label: withCount('Go to the project', MenuKeys.PROJECT, listUrl(`/projects/${projectId}`)),
+            label: withCount('Go to the project', MenuKeys.PROJECT, getListUrl(`/projects/${projectId}`)),
             disabled: isDisabled(MenuKeys.PROJECT),
         }, 30]);
     }

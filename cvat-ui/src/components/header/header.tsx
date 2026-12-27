@@ -44,6 +44,7 @@ import { getOrganizationsAsync, organizationActions } from 'actions/organization
 import { AboutState, CombinedState } from 'reducers';
 import { useIsMounted, usePlugins, useResourceListUrl } from 'utils/hooks';
 import GlobalHotKeys, { KeyMap, keepNavigationKeys } from 'utils/mousetrap-react';
+import { normalizeResourcePath } from 'utils/resource-query';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import SettingsModal from './settings-modal/settings-modal';
@@ -203,8 +204,8 @@ function HeaderComponent(props: Props): JSX.Element {
 
     const history = useHistory();
     const { pathname } = useLocation();
-    const workspacePath = pathname.replace(/\/$/, '');
-    const listUrl = useResourceListUrl();
+    const workspacePath = normalizeResourcePath(pathname);
+    const getListUrl = useResourceListUrl();
     const { setBreadcrumbTarget, singleResourcePage } = useHeaderBreadcrumb();
     const showWorkspaceLinks = singleResourcePage || workspaceLists.some(
         ({ key }) => workspacePath === `/${key}`,
@@ -351,7 +352,7 @@ function HeaderComponent(props: Props): JSX.Element {
                 icon: <MailOutlined />,
                 label: 'Invitations',
                 className: 'cvat-header-menu-organization-invitations-item',
-                onClick: () => history.push(listUrl('/invitations')),
+                onClick: () => history.push(getListUrl('/invitations')),
             }, {
                 key: 'create_organization',
                 icon: <PlusOutlined />,
@@ -428,7 +429,7 @@ function HeaderComponent(props: Props): JSX.Element {
         href: string;
         target?: string;
         rel?: string;
-    }[] = workspaceLists.map(({ key, label }) => ({ key, label, href: listUrl(`/${key}`) }));
+    }[] = workspaceLists.map(({ key, label }) => ({ key, label, href: getListUrl(`/${key}`) }));
     if (isAnalyticsPluginActive && user.hasAnalyticsAccess) {
         workspaceLinks.push({
             key: 'analytics',

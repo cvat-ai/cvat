@@ -16,7 +16,7 @@ import { navigationActions } from 'actions/navigation-actions';
 import { authQuery } from './auth-query';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
 import { dispatchContextMenuEvent } from './context-menu-helper';
-import { updateHistoryFromQuery } from './resource-query';
+import { normalizeResourcePath, updateHistoryFromQuery } from './resource-query';
 
 export function usePrevious<T>(value: T): T | undefined {
     const ref = useRef<T>();
@@ -249,26 +249,20 @@ interface ResourceQueryDefaultParams {
     filter?: string | null;
 }
 
-function resourceListPath(pathname: string): string {
-    return pathname.replace(/\/+$/, '') || '/';
-}
-
 export function useResourceListUrl(): (pathname: string) => string {
     const listSearchByPath = useSelector((state: CombinedState) => state.navigation.listSearchByPath);
     return useCallback((pathname: string): string => (
-        `${pathname}${listSearchByPath[resourceListPath(pathname)] ?? ''}`
+        `${pathname}${listSearchByPath[normalizeResourcePath(pathname)] ?? ''}`
     ), [listSearchByPath]);
 }
 
 export function useGoBack(): () => void {
     const history = useHistory();
     const prevLocation = useSelector((state: CombinedState) => state.navigation.prevLocation) ?? '/tasks';
-    const listUrl = useResourceListUrl();
-    const goBack = useCallback(() => {
-        history.push(listUrl(prevLocation));
-    }, [prevLocation, listUrl]);
-
-    return goBack;
+    const getListUrl = useResourceListUrl();
+    return useCallback(() => {
+        history.push(getListUrl(prevLocation));
+    }, [history, prevLocation, getListUrl]);
 }
 
 export function useResourceQuery<QueryType extends {
@@ -288,7 +282,7 @@ export function useResourceQuery<QueryType extends {
     const queryParams = new URLSearchParams(search);
     const listSearch = updateHistoryFromQuery(queryParams);
     useEffect(() => {
-        dispatch(navigationActions.rememberListSearch(resourceListPath(pathname), listSearch));
+        dispatch(navigationActions.rememberListSearch(normalizeResourcePath(pathname), listSearch));
     }, [dispatch, pathname, listSearch]);
 
     const updatedQuery = { ...query };

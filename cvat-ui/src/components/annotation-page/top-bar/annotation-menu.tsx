@@ -47,7 +47,7 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
     } = props;
     const dispatch = useDispatch();
     const history = useHistory();
-    const listUrl = useResourceListUrl();
+    const getListUrl = useResourceListUrl();
     const jobInstance = useSelector((state: CombinedState) => state.annotation.job.instance as Job);
     const [jobState, setJobState] = useState(jobInstance.state);
     const [removeAnnotationsConfirmOpen, setRemoveAnnotationsConfirmOpen] = useState(false);
@@ -77,8 +77,8 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
     }, []);
 
     const openTask = useCallback(() => {
-        history.push(listUrl(`/tasks/${jobInstance.taskId}`));
-    }, [history, jobInstance.taskId, listUrl]);
+        history.push(getListUrl(`/tasks/${jobInstance.taskId}`));
+    }, [history, jobInstance.taskId, getListUrl]);
 
     const uploadAnnotations = useCallback(() => {
         dispatch(importActions.openImportDatasetModal(jobInstance));

@@ -42,7 +42,7 @@ function JobActionsComponent(
         onApplyFilter,
     } = props;
     const dispatch = useDispatch();
-    const listUrl = useResourceListUrl();
+    const getListUrl = useResourceListUrl();
 
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.jobActions.items, props);
     const {
@@ -230,7 +230,7 @@ function JobActionsComponent(
             jobId: jobInstance.id,
             taskId: jobInstance.taskId,
             projectId: jobInstance.projectId,
-            listUrl,
+            getListUrl,
             pluginActions,
             isMergingConsensusEnabled: mergingConsensus[makeKey(jobInstance)],
             onOpenBugTracker: jobInstance.bugTracker ? onOpenBugTracker : null,

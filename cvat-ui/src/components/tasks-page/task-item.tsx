@@ -49,7 +49,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
     } = props;
 
     const isMounted = useIsMounted();
-    const listUrl = useResourceListUrl();
+    const getListUrl = useResourceListUrl();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
 
     const [importingState, setImportingState] = useState<ImportingState | null>(
@@ -216,7 +216,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
             <Col span={3}>
                 <Row justify='end'>
                     <Col>
-                        <Link to={listUrl(`/tasks/${id}`)}>
+                        <Link to={getListUrl(`/tasks/${id}`)}>
                             <Button
                                 disabled={!!importingState}
                                 className='cvat-item-open-task-button'

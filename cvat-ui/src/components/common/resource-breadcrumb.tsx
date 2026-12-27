@@ -51,7 +51,7 @@ function resourceLabel(title: string, truncate?: boolean): React.ReactNode {
 export default function ResourceBreadcrumb({
     resource, section, sectionParents = [], currentActions,
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
-    const listUrl = useResourceListUrl();
+    const getListUrl = useResourceListUrl();
     const { breadcrumbTarget, setSingleResourcePage } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
     const standaloneResource = resource instanceof Project || (resource instanceof Task && resource.projectId === null);
@@ -122,7 +122,7 @@ export default function ResourceBreadcrumb({
         const link = href.startsWith('#') ? (
             <a href={href} onKeyDown={keepNavigationKeys}>{label}</a>
         ) : (
-            <Link to={listUrl(href)} onKeyDown={keepNavigationKeys}>{label}</Link>
+            <Link to={getListUrl(href)} onKeyDown={keepNavigationKeys}>{label}</Link>
         );
         return {
             key: href,

@@ -62,7 +62,7 @@ export default function ProjectPageComponent(): JSX.Element {
     const dispatch = useDispatch();
     const history = useHistory();
     const [projectInstance, setProjectInstance] = useState<Project | null>(null);
-    const [fechingProject, setFetchingProject] = useState(true);
+    const [fetchingProject, setFetchingProject] = useState(true);
     const mounted = useRef(false);
 
     const {
@@ -157,7 +157,7 @@ export default function ProjectPageComponent(): JSX.Element {
         return updatedProject;
     }, []);
 
-    if (fechingProject || id in deletes) {
+    if (fetchingProject || id in deletes) {
         return <Spin size='large' className='cvat-spinner' />;
     }
 
