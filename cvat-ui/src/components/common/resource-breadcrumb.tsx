@@ -17,7 +17,7 @@ import CVATTooltip from './cvat-tooltip';
 import { useHeaderBreadcrumb } from './header-breadcrumb-context';
 import './resource-breadcrumb.scss';
 
-interface ResourceBreadcrumbLink {
+export interface ResourceBreadcrumbLink {
     title: string;
     href: string;
     truncate?: boolean;
@@ -54,8 +54,9 @@ export default function ResourceBreadcrumb({
     const getListUrl = useResourceListUrl();
     const { breadcrumbTarget, setSingleResourcePage } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
-    const standaloneResource = resource instanceof Project || (resource instanceof Task && resource.projectId === null);
-    const singleResourcePage = standaloneResource && !section && !sectionParents.length;
+    const hasProjectLink = !(resource instanceof Project) &&
+        resource.projectId !== null && resource.projectName !== null;
+    const singleResourcePage = !(resource instanceof Job) && !hasProjectLink && !section && !sectionParents.length;
 
     useLayoutEffect(() => {
         if (!singleResourcePage) return undefined;
@@ -84,7 +85,7 @@ export default function ResourceBreadcrumb({
     const details = isJob ? jobDetails(resource) :
         `${resource instanceof Task ? 'Task' : 'Project'} #${resource.id} · ${resourceTitle}`;
 
-    if (!(resource instanceof Project) && resource.projectId !== null && resource.projectName !== null) {
+    if (hasProjectLink) {
         parents.push({
             title: resource.projectName,
             href: `/projects/${resource.projectId}`,

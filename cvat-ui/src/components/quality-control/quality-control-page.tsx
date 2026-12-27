@@ -20,7 +20,7 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
-import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
+import { ResourceBreadcrumbLink, ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
 import { CombinedState, InstanceType } from 'reducers';
 import { updateJobAsync } from 'actions/jobs-actions';
@@ -35,10 +35,10 @@ const core = getCore();
 
 type QualityControlTabItem = NonNullable<TabsProps['items']>[0];
 
-interface QualityControlSubpage {
+export interface QualityControlSubpage {
     title: string;
-    parent: { title: string; href: string };
-    resource?: { title: string; href: string };
+    parent: ResourceBreadcrumbLink;
+    resource?: ResourceBreadcrumbLink;
 }
 
 interface State {
