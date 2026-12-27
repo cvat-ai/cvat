@@ -407,11 +407,17 @@ context('3D spatial review', { browser: '!firefox' }, () => {
         cy.reload();
         cy.contains('[role="tab"]', 'Issues').click();
         cy.get('.cvat-hidden-issue-resolved-indicator').should('have.length', 4);
-        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${firstIssueId}`).trigger('mouseover'));
-        cy.get('.cvat-canvas3d-issue-highlighted').should('have.length', 4);
-        cy.get('.cvat-issue-dialog').should('not.exist');
-        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${firstIssueId}`).trigger('mouseout'));
-        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${firstIssueId}`).click());
+        cy.then(() => {
+            const item = `#cvat-objects-sidebar-issue-item-${firstIssueId}`;
+            const markers = `.cvat-canvas3d-issue-region[data-issue-id="${firstIssueId}"]`;
+            cy.get(markers).should('have.length', 4).and('not.be.visible');
+            cy.get(item).trigger('mouseover');
+            cy.get(markers).each(($marker) => cy.wrap($marker).should('be.visible'));
+            cy.get('.cvat-issue-dialog').should('not.exist');
+            cy.get(item).trigger('mouseout');
+            cy.get(markers).should('not.be.visible');
+            cy.get(item).click();
+        });
         cy.get('.cvat-issue-dialog').within(() => {
             cy.contains('Checked in the side view').should('be.visible');
             cy.contains('button', 'Reopen').click();
@@ -886,8 +892,13 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         function checkCuboidColor(color, hex) {
             cy.then(() => {
-                cy.get(`.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"] g[fill]`).first()
-                    .should('have.attr', 'fill', color);
+                cy.get(`.cvat-context-image-issue-cuboid[data-issue-id="${issueIds[1]}"]`).first()
+                    .should(($projection) => {
+                        const pattern = $projection.find('pattern');
+                        expect($projection.find('g[fill]')).to.have.attr('fill', `url(#${pattern.attr('id')})`);
+                        expect(pattern.find('rect')).to.have.attr('fill', color);
+                        expect($projection.find('g[stroke]')).to.have.attr('stroke', color);
+                    });
             });
             ['perspective', 'topview', 'sideview', 'frontview'].forEach((view) => {
                 cy.get(`.cvat-canvas3d-${view} canvas`).should(([canvas]) => {
@@ -899,9 +910,12 @@ context('3D spatial review', { browser: '!firefox' }, () => {
 
         checkCuboidColor('red', 'ff0000');
         cy.contains('[role="tab"]', 'Issues').click();
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueIds[1]}`).trigger('mouseover'));
+        checkCuboidColor('yellow', 'ffff00');
+        cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueIds[1]}`).trigger('mouseout'));
         cy.then(() => cy.get(`#cvat-objects-sidebar-issue-item-${issueIds[1]}`).trigger('click'));
         cy.get('.cvat-issue-dialog').should('be.visible');
-        checkCuboidColor('yellow', 'ffff00');
+        checkCuboidColor('red', 'ff0000');
         cy.get('.cvat-issue-dialog-header [aria-label="close"]').click();
         checkCuboidColor('red', 'ff0000');
 
