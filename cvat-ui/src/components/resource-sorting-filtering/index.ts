@@ -4,7 +4,7 @@
 
 import './styles.scss';
 import { updateHistoryFromQuery } from 'utils/resource-query';
-import SortingComponent from './sorting';
+import SortingComponent, { getSortLabel } from './sorting';
 import ResourceFilterHOC from './filtering';
 import { ResourceSelectionInfo } from './resource-selection-info';
 
@@ -17,6 +17,7 @@ const defaultVisibility = {
 
 export {
     SortingComponent,
+    getSortLabel,
     ResourceFilterHOC,
     ResourceSelectionInfo,
     defaultVisibility,

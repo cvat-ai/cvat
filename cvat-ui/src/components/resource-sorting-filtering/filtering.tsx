@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-    Builder, Config, AntdConfig, ImmutableTree, Query, Utils as QbUtils,
+    Builder, BuilderProps, Config, AntdConfig, ImmutableTree, Query, Utils as QbUtils,
 } from '@react-awesome-query-builder/antd';
 import '@modules/@react-awesome-query-builder/antd/css/styles.css';
 import {
@@ -21,6 +21,7 @@ import jsonLogic from 'json-logic-js';
 import { CombinedState } from 'reducers';
 import { User } from 'cvat-core-wrapper';
 import { useScopedState } from 'utils/scoped-state';
+import useOutsideClick from './use-outside-click';
 
 interface ResourceFilterProps {
     stateKey?: string;
@@ -143,19 +144,7 @@ function getPredefinedFilters(
     return result;
 }
 
-function applyFilterIfChanged(
-    currentFilter: string | null,
-    nextFilter: string | null,
-    onApplyFilter: ResourceFilterProps['onApplyFilter'],
-): boolean {
-    if (currentFilter !== nextFilter) {
-        onApplyFilter(nextFilter);
-    }
-
-    return currentFilter !== nextFilter;
-}
-
-function renderBuilder(builderProps: any): JSX.Element {
+function renderBuilder(builderProps: BuilderProps): JSX.Element {
     return (
         <div className='query-builder-container'>
             <div className='query-builder'>
@@ -193,7 +182,6 @@ export default function ResourceFilterHOC(
         } = props;
 
         const user = useSelector((state: CombinedState) => state.auth.user);
-        const [isMounted, setIsMounted] = useState<boolean>(false);
         const [recentFilters, setRecentFilters] = useState<ReturnType<typeof receiveRecentFilters>>([]);
         const [appliedFilter, setAppliedFilter] = useScopedState(
             stateKey ? `${stateKey}:applied` : undefined, defaultAppliedFilter,
@@ -205,7 +193,6 @@ export default function ResourceFilterHOC(
         const predefinedFilters = getPredefinedFilters(user, predefinedFilterValues);
 
         useEffect(() => {
-            setIsMounted(true);
             const restoreDraft = !initialized.current && stateKey && state !== defaultTree && lastValue === value;
             initialized.current = true;
             setLastValue(value);
@@ -227,51 +214,27 @@ export default function ResourceFilterHOC(
                     setState(defaultTree);
                     setAppliedFilter(defaultAppliedFilter);
                 }
-            } catch (_: any) {
-                // nothing to do
+            } catch {
+                // Ignore filters the builder cannot parse.
             }
         }, [value]);
 
-        useEffect(() => {
-            const listener = (event: MouseEvent): void => {
-                const path: HTMLElement[] = event.composedPath()
-                    .filter((el: EventTarget) => el instanceof HTMLElement) as HTMLElement[];
-                if (path.some((el: HTMLElement) => el.id === 'root') && !path.some((el: HTMLElement) => el.classList.contains('ant-btn'))) {
-                    if (builderVisible) {
-                        onBuilderVisibleChange(false);
-                    }
+        useOutsideClick(builderVisible || !!predefinedVisible, () => {
+            if (builderVisible) onBuilderVisibleChange(false);
+            if (predefinedVisible) onPredefinedVisibleChange?.(false);
+        });
 
-                    if (predefinedVisible) {
-                        onRecentVisibleChange(false);
-                    }
-                }
-            };
-
-            window.addEventListener('click', listener);
-            return () => window.removeEventListener('click', listener);
-        }, [builderVisible, predefinedVisible]);
-
-        useEffect(() => {
-            if (!isMounted) {
-                // do not request resources until on mount hook is done
-                return;
+        function applyFilter(selection: Partial<AppliedFilter>): void {
+            const next = { ...defaultAppliedFilter, ...selection };
+            const filter = next.predefined?.length ? unite(next.predefined) : next.recent ?? next.built;
+            setAppliedFilter(next);
+            if (filter !== value) {
+                onApplyFilter(filter);
+            } else if (next.recent) {
+                // Selecting the same recent filter discards any unapplied edits in the builder.
+                setState(QbUtils.loadFromJsonLogic(JSON.parse(next.recent), config));
             }
-
-            if (appliedFilter.predefined?.length) {
-                applyFilterIfChanged(value, unite(appliedFilter.predefined), onApplyFilter);
-            } else if (appliedFilter.recent) {
-                applyFilterIfChanged(value, appliedFilter.recent, onApplyFilter);
-                // Restore the selected filter because the builder may contain unapplied changes.
-                const tree = QbUtils.loadFromJsonLogic(JSON.parse(appliedFilter.recent), config);
-                if (tree && isValidTree(tree, config)) {
-                    setState(tree);
-                }
-            } else if (appliedFilter.built) {
-                applyFilterIfChanged(value, appliedFilter.built, onApplyFilter);
-            } else if (applyFilterIfChanged(value, null, onApplyFilter)) {
-                setState(defaultTree);
-            }
-        }, [appliedFilter]);
+        }
 
         const filterIcon = appliedFilter.built || appliedFilter.recent ? <FilterFilled /> : <FilterOutlined />;
 
@@ -290,23 +253,12 @@ export default function ResourceFilterHOC(
                                         <Checkbox
                                             checked={appliedFilter.predefined?.includes(predefinedFilters[key])}
                                             onChange={(event: CheckboxChangeEvent) => {
-                                                let updatedValue: string[] | null = appliedFilter.predefined || [];
-                                                if (event.target.checked) {
-                                                    updatedValue.push(predefinedFilters[key]);
-                                                } else {
-                                                    updatedValue = updatedValue
-                                                        .filter((appliedValue: string) => (
-                                                            appliedValue !== predefinedFilters[key]
-                                                        ));
-                                                }
-
-                                                if (!updatedValue.length) {
-                                                    updatedValue = null;
-                                                }
-
-                                                setAppliedFilter({
-                                                    ...defaultAppliedFilter,
-                                                    predefined: updatedValue,
+                                                const selected = appliedFilter.predefined ?? [];
+                                                const next = event.target.checked ?
+                                                    [...selected, predefinedFilters[key]] :
+                                                    selected.filter((filter) => filter !== predefinedFilters[key]);
+                                                applyFilter({
+                                                    predefined: next.length ? next : null,
                                                 });
                                             }}
                                             key={key}
@@ -351,9 +303,9 @@ export default function ResourceFilterHOC(
                                                         key={recent}
                                                         onClick={() => {
                                                             if (appliedFilter.recent === recent) {
-                                                                setAppliedFilter(defaultAppliedFilter);
+                                                                applyFilter({});
                                                             } else {
-                                                                setAppliedFilter({ ...defaultAppliedFilter, recent });
+                                                                applyFilter({ recent });
                                                             }
                                                         }}
                                                     >
@@ -380,9 +332,7 @@ export default function ResourceFilterHOC(
 
                             <Query
                                 {...config}
-                                onChange={(tree: ImmutableTree) => {
-                                    setState(tree);
-                                }}
+                                onChange={setState}
                                 value={state}
                                 renderBuilder={renderBuilder}
                             />
@@ -396,8 +346,7 @@ export default function ResourceFilterHOC(
                                             QbUtils.loadFromJsonLogic(JSON.parse(resetValue), config) : defaultTree;
                                         if (!tree) throw new Error('Invalid reset filter');
                                         setState(tree);
-                                        setAppliedFilter({
-                                            ...defaultAppliedFilter,
+                                        applyFilter({
                                             predefined: resetValue ? null : appliedFilter.predefined,
                                             built: resetValue,
                                         });
@@ -418,10 +367,7 @@ export default function ResourceFilterHOC(
                                             );
                                         }
                                         onBuilderVisibleChange(false);
-                                        setAppliedFilter({
-                                            ...defaultAppliedFilter,
-                                            built: stringified,
-                                        });
+                                        applyFilter({ built: stringified });
                                     }}
                                 >
                                     Apply
@@ -457,7 +403,7 @@ export default function ResourceFilterHOC(
                         }
                         size='small'
                         type='link'
-                        onClick={() => { setAppliedFilter({ ...defaultAppliedFilter }); }}
+                        onClick={() => applyFilter({})}
                     >
                         Clear filters
                     </Button>

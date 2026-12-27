@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { SortableContainer, SortableElement } from 'react-sortable-hoc';
 import {
     OrderedListOutlined, SortAscendingOutlined, SortDescendingOutlined,
@@ -13,6 +13,7 @@ import Popover from 'antd/lib/popover';
 import Radio from 'antd/lib/radio';
 
 import CVATTooltip from 'components/common/cvat-tooltip';
+import useOutsideClick from './use-outside-click';
 
 interface SortingFieldsProps {
     sortingFields: string[];
@@ -34,48 +35,54 @@ type Props = SortingFieldsProps & ({
 
 const ANCHOR_KEYWORD = '__anchor__';
 
+function sortKey(label: string): string {
+    return label.toLowerCase().replace(/\s/g, '_');
+}
+
+export function getSortLabel(field: string, sortingFields: string[]): string | undefined {
+    const key = sortKey(field.replace(/^-/, ''));
+    return sortingFields.find((label) => sortKey(label) === key);
+}
+
+function getInitialItems(defaultFields: string[], sortingFields: string[]): string[] {
+    const active = new Map<string, string>();
+    for (const field of defaultFields) {
+        const label = getSortLabel(field, sortingFields);
+        if (label) active.set(label, field.startsWith('-') ? `-${label}` : label);
+    }
+
+    return [...active.values(), ANCHOR_KEYWORD, ...sortingFields.filter((label) => !active.has(label))];
+}
+
+function getActiveSort(items: string[]): string {
+    return items.slice(0, items.indexOf(ANCHOR_KEYWORD)).map(sortKey).join(',');
+}
+
 interface SortableItemProps {
-    value: string;
-    valueIndex: number;
-    anchorIndex: number;
-    appliedSorting: Record<string, string>;
-    setAppliedSorting: (arg: Record<string, string>) => void;
+    label: string;
+    active: boolean;
+    descending: boolean;
+    onToggle(): void;
 }
 
 const SortableItem = SortableElement<SortableItemProps>(
     ({
-        value, appliedSorting, setAppliedSorting, valueIndex, anchorIndex,
+        label, active, descending, onToggle,
     }: SortableItemProps): JSX.Element => {
-        const isActiveField = value in appliedSorting;
-        const isAscendingField = isActiveField && !appliedSorting[value]?.startsWith('-');
-        const isDescendingField = isActiveField && !isAscendingField;
-        const onClick = (): void => {
-            if (isDescendingField) {
-                setAppliedSorting({ ...appliedSorting, [value]: value });
-            } else if (isAscendingField) {
-                setAppliedSorting({ ...appliedSorting, [value]: `-${value}` });
-            }
-        };
-
-        if (value === ANCHOR_KEYWORD) {
-            return (
-                <hr className='cvat-sorting-anchor' />
-            );
-        }
+        if (label === ANCHOR_KEYWORD) return <hr className='cvat-sorting-anchor' />;
 
         return (
             <div className='cvat-sorting-field'>
-                <Radio.Button disabled={valueIndex > anchorIndex}>{value}</Radio.Button>
+                <Radio.Button disabled={!active}>{label}</Radio.Button>
                 <div>
-                    <CVATTooltip overlay={appliedSorting[value]?.startsWith('-') ? 'Descending sort' : 'Ascending sort'}>
-                        <Button className='cvat-switch-sort-order-button' type='text' disabled={!isActiveField} onClick={onClick}>
-                            {
-                                isDescendingField ? (
-                                    <SortDescendingOutlined />
-                                ) : (
-                                    <SortAscendingOutlined />
-                                )
-                            }
+                    <CVATTooltip title={descending ? 'Descending sort' : 'Ascending sort'}>
+                        <Button
+                            className='cvat-switch-sort-order-button'
+                            type='text'
+                            disabled={!active}
+                            onClick={onToggle}
+                        >
+                            {descending ? <SortDescendingOutlined /> : <SortAscendingOutlined />}
                         </Button>
                     </CVATTooltip>
                 </div>
@@ -86,125 +93,67 @@ const SortableItem = SortableElement<SortableItemProps>(
 
 interface SortableListProps {
     items: string[];
-    appliedSorting: Record<string, string>;
-    setAppliedSorting: (arg: Record<string, string>) => void;
+    onToggle(index: number): void;
 }
 
 const SortableList = SortableContainer<SortableListProps>(
-    ({ items, appliedSorting, setAppliedSorting } : SortableListProps) => (
-        <div className='cvat-resource-page-sorting-list'>
-            { items.map((value: string, index: number) => (
-                <SortableItem
-                    key={`item-${value}`}
-                    appliedSorting={appliedSorting}
-                    setAppliedSorting={setAppliedSorting}
-                    index={index}
-                    value={value}
-                    valueIndex={index}
-                    anchorIndex={items.indexOf(ANCHOR_KEYWORD)}
-                />
-            )) }
-        </div>
-    ),
+    ({ items, onToggle }: SortableListProps): JSX.Element => {
+        const anchorIndex = items.indexOf(ANCHOR_KEYWORD);
+        return (
+            <div className='cvat-resource-page-sorting-list'>
+                {items.map((field, index) => {
+                    const label = field.replace(/^-/, '');
+                    return (
+                        <SortableItem
+                            key={label}
+                            index={index}
+                            label={label}
+                            active={index < anchorIndex}
+                            descending={field.startsWith('-')}
+                            onToggle={() => onToggle(index)}
+                        />
+                    );
+                })}
+            </div>
+        );
+    },
 );
 
-function SortingModalComponent(props: Props): JSX.Element {
+function SortingComponent(props: Readonly<Props>): JSX.Element {
     const {
-        sortingFields: sortingFieldsProp,
-        defaultFields, visible, onApplySorting, onVisibleChange, disabled, inline,
+        sortingFields, defaultFields, visible, onApplySorting, onVisibleChange, disabled, inline,
     } = props;
-    const [appliedSorting, setAppliedSorting] = useState<Record<string, string>>(
-        defaultFields.reduce((acc: Record<string, string>, field: string) => {
-            const [isAscending, absField] = field.startsWith('-') ?
-                [false, field.slice(1).replace('_', ' ')] : [true, field.replace('_', ' ')];
-            const originalField = sortingFieldsProp.find((el: string) => el.toLowerCase() === absField.toLowerCase());
-            if (originalField) {
-                return { ...acc, [originalField]: isAscending ? originalField : `-${originalField}` };
-            }
+    const [items, setItems] = useState(() => getInitialItems(defaultFields, sortingFields));
+    useOutsideClick(!!visible, () => onVisibleChange?.(false));
 
-            return acc;
-        }, {}),
-    );
-    const [isMounted, setIsMounted] = useState<boolean>(false);
-    const [sortingFields, setSortingFields] = useState<string[]>(
-        Array.from(new Set([...Object.keys(appliedSorting), ANCHOR_KEYWORD, ...sortingFieldsProp])),
-    );
-    const [appliedOrder, setAppliedOrder] = useState<string[]>([...defaultFields]);
-
-    useEffect(() => {
-        setIsMounted(true);
-    }, []);
-
-    useEffect(() => {
-        if (inline) return undefined;
-
-        const listener = (event: MouseEvent): void => {
-            const path: HTMLElement[] = event.composedPath()
-                .filter((el: EventTarget) => el instanceof HTMLElement) as HTMLElement[];
-            if (path.some((el: HTMLElement) => el.id === 'root') && !path.some((el: HTMLElement) => el.classList.contains('ant-btn'))) {
-                if (visible) {
-                    onVisibleChange(false);
-                }
-            }
-        };
-
-        window.addEventListener('click', listener);
-        return () => window.removeEventListener('click', listener);
-    }, [inline, visible, onVisibleChange]);
-
-    useEffect(() => {
-        if (!isMounted) return;
-        const anchorIdx = sortingFields.indexOf(ANCHOR_KEYWORD);
-        const appliedSortingCopy = { ...appliedSorting };
-        const slicedSortingFields = sortingFields.slice(0, anchorIdx);
-        const updated = slicedSortingFields.length !== appliedOrder.length || slicedSortingFields
-            .some((field: string, index: number) => field !== appliedOrder[index]);
-
-        sortingFields.forEach((field: string, index: number) => {
-            if (index < anchorIdx && !(field in appliedSortingCopy)) {
-                appliedSortingCopy[field] = field;
-            } else if (index >= anchorIdx && field in appliedSortingCopy) {
-                delete appliedSortingCopy[field];
-            }
-        });
-
-        if (updated) {
-            setAppliedOrder(slicedSortingFields);
-            setAppliedSorting(appliedSortingCopy);
-        }
-    }, [sortingFields]);
-
-    useEffect(() => {
-        // this hook uses sortingFields to understand order
-        // but we do not specify this field in dependencies
-        // because we do not want the hook to be called after changing sortingField
-        // sortingField value is always relevant because if order changes, the hook before will be called first
-
-        if (!isMounted) return;
-        const anchorIdx = sortingFields.indexOf(ANCHOR_KEYWORD);
-        const sortingString = sortingFields.slice(0, anchorIdx)
-            .map((field: string): string => appliedSorting[field])
-            .join(',').toLowerCase().replace(/\s/g, '_');
-        onApplySorting(sortingString || null);
-    }, [appliedSorting]);
+    function updateItems(nextItems: string[]): void {
+        setItems(nextItems);
+        const sort = getActiveSort(nextItems);
+        if (sort !== getActiveSort(items)) onApplySorting(sort || null);
+    }
 
     const editor = (
         <SortableList
-            onSortEnd={({ oldIndex, newIndex }: { oldIndex: number; newIndex: number }) => {
-                if (oldIndex !== newIndex) {
-                    const sortingFieldsCopy = [...sortingFields];
-                    sortingFieldsCopy.splice(newIndex, 0, ...sortingFieldsCopy.splice(oldIndex, 1));
-                    setSortingFields(sortingFieldsCopy);
-                }
+            items={items}
+            onToggle={(index) => {
+                const nextItems = [...items];
+                const field = items[index];
+                nextItems[index] = field.startsWith('-') ? field.slice(1) : `-${field}`;
+                updateItems(nextItems);
+            }}
+            onSortEnd={({ oldIndex, newIndex }) => {
+                if (oldIndex === newIndex) return;
+                const nextItems = [...items];
+                const [moved] = nextItems.splice(oldIndex, 1);
+                nextItems.splice(newIndex, 0, moved);
+                const anchorIndex = nextItems.indexOf(ANCHOR_KEYWORD);
+                updateItems(nextItems.map((field, index) => (index > anchorIndex ? field.replace(/^-/, '') : field)));
             }}
             helperClass='cvat-sorting-dragged-item'
             shouldCancelStart={({ target }) => (
                 target instanceof Element &&
                 Boolean(target.closest('button, input, textarea, select, option, [contenteditable="true"]'))
             )}
-            items={sortingFields}
-            appliedSorting={appliedSorting}
-            setAppliedSorting={setAppliedSorting}
         />
     );
     if (inline) return editor;
@@ -230,4 +179,4 @@ function SortingModalComponent(props: Props): JSX.Element {
     );
 }
 
-export default React.memo(SortingModalComponent);
+export default React.memo(SortingComponent);

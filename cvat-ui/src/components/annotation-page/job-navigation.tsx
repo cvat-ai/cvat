@@ -14,7 +14,7 @@ import type { Job } from 'cvat-core-wrapper';
 import { keepNavigationKeys } from 'utils/mousetrap-react';
 import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import CVATTooltip from 'components/common/cvat-tooltip';
-import { ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
+import { getSortLabel, ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
 import {
     config, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
 } from 'components/jobs-page/jobs-filter-configuration';
@@ -22,6 +22,7 @@ import { getJobQueue, JobDestination, JobQueue } from './job-queue';
 
 import './job-navigation.scss';
 
+const DEFAULT_SORT = 'id';
 const JobQueueFilter = ResourceFilterHOC(config, localStorageRecentKeyword, localStorageRecentCapacity);
 
 type JobMenu = 'filter' | 'sort' | null;
@@ -56,8 +57,7 @@ function renderJobPreview(target: JobDestination, action?: string): JSX.Element 
 function describeSorting(sort: string): string {
     return sort.split(',').map((field) => {
         const descending = field.startsWith('-');
-        const key = descending ? field.slice(1) : field;
-        const label = jobSortingFields.find((name) => name.toLowerCase().replace(/\s/g, '_') === key) ?? key;
+        const label = getSortLabel(field, jobSortingFields) ?? field.replace(/^-/, '');
         return `${label} ${descending ? '↑' : '↓'}`;
     }).join(', ');
 }
@@ -70,7 +70,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     const [queue, setQueue] = useState<JobQueue | null>(null);
     const [failed, setFailed] = useState(false);
     const {
-        jobFilter, jobSort: sort = 'id', jobPage: page = 1, jobProgress,
+        jobFilter, jobSort: sort = DEFAULT_SORT, jobPage: page = 1, jobProgress,
     } = location.state ?? {};
     const [draftSort, setDraftSort] = useState<string | null>(sort);
     const {
@@ -93,11 +93,11 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
         return () => { active = false; };
     }, [id, filter, sort, page, stage, state, assignee]);
 
-    function applyQueue(value: string | null, nextSort: string): void {
-        if (value === filter && nextSort === sort) return;
+    function updateQueue(nextFilter: string | null, nextSort: string): void {
+        if (nextFilter === filter && nextSort === sort) return;
 
         setQueue(null);
-        history.replace({ ...location, state: { jobFilter: value, jobSort: nextSort } });
+        history.replace({ ...location, state: { jobFilter: nextFilter, jobSort: nextSort } });
     }
 
     function showMenu(menu: JobMenu): void {
@@ -116,12 +116,12 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     function renderJobArrow(direction: 'previous' | 'next'): JSX.Element {
         const target = queue?.[direction];
         const href = target?.taskId == null ? undefined : `/tasks/${target.taskId}/jobs/${target.id}`;
-        const previous = direction === 'previous';
-        const action = !previous && queue?.position === null ? 'Open first matching job' : undefined;
+        const isPrevious = direction === 'previous';
+        const action = !isPrevious && queue?.position === null ? 'Open first matching job' : undefined;
 
         function goToJob(): void {
             if (!queue || !target || !href) return;
-            const position = queue.position === null ? 1 : queue.position + (previous ? -1 : 1);
+            const position = queue.position === null ? 1 : queue.position + (isPrevious ? -1 : 1);
             history.push(href, {
                 jobFilter: filter,
                 jobSort: sort,
@@ -140,8 +140,8 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                     type='text'
                     href={href}
                     disabled={!href}
-                    aria-label={previous ? 'Previous job' : 'Next job'}
-                    icon={previous ? <LeftOutlined /> : <RightOutlined />}
+                    aria-label={isPrevious ? 'Previous job' : 'Next job'}
+                    icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
                     onClick={(event) => {
                         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
                             return;
@@ -193,7 +193,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                 title={(
                     <Space>
                         <Text>Sort by</Text>
-                        <Text type='secondary'>{describeSorting(draftSort ?? 'id')}</Text>
+                        <Text type='secondary'>{describeSorting(draftSort ?? DEFAULT_SORT)}</Text>
                     </Space>
                 )}
                 content={openMenu === 'sort' && (
@@ -209,7 +209,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                             type='primary'
                             onClick={() => {
                                 showMenu(null);
-                                applyQueue(filter, draftSort ?? 'id');
+                                updateQueue(filter, draftSort ?? DEFAULT_SORT);
                             }}
                         >
                             Apply
@@ -233,7 +233,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
                 recentVisible={recentVisible}
                 onBuilderVisibleChange={(visible) => showMenu(visible ? 'filter' : null)}
                 onRecentVisibleChange={setRecentVisible}
-                onApplyFilter={(value) => applyQueue(value, sort)}
+                onApplyFilter={(value) => updateQueue(value, sort)}
             />
         </div>
     );
