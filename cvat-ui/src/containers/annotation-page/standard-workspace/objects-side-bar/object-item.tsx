@@ -46,6 +46,7 @@ interface OwnProps {
     zLayerDragging?: boolean;
     partsExpanded?: boolean;
     onPartsExpandedChange?(clientID: number, expanded: boolean): void;
+    onFocusObject?(objectState: ObjectState): void;
 }
 
 interface StateToProps {
@@ -414,10 +415,14 @@ class ObjectItemContainer extends React.PureComponent<Props, State> {
 
     private focusAndExpand = (): void => {
         const {
-            objectState, canvasInstance, focusedObjectPadding, expandObject,
+            objectState, canvasInstance, focusedObjectPadding, expandObject, onFocusObject,
         } = this.props;
 
-        focusObject(objectState, canvasInstance, focusedObjectPadding);
+        if (onFocusObject) {
+            onFocusObject(objectState);
+        } else {
+            focusObject(objectState, canvasInstance, focusedObjectPadding);
+        }
         expandObject(objectState);
     };
 

@@ -10,6 +10,7 @@ export enum DatabaseStore {
     FUNCTIONS_PREVIEW = 'functions_preview',
     COMPRESSED_JOB_CHUNKS = 'compressed_job_chunks',
     CONTEXT_IMAGES = 'context_images',
+    PROCESSED_PCDS = 'processed_pcds',
 }
 
 enum IDBTransactionMode {
@@ -46,7 +47,7 @@ export type IsProtectedRecordCallback = (store: DatabaseStore, key: string) => b
 
 class CVATIndexedStorage {
     #dbName = 'cvat_cache';
-    #version = 6;
+    #version = 7;
     #db: IDBDatabase | null = null;
     #dbUpgradedAnotherTab = false;
     #isQuotaExceed: boolean = false;
@@ -105,6 +106,12 @@ class CVATIndexedStorage {
             },
             serialize: (el: { buffer: ArrayBuffer; updatedDate: string }) => Promise.resolve(el),
             deserialize: (el: { buffer: ArrayBuffer; updatedDate: string }) => Promise.resolve(el),
+        },
+        [DatabaseStore.PROCESSED_PCDS]: {
+            options: { keyPath: 'id' },
+            validator: (el: unknown) => isInstance(el, Object, DatabaseStore.PROCESSED_PCDS),
+            serialize: (el: unknown) => Promise.resolve(el),
+            deserialize: (el: unknown) => Promise.resolve(el),
         },
     };
 
@@ -210,6 +217,12 @@ class CVATIndexedStorage {
                         db.deleteObjectStore(DatabaseStore.CONTEXT_IMAGES);
                         const conf = this.#storeConfiguration[DatabaseStore.CONTEXT_IMAGES];
                         const store = db.createObjectStore(DatabaseStore.CONTEXT_IMAGES, conf.options);
+                        store.createIndex('ts', 'ts');
+                    }
+
+                    if (event.oldVersion > 0 && event.oldVersion < 7) {
+                        const conf = this.#storeConfiguration[DatabaseStore.PROCESSED_PCDS];
+                        const store = db.createObjectStore(DatabaseStore.PROCESSED_PCDS, conf.options);
                         store.createIndex('ts', 'ts');
                     }
                 };

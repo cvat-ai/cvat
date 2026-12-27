@@ -19,6 +19,7 @@ export type SVGObject = {
     type: SVGObjectType;
     state?: ObjectState;
     className?: string;
+    passive?: boolean;
     render(scale: number): React.ReactNode;
 };
 
@@ -27,6 +28,7 @@ interface Props {
     scale: number;
     objects: SVGObject[];
     className?: string;
+    onDoubleClickCapture?: React.MouseEventHandler<SVGSVGElement>;
     onBackgroundClick(point: [number, number], event: React.MouseEvent<SVGSVGElement>): void;
     onObjectClick(object: SVGObject, event: React.MouseEvent<SVGGElement>): void;
     onObjectMouseEnter(object: SVGObject): void;
@@ -39,6 +41,7 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
         scale,
         objects,
         className,
+        onDoubleClickCapture,
         onBackgroundClick,
         onObjectClick,
         onObjectMouseEnter,
@@ -61,6 +64,7 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
             className={classNames('cvat-context-image-svg-overlay', className)}
             viewBox={`0 0 ${imageWidth} ${imageHeight}`}
             onClick={onOverlayClick}
+            onDoubleClickCapture={onDoubleClickCapture}
         >
             <rect
                 className='cvat-context-image-svg-overlay-hit-area'
@@ -68,7 +72,7 @@ function ContextImageSVGOverlay(props: Props): JSX.Element {
                 height={imageHeight}
             />
             {objects.map((object) => {
-                const passive = object.type === SVGObjectType.ISSUE_PROJECTION;
+                const { passive } = object;
                 return (
                     <g
                         key={object.id}

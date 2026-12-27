@@ -5,6 +5,7 @@
 import React from 'react';
 import { PluginEntryPoint, ComponentBuilder } from 'components/plugins-entrypoint';
 import { Job } from 'cvat-core-wrapper';
+import type { PointCloud, PointCloudProcessor } from 'cvat-core/src/point-cloud';
 import { logError, EventScope } from 'cvat-logger';
 import indexedStorage, { DatabaseStore, LoggingCallbacks } from './indexed-storage';
 import {
@@ -191,6 +192,62 @@ async function cachedChunksLeave(this: Job, plugin: CachePlugin, result: number[
     }
 }
 
+function processedPointCloudKey(pointCloud: PointCloud): string {
+    return `${pointCloud.jobID}_${pointCloud.frameNumber}_${pointCloud.chunksUpdatedVersion}`;
+}
+
+async function processPointCloudEnter<T, S>(
+    this: PointCloud, plugin: CachePlugin, processor: PointCloudProcessor<T, S>,
+): Promise<{ preventMethodCallWithReturn: T } | undefined> {
+    if (!plugin.data.enabled) return undefined;
+
+    const key = processedPointCloudKey(this);
+    let stored: S | null;
+    try {
+        stored = await indexedStorage.getItem<S>(DatabaseStore.PROCESSED_PCDS, key);
+    } catch (error) {
+        console.warn('Could not read processed point cloud from storage', error);
+        return undefined;
+    }
+
+    if (stored === null) return undefined;
+
+    try {
+        const result = processor.deserialize(stored);
+        if (result !== null) {
+            return { preventMethodCallWithReturn: result };
+        }
+    } catch (error) {
+        console.warn('Could not deserialize processed point cloud from storage', error);
+    }
+
+    await indexedStorage.deleteItem(DatabaseStore.PROCESSED_PCDS, key).catch((deleteError) => {
+        console.warn('Could not delete invalid processed point cloud from storage', deleteError);
+    });
+    return undefined;
+}
+
+async function processPointCloudLeave<T, S>(
+    this: PointCloud, plugin: CachePlugin, result: T, processor: PointCloudProcessor<T, S>,
+): Promise<T> {
+    if (!plugin.data.enabled) return result;
+
+    const key = processedPointCloudKey(this);
+    window.setTimeout(async () => {
+        try {
+            if (!await indexedStorage.hasItem(DatabaseStore.PROCESSED_PCDS, key)) {
+                const stored = processor.serialize(result);
+                if (stored !== null) {
+                    await indexedStorage.setItem(DatabaseStore.PROCESSED_PCDS, key, stored);
+                }
+            }
+        } catch (error) {
+            console.warn('Could not write processed PointCloud to storage', error);
+        }
+    }, 0);
+    return result;
+}
+
 const protectedJobIdsByWrite = new Set<number[]>();
 
 const plugin: CachePlugin = {
@@ -219,6 +276,14 @@ const plugin: CachePlugin = {
     },
     cvat: {
         classes: {
+            PointCloud: {
+                prototype: {
+                    process: {
+                        enter: processPointCloudEnter,
+                        leave: processPointCloudLeave,
+                    },
+                },
+            },
             Project: {
                 prototype: {
                     preview: {
@@ -292,7 +357,6 @@ const builder: ComponentBuilder = ({ core, actionCreators, store }) => {
 
     plugin.data.core = core;
     core.plugins.register(plugin);
-
     const loggingCallbacks: LoggingCallbacks = {
         onQuotaExceeded: (error: Error) => {
             logError(error, false, { type: 'storage_quota_exceeded' });
@@ -318,7 +382,10 @@ const builder: ComponentBuilder = ({ core, actionCreators, store }) => {
         }),
     );
 
-    return { name: plugin.name, destructor: removeSettings };
+    return {
+        name: plugin.name,
+        destructor: removeSettings,
+    };
 };
 
 function register(): void {

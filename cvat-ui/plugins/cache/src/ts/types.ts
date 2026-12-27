@@ -5,6 +5,7 @@
 import {
     CloudStorage, CVATCore, Job, MLModel, Project, Task,
 } from 'cvat-core-wrapper';
+import type { PointCloud, PointCloudProcessor } from 'cvat-core/src/point-cloud';
 import { DatabaseStore } from './indexed-storage';
 
 export type PreviewFor = Project | Task | Job | CloudStorage | MLModel;
@@ -35,6 +36,18 @@ export interface CachePlugin {
     };
     cvat: {
         classes: {
+            PointCloud: {
+                prototype: {
+                    process: {
+                        enter: <T, S>(
+                            this: PointCloud, plugin: CachePlugin, processor: PointCloudProcessor<T, S>,
+                        ) => Promise<{ preventMethodCallWithReturn: T } | undefined>;
+                        leave: <T, S>(
+                            this: PointCloud, plugin: CachePlugin, result: T, processor: PointCloudProcessor<T, S>,
+                        ) => Promise<T>;
+                    };
+                };
+            };
             Project: {
                 prototype: {
                     preview: {

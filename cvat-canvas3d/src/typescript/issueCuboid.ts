@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CuboidModel } from './cuboid';
 import { ViewType } from './canvas3dModel';
+import type { OrthographicFocusTarget } from './canvas3dView';
 
 const ISSUE_CUBOID_COLOR = 'red';
 const ISSUE_CUBOID_OPACITY = 20;
@@ -32,6 +33,20 @@ export function isIssueCuboid(position: number[] | null | undefined): boolean {
 
 export function isIssuePoint(position: number[] | null | undefined): boolean {
     return Array.isArray(position) && position.length === 3 && position.every(Number.isFinite);
+}
+
+export function focusTargetFromIssuePosition(position: number[]): OrthographicFocusTarget | null {
+    if (!isIssuePoint(position) && !isIssueCuboid(position)) return null;
+
+    const [x, y, z, rotationX, rotationY, rotationZ, width, height, depth] = position;
+    const center = { x, y, z };
+    return position.length === 3 ? { center } : {
+        center,
+        cuboid: {
+            rotation: { x: rotationX, y: rotationY, z: rotationZ },
+            size: { x: width, y: height, z: depth },
+        },
+    };
 }
 
 export class IssueCuboids {

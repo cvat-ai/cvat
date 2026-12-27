@@ -18,13 +18,23 @@ import withVisibilityHandling from './handle-popover-visibility';
 
 const CustomPopover = withVisibilityHandling(Popover, 'snap-tools-control');
 
-function SnapToolsControlComponent(): JSX.Element {
+interface Props {
+    disabled: boolean;
+}
+
+function SnapToolsControlComponent({ disabled }: Props): JSX.Element {
     const dispatch = useDispatch();
     const { automaticBordering, snapToPoint, normalizedKeyMap } = useSelector((state: CombinedState) => ({
         automaticBordering: state.settings.workspace.automaticBordering,
         snapToPoint: state.settings.workspace.snapToPoint,
         normalizedKeyMap: state.shortcuts.normalizedKeyMap,
     }), shallowEqual);
+
+    if (disabled) {
+        return (
+            <Icon className='cvat-snap-tools-control cvat-disabled-canvas-control' component={SnapToolsIcon} aria-disabled />
+        );
+    }
 
     const isAnySnapEnabled = automaticBordering || snapToPoint;
 

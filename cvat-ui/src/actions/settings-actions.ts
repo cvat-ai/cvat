@@ -10,7 +10,7 @@ import {
     GridColor, ColorBy, SettingsState,
     CombinedState,
 } from 'reducers';
-import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
+import { OrientationVisibility, RoiSettings } from 'cvat-canvas3d-wrapper';
 import { SerializedImageFilter } from 'cvat-core-wrapper';
 import { ImageFilter, ImageFilterAlias } from 'utils/image-processing';
 import GammaCorrection, { GammaFilterOptions } from 'utils/fabric-wrapper/gamma-correction';
@@ -37,12 +37,14 @@ export enum SettingsActionTypes {
     SWITCH_SMOOTH_IMAGE = 'SWITCH_SMOOTH_IMAGE',
     SWITCH_TEXT_FONT_SIZE = 'SWITCH_TEXT_FONT_SIZE',
     SWITCH_CONTROL_POINTS_SIZE = 'SWITCH_CONTROL_POINTS_SIZE',
+    CHANGE_POINT_CLOUD_SIZE_SCALE = 'CHANGE_POINT_CLOUD_SIZE_SCALE',
     SWITCH_TEXT_POSITION = 'SWITCH_TEXT_POSITION',
     SWITCH_TEXT_CONTENT = 'SWITCH_TEXT_CONTENT',
     SWITCH_SHOWING_CONFLICT_REQUIREMENTS = 'SWITCH_SHOWING_CONFLICT_REQUIREMENTS',
     CHANGE_BRIGHTNESS_LEVEL = 'CHANGE_BRIGHTNESS_LEVEL',
     CHANGE_CONTRAST_LEVEL = 'CHANGE_CONTRAST_LEVEL',
     CHANGE_SATURATION_LEVEL = 'CHANGE_SATURATION_LEVEL',
+    CHANGE_ROI = 'CHANGE_ROI',
     SWITCH_AUTO_SAVE = 'SWITCH_AUTO_SAVE',
     CHANGE_AUTO_SAVE_INTERVAL = 'CHANGE_AUTO_SAVE_INTERVAL',
     CHANGE_FOCUSED_OBJECT_PADDING = 'CHANGE_FOCUSED_OBJECT_PADDING',
@@ -62,6 +64,10 @@ export enum SettingsActionTypes {
     DISABLE_IMAGE_FILTER = 'DISABLE_IMAGE_FILTER',
     RESET_IMAGE_FILTERS = 'RESET_IMAGE_FILTERS',
     CHANGE_SHAPES_ORIENTATION_VISIBILITY = 'CHANGE_SHAPES_ORIENTATION_VISIBILITY',
+}
+
+export function changeRoi(roi: RoiSettings): AnyAction {
+    return { type: SettingsActionTypes.CHANGE_ROI, payload: { roi } };
 }
 
 export function changeShapesOpacity(opacity: number): AnyAction {
@@ -233,6 +239,13 @@ export function switchControlPointsSize(pointsSize: number): AnyAction {
         payload: {
             controlPointsSize: pointsSize,
         },
+    };
+}
+
+export function changePointCloudSizeScale(pointCloudSizeScale: number): AnyAction {
+    return {
+        type: SettingsActionTypes.CHANGE_POINT_CLOUD_SIZE_SCALE,
+        payload: { pointCloudSizeScale },
     };
 }
 

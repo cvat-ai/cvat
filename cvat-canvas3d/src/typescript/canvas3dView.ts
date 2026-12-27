@@ -15,14 +15,20 @@ import {
 import {
     createRotationHelper, removeRotationHelper,
     createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners,
+    CUBOID_DEPTH_AXES, CUBOID_SIDE_PLANE_ANGLES,
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
 import { ThickArrowHelper } from './thickArrowHelper';
 import { disposeObject3D, disposeScene } from './utils';
+import type { PointCloudPoints } from './utils';
+import { deserializeGeometry, serializeGeometry } from './processed-pcd-store';
 import {
     IssueCuboid, IssueCuboids, applyIssueCuboidStyle,
-    isIssueCuboid, isIssuePoint,
+    focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
+
+const PERSPECTIVE_POINT_CLOUD_SIZE = 0.05;
+const ORTHOGRAPHIC_POINT_CLOUD_SIZE = 0.5;
 
 export interface Canvas3dView {
     html(): ViewsDOM;
@@ -35,10 +41,31 @@ export interface Canvas3dView {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    focusOrthographicViews(position: number[]): void;
+    focusOrthographicViews(target: OrthographicFocusTarget, options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
+}
+
+export interface OrthographicFocusTarget {
+    center: THREE.Vector3Like;
+    cuboid?: {
+        rotation: THREE.Vector3Like;
+        size: THREE.Vector3Like;
+    };
+}
+
+export enum OrthographicFocusAlignment {
+    VIEW = 'view',
+    CUBOID = 'cuboid',
+    CUBOID_POSITION = 'cuboid-position',
+}
+
+export interface OrthographicFocusOptions {
+    preserveZoom?: boolean;
+    preserveClipping?: boolean;
+    alignment?: OrthographicFocusAlignment;
+    skipView?: ViewType;
 }
 
 export interface PerspectiveView {
@@ -118,9 +145,27 @@ const BOTTOM_VIEWS = [
     ViewType.TOP,
     ViewType.SIDE,
     ViewType.FRONT,
-];
+] as const;
+
+const CUBOID_CAMERA_ROTATIONS = {
+    [ViewType.TOP]: new THREE.Quaternion(),
+    [ViewType.SIDE]: new THREE.Quaternion().setFromEuler(new THREE.Euler(...CUBOID_SIDE_PLANE_ANGLES)),
+    [ViewType.FRONT]: new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().lookAt(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)),
+    ),
+};
+
+const CUBOID_CAMERA_DISTANCE_FACTOR = 2;
 
 const ALL_VIEWS = [...BOTTOM_VIEWS, ViewType.PERSPECTIVE];
+
+const RESIZE_CURSOR_CLASSES = [
+    'cvat-canvas3d-cursor-ew-resize',
+    'cvat-canvas3d-cursor-nwse-resize',
+    'cvat-canvas3d-cursor-ns-resize',
+    'cvat-canvas3d-cursor-nesw-resize',
+];
+const MOVE_CURSOR_CLASS = 'cvat-canvas3d-cursor-move';
 
 function orthographicDragDelta(camera: THREE.Camera, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 {
     const delta = to.clone().sub(from);
@@ -171,6 +216,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }>;
     private hoverNeedsUpdate: boolean;
     private cameraRayHelpers: ThickArrowHelper[];
+    private roiMesh: THREE.Mesh | null = null;
     private issueCuboids: IssueCuboids | null = null;
     private activeIssueCuboidID: number | null = null;
 
@@ -183,14 +229,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 this.updateOrthographicCuboidVisibility(cuboid, data.clientID === this.activatedElementID);
             }
         }
-        if (!this.issueCuboids && regions.length && this.views.perspective.scene.children.length) {
+        if (!this.issueCuboids && regions.length && this.hasPointCloud(ViewType.PERSPECTIVE)) {
             this.issueCuboids = new IssueCuboids(Object.fromEntries(
                 Object.values(ViewType).map((view) => [view, this.views[view].scene]),
             ) as Record<ViewType, THREE.Scene>);
         }
         this.issueCuboids?.setup(regions, this.activeIssueCuboidID);
-        if (activeRegion && activeRegion.id !== previousID) {
-            this.focusOrthographicViews(activeRegion.position);
+        const target = activeRegion && activeRegion.id !== previousID ?
+            focusTargetFromIssuePosition(activeRegion.position) : null;
+        if (target) {
+            this.focusOrthographicViews(target);
         } else if (activeRegion?.resizable) {
             BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
         }
@@ -327,42 +375,85 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
     }
 
     public focusPosition(position: number[]): void {
-        if (!isIssuePoint(position) && !isIssueCuboid(position)) return;
-        this.views.perspective.controls?.moveTo(position[0], position[1], position[2], true);
-        this.focusOrthographicViews(position);
+        const target = focusTargetFromIssuePosition(position);
+        if (!target) return;
+
+        this.views.perspective.controls?.moveTo(target.center.x, target.center.y, target.center.z, true);
+        this.focusOrthographicViews(target);
     }
 
-    public focusOrthographicViews(position: number[]): void {
-        BOTTOM_VIEWS.forEach((view) => {
+    public focusOrthographicViews(
+        { center, cuboid }: OrthographicFocusTarget,
+        {
+            preserveZoom = false, preserveClipping = false, alignment = OrthographicFocusAlignment.VIEW, skipView,
+        }: OrthographicFocusOptions = {},
+    ): void {
+        const target = new THREE.Vector3().copy(center);
+        const size = cuboid ? new THREE.Vector3().copy(cuboid.size) : null;
+        const cuboidRotation = cuboid && alignment !== OrthographicFocusAlignment.VIEW ?
+            new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(cuboid.rotation.x, cuboid.rotation.y, cuboid.rotation.z),
+            ) : null;
+        const corners = cuboid && !preserveZoom ? cuboidCorners([
+            0, 0, 0,
+            cuboid.rotation.x, cuboid.rotation.y, cuboid.rotation.z,
+            cuboid.size.x, cuboid.size.y, cuboid.size.z,
+        ]) : null;
+
+        for (const view of BOTTOM_VIEWS) {
             const { camera } = this.views[view];
-            if (!camera) return;
-            // Pan point issues without changing depth or zoom. Fit cuboid issues below
-            // so the whole volume and its resize handles are visible in the orthographic views.
-            const anchor = new THREE.Vector3(...position.slice(0, 3));
-            const projected = anchor.clone().project(camera);
-            const center = new THREE.Vector3(0, 0, projected.z).unproject(camera);
-            camera.position.add(anchor.sub(center));
-            if (isIssueCuboid(position)) {
-                const ortho = camera as THREE.OrthographicCamera;
-                const target = new THREE.Vector3(...position.slice(0, 3));
+            if (view === skipView || !(camera instanceof THREE.OrthographicCamera)) continue;
+
+            if (!size) {
+                const { z } = target.clone().project(camera);
+                const viewCenter = new THREE.Vector3(0, 0, z).unproject(camera);
+                camera.position.add(target.clone().sub(viewCenter));
+                camera.updateMatrixWorld();
+                continue;
+            }
+
+            const distance = Math.max(2, Math.hypot(size.x, size.y, size.z));
+            if (cuboidRotation) {
+                const depthAxis = CUBOID_DEPTH_AXES[view];
+                const offset = new THREE.Vector3().setComponent(
+                    depthAxis, size.getComponent(depthAxis) * CUBOID_CAMERA_DISTANCE_FACTOR,
+                );
+                camera.position.copy(target).add(offset.applyQuaternion(cuboidRotation));
+
+                if (alignment === OrthographicFocusAlignment.CUBOID) {
+                    const orientation = cuboidRotation.clone().multiply(CUBOID_CAMERA_ROTATIONS[view]);
+                    if (view === ViewType.SIDE) {
+                        camera.lookAt(target);
+                        camera.rotation.z = new THREE.Euler().setFromQuaternion(orientation).z;
+                    } else {
+                        camera.quaternion.copy(orientation);
+                    }
+                    camera.scale.setScalar(1);
+                }
+            } else {
                 const direction = camera.getWorldDirection(new THREE.Vector3());
-                const distance = Math.max(2, new THREE.Vector3(...position.slice(6, 9)).length());
-                camera.position.copy(target.clone().addScaledVector(direction, -distance));
-                ortho.near = 0;
-                ortho.far = distance * 2;
+                camera.position.copy(target).addScaledVector(direction, -distance);
+            }
+
+            if (!preserveClipping) {
+                camera.near = 0;
+                camera.far = distance * 2;
+            }
+            if (corners) {
                 const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
                 const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-                const corners = cuboidCorners(position).map((corner) => corner.sub(target));
                 const width = Math.max(...corners.map((corner) => corner.dot(right))) -
                     Math.min(...corners.map((corner) => corner.dot(right)));
                 const height = Math.max(...corners.map((corner) => corner.dot(up))) -
                     Math.min(...corners.map((corner) => corner.dot(up)));
-                ortho.zoom = Math.min((ortho.right - ortho.left) / width, (ortho.top - ortho.bottom) / height) / 1.5;
-                ortho.updateProjectionMatrix();
+                camera.zoom = Math.min(
+                    (camera.right - camera.left) / width, (camera.top - camera.bottom) / height,
+                ) / 1.5;
                 this.updateHelperPointsSize(view);
             }
+            camera.updateProjectionMatrix();
             camera.updateMatrixWorld();
-        });
+        }
     }
 
     public getView(): PerspectiveView | null {
@@ -461,7 +552,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return this.controller.mode;
     }
 
-    public constructor(model: Canvas3dModel & Master, controller: Canvas3dController) {
+    public constructor(
+        model: Canvas3dModel & Master,
+        controller: Canvas3dController,
+    ) {
         this.controller = controller;
         this.clock = new THREE.Clock();
         this.speed = consts.MOVEMENT_FACTOR;
@@ -667,11 +761,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         canvasFrontView.addEventListener('mousemove', this.moveAction.bind(this, 'front'));
 
         canvasTopView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasTopView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasTopView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.TOP));
         canvasSideView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasSideView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasSideView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.SIDE));
         canvasFrontView.addEventListener('mouseup', this.completeActions.bind(this));
-        canvasFrontView.addEventListener('mouseleave', this.completeActions.bind(this));
+        canvasFrontView.addEventListener('mouseleave', this.leaveEditView.bind(this, ViewType.FRONT));
 
         canvasPerspectiveView.addEventListener('mousemove', (event: MouseEvent): void => {
             event.preventDefault();
@@ -1303,21 +1397,50 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
-    private moveAction(view: any, event: MouseEvent): void {
+    private moveAction(view: ViewType, event: MouseEvent): void {
         event.preventDefault();
         const { clientID } = this.model.data.activeElement;
-        if (this.model.mode === Mode.DRAG_CANVAS || clientID === null) {
-            return;
-        }
+        if (clientID === null) return;
 
-        const canvas = this.views[view as keyof Views].renderer.domElement;
+        const canvas = this.views[view].renderer.domElement;
         const rect = canvas.getBoundingClientRect();
-        const { mouseVector } = this.views[view as keyof Views].rayCaster as { mouseVector: THREE.Vector2 };
+        const { mouseVector } = this.views[view].rayCaster;
         const diffX = event.clientX - rect.left;
         const diffY = event.clientY - rect.top;
         mouseVector.x = (diffX / canvas.clientWidth) * 2 - 1;
         mouseVector.y = -(diffY / canvas.clientHeight) * 2 + 1;
         this.action.rotation.screenMove = { x: diffX, y: diffY };
+        if (this.model.mode === Mode.IDLE) this.updateEditCursor(view);
+    }
+
+    private clearEditCursor(view: ViewType): void {
+        this.views[view].renderer.domElement.classList.remove(...RESIZE_CURSOR_CLASSES, MOVE_CURSOR_CLASS);
+    }
+
+    private updateEditCursor(view: ViewType): void {
+        this.clearEditCursor(view);
+        const { cuboidEditingEnabled } = this.model.data.configuration;
+        const { clientID } = this.model.data.activeElement;
+        const { cuboid, data } = this.drawnObjects[+clientID] || {};
+        if (!cuboidEditingEnabled || this.activeIssueCuboidID !== null || !cuboid || !data || data.lock) return;
+
+        const { camera, rayCaster, renderer } = this.views[view];
+        rayCaster.renderer.setFromCamera(rayCaster.mouseVector, camera);
+        const direction = cuboid.resizeDirection(view, rayCaster.renderer);
+        if (direction) {
+            const angle = Math.atan2(direction.y, direction.x);
+            const cursor = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
+            renderer.domElement.classList.add(RESIZE_CURSOR_CLASSES[cursor]);
+            return;
+        }
+
+        const rotationHelpers = cuboid[view].parent.children.filter((child: THREE.Object3D) => (
+            child.name.startsWith(consts.ROTATION_HELPER_NAME)
+        ));
+        if (!data.pinned && !rayCaster.renderer.intersectObjects(rotationHelpers, false).length &&
+            rayCaster.renderer.intersectObject(cuboid[view], false).length) {
+            renderer.domElement.classList.add(MOVE_CURSOR_CLASS);
+        }
     }
 
     private translateReferencePlane(coordinates: any): void {
@@ -1357,6 +1480,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.model.mode = Mode.IDLE;
     }
 
+    private leaveEditView(view: ViewType): void {
+        this.completeActions();
+        this.clearEditCursor(view);
+    }
+
     private completeActions(): void {
         if (!this.model.data.configuration.cuboidEditingEnabled ||
             this.mode === Mode.SELECT_REGION || this.activatedElementID === null) return;
@@ -1384,7 +1512,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             }),
         );
 
-        // this.adjustPerspectiveCameras();
         this.translateReferencePlane(new THREE.Vector3(x, y, z));
         this.resetActions();
     }
@@ -1517,7 +1644,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         cuboid.setPosition(state.points[0], state.points[1], state.points[2]);
         cuboid.setScale(state.points[6], state.points[7], state.points[8]);
         cuboid.setRotation(state.points[3], state.points[4], state.points[5]);
-        cuboid.attachCameraReference();
         cuboid.setOrientationVisibility(orientationVisibility);
 
         cuboid[ViewType.PERSPECTIVE].visible = !(state.hidden || state.outside);
@@ -1551,6 +1677,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.updateOrthographicCuboidVisibility(cuboid, false);
             for (const view of BOTTOM_VIEWS) {
                 cuboid.setResizeHelpers(view, false);
+                this.clearEditCursor(view);
                 removeRotationHelper(cuboid[view]);
             }
             this.activatedElementID = null;
@@ -1576,7 +1703,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.activatedElementID = +clientID;
             if (this.activeIssueCuboidID === null) {
                 this.rotatePlane(null, null);
-                this.detachCamera();
+                this.focusSelectedCuboid();
                 this.updateCameraFrustumPlane();
             }
         }
@@ -1700,7 +1827,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             this.statesToBeGrouped = [];
             this.clearScene();
 
-            const onPCDLoadSuccess = (points: any): void => {
+            const onPCDLoadSuccess = (points: PointCloudPoints): void => {
                 try {
                     this.onSceneImageLoaded(points);
                     this.updateCameraRayHelpers(model.data.cameraRays);
@@ -1746,92 +1873,118 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                             model.unlockFrameUpdating();
                         }
                     } else {
-                        model.data.image.imageData.arrayBuffer().then((data) => {
-                            const defaultImpl = console.error;
-                            // loader.parse will throw some errors to console when nan values are in PCD file
-                            // there is not way to prevent it, because three.js opinion is that nan values
-                            // in input data is incorrect
-                            let cloud = null;
-                            try {
-                                console.error = () => { };
-                                cloud = loader.parse(data) as THREE.Points;
-                            } finally {
-                                console.error = defaultImpl;
-                            }
+                        const { imageData } = model.data.image;
+                        imageData.process({
+                            serialize: serializeGeometry,
+                            deserialize: deserializeGeometry,
+                            run: async (blob: Blob): Promise<PointCloudPoints> => {
+                                const data = await blob.arrayBuffer();
+                                const defaultImpl = console.error;
+                                // loader.parse will throw some errors to console when nan values are in PCD file
+                                // there is not way to prevent it, because three.js opinion is that nan values
+                                // in input data is incorrect
+                                let cloud = null;
+                                try {
+                                    console.error = () => { };
+                                    cloud = loader.parse(data);
+                                } finally {
+                                    console.error = defaultImpl;
+                                }
 
-                            let {
-                                position, color, normal, intensity, label,
-                            } = cloud.geometry.attributes;
-                            cloud.material.vertexColors = true;
+                                const {
+                                    position, color, normal, intensity, label,
+                                } = cloud.geometry.attributes;
+                                cloud.material.vertexColors = true;
+                                const positions = position.array as Float32Array;
+                                const colors = color ? color.array as Float32Array : new Float32Array(positions.length);
+                                const normals = normal?.array as Float32Array | undefined;
+                                const intensities = intensity?.array as Float32Array | undefined;
+                                const labels = label ? new Float32Array(label.array.length) : undefined;
+                                // keeps track of the next valid point index to write
+                                let validPointCount = 0;
 
-                            ({
-                                color, position, normal, intensity, label,
-                            } = position.array.reduce((acc, _, i, array) => {
-                                if (
-                                    i % 3 === 0 &&
-                                    Number.isFinite(array[i]) &&
-                                    Number.isFinite(array[i + 1]) &&
-                                    Number.isFinite(array[i + 2])
-                                ) {
-                                    acc.position.push(array[i], array[i + 1], array[i + 2]);
+                                // process points inline for performance reasons,
+                                // since the number of points can be very large
+                                for (let i = 0; i < positions.length; i += 3) {
+                                    const x = positions[i];
+                                    const y = positions[i + 1];
+                                    const z = positions[i + 2];
+                                    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+                                        continue;
+                                    }
 
-                                    if (
-                                        color &&
-                                        Number.isFinite(color.array[i]) &&
-                                        Number.isFinite(color.array[i + 1]) &&
-                                        Number.isFinite(color.array[i + 2])
-                                    ) {
-                                        acc.color.push(color.array[i], color.array[i + 1], color.array[i + 2]);
+                                    const target = validPointCount * 3;
+                                    if (target !== i) {
+                                        positions[target] = x;
+                                        positions[target + 1] = y;
+                                        positions[target + 2] = z;
+                                    }
+
+                                    if (color && Number.isFinite(colors[i]) && Number.isFinite(colors[i + 1]) &&
+                                        Number.isFinite(colors[i + 2])) {
+                                        if (target !== i) {
+                                            colors[target] = colors[i];
+                                            colors[target + 1] = colors[i + 1];
+                                            colors[target + 2] = colors[i + 2];
+                                        }
                                     } else {
-                                        acc.color.push(255, 255, 255);
+                                        colors[target] = 255;
+                                        colors[target + 1] = 255;
+                                        colors[target + 2] = 255;
                                     }
 
-                                    if (
-                                        normal &&
-                                        Number.isFinite(normal.array[i]) &&
-                                        Number.isFinite(normal.array[i + 1]) &&
-                                        Number.isFinite(normal.array[i + 2])
-                                    ) {
-                                        acc.normal.push(normal.array[i], normal.array[i + 1], normal.array[i + 2]);
+                                    if (normals) {
+                                        if (Number.isFinite(normals[i]) && Number.isFinite(normals[i + 1]) &&
+                                            Number.isFinite(normals[i + 2])) {
+                                            if (target !== i) {
+                                                normals[target] = normals[i];
+                                                normals[target + 1] = normals[i + 1];
+                                                normals[target + 2] = normals[i + 2];
+                                            }
+                                        } else {
+                                            normals[target] = 0;
+                                            normals[target + 1] = 0;
+                                            normals[target + 2] = 0;
+                                        }
                                     }
 
-                                    if (intensity) {
-                                        acc.intensity.push(intensity.array[i / 3]);
+                                    if (intensities && validPointCount !== i / 3) {
+                                        intensities[validPointCount] = intensities[i / 3];
                                     }
+                                    if (labels) {
+                                        labels[validPointCount] = label.array[i / 3];
+                                    }
+                                    validPointCount++;
+                                }
 
-                                    if (label) {
-                                        acc.label.push(label.array[i / 3]);
+                                if (validPointCount) {
+                                    if (validPointCount * 3 !== positions.length) {
+                                        cloud.geometry.setAttribute('position',
+                                            new THREE.BufferAttribute(positions.subarray(0, validPointCount * 3), 3));
+                                    }
+                                    if (!color || validPointCount * 3 !== colors.length) {
+                                        cloud.geometry.setAttribute('color',
+                                            new THREE.BufferAttribute(colors.subarray(0, validPointCount * 3), 3));
+                                    }
+                                    if (normals && validPointCount * 3 !== normals.length) {
+                                        cloud.geometry.setAttribute('normal',
+                                            new THREE.BufferAttribute(normals.subarray(0, validPointCount * 3), 3));
+                                    }
+                                    if (intensities && validPointCount !== intensities.length) {
+                                        cloud.geometry.setAttribute('intensity',
+                                            new THREE.BufferAttribute(intensities.subarray(0, validPointCount), 1));
+                                    }
+                                    if (labels) {
+                                        cloud.geometry.setAttribute('label',
+                                            new THREE.BufferAttribute(labels.subarray(0, validPointCount), 1));
                                     }
                                 }
 
-                                return acc;
-                            }, {
-                                position: [], color: [], normal: [], intensity: [], label: [],
-                            }));
-
-                            if (position.length) {
-                                cloud.geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-                            }
-
-                            if (color.length) {
-                                cloud.geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-                            }
-
-                            if (normal.length) {
-                                cloud.geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-                            }
-
-                            if (intensity.length) {
-                                cloud.geometry.setAttribute('intensity', new THREE.Float32BufferAttribute(intensity, 1));
-                            }
-
-                            if (label.length) {
-                                cloud.geometry.setAttribute('label', new THREE.Float32BufferAttribute(label, 1));
-                            }
-
-                            cloud.geometry.computeBoundingSphere();
-                            onPCDLoadSuccess(cloud);
-                        });
+                                cloud.geometry.computeBoundingSphere();
+                                cloud.geometry.computeBoundingBox();
+                                return cloud;
+                            },
+                        }).then(onPCDLoadSuccess);
                         const [overlay] = window.document.getElementsByClassName('cvat_3d_canvas_deleted_overlay');
                         if (overlay) {
                             overlay.remove();
@@ -1844,6 +1997,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             }
         } else if (reason === UpdateReasons.CONFIG_UPDATED) {
             const config = { ...model.data.configuration };
+            this.updateRoi();
             for (const key of Object.keys(this.drawnObjects)) {
                 const clientID = +key;
                 const { cuboid, data } = this.drawnObjects[clientID];
@@ -1859,6 +2013,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
                 cuboid.setOrientationVisibility(config.orientationVisibility);
             }
+
+            const perspectivePointSize = PERSPECTIVE_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
+            const orthographicPointSize = ORTHOGRAPHIC_POINT_CLOUD_SIZE * config.pointCloudSizeScale;
+            ALL_VIEWS.forEach((view) => {
+                const cloud = this.views[view].scene.children.find((child) => child instanceof THREE.Points);
+                if (cloud instanceof THREE.Points) {
+                    (cloud.material as THREE.PointsMaterial).size = view === ViewType.PERSPECTIVE ?
+                        perspectivePointSize : orthographicPointSize;
+                }
+            });
 
             BOTTOM_VIEWS.forEach((view) => {
                 // in case of changing control points size, need to update all helper points size
@@ -1994,6 +2158,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
+    private hasPointCloud(view: ViewType): boolean {
+        return this.views[view].scene.children[0] instanceof THREE.Points;
+    }
+
     private clearScene(): void {
         this.issueCuboids?.clear();
         this.issueCuboids = null;
@@ -2005,11 +2173,36 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.drawnObjects = {};
         this.activatedElementID = null;
         this.cameraRayHelpers = [];
+        this.roiMesh = null;
 
         Object.keys(this.views).forEach((view: string): void => {
             const viewData = this.views[view as keyof Views];
             disposeScene(viewData.scene);
         });
+    }
+
+    private updateRoi(): void {
+        if (this.roiMesh) {
+            this.views.perspective.scene.remove(this.roiMesh);
+            disposeObject3D(this.roiMesh);
+            this.roiMesh = null;
+        }
+
+        const { roi } = this.model.data.configuration;
+        if (!roi?.enabled || !this.hasPointCloud(ViewType.PERSPECTIVE)) return;
+
+        const circumferenceSegments = 128;
+        const thicknessInCloudUnits = roi.thickness / 10;
+        const tubeRadius = thicknessInCloudUnits / 2;
+
+        const mesh = new THREE.Mesh(
+            new THREE.TorusGeometry(roi.radius, tubeRadius, undefined, circumferenceSegments),
+            new THREE.MeshBasicMaterial({ color: roi.color, side: THREE.DoubleSide }),
+        );
+        // ignore ray intersection with ROI
+        mesh.raycast = (): void => {};
+        this.views.perspective.scene.add(mesh);
+        this.roiMesh = mesh;
     }
 
     private updateCameraRayHelpers(cameraRays: CameraRayData[]): void {
@@ -2052,7 +2245,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         BOTTOM_VIEWS.forEach((view: ViewType): void => {
             const rotationHelper = cuboid[view].parent.getObjectByName(consts.ROTATION_HELPER_NAME);
             if (rotationHelper) {
-                const position = cuboid.getRotationHelperPosition(view);
+                const position = cuboid.getRotationHelperPosition(view, rotationHelper.scale.x);
                 rotationHelper.position.copy(position);
             }
         });
@@ -2060,10 +2253,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
     private updateHelperPointsSize(viewType: ViewType): void {
         const helperWorldPointsSize = this.computeHelperSphereWorldSize(viewType);
-        if (BOTTOM_VIEWS.includes(viewType)) {
+        if (viewType !== ViewType.PERSPECTIVE) {
             const { scene } = this.views[viewType];
-            const isSceneRendered = scene.children.length > 0;
-            if (!isSceneRendered) {
+            if (!this.hasPointCloud(viewType)) {
                 return;
             }
 
@@ -2071,6 +2263,10 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             const rotationObject = scene.children[0]?.getObjectByName(consts.ROTATION_HELPER_NAME);
             if (rotationObject) {
                 rotationObject.scale.set(helperWorldPointsSize, helperWorldPointsSize, helperWorldPointsSize);
+                const cuboid = this.selectedCuboid;
+                if (cuboid) {
+                    rotationObject.position.copy(cuboid.getRotationHelperPosition(viewType, helperWorldPointsSize));
+                }
             }
 
             scene.children[0].children
@@ -2115,9 +2311,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         return helperWorldSize;
     }
 
-    private onSceneImageLoaded(points: any): void {
+    private onSceneImageLoaded(points: PointCloudPoints): void {
         // eslint-disable-next-line no-param-reassign
-        points.material.size = 0.05;
+        points.material.size = PERSPECTIVE_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSizeScale;
         points.material.color.set(new THREE.Color(0xffffff));
 
         const { controls } = this.views.perspective;
@@ -2181,7 +2377,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         (topScenePlane as any).verticesNeedUpdate = true;
         // eslint-disable-next-line no-param-reassign
         points.material = material;
-        material.size = 0.5;
+        material.size = ORTHOGRAPHIC_POINT_CLOUD_SIZE * this.model.data.configuration.pointCloudSizeScale;
         const topCloud = points.clone();
         this.views.top.scene.add(topCloud);
         this.views.top.scene.add(topScenePlane);
@@ -2230,6 +2426,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const frontCloud = points.clone();
         this.views.front.scene.add(frontCloud);
         this.views.front.scene.add(frontScenePlane);
+
+        this.updateRoi();
 
         if (this.mode === Mode.DRAW) {
             this.views[ViewType.PERSPECTIVE].scene.children[0].add(this.cube.perspective);
@@ -2284,10 +2482,12 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 camera.right = (aspectRatio * viewSize) / 2;
                 camera.top = viewSize / 2;
                 camera.bottom = -viewSize / 2;
-                this.updateHelperPointsSize(viewType);
             }
 
             view.renderer.setSize(width, height);
+            if (camera instanceof THREE.OrthographicCamera) {
+                this.updateHelperPointsSize(viewType);
+            }
             this.cameraRayHelpers.forEach((cameraRayHelper) => {
                 if (cameraRayHelper.parent === view.scene) {
                     cameraRayHelper.setResolution(renderer.getDrawingBufferSize(new THREE.Vector2()));
@@ -2395,31 +2595,6 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         });
     }
 
-    private adjustPerspectiveCameras(): void {
-        const { camera: cameraTop } = this.views.top;
-        const { camera: cameraSide } = this.views.side;
-        const { camera: cameraFront } = this.views.front;
-        const { selectedCuboid } = this;
-
-        const coordinatesTop = this.selectedCuboid.getReferenceCoordinates(ViewType.TOP);
-        const sphericalTop = new THREE.Spherical();
-        sphericalTop.setFromVector3(coordinatesTop);
-        cameraTop.position.setFromSpherical(sphericalTop);
-        cameraTop.updateProjectionMatrix();
-
-        const coordinatesSide = selectedCuboid.getReferenceCoordinates(ViewType.SIDE);
-        const sphericalSide = new THREE.Spherical();
-        sphericalSide.setFromVector3(coordinatesSide);
-        cameraSide.position.setFromSpherical(sphericalSide);
-        cameraSide.updateProjectionMatrix();
-
-        const coordinatesFront = selectedCuboid.getReferenceCoordinates(ViewType.FRONT);
-        const sphericalFront = new THREE.Spherical();
-        sphericalFront.setFromVector3(coordinatesFront);
-        cameraFront.position.setFromSpherical(sphericalFront);
-        cameraFront.updateProjectionMatrix();
-    }
-
     private renderTranslateAction(view: ViewType, { camera, rayCaster }: RenderView): void {
         const { origin, pointerOrigin } = this.action.translation;
         const cuboid = this.selectedCuboid.perspective;
@@ -2428,7 +2603,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         if (position.equals(cuboid.position)) return;
 
         this.moveObject(position);
-        this.detachCamera(view);
+        this.focusSelectedCuboid(OrthographicFocusAlignment.CUBOID, view);
         this.updateCameraFrustumPlane(view);
     }
 
@@ -2447,7 +2622,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         cuboid.setScale(resized.scale.x, resized.scale.y, resized.scale.z);
         this.moveObject(resized.position);
-        this.adjustPerspectiveCameras();
+        this.focusSelectedCuboid(OrthographicFocusAlignment.CUBOID_POSITION);
         this.updateCameraFrustumPlane(view);
     }
 
@@ -2503,85 +2678,13 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         }
     }
 
-    private detachCamera(view?: ViewType): void {
-        const coordTop = this.selectedCuboid.getReferenceCoordinates(ViewType.TOP);
-        const sphericaltop = new THREE.Spherical();
-        sphericaltop.setFromVector3(coordTop);
-
-        const coordSide = this.selectedCuboid.getReferenceCoordinates(ViewType.SIDE);
-        const sphericalside = new THREE.Spherical();
-        sphericalside.setFromVector3(coordSide);
-
-        const coordFront = this.selectedCuboid.getReferenceCoordinates(ViewType.FRONT);
-        const sphericalfront = new THREE.Spherical();
-        sphericalfront.setFromVector3(coordFront);
-
-        const { side: objectSideView, front: objectFrontView, top: objectTopView } = this.selectedCuboid;
-        const sideWorld = objectSideView.getWorldPosition(new THREE.Vector3());
-        const frontWorld = objectFrontView.getWorldPosition(new THREE.Vector3());
-        const topWorld = objectTopView.getWorldPosition(new THREE.Vector3());
-
-        const { camera: sideCamera } = this.views.side;
-        const { camera: frontCamera } = this.views.front;
-        const { camera: topCamera } = this.views.top;
-
-        const camFrontRotate = objectFrontView
-            .getObjectByName('camRefRot')
-            .getWorldQuaternion(new THREE.Quaternion());
-        switch (view) {
-            case ViewType.TOP: {
-                sideCamera.position.setFromSpherical(sphericalside);
-                sideCamera.lookAt(objectSideView.position.x, objectSideView.position.y, objectSideView.position.z);
-                sideCamera.rotation.z = this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z;
-                sideCamera.scale.set(1, 1, 1);
-
-                frontCamera.position.setFromSpherical(sphericalfront);
-                frontCamera.lookAt(objectFrontView.position.x, objectFrontView.position.y, objectFrontView.position.z);
-                frontCamera.setRotationFromQuaternion(camFrontRotate);
-                frontCamera.scale.set(1, 1, 1);
-                break;
-            }
-            case ViewType.SIDE: {
-                frontCamera.position.setFromSpherical(sphericalfront);
-                frontCamera.lookAt(objectFrontView.position.x, objectFrontView.position.y, objectFrontView.position.z);
-                frontCamera.setRotationFromQuaternion(camFrontRotate);
-                frontCamera.scale.set(1, 1, 1);
-
-                topCamera.position.setFromSpherical(sphericaltop);
-                topCamera.lookAt(objectTopView.position.x, objectTopView.position.y, objectTopView.position.z);
-                topCamera.setRotationFromEuler(objectTopView.rotation);
-                topCamera.scale.set(1, 1, 1);
-                break;
-            }
-            case ViewType.FRONT: {
-                sideCamera.position.setFromSpherical(sphericalside);
-                sideCamera.lookAt(objectSideView.position.x, objectSideView.position.y, objectSideView.position.z);
-                sideCamera.rotation.z = this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z;
-                sideCamera.scale.set(1, 1, 1);
-
-                topCamera.position.setFromSpherical(sphericaltop);
-                topCamera.lookAt(objectTopView.position.x, objectTopView.position.y, objectTopView.position.z);
-                topCamera.setRotationFromEuler(objectTopView.rotation);
-                topCamera.scale.set(1, 1, 1);
-                break;
-            }
-            default: {
-                sideCamera.position.setFromSpherical(sphericalside);
-                sideCamera.lookAt(sideWorld.x, sideWorld.y, sideWorld.z);
-                sideCamera.rotation.z = this.views.side.scene.getObjectByName(Planes.SIDE).rotation.z;
-                sideCamera.scale.set(1, 1, 1);
-
-                topCamera.position.setFromSpherical(sphericaltop);
-                topCamera.lookAt(topWorld.x, topWorld.y, topWorld.z);
-                topCamera.setRotationFromEuler(objectTopView.rotation);
-                topCamera.scale.set(1, 1, 1);
-
-                frontCamera.position.setFromSpherical(sphericalfront);
-                frontCamera.lookAt(frontWorld.x, frontWorld.y, frontWorld.z);
-                frontCamera.setRotationFromQuaternion(camFrontRotate);
-                frontCamera.scale.set(1, 1, 1);
-            }
-        }
+    private focusSelectedCuboid(
+        alignment = OrthographicFocusAlignment.CUBOID, skipView?: ViewType,
+    ): void {
+        const { position: center, rotation, scale: size } = this.selectedCuboid.perspective;
+        this.focusOrthographicViews({ center, cuboid: { rotation, size } }, {
+            alignment, skipView, preserveZoom: true, preserveClipping: true,
+        });
     }
 
     private rotatePlane(direction: number, view: ViewType): void {
@@ -2680,7 +2783,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         this.selectedCuboid.updateResizeHelpers();
         this.updateRotationHelperPos();
-        this.detachCamera();
+        this.focusSelectedCuboid();
         this.updateCameraFrustumPlane();
 
         this.action.rotation.screenInit.x = this.action.rotation.screenMove.x;

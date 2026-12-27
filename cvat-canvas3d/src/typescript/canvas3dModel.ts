@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Ray } from 'three';
+import type { PointCloud } from 'cvat-core/src/point-cloud';
 
 import { ObjectState } from '.';
 import { MasterImpl } from './master';
@@ -39,7 +40,7 @@ export interface SplitData {
 export interface Image {
     renderWidth: number;
     renderHeight: number;
-    imageData: Blob;
+    imageData: PointCloud;
 }
 
 export interface DrawData {
@@ -81,12 +82,21 @@ export interface OrientationVisibility {
     z: boolean;
 }
 
+export interface RoiSettings {
+    enabled: boolean;
+    radius: number;
+    color: string;
+    thickness: number;
+}
+
 export interface Configuration {
+    roi: RoiSettings | null;
     colorBy: string;
     shapeOpacity: number;
     outlinedBorders: string | false;
     selectedShapeOpacity: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     focusedObjectPadding: number;
     orientationVisibility: OrientationVisibility;
     cuboidEditingEnabled: boolean;
@@ -123,7 +133,7 @@ export enum Mode {
 export interface Canvas3dDataModel {
     activeElement: ActiveElement;
     canvasSize: Size;
-    image: { imageData: Blob } | null;
+    image: { imageData: PointCloud } | null;
     imageID: number | null;
     imageOffset: number;
     imageSize: Size;
@@ -208,12 +218,14 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
             },
             cameraRays: [],
             configuration: {
+                roi: null,
                 colorBy: 'Label',
                 shapeOpacity: 40,
                 outlinedBorders: false,
                 selectedShapeOpacity: 60,
                 focusedObjectPadding: 50,
                 controlPointsSize: consts.BASE_POINT_SIZE,
+                pointCloudSizeScale: 1,
                 cuboidEditingEnabled: true,
                 orientationVisibility: {
                     x: false,
@@ -271,7 +283,7 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
                 this.data.image = null;
                 this.notify(UpdateReasons.IMAGE_CHANGED);
             })
-            .then((data: { imageData: Blob }): void => {
+            .then((data: { imageData: PointCloud }): void => {
                 this.data.imageSize = {
                     height: frameData.height as number,
                     width: frameData.width as number,
@@ -424,6 +436,10 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
     }
 
     public configure(configuration: Partial<Configuration>): void {
+        if (configuration.roi !== undefined) {
+            this.data.configuration.roi = configuration.roi;
+        }
+
         if (typeof configuration.shapeOpacity === 'number') {
             this.data.configuration.shapeOpacity = Math.max(0, Math.min(configuration.shapeOpacity, 100));
         }
@@ -444,6 +460,10 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
 
         if (typeof configuration.controlPointsSize === 'number') {
             this.data.configuration.controlPointsSize = configuration.controlPointsSize;
+        }
+
+        if (typeof configuration.pointCloudSizeScale === 'number') {
+            this.data.configuration.pointCloudSizeScale = configuration.pointCloudSizeScale;
         }
 
         if (typeof configuration.orientationVisibility === 'object') {

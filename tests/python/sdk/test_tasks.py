@@ -676,6 +676,19 @@ class TestTaskUsecases(TestDatasetExport):
         assert len(anns.shapes) == 0
         assert self.stdout.getvalue() == ""
 
+    @pytest.mark.parametrize("on_job", [False, True], ids=["task", "job"])
+    def test_empty_annotation_ids_warn_without_sending_a_request(
+        self, fxt_task_with_shapes: Task, on_job: bool
+    ) -> None:
+        # Regression test for https://github.com/cvat-ai/cvat/issues/11486
+        entity = fxt_task_with_shapes.get_jobs()[0] if on_job else fxt_task_with_shapes
+
+        with mock.patch.object(self.client.api_client, "request") as request:
+            with pytest.warns(UserWarning, match="'ids' is empty"):
+                entity.remove_annotations(ids=[])
+
+        request.assert_not_called()
+
     def test_can_remove_annotations(self, fxt_new_task: Task):
         labels = fxt_new_task.get_labels()
         fxt_new_task.set_annotations(
