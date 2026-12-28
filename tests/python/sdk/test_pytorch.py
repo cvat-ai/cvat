@@ -546,6 +546,30 @@ class TestProjectVisionDataset:
     def test_include_subsets(self):
         self._test_filtering(include_subsets={self.tasks[1].subset, self.tasks[2].subset})
 
+    # Regression tests for https://github.com/cvat-ai/cvat/issues/11475
+    def test_can_exclude_all_tasks(self) -> None:
+        subset = "Validation"
+        assert subset not in {task.subset for task in self.tasks}
+
+        dataset = cvatpt.ProjectVisionDataset(
+            self.client, self.project.id, include_subsets={subset}
+        )
+
+        assert len(dataset) == 0
+        assert list(dataset) == []
+        assert list(DataLoader(dataset)) == []
+
+    def test_can_use_project_without_tasks(self) -> None:
+        project = self.client.projects.create(
+            models.ProjectWriteRequest("PyTorch integration empty project")
+        )
+
+        dataset = cvatpt.ProjectVisionDataset(self.client, project.id)
+
+        assert len(dataset) == 0
+        assert list(dataset) == []
+        assert list(DataLoader(dataset)) == []
+
     def test_custom_label_mapping(self):
         label_name_to_id = {label.name: label.id for label in self.project.get_labels()}
 
