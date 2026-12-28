@@ -43,22 +43,21 @@ See:
 
 ## Global roles in CVAT
 
-{{% alert title="Note" color="primary" %}}
-On self-hosted instances, the default global role is `user`. To change it to `worker`, set
-`CVAT_IAM_DEFAULT_ROLE=worker` in the backend environment. The default applies to new accounts,
-including accounts created by invitation, and to LDAP users without a matching role.
-In CVAT Enterprise, it also applies
-when {{< ilink "/docs/account_management/sso#sso-group-authorization" "SSO group authorization" >}}
-allows sign-in without a matching root role.
-{{% /alert %}}
-
 CVAT has implemented three Global roles, categorized as user Groups. These roles are:
 
 | Role                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Administrator**           | An administrator possesses unrestricted access to the CVAT instance and all activities within this instance. The administrator has visibility over all tasks and projects, with the ability to modify or manage each comprehensively. This role is exclusive to self-hosted instances, ensuring comprehensive oversight and control.                                                                                                                                                                                            |
-| **User <br>(default role)** | By default, newly registered accounts receive the User role*. Users can view and manage all tasks and projects within their registered accounts, but their activities are subject to specific limitations, see Free plan. <br><br>* If a user, that did not have a CVAT account, has been invited to the organization by the organization owner or maintainer, it will be automatically assigned the Organization role and will be subject to the role's limitations when operating within the Organization. |
+| **User**                    | Users can view and manage all tasks and projects within their registered accounts, but their activities are subject to specific limitations, see Free plan. <br><br>If a user, that did not have a CVAT account, has been invited to the organization by the organization owner or maintainer, it will be automatically assigned the Organization role and will be subject to the role's limitations when operating within the Organization.                                                                 |
 | **Worker**                  | Workers are limited to specific functionalities and do not have the permissions to create tasks, assign roles, or perform other administrative actions. Their activities are primarily focused on viewing and interacting with the content within the boundaries of their designated roles (validation or annotation of the jobs).                                                                                                                                                                                              |
+
+The default global role is `user` on all CVAT instances. On self-hosted instances,
+you can change it to `worker` by setting `CVAT_IAM_DEFAULT_ROLE=worker` in the backend environment.
+
+CVAT assigns the default global role to new accounts, including those created by invitation,
+and to LDAP users without a matching role. In CVAT Enterprise, the default also applies
+when no matching {{< ilink "/docs/account_management/sso#sso-group-authorization" "SSO group mapping" >}}
+specifies a `root_role`.
 
 ## Organization roles in CVAT
 
