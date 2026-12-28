@@ -11,7 +11,6 @@ import { useSelector } from 'react-redux';
 import type { CombinedState } from 'reducers';
 import { DimensionType, Job, ProjectOrTaskOrJob } from 'cvat-core-wrapper';
 import { formatTimeShort } from 'audio/utils/format-audio-time';
-import { keepNavigationKeys } from 'utils/mousetrap-react';
 import CVATTooltip from './cvat-tooltip';
 import {
     BreadcrumbJob, BreadcrumbResource, BreadcrumbTask, useHeaderBreadcrumb,
@@ -124,11 +123,7 @@ export default function ResourceBreadcrumb({
         const label = resourceLabel(title, truncate);
         if (!href) return { key: title, title: label };
 
-        const link = href.startsWith('#') ? (
-            <a href={href} onKeyDown={keepNavigationKeys}>{label}</a>
-        ) : (
-            <Link to={href} onKeyDown={keepNavigationKeys}>{label}</Link>
-        );
+        const link = href.startsWith('#') ? <a href={href}>{label}</a> : <Link to={href}>{label}</Link>;
         return {
             key: href,
             title: parentDetails ? (

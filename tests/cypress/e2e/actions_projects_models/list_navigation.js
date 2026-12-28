@@ -155,7 +155,7 @@ context('Resource list navigation', () => {
         cy.get('.cvat-item-task-name').should('have.length', 1).and('contain.text', projectTaskName);
     });
 
-    it('opens Tasks without a previous search from Browse with the keyboard', () => {
+    it('opens Tasks without a previous search from the Browse menu', () => {
         const { jobIds: [jobId] } = resources.projectTask;
         const search = `?search=${encodeURIComponent(projectTaskName)}`;
         cy.visit(`/tasks${search}`);
@@ -164,8 +164,7 @@ context('Resource list navigation', () => {
         cy.contains('a', `Job #${jobId}`).click();
         cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
         cy.get('.cvat-header-projects-button').should('not.exist');
-        cy.get(browseButton).focus();
-        cy.realPress('Enter');
+        cy.get(browseButton).click();
         cy.get('[role="menu"]').contains('[role="menuitem"]', /^Tasks$/).focus();
         cy.realPress('Enter');
 

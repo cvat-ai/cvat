@@ -43,7 +43,7 @@ import { shortcutsActions, registerComponentShortcuts } from 'actions/shortcuts-
 import { getOrganizationsAsync, organizationActions } from 'actions/organization-actions';
 import { AboutState, CombinedState } from 'reducers';
 import { useIsMounted, usePlugins } from 'utils/hooks';
-import GlobalHotKeys, { KeyMap, keepNavigationKeys } from 'utils/mousetrap-react';
+import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
 import { normalizeResourcePath } from 'utils/resource-query';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
@@ -446,7 +446,7 @@ function HeaderComponent(props: Props): JSX.Element {
     return (
         <Layout.Header className={showWorkspaceLinks ? 'cvat-header cvat-header-workspace' : 'cvat-header'}>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
-            <Link to='/tasks' className='cvat-header-brand' aria-label='CVAT home' onKeyDown={keepNavigationKeys}>
+            <Link to='/tasks' className='cvat-header-brand' aria-label='CVAT home'>
                 <CVATLogo />
             </Link>
             <nav className='cvat-left-header' aria-label='Main navigation'>
@@ -471,7 +471,6 @@ function HeaderComponent(props: Props): JSX.Element {
                         trigger={['click']}
                         menu={{
                             className: 'cvat-workspace-browse-menu',
-                            onKeyDown: keepNavigationKeys,
                             items: workspaceLinks.map(({
                                 key, label, href, target, rel,
                             }) => ({
@@ -488,7 +487,6 @@ function HeaderComponent(props: Props): JSX.Element {
                             title='Browse'
                             aria-label='Browse'
                             aria-haspopup='menu'
-                            onKeyDown={keepNavigationKeys}
                         />
                     </Dropdown>
                 )}

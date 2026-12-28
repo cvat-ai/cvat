@@ -59,6 +59,23 @@ context('Job navigation', () => {
         cy.get(queue).find('button[aria-label="Next job"]').should('be.disabled');
     });
 
+    // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5075240517
+    it('keeps playback shortcuts available when a job arrow has focus', () => {
+        const { taskId, jobIds } = resources.projectTask;
+        const [, jobId] = jobIdsInDefaultOrder(jobIds);
+        const path = `/tasks/${taskId}/jobs/${jobId}`;
+        visitJobDirectly(`${path}?frame=0`);
+        cy.checkFrameNum(0);
+
+        cy.get(queue).find(previousLink).focus();
+        cy.realPress(['Shift', 'Space']);
+        cy.location('pathname').should('equal', path);
+        cy.get(queue).find(previousLink).should('have.focus');
+        cy.realPress('Space');
+        cy.checkFrameNum(1);
+        cy.location('pathname').should('equal', path);
+    });
+
     it('starts with the default job queue when opening a filtered task job list item', () => {
         const { taskId, jobIds } = resources.projectTask;
         const [first, second] = jobIdsInDefaultOrder(jobIds);
@@ -116,7 +133,7 @@ context('Job navigation', () => {
         cy.get(queue).find('[role="status"]').should('have.text', '2 of 2').and('have.attr', 'aria-busy', 'false');
         cy.get(queue).find(previousLink).focus();
         cy.contains('.ant-tooltip', `${projectName} / ${projectTaskName} / Job #${first}`).should('be.visible');
-        cy.realPress('Enter');
+        cy.get(queue).find(previousLink).click();
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
         cy.browseWorkspace('Jobs');

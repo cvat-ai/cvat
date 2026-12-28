@@ -10,7 +10,6 @@ import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 
 import type { Job } from 'cvat-core-wrapper';
-import { keepNavigationKeys } from 'utils/mousetrap-react';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { getSortLabel, ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
 import {
@@ -73,12 +72,6 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
         link?.open();
     }
 
-    function handleKeyDown(event: React.KeyboardEvent): void {
-        if (event.key !== ' ') return;
-        event.preventDefault();
-        if (!event.repeat) link?.open();
-    }
-
     return (
         <CVATTooltip
             title={showPreview && link ? renderJobPreview(link, actionLabel) : undefined}
@@ -93,7 +86,6 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
                 aria-description={actionLabel}
                 icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
                 onClick={handleClick}
-                onKeyDown={handleKeyDown}
             />
         </CVATTooltip>
     );
@@ -177,11 +169,7 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
     }
 
     function handleKeyDown(event: React.KeyboardEvent): void {
-        if (!openMenu && event.key !== 'Escape') {
-            keepNavigationKeys(event);
-            return;
-        }
-
+        if (!openMenu) return;
         event.stopPropagation();
         if (event.key === 'Escape') setOpenMenu(null);
     }

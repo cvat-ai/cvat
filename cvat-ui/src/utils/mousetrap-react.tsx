@@ -35,12 +35,6 @@ interface Props {
 
 const applicationKeyMap: KeyMap = {};
 
-export function keepNavigationKeys(event: React.KeyboardEvent): void {
-    if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
-        event.stopPropagation();
-    }
-}
-
 export default function GlobalHotKeys(props: Props): JSX.Element {
     const { children, keyMap, handlers } = props;
     useEffect(() => {
@@ -81,6 +75,9 @@ Mousetrap.prototype.stopCallback = function (e: KeyboardEvent, element: Element,
         // Leave native keyboard behavior available in editable elements.
         return true;
     }
+
+    // Let the open dropdown handle its own keys, including Escape and Tab on window.
+    if (element.closest?.('.cvat-workspace-browse-menu')) return true;
 
     // stop when modals are opened
     const anyModalsOpened = Array.from(
