@@ -89,6 +89,7 @@ as well as code that creates an instance of the function and uses it for auto-an
 from typing import List
 import PIL.Image
 
+import torch
 import torchvision.models
 
 from cvat_sdk import make_client
@@ -115,6 +116,8 @@ class TorchvisionDetectionFunction:
             ]
         )
 
+    # inference doesn't need gradients, so don't store the data for computing them
+    @torch.no_grad()
     def detect(
         self, context: cvataa.DetectionFunctionContext, image: PIL.Image.Image
     ) -> list[models.LabeledShapeRequest]:
