@@ -155,6 +155,8 @@ const defaultState: NotificationsState = {
         review: {
             commentingIssue: null,
             finishingIssue: null,
+            movingIssue: null,
+            savingIssueView: null,
             reopeningIssue: null,
             resolvingIssue: null,
             submittingReview: null,
@@ -187,6 +189,7 @@ const defaultState: NotificationsState = {
             updatingMembership: null,
             removingMembership: null,
             deletingInvitation: null,
+            transferringOwnership: null,
         },
         webhooks: {
             fetching: null,
@@ -1463,6 +1466,38 @@ export default function (state = defaultState, action: AnyAction): Notifications
                 },
             };
         }
+        case ReviewActionTypes.MOVE_ISSUE_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    review: {
+                        ...state.errors.review,
+                        movingIssue: {
+                            message: 'Could not move the issue',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                        },
+                    },
+                },
+            };
+        }
+        case ReviewActionTypes.SAVE_ISSUE_VIEW_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    review: {
+                        ...state.errors.review,
+                        savingIssueView: {
+                            message: 'Could not save the review view',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                        },
+                    },
+                },
+            };
+        }
         case ReviewActionTypes.RESOLVE_ISSUE_FAILED: {
             return {
                 ...state,
@@ -1827,6 +1862,24 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-update-organization-failed',
+                        },
+                    },
+                },
+            };
+        }
+        case OrganizationActionsTypes.TRANSFER_ORGANIZATION_OWNERSHIP_FAILED: {
+            const { slug } = action.payload;
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    organizations: {
+                        ...state.errors.organizations,
+                        transferringOwnership: {
+                            message: `Could not transfer ownership of organization "${slug}"`,
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                            className: 'cvat-notification-notice-transfer-organization-ownership-failed',
                         },
                     },
                 },

@@ -42,7 +42,11 @@ from PIL import Image
 from pytest_cases import fixture, fixture_ref, parametrize
 
 import shared.utils.s3 as s3
-from rest_api._test_base import SHARE_DIR, TestTasksBase
+from rest_api._test_base import (
+    SHARE_DIR,
+    TestTasksBase,
+    create_validation_task,
+)
 from rest_api.utils import (
     DATUMARO_FORMAT_FOR_DIMENSION,
     CollectionSimpleFilterTestBase,
@@ -53,6 +57,7 @@ from rest_api.utils import (
     export_task_dataset,
     import_job_annotations,
     import_task_annotations,
+    make_shape,
 )
 from shared.fixtures.init import container_exec_cvat
 from shared.fixtures.params import CACHE
@@ -81,6 +86,33 @@ def count_frame_uses(data: Sequence[int], *, included_frames: Sequence[int]) -> 
             use_counts[f] += 1
 
     return use_counts
+
+
+@pytest.fixture
+def fxt_task_id_with_manual_gt_job(admin_user: str, restore_db_per_function: None) -> int:
+    task_id, _ = create_task(
+        admin_user,
+        spec={"name": "Ground Truth with a frame step", "labels": []},
+        data={
+            "image_quality": 70,
+            "start_frame": 2,
+            "frame_filter": "step=3",
+            "client_files": generate_image_files(9),
+        },
+    )
+    with make_api_client(admin_user) as api_client:
+        gt_job, _ = api_client.jobs_api.create(
+            models.JobWriteRequest(
+                task_id=task_id,
+                type="ground_truth",
+                frame_selection_method="manual",
+                frames=[0, 2],
+            )
+        )
+        gt_meta, _ = api_client.jobs_api.retrieve_data_meta(gt_job.id)
+        assert gt_meta.included_frames == [2, 8]
+
+    return task_id
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
@@ -916,6 +948,32 @@ class TestGetTaskDataset:
             format=format_name,
         )
 
+    def test_org_worker_cannot_export_task_dataset_as_assignee_without_ownership(
+        self, find_users, tasks, is_org_member, is_task_staff, is_project_staff
+    ):
+        """Regression test for https://github.com/cvat-ai/cvat/pull/10685.
+
+        An organization worker who is assigned to a task, but owns neither the task
+        nor its project, is not allowed to export the task dataset.
+        """
+        users = find_users(role="worker", exclude_privilege="admin")
+
+        user, task = next(
+            (user, task)
+            for user, task in product(users, tasks)
+            if is_task_staff(user["id"], task["id"])
+            and task["owner"]["id"] != user["id"]
+            and not is_project_staff(user["id"], task["project_id"])
+            and task["organization"]
+            and is_org_member(user["id"], task["organization"], role="worker")
+            and task["target_storage"] is None
+        )
+
+        with pytest.raises(ForbiddenException):
+            export_task_dataset(
+                user["username"], save_images=True, id=task["id"], expect_forbidden=True
+            )
+
     @pytest.mark.parametrize("tid", [8])
     def test_can_export_task_to_coco_format(
         self,
@@ -1141,6 +1199,23 @@ class TestGetTaskDataset:
                     assert not Path(related_image["path"]).is_absolute()
                     if "size" in related_image:
                         assert tuple(related_image["size"]) > (0, 0)
+
+    @pytest.mark.usefixtures("restore_db_per_function")
+    def test_can_export_3d_task_dataset_after_owner_removal(self, admin_user, tasks):
+        # https://github.com/cvat-ai/cvat/pull/11612
+        task = next(
+            t
+            for t in tasks
+            if t["dimension"] == "3d"
+            and t["size"]
+            and t["owner"]
+            and t["owner"]["username"] != admin_user
+        )
+        with make_api_client(admin_user) as api_client:
+            api_client.users_api.destroy(task["owner"]["id"])
+
+        # "Sly Point Cloud Format 1.0" is the format that writes the owner name
+        self._test_can_export_dataset(admin_user, task["id"], format="Sly Point Cloud Format 1.0")
 
     @pytest.mark.parametrize(
         "get_api,get_id",
@@ -1551,14 +1626,17 @@ class TestTaskBackups:
         }
         data_spec = {
             "image_quality": 75,
-            "server_files": [f"images/image_{i}.jpg" for i in range(0, 6)],
+            "server_files": ["images/with_related/"],
+            "copy_data": False,
             "start_frame": 1,
-            "stop_frame": 4,
+            "stop_frame": 2,
             "frame_filter": "step=2",
         }
         task_id, _ = create_task(self.user, task_spec, data_spec)
 
         task = self.client.tasks.retrieve(task_id)
+        task_meta = json.loads(task.api.retrieve_data_meta(task.id)[1].data)
+        assert task_meta["storage"] == "share"
 
         filename = self.tmp_dir / f"share_task_{task.id}_backup.zip"
         task.download_backup(filename)
@@ -1568,9 +1646,13 @@ class TestTaskBackups:
                 name.removeprefix("data/") for name in zf.namelist() if name.startswith("data/")
             }
 
-        assert files_in_data == {"manifest.jsonl", "images/image_1.jpg", "images/image_3.jpg"}
+        assert files_in_data == {
+            "manifest.jsonl",
+            "images/with_related/image_1.png",
+            "images/with_related/related_images/image_1_png/30.png",
+        }
 
-        self._test_can_restore_task_from_backup(task_id)
+        self._test_can_restore_task_from_backup(task_id, backup_file=filename)
 
     @pytest.mark.timeout(20)
     @pytest.mark.with_external_services
@@ -1646,6 +1728,33 @@ class TestTaskBackups:
             t for t in tasks if t["dimension"] == "2d" if t["validation_mode"] == "gt_pool"
         )["id"]
         self._test_can_restore_task_from_backup(task_id)
+
+    @pytest.mark.parametrize("validation_mode", ["gt", "gt_pool"])
+    def test_can_import_backup_with_point_cloud_validation_task(self, validation_mode: str) -> None:
+        task = create_validation_task(self.user, validation_mode, annotation_type="cuboid")
+        response = put_method(
+            self.user,
+            f"jobs/{task['gt_id']}/annotations",
+            {
+                "shapes": [
+                    make_shape(
+                        "cuboid",
+                        task["label_id"],
+                        frame=frame,
+                        angles=(0.31, -0.47, 0.83),
+                        size=(2, 3, 4),
+                    )
+                    for frame in task["layout"]["validation_frames"]
+                ]
+            },
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        restored_task = self._test_can_restore_task_from_backup(task["id"])
+
+        response = get_method(self.user, f"tasks/{restored_task.id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK
+        assert response.json() == task["layout"]
 
     def test_can_import_backup_with_consensus_task(self, tasks_with_replicas):
         task_id = next(t for t in tasks_with_replicas if t["dimension"] == "2d")["id"]
@@ -1876,6 +1985,57 @@ class TestTaskBackups:
         task = tasks[gt_job["task_id"]]
 
         self._test_can_restore_task_from_backup(task["id"])
+
+    def test_backup_preserves_disabled_validation_frames(
+        self, fxt_task_id_with_manual_gt_job: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11584
+        task_id = fxt_task_id_with_manual_gt_job
+        response = patch_method(
+            self.user, f"tasks/{task_id}/validation_layout", {"disabled_frames": [2]}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["disabled_frames"] == [2]
+        response = patch_method(self.user, f"tasks/{task_id}/data/meta", {"deleted_frames": [1]})
+        assert response.status_code == HTTPStatus.OK, response.content
+
+        restored = self._test_can_restore_task_from_backup(task_id)
+
+        response = get_method(self.user, f"tasks/{restored.id}/validation_layout")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["validation_frames"] == [0, 2]
+        assert response.json()["disabled_frames"] == [2]
+        response = get_method(self.user, f"tasks/{restored.id}/data/meta")
+        assert response.status_code == HTTPStatus.OK, response.content
+        assert response.json()["deleted_frames"] == [1]
+
+    @pytest.mark.parametrize(
+        "disabled_frames, expected_error",
+        [
+            (2, "Expected a list of disabled validation frames, got 2"),
+            ([0, -1, True], "Invalid values: -1, True"),
+            ([3, 2, 1], "do not belong to the GT job: 1, 3"),
+        ],
+    )
+    def test_backup_import_reports_invalid_disabled_validation_frames(
+        self,
+        fxt_task_id_with_manual_gt_job: int,
+        disabled_frames: int | list[int],
+        expected_error: str,
+    ) -> None:
+        backup = self.tmp_dir / "backup.zip"
+        self.client.tasks.retrieve(fxt_task_id_with_manual_gt_job).download_backup(backup)
+        invalid_backup = self.tmp_dir / "invalid.zip"
+        with zipfile.ZipFile(backup) as source, zipfile.ZipFile(invalid_backup, "w") as target:
+            manifest = json.loads(source.read("task.json"))
+            manifest["data"]["disabled_validation_frames"] = disabled_frames
+            target.writestr("task.json", json.dumps(manifest))
+            for name in source.namelist():
+                if name != "task.json":
+                    target.writestr(name, source.read(name))
+
+        with pytest.raises(BackgroundRequestException, match=expected_error):
+            self.client.tasks.create_from_backup(invalid_backup)
 
     def test_can_import_backup_for_audio_task(self, tasks):
         task_id = next(t for t in tasks if t["media_type"] == "audio")["id"]
@@ -2149,6 +2309,24 @@ class TestWorkWithSimpleGtJobTasks:
             assert not annotation_source.shapes
             assert not annotation_source.tracks
 
+    def test_can_exclude_a_relative_frame_from_api_created_ground_truth(
+        self, admin_user: str, fxt_task_id_with_manual_gt_job: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4800219743
+        task_id = fxt_task_id_with_manual_gt_job
+        with make_api_client(admin_user) as api_client:
+            layout, _ = api_client.tasks_api.retrieve_validation_layout(task_id)
+            assert layout.validation_frames == [0, 2]
+
+            updated, _ = api_client.tasks_api.partial_update_validation_layout(
+                task_id,
+                patched_task_validation_layout_write_request=(
+                    models.PatchedTaskValidationLayoutWriteRequest(disabled_frames=[0])
+                ),
+            )
+
+            assert updated.disabled_frames == [0]
+
     @parametrize(
         "task, gt_job, annotation_jobs",
         [fixture_ref(fxt_task_with_gt_job), fixture_ref(fxt_task_with_gt_job_and_frame_step)],
@@ -2187,8 +2365,12 @@ class TestWorkWithSimpleGtJobTasks:
         [fixture_ref(fxt_task_with_gt_job), fixture_ref(fxt_task_with_gt_job_and_frame_step)],
     )
     def test_deleting_frames_in_gt_job_does_not_affect_task_or_annotation_job_deleted_frames(
-        self, admin_user, task, gt_job, annotation_jobs
-    ):
+        self,
+        admin_user: str,
+        task: dict[str, Any],
+        gt_job: dict[str, Any],
+        annotation_jobs: list[dict[str, Any]],
+    ) -> None:
         with make_api_client(admin_user) as api_client:
             task_meta, _ = api_client.tasks_api.retrieve_data_meta(task["id"])
             frame_step = parse_frame_step(task_meta.frame_filter)
@@ -2211,15 +2393,17 @@ class TestWorkWithSimpleGtJobTasks:
                     deleted_frames=gt_job_deleted_frames
                 ),
             )
-            assert gt_job_meta.deleted_frames == sorted(
+            gt_frames = sorted(
                 to_rel_frames(
                     gt_job_meta.included_frames,
                     frame_step=frame_step,
                     task_start_frame=task_meta.start_frame,
                 )
             )
+            assert gt_job_meta.deleted_frames == gt_frames
 
             task_validation_layout, _ = api_client.tasks_api.retrieve_validation_layout(task["id"])
+            assert task_validation_layout.validation_frames == gt_frames
             assert task_validation_layout.disabled_frames == gt_job_deleted_frames
 
             for j in annotation_jobs:
@@ -2827,11 +3011,38 @@ class TestWorkWithHoneypotTasks:
                     validation_frame_counts.values()
                 )
 
-    @parametrize("task, gt_job, annotation_jobs", [fixture_ref(fxt_task_with_honeypots)])
+    @fixture
+    def fxt_point_cloud_task_with_honeypots(
+        self, admin_user: str
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        task = create_validation_task(admin_user, "gt_pool", annotation_type="cuboid")
+        response = get_method(admin_user, f"jobs/{task['gt_id']}")
+        assert response.status_code == HTTPStatus.OK
+        return response.json(), task["jobs"]
+
+    @fixture
+    def fxt_image_jobs_with_honeypots(
+        self,
+        fxt_task_with_honeypots: tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]],
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        _, gt_job, annotation_jobs = fxt_task_with_honeypots
+        return gt_job, annotation_jobs
+
+    @parametrize(
+        "gt_job, annotation_jobs",
+        [
+            fixture_ref(fxt_image_jobs_with_honeypots),
+            fixture_ref(fxt_point_cloud_task_with_honeypots),
+        ],
+    )
     @parametrize("frame_selection_method", ["manual", "random_uniform"])
     def test_can_change_honeypot_frames_in_annotation_jobs(
-        self, admin_user, task, gt_job, annotation_jobs, frame_selection_method: str
-    ):
+        self,
+        admin_user: str,
+        gt_job: dict[str, Any],
+        annotation_jobs: list[dict[str, Any]],
+        frame_selection_method: str,
+    ) -> None:
         _MAX_RANDOM_ATTEMPTS = 20  # This test can have random outcomes, it's expected
 
         assert gt_job["stop_frame"] - gt_job["start_frame"] + 1 >= 2
@@ -2901,6 +3112,96 @@ class TestWorkWithHoneypotTasks:
 
                 new_job_meta, _ = api_client.jobs_api.retrieve_data_meta(annotation_job["id"])
                 assert new_job_meta.chunks_updated_date > old_job_meta.chunks_updated_date
+
+    @pytest.mark.usefixtures("restore_redis_inmem_per_function")
+    @pytest.mark.usefixtures("restore_redis_ondisk_per_function")
+    @parametrize("target", ["task", "job"])
+    @parametrize("annotation_type", ["rectangle", "cuboid"])
+    def test_changing_honeypots_removes_only_affected_shapes(
+        self, admin_user: str, target: str, annotation_type: str
+    ) -> None:
+        task = create_validation_task(admin_user, "gt_pool", annotation_type=annotation_type)
+        layout = task["layout"]
+        assert len(task["jobs"]) == layout["honeypot_count"] == 4
+        assert len(layout["validation_frames"]) == 2
+        assert set(layout["honeypot_real_frames"]) == set(layout["validation_frames"])
+
+        gt_shapes = [
+            make_shape(annotation_type, task["label_id"], frame=f)
+            for f in layout["validation_frames"]
+        ]
+        response = put_method(
+            admin_user, f"jobs/{task['gt_id']}/annotations", {"shapes": gt_shapes}
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        response = get_method(admin_user, f"jobs/{task['gt_id']}/annotations")
+        assert response.status_code == HTTPStatus.OK
+        saved_gt_shapes = response.json()["shapes"]
+        for job in task["jobs"]:
+            job_frames = [
+                f for f in layout["honeypot_frames"] if job["start_frame"] <= f <= job["stop_frame"]
+            ]
+            response = put_method(
+                admin_user,
+                f"jobs/{job['id']}/annotations",
+                {
+                    "shapes": [
+                        make_shape(annotation_type, task["label_id"], frame=f) for f in job_frames
+                    ]
+                },
+            )
+            assert response.status_code == HTTPStatus.OK, response.content
+            assert [s["frame"] for s in response.json()["shapes"]] == job_frames
+
+        first_job = task["jobs"][0]
+        replacement_frames = [
+            layout["validation_frames"][1 - layout["validation_frames"].index(source)]
+            for source in layout["honeypot_real_frames"]
+        ]
+        if target == "task":
+            endpoint = f"tasks/{task['id']}/validation_layout"
+            changed_frames = layout["honeypot_frames"]
+            requested_frames = replacement_frames
+        else:
+            endpoint = f"jobs/{first_job['id']}/validation_layout"
+            changed_frames = [
+                f
+                for f in layout["honeypot_frames"]
+                if first_job["start_frame"] <= f <= first_job["stop_frame"]
+            ]
+            requested_frames = [
+                source
+                for frame, source in zip(layout["honeypot_frames"], replacement_frames)
+                if frame in changed_frames
+            ]
+
+        response = patch_method(
+            admin_user,
+            endpoint,
+            {"frame_selection_method": "manual", "honeypot_real_frames": requested_frames},
+        )
+
+        assert response.status_code == HTTPStatus.OK, response.content
+        response = get_method(admin_user, f"tasks/{task['id']}/validation_layout")
+        assert response.status_code == HTTPStatus.OK
+        task["layout"] = response.json()
+        assert task["layout"]["honeypot_real_frames"] == [
+            new if frame in changed_frames else old
+            for frame, old, new in zip(
+                layout["honeypot_frames"], layout["honeypot_real_frames"], replacement_frames
+            )
+        ]
+        for job in task["jobs"]:
+            response = get_method(admin_user, f"jobs/{job['id']}/annotations")
+            assert response.status_code == HTTPStatus.OK
+            assert {shape["frame"] for shape in response.json()["shapes"]} == {
+                f
+                for f in layout["honeypot_frames"]
+                if job["start_frame"] <= f <= job["stop_frame"] and f not in changed_frames
+            }
+        response = get_method(admin_user, f"jobs/{task['gt_id']}/annotations")
+        assert response.status_code == HTTPStatus.OK
+        assert response.json()["shapes"] == saved_gt_shapes
 
 
 @pytest.mark.usefixtures("restore_db_per_function")
@@ -3578,6 +3879,56 @@ class TestImportTaskAnnotations:
             assert response.status == HTTPStatus.OK
             annotations = json.loads(response.data)["shapes"]
             assert len(annotations) > 0
+
+    @pytest.mark.parametrize(
+        "component, value, error",
+        [
+            ("position", "nan", "Cuboid coordinates must be finite"),
+            ("position", "inf", "Cuboid coordinates must be finite"),
+            ("dimensions", -1, "Cuboid side lengths must be nonnegative"),
+        ],
+        ids=["nan", "infinity", "negative-side-length"],
+    )
+    def test_cannot_import_invalid_cuboid(
+        self, tasks, component: str, value: str | int, error: str
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11557#discussion_r4917617255
+        task_id = next(t["id"] for t in tasks if t["dimension"] == "3d" and t["size"])
+        task = self.client.tasks.retrieve(task_id)
+        label = next(label for label in task.get_labels() if label.type in ("any", "cuboid"))
+        response = put_method(
+            self.user,
+            f"tasks/{task_id}/annotations",
+            {"shapes": [make_shape("cuboid", label.id)]},
+        )
+        assert response.status_code == HTTPStatus.OK, response.content
+        format_name = "Sly Point Cloud Format 1.0"
+        dataset = export_dataset(
+            self.client.api_client.tasks_api,
+            id=task_id,
+            save_images=False,
+            format=format_name,
+        )
+        path = self.tmp_dir / "annotations.zip"
+        changed_cuboids = 0
+        with (
+            zipfile.ZipFile(io.BytesIO(dataset)) as archive,
+            zipfile.ZipFile(path, "w") as output,
+        ):
+            for name in archive.namelist():
+                contents = archive.read(name)
+                if name.startswith("ds0/ann/") and name.endswith(".json"):
+                    entry = json.loads(contents)
+                    for figure in entry.get("figures", ()):
+                        # The importer converts the coordinate values to floats.
+                        figure["geometry"][component]["x"] = value
+                        changed_cuboids += 1
+                    contents = json.dumps(entry).encode()
+                output.writestr(name, contents)
+        assert changed_cuboids == 1
+
+        with pytest.raises(BackgroundRequestException, match=error):
+            task.import_annotations(format_name, path)
 
     def _delete_annotations(self, task_id):
         with make_api_client(self.user) as api_client:

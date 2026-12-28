@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: CVAT REST API
-  version: 2.80.1
+  version: 2.87.1
   description: REST API for Computer Vision Annotation Tool (CVAT)
   termsOfService: https://www.google.com/policies/terms/
   contact:
@@ -1661,7 +1661,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this user growth data.
         required: true
       tags:
       - growth
@@ -1686,7 +1687,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this user growth data.
         required: true
       tags:
       - growth
@@ -2078,6 +2080,8 @@ paths:
       responses:
         '204':
           description: The invitation has been declined
+        '400':
+          description: The invitation is already accepted
   /api/invitations/{key}/resend:
     post:
       operationId: invitations_resend
@@ -2308,6 +2312,8 @@ paths:
           description: ''
     patch:
       operationId: issues_partial_update
+      description: Saved views can be updated only for 3D issues. Send metadata.views
+        to add or replace views by ID.
       summary: Update an issue
       parameters:
       - in: path
@@ -3742,9 +3748,14 @@ paths:
 
           Details about the syntax used can be found at the link: https://jsonlogic.com/
 
-           Available filter_fields: ['id', 'role', 'user'].
+           Available filter_fields: ['id', 'is_active', 'role', 'user'].
         schema:
           type: string
+      - name: is_active
+        in: query
+        description: A simple equality filter for the is_active field
+        schema:
+          type: boolean
       - name: org
         in: query
         description: |
@@ -3797,7 +3808,7 @@ paths:
         required: false
         in: query
         description: 'Which field to use when ordering the results. Available ordering_fields:
-          [''id'', ''role'', ''user'']'
+          [''id'', ''is_active'', ''role'', ''user'']'
         schema:
           type: string
       - name: user
@@ -5347,6 +5358,7 @@ paths:
           - mask
           - polygon
           - ellipse
+          - cuboid
       - name: enabled
         in: query
         description: A simple equality filter for the enabled field
@@ -7884,6 +7896,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/Events'
           description: ''
+  /api/whats-new/acknowledge:
+    post:
+      operationId: whats_new_create_acknowledge
+      summary: Acknowledge displayed updates for the current user
+      tags:
+      - whats-new
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatesAcknowledgementRequest'
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/UpdatesState'
+          description: ''
+  /api/whats-new/summary:
+    get:
+      operationId: whats_new_retrieve_summary
+      summary: Get the What's New popup summary and the current user's seen state
+      tags:
+      - whats-new
+      security:
+      - tokenAuth: []
+      - accessTokenAuth: []
+      - sessionAuth: []
+        csrfAuth: []
+        csrfHeaderAuth: []
+      - basicAuth: []
+      responses:
+        '200':
+          content:
+            application/vnd.cvat+json:
+              schema:
+                $ref: '#/components/schemas/UpdatesSummary'
+          description: ''
 components:
   schemas:
     About:
@@ -8029,6 +8086,11 @@ components:
           items:
             type: string
           readOnly: true
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnotationConflictRequirement'
+          readOnly: true
       required:
       - annotation_ids
     AnnotationConflictAnnotationType:
@@ -8041,6 +8103,15 @@ components:
         * `tag` - TAG
         * `shape` - SHAPE
         * `track` - TRACK
+    AnnotationConflictRequirement:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
     AnnotationConflictSeverity:
       enum:
       - error
@@ -8138,6 +8209,7 @@ components:
       - mask
       - polygon
       - ellipse
+      - cuboid
       type: string
       description: |-
         * `tag` - Tag
@@ -8149,6 +8221,61 @@ components:
         * `mask` - Mask
         * `polygon` - Polygon
         * `ellipse` - Ellipse
+        * `cuboid` - Cuboid
+    AnnouncementPreview:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        announce:
+          type: boolean
+        editions:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9-]*$
+        url:
+          type: string
+          format: uri
+        source:
+          $ref: '#/components/schemas/AnnouncementSource'
+        image_url:
+          type: string
+          format: uri
+        video_url:
+          type: string
+          format: uri
+        image_alt:
+          type: string
+        cta:
+          type: string
+          description: Call-to-action button label for opening the announcement URL.
+        label:
+          type: string
+      required:
+      - announce
+      - description
+      - editions
+      - id
+      - published_at
+      - source
+      - title
+      - url
+    AnnouncementSource:
+      enum:
+      - hugo
+      - external
+      type: string
+      description: |-
+        * `hugo` - Hugo
+        * `external` - External
     AssetRead:
       type: object
       properties:
@@ -9199,6 +9326,11 @@ components:
         * `update:project` - UPDATE:PROJECT
         * `update:task` - UPDATE:TASK
         * `update:user` - UPDATE:USER
+    ExtrapolationEnum:
+      enum:
+      - clamp
+      type: string
+      description: '* `clamp` - clamp'
     FileInfo:
       type: object
       properties:
@@ -9222,6 +9354,23 @@ components:
       description: |-
         * `REG` - REG
         * `DIR` - DIR
+    FileMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 1024
+        type:
+          allOf:
+          - $ref: '#/components/schemas/FileMetadataTypeEnum'
+          default: file
+      required:
+      - name
+    FileMetadataTypeEnum:
+      enum:
+      - file
+      type: string
+      description: '* `file` - file'
     FrameMeta:
       type: object
       properties:
@@ -9234,6 +9383,11 @@ components:
           maxLength: 1024
         related_files:
           type: integer
+        related_files_metadata:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedFileMetadata'
+          description: It is only included in job "meta" responses.
         has_related_context:
           type: boolean
           readOnly: true
@@ -9412,6 +9566,11 @@ components:
       - ground_truth
       type: string
       description: '* `ground_truth` - GROUND_TRUTH'
+    InputEnum:
+      enum:
+      - gt.shape_area
+      type: string
+      description: '* `gt.shape_area` - gt.shape_area'
     InputTypeEnum:
       enum:
       - checkbox
@@ -9473,6 +9632,170 @@ components:
       required:
       - email
       - role
+    Issue2DView:
+      type: object
+      description: Image viewport state saved when a 2D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
+        center:
+          type: array
+          items:
+            type: number
+            format: double
+          description: Viewport center in unrotated image pixel coordinates.
+          maxItems: 2
+          minItems: 2
+        scale:
+          type: number
+          format: double
+          description: Canvas pixels per image pixel.
+        rotation:
+          allOf:
+          - $ref: '#/components/schemas/RotationEnum'
+          description: |-
+            Clockwise image rotation in degrees.
+
+            * `0` - 0
+            * `90` - 90
+            * `180` - 180
+            * `270` - 270
+      required:
+      - center
+      - format
+      - rotation
+      - scale
+    Issue2DViewFormatEnum:
+      enum:
+      - 2d-image-v1
+      type: string
+      description: '* `2d-image-v1` - 2D image v1'
+    Issue2DViewRequest:
+      type: object
+      description: Image viewport state saved when a 2D issue is created.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue2DViewFormatEnum'
+        center:
+          type: array
+          items:
+            type: number
+            format: double
+          description: Viewport center in unrotated image pixel coordinates.
+          maxItems: 2
+          minItems: 2
+        scale:
+          type: number
+          format: double
+          description: Canvas pixels per image pixel.
+        rotation:
+          allOf:
+          - $ref: '#/components/schemas/RotationEnum'
+          description: |-
+            Clockwise image rotation in degrees.
+
+            * `0` - 0
+            * `90` - 90
+            * `180` - 180
+            * `270` - 270
+      required:
+      - center
+      - format
+      - rotation
+      - scale
+    Issue3DView:
+      type: object
+      description: Saved Perspective camera state for a 3D issue.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    Issue3DViewFormatEnum:
+      enum:
+      - 3d-perspective-v1
+      type: string
+      description: '* `3d-perspective-v1` - 3D Perspective v1'
+    Issue3DViewRequest:
+      type: object
+      description: Saved Perspective camera state for a 3D issue.
+      properties:
+        format:
+          $ref: '#/components/schemas/Issue3DViewFormatEnum'
+        position:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        target:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        up:
+          type: array
+          items:
+            type: number
+            format: double
+          maxItems: 3
+          minItems: 3
+        zoom:
+          type: number
+          format: double
+      required:
+      - format
+      - position
+      - target
+      - up
+      - zoom
+    IssueMetadata:
+      type: object
+      properties:
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueView'
+          description: Saved camera or viewport states keyed by view ID.
+    IssueMetadataRequest:
+      type: object
+      properties:
+        views:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IssueViewRequest'
+          description: Saved camera or viewport states keyed by view ID.
     IssueRead:
       type: object
       properties:
@@ -9487,6 +9810,11 @@ components:
           items:
             type: number
             format: double
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadata'
+          readOnly: true
+          nullable: true
         job:
           type: integer
           readOnly: true
@@ -9516,6 +9844,24 @@ components:
       required:
       - comments
       - position
+    IssueView:
+      oneOf:
+      - $ref: '#/components/schemas/Issue3DView'
+      - $ref: '#/components/schemas/Issue2DView'
+      discriminator:
+        propertyName: format
+        mapping:
+          3d-perspective-v1: '#/components/schemas/Issue3DView'
+          2d-image-v1: '#/components/schemas/Issue2DView'
+    IssueViewRequest:
+      oneOf:
+      - $ref: '#/components/schemas/Issue3DViewRequest'
+      - $ref: '#/components/schemas/Issue2DViewRequest'
+      discriminator:
+        propertyName: format
+        mapping:
+          3d-perspective-v1: '#/components/schemas/Issue3DViewRequest'
+          2d-image-v1: '#/components/schemas/Issue2DViewRequest'
     IssueWriteRequest:
       type: object
       properties:
@@ -9528,6 +9874,14 @@ components:
           items:
             type: number
             format: double
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         job:
           type: integer
         assignee:
@@ -11038,6 +11392,14 @@ components:
           items:
             type: number
             format: double
+          description: For a 2D point, use [x, y] in image pixels. For a 2D region,
+            use a flat list of image pixel coordinates [x1, y1, x2, y2, ...]. For
+            3D issues, use [x, y, z] for a point or the 16-value CVAT cuboid format.
+            The first nine cuboid values define its center, Euler rotation, and dimensions.
+        metadata:
+          allOf:
+          - $ref: '#/components/schemas/IssueMetadataRequest'
+          nullable: true
         assignee:
           type: integer
           nullable: true
@@ -11175,6 +11537,9 @@ components:
         description:
           type: string
         contact: {}
+        owner_id:
+          type: integer
+          writeOnly: true
     PatchedProjectWriteRequest:
       type: object
       properties:
@@ -11268,19 +11633,73 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
+        similarity_metric:
+          nullable: true
+          description: |-
+            The similarity metric used to match the objects. The supported metrics
+            depend on the annotation type:
+            - cuboid: 'iou' (default);
+            - ellipse: 'boundary_f', 'iou' (default);
+            - mask: 'boundary_f', 'iou' (default);
+            - points: 'oks' (default);
+            - polygon: 'boundary_f', 'iou' (default);
+            - polyline: 'boundary_f', 'iou' (default);
+            - rectangle: 'boundary_f', 'iou' (default);
+            - skeleton: 'oks' (default);
+            - skeleton_keypoint: 'oks' (default);
+            - tag: 'equality' (default)
+
+
+            * `iou` - IoU
+            * `oks` - OKS
+            * `boundary_f` - Boundary F
+            * `equality` - Equality
+          oneOf:
+          - $ref: '#/components/schemas/SimilarityMetricEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
         iou_threshold:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
+          nullable: true
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
+        oks_threshold:
           type: number
           format: double
           maximum: 1
           minimum: 0
           nullable: true
           description: |
-            The overlap threshold used for distinction between matched / unmatched objects.
-            The specific meaning can vary depending on the shape type:
-            for rectangles, polygons, ellipses, lines and masks it's the IoU threshold;
-            for points and skeletons, it's the OKS threshold.
+            The minimal OKS for distinction between matched / unmatched objects.
+            Only used with the 'oks' similarity metric.
+        boundary_f_threshold:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+          nullable: true
+          description: |
+            The minimal Boundary F score for distinction between matched / unmatched
+            objects. Only used with the 'boundary_f' similarity metric.
+        boundary_f_tolerance:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: |
+            The maximum allowed boundary deviation, in pixels. The boundary points
+            within this distance from the other object boundary are considered matching.
+            Only used with the 'boundary_f' similarity metric.
         point_size:
           type: number
           format: double
@@ -11296,16 +11715,17 @@ components:
         point_size_base:
           nullable: true
           description: |-
-            When comparing point annotations (including both separate points and point groups),
+            When comparing point groups, skeletons, and skeleton keypoints,
             the point size parameter defines matching area for each GT point based to the
             object size. The point size base parameter allows to configure how to determine
-            the object size.
+            the object size. Single points without a group are always compared
+            using the image size.
             If image_size, the image size is used. Useful if each point
             annotation represents a separate object or boxes grouped with points do not
             represent object boundaries.
             If group_bbox_size, the object size is based on
-            the point group bbox size. Useful if each point group represents an object
-            or there is a bbox grouped with points, representing the object size.
+            the point group or skeleton bbox size. Useful if each point group represents
+            an object or there is a bbox grouped with points, representing the object size.
 
 
             * `image_size` - IMAGE_SIZE
@@ -11323,7 +11743,8 @@ components:
           description: |
             Thickness of polylines, relatively to the (image area) ^ 0.5.
             The distance to the boundary around the GT line,
-            inside of which the checked line points should be
+            inside of which the checked line points should be.
+            With the 'boundary_f' similarity metric, the boundary tolerance is used instead
         match_orientation:
           type: boolean
           nullable: true
@@ -11598,9 +12019,12 @@ components:
           type: boolean
         MODELS:
           type: boolean
+        WHATS_NEW:
+          type: boolean
       required:
       - ANALYTICS
       - MODELS
+      - WHATS_NEW
     ProjectFileRequest:
       type: object
       properties:
@@ -12166,22 +12590,76 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
         effective:
           type: object
           readOnly: true
+        similarity_metric:
+          nullable: true
+          description: |-
+            The similarity metric used to match the objects. The supported metrics
+            depend on the annotation type:
+            - cuboid: 'iou' (default);
+            - ellipse: 'boundary_f', 'iou' (default);
+            - mask: 'boundary_f', 'iou' (default);
+            - points: 'oks' (default);
+            - polygon: 'boundary_f', 'iou' (default);
+            - polyline: 'boundary_f', 'iou' (default);
+            - rectangle: 'boundary_f', 'iou' (default);
+            - skeleton: 'oks' (default);
+            - skeleton_keypoint: 'oks' (default);
+            - tag: 'equality' (default)
+
+
+            * `iou` - IoU
+            * `oks` - OKS
+            * `boundary_f` - Boundary F
+            * `equality` - Equality
+          oneOf:
+          - $ref: '#/components/schemas/SimilarityMetricEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
         iou_threshold:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - $ref: '#/components/schemas/SimilarityThresholdPolicy'
+          nullable: true
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
+        oks_threshold:
           type: number
           format: double
           maximum: 1
           minimum: 0
           nullable: true
           description: |
-            The overlap threshold used for distinction between matched / unmatched objects.
-            The specific meaning can vary depending on the shape type:
-            for rectangles, polygons, ellipses, lines and masks it's the IoU threshold;
-            for points and skeletons, it's the OKS threshold.
+            The minimal OKS for distinction between matched / unmatched objects.
+            Only used with the 'oks' similarity metric.
+        boundary_f_threshold:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+          nullable: true
+          description: |
+            The minimal Boundary F score for distinction between matched / unmatched
+            objects. Only used with the 'boundary_f' similarity metric.
+        boundary_f_tolerance:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: |
+            The maximum allowed boundary deviation, in pixels. The boundary points
+            within this distance from the other object boundary are considered matching.
+            Only used with the 'boundary_f' similarity metric.
         point_size:
           type: number
           format: double
@@ -12197,16 +12675,17 @@ components:
         point_size_base:
           nullable: true
           description: |-
-            When comparing point annotations (including both separate points and point groups),
+            When comparing point groups, skeletons, and skeleton keypoints,
             the point size parameter defines matching area for each GT point based to the
             object size. The point size base parameter allows to configure how to determine
-            the object size.
+            the object size. Single points without a group are always compared
+            using the image size.
             If image_size, the image size is used. Useful if each point
             annotation represents a separate object or boxes grouped with points do not
             represent object boundaries.
             If group_bbox_size, the object size is based on
-            the point group bbox size. Useful if each point group represents an object
-            or there is a bbox grouped with points, representing the object size.
+            the point group or skeleton bbox size. Useful if each point group represents
+            an object or there is a bbox grouped with points, representing the object size.
 
 
             * `image_size` - IMAGE_SIZE
@@ -12224,7 +12703,8 @@ components:
           description: |
             Thickness of polylines, relatively to the (image area) ^ 0.5.
             The distance to the boundary around the GT line,
-            inside of which the checked line points should be
+            inside of which the checked line points should be.
+            With the 'boundary_f' similarity metric, the boundary tolerance is used instead
         match_orientation:
           type: boolean
           nullable: true
@@ -12345,17 +12825,70 @@ components:
           nullable: true
           description: Required for root requirements and forbidden for nested requirements.
             Must identify an existing requirement from the selected quality settings.
+        similarity_metric:
+          nullable: true
+          description: |-
+            The similarity metric used to match the objects. The supported metrics
+            depend on the annotation type:
+            - cuboid: 'iou' (default);
+            - ellipse: 'boundary_f', 'iou' (default);
+            - mask: 'boundary_f', 'iou' (default);
+            - points: 'oks' (default);
+            - polygon: 'boundary_f', 'iou' (default);
+            - polyline: 'boundary_f', 'iou' (default);
+            - rectangle: 'boundary_f', 'iou' (default);
+            - skeleton: 'oks' (default);
+            - skeleton_keypoint: 'oks' (default);
+            - tag: 'equality' (default)
+
+
+            * `iou` - IoU
+            * `oks` - OKS
+            * `boundary_f` - Boundary F
+            * `equality` - Equality
+          oneOf:
+          - $ref: '#/components/schemas/SimilarityMetricEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
         iou_threshold:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
+          nullable: true
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
+        oks_threshold:
           type: number
           format: double
           maximum: 1
           minimum: 0
           nullable: true
           description: |
-            The overlap threshold used for distinction between matched / unmatched objects.
-            The specific meaning can vary depending on the shape type:
-            for rectangles, polygons, ellipses, lines and masks it's the IoU threshold;
-            for points and skeletons, it's the OKS threshold.
+            The minimal OKS for distinction between matched / unmatched objects.
+            Only used with the 'oks' similarity metric.
+        boundary_f_threshold:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+          nullable: true
+          description: |
+            The minimal Boundary F score for distinction between matched / unmatched
+            objects. Only used with the 'boundary_f' similarity metric.
+        boundary_f_tolerance:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: |
+            The maximum allowed boundary deviation, in pixels. The boundary points
+            within this distance from the other object boundary are considered matching.
+            Only used with the 'boundary_f' similarity metric.
         point_size:
           type: number
           format: double
@@ -12371,16 +12904,17 @@ components:
         point_size_base:
           nullable: true
           description: |-
-            When comparing point annotations (including both separate points and point groups),
+            When comparing point groups, skeletons, and skeleton keypoints,
             the point size parameter defines matching area for each GT point based to the
             object size. The point size base parameter allows to configure how to determine
-            the object size.
+            the object size. Single points without a group are always compared
+            using the image size.
             If image_size, the image size is used. Useful if each point
             annotation represents a separate object or boxes grouped with points do not
             represent object boundaries.
             If group_bbox_size, the object size is based on
-            the point group bbox size. Useful if each point group represents an object
-            or there is a bbox grouped with points, representing the object size.
+            the point group or skeleton bbox size. Useful if each point group represents
+            an object or there is a bbox grouped with points, representing the object size.
 
 
             * `image_size` - IMAGE_SIZE
@@ -12398,7 +12932,8 @@ components:
           description: |
             Thickness of polylines, relatively to the (image area) ^ 0.5.
             The distance to the boundary around the GT line,
-            inside of which the checked line points should be
+            inside of which the checked line points should be.
+            With the 'boundary_f' similarity metric, the boundary tolerance is used instead
         match_orientation:
           type: boolean
           nullable: true
@@ -12544,19 +13079,73 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
+        similarity_metric:
+          nullable: true
+          description: |-
+            The similarity metric used to match the objects. The supported metrics
+            depend on the annotation type:
+            - cuboid: 'iou' (default);
+            - ellipse: 'boundary_f', 'iou' (default);
+            - mask: 'boundary_f', 'iou' (default);
+            - points: 'oks' (default);
+            - polygon: 'boundary_f', 'iou' (default);
+            - polyline: 'boundary_f', 'iou' (default);
+            - rectangle: 'boundary_f', 'iou' (default);
+            - skeleton: 'oks' (default);
+            - skeleton_keypoint: 'oks' (default);
+            - tag: 'equality' (default)
+
+
+            * `iou` - IoU
+            * `oks` - OKS
+            * `boundary_f` - Boundary F
+            * `equality` - Equality
+          oneOf:
+          - $ref: '#/components/schemas/SimilarityMetricEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
         iou_threshold:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - $ref: '#/components/schemas/SimilarityThresholdPolicy'
+          nullable: true
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
+        oks_threshold:
           type: number
           format: double
           maximum: 1
           minimum: 0
           nullable: true
           description: |
-            The overlap threshold used for distinction between matched / unmatched objects.
-            The specific meaning can vary depending on the shape type:
-            for rectangles, polygons, ellipses, lines and masks it's the IoU threshold;
-            for points and skeletons, it's the OKS threshold.
+            The minimal OKS for distinction between matched / unmatched objects.
+            Only used with the 'oks' similarity metric.
+        boundary_f_threshold:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+          nullable: true
+          description: |
+            The minimal Boundary F score for distinction between matched / unmatched
+            objects. Only used with the 'boundary_f' similarity metric.
+        boundary_f_tolerance:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: |
+            The maximum allowed boundary deviation, in pixels. The boundary points
+            within this distance from the other object boundary are considered matching.
+            Only used with the 'boundary_f' similarity metric.
         point_size:
           type: number
           format: double
@@ -12572,16 +13161,17 @@ components:
         point_size_base:
           nullable: true
           description: |-
-            When comparing point annotations (including both separate points and point groups),
+            When comparing point groups, skeletons, and skeleton keypoints,
             the point size parameter defines matching area for each GT point based to the
             object size. The point size base parameter allows to configure how to determine
-            the object size.
+            the object size. Single points without a group are always compared
+            using the image size.
             If image_size, the image size is used. Useful if each point
             annotation represents a separate object or boxes grouped with points do not
             represent object boundaries.
             If group_bbox_size, the object size is based on
-            the point group bbox size. Useful if each point group represents an object
-            or there is a bbox grouped with points, representing the object size.
+            the point group or skeleton bbox size. Useful if each point group represents
+            an object or there is a bbox grouped with points, representing the object size.
 
 
             * `image_size` - IMAGE_SIZE
@@ -12599,7 +13189,8 @@ components:
           description: |
             Thickness of polylines, relatively to the (image area) ^ 0.5.
             The distance to the boundary around the GT line,
-            inside of which the checked line points should be
+            inside of which the checked line points should be.
+            With the 'boundary_f' similarity metric, the boundary tolerance is used instead
         match_orientation:
           type: boolean
           nullable: true
@@ -12720,19 +13311,73 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
+        similarity_metric:
+          nullable: true
+          description: |-
+            The similarity metric used to match the objects. The supported metrics
+            depend on the annotation type:
+            - cuboid: 'iou' (default);
+            - ellipse: 'boundary_f', 'iou' (default);
+            - mask: 'boundary_f', 'iou' (default);
+            - points: 'oks' (default);
+            - polygon: 'boundary_f', 'iou' (default);
+            - polyline: 'boundary_f', 'iou' (default);
+            - rectangle: 'boundary_f', 'iou' (default);
+            - skeleton: 'oks' (default);
+            - skeleton_keypoint: 'oks' (default);
+            - tag: 'equality' (default)
+
+
+            * `iou` - IoU
+            * `oks` - OKS
+            * `boundary_f` - Boundary F
+            * `equality` - Equality
+          oneOf:
+          - $ref: '#/components/schemas/SimilarityMetricEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
         iou_threshold:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
+          nullable: true
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
+        oks_threshold:
           type: number
           format: double
           maximum: 1
           minimum: 0
           nullable: true
           description: |
-            The overlap threshold used for distinction between matched / unmatched objects.
-            The specific meaning can vary depending on the shape type:
-            for rectangles, polygons, ellipses, lines and masks it's the IoU threshold;
-            for points and skeletons, it's the OKS threshold.
+            The minimal OKS for distinction between matched / unmatched objects.
+            Only used with the 'oks' similarity metric.
+        boundary_f_threshold:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+          nullable: true
+          description: |
+            The minimal Boundary F score for distinction between matched / unmatched
+            objects. Only used with the 'boundary_f' similarity metric.
+        boundary_f_tolerance:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: |
+            The maximum allowed boundary deviation, in pixels. The boundary points
+            within this distance from the other object boundary are considered matching.
+            Only used with the 'boundary_f' similarity metric.
         point_size:
           type: number
           format: double
@@ -12748,16 +13393,17 @@ components:
         point_size_base:
           nullable: true
           description: |-
-            When comparing point annotations (including both separate points and point groups),
+            When comparing point groups, skeletons, and skeleton keypoints,
             the point size parameter defines matching area for each GT point based to the
             object size. The point size base parameter allows to configure how to determine
-            the object size.
+            the object size. Single points without a group are always compared
+            using the image size.
             If image_size, the image size is used. Useful if each point
             annotation represents a separate object or boxes grouped with points do not
             represent object boundaries.
             If group_bbox_size, the object size is based on
-            the point group bbox size. Useful if each point group represents an object
-            or there is a bbox grouped with points, representing the object size.
+            the point group or skeleton bbox size. Useful if each point group represents
+            an object or there is a bbox grouped with points, representing the object size.
 
 
             * `image_size` - IMAGE_SIZE
@@ -12775,7 +13421,8 @@ components:
           description: |
             Thickness of polylines, relatively to the (image area) ^ 0.5.
             The distance to the boundary around the GT line,
-            inside of which the checked line points should be
+            inside of which the checked line points should be.
+            With the 'boundary_f' similarity metric, the boundary tolerance is used instead
         match_orientation:
           type: boolean
           nullable: true
@@ -12888,19 +13535,73 @@ components:
         parent_requirement:
           type: integer
           nullable: true
-          description: The parent requirement. Child requirements inherit comparison
-            settings from it.
+          description: |-
+            The parent requirement. Child requirements inherit comparison settings from it.
+            The parent is fixed after creation.
+        similarity_metric:
+          nullable: true
+          description: |-
+            The similarity metric used to match the objects. The supported metrics
+            depend on the annotation type:
+            - cuboid: 'iou' (default);
+            - ellipse: 'boundary_f', 'iou' (default);
+            - mask: 'boundary_f', 'iou' (default);
+            - points: 'oks' (default);
+            - polygon: 'boundary_f', 'iou' (default);
+            - polyline: 'boundary_f', 'iou' (default);
+            - rectangle: 'boundary_f', 'iou' (default);
+            - skeleton: 'oks' (default);
+            - skeleton_keypoint: 'oks' (default);
+            - tag: 'equality' (default)
+
+
+            * `iou` - IoU
+            * `oks` - OKS
+            * `boundary_f` - Boundary F
+            * `equality` - Equality
+          oneOf:
+          - $ref: '#/components/schemas/SimilarityMetricEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
         iou_threshold:
+          oneOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - $ref: '#/components/schemas/SimilarityThresholdPolicyRequest'
+          nullable: true
+          description: The minimum IoU for two shapes to match. Only used with the
+            'iou' similarity metric. Provide a number between 0 and 1 for a fixed
+            threshold. IoU policy objects, including constant policies, are supported
+            only for rectangles, polygons, masks, and ellipses. Null inherits the
+            whole threshold from the parent.
+        oks_threshold:
           type: number
           format: double
           maximum: 1
           minimum: 0
           nullable: true
           description: |
-            The overlap threshold used for distinction between matched / unmatched objects.
-            The specific meaning can vary depending on the shape type:
-            for rectangles, polygons, ellipses, lines and masks it's the IoU threshold;
-            for points and skeletons, it's the OKS threshold.
+            The minimal OKS for distinction between matched / unmatched objects.
+            Only used with the 'oks' similarity metric.
+        boundary_f_threshold:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+          nullable: true
+          description: |
+            The minimal Boundary F score for distinction between matched / unmatched
+            objects. Only used with the 'boundary_f' similarity metric.
+        boundary_f_tolerance:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+          description: |
+            The maximum allowed boundary deviation, in pixels. The boundary points
+            within this distance from the other object boundary are considered matching.
+            Only used with the 'boundary_f' similarity metric.
         point_size:
           type: number
           format: double
@@ -12916,16 +13617,17 @@ components:
         point_size_base:
           nullable: true
           description: |-
-            When comparing point annotations (including both separate points and point groups),
+            When comparing point groups, skeletons, and skeleton keypoints,
             the point size parameter defines matching area for each GT point based to the
             object size. The point size base parameter allows to configure how to determine
-            the object size.
+            the object size. Single points without a group are always compared
+            using the image size.
             If image_size, the image size is used. Useful if each point
             annotation represents a separate object or boxes grouped with points do not
             represent object boundaries.
             If group_bbox_size, the object size is based on
-            the point group bbox size. Useful if each point group represents an object
-            or there is a bbox grouped with points, representing the object size.
+            the point group or skeleton bbox size. Useful if each point group represents
+            an object or there is a bbox grouped with points, representing the object size.
 
 
             * `image_size` - IMAGE_SIZE
@@ -12943,7 +13645,8 @@ components:
           description: |
             Thickness of polylines, relatively to the (image area) ^ 0.5.
             The distance to the boundary around the GT line,
-            inside of which the checked line points should be
+            inside of which the checked line points should be.
+            With the 'boundary_f' similarity metric, the boundary tolerance is used instead
         match_orientation:
           type: boolean
           nullable: true
@@ -13172,6 +13875,92 @@ components:
       - password1
       - password2
       - username
+    RelatedFileMetadata:
+      oneOf:
+      - $ref: '#/components/schemas/FileMetadata'
+      - $ref: '#/components/schemas/RelatedImageMetadata'
+      discriminator:
+        propertyName: type
+        mapping:
+          file: '#/components/schemas/FileMetadata'
+          related_image: '#/components/schemas/RelatedImageMetadata'
+    RelatedImageMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 1024
+        type:
+          allOf:
+          - $ref: '#/components/schemas/RelatedImageMetadataTypeEnum'
+          default: related_image
+        intrinsic_matrix:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+            maxItems: 3
+            minItems: 3
+          maxItems: 3
+          minItems: 3
+        extrinsic_matrix:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+              format: double
+            maxItems: 4
+            minItems: 4
+          maxItems: 3
+          minItems: 3
+      required:
+      - name
+    RelatedImageMetadataTypeEnum:
+      enum:
+      - related_image
+      type: string
+      description: '* `related_image` - related_image'
+    ReleaseNote:
+      type: object
+      properties:
+        version:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        announce:
+          type: boolean
+        editions:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9-]*$
+        url:
+          type: string
+          format: uri
+        has_edition_sections:
+          type: boolean
+        highlights:
+          type: array
+          items:
+            type: string
+      required:
+      - announce
+      - description
+      - editions
+      - has_edition_sections
+      - highlights
+      - published_at
+      - title
+      - url
+      - version
     ReplicaJobCreateRequest:
       type: object
       properties:
@@ -13305,6 +14094,18 @@ components:
         * `supervisor` - Supervisor
         * `maintainer` - Maintainer
         * `owner` - Owner
+    RotationEnum:
+      enum:
+      - 0
+      - 90
+      - 180
+      - 270
+      type: integer
+      description: |-
+        * `0` - 0
+        * `90` - 90
+        * `180` - 180
+        * `270` - 270
     RqId:
       type: object
       properties:
@@ -13360,6 +14161,151 @@ components:
         * `cuboid` - CUBOID
         * `mask` - MASK
         * `skeleton` - SKELETON
+    SimilarityMetricEnum:
+      enum:
+      - iou
+      - oks
+      - boundary_f
+      - equality
+      type: string
+      description: |-
+        * `iou` - IoU
+        * `oks` - OKS
+        * `boundary_f` - Boundary F
+        * `equality` - Equality
+    SimilarityThresholdPolicy:
+      type: object
+      description: |-
+        An IoU threshold policy for rectangle, polygon, mask, and ellipse requirements.
+
+        The `iou_threshold` field also accepts a finite number between 0 and 1, such as `0.7`.
+        Existing numeric thresholds are returned as numbers.
+
+        A constant policy uses one threshold for all shapes:
+
+        ```json
+        {"type": "iou", "mode": "constant", "value": 0.7}
+        ```
+
+        A linear policy chooses a threshold from the GT shape area in px²:
+
+        ```json
+        {
+          "type": "iou",
+          "mode": "linear",
+          "input": "gt.shape_area",
+          "extrapolation": "clamp",
+          "points": [{"x": 100, "y": 0.4}, {"x": 1000, "y": 0.9}]
+        }
+        ```
+
+        Linear policies require 2-200 points with unique positive areas sorted in ascending order
+        and thresholds between 0 and 1. Outside the curve, the nearest endpoint applies.
+        Policies without `type` are accepted as IoU for compatibility; responses include it.
+        Other threshold types are not supported.
+
+        Setting a child's threshold to `null` restores inheritance of the whole threshold.
+        Root requirements cannot inherit their threshold.
+      properties:
+        type:
+          allOf:
+          - $ref: '#/components/schemas/SimilarityThresholdPolicyTypeEnum'
+          description: |-
+            Threshold type. Omitted type is accepted as IoU for compatibility; responses always include it.
+
+            * `iou` - iou
+        mode:
+          $ref: '#/components/schemas/SimilarityThresholdPolicyModeEnum'
+        value:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+        input:
+          $ref: '#/components/schemas/InputEnum'
+        extrapolation:
+          $ref: '#/components/schemas/ExtrapolationEnum'
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThresholdPolicyPoint'
+          description: 'Required in linear mode: 2-200 points sorted by unique positive
+            GT area.'
+      required:
+      - mode
+    SimilarityThresholdPolicyModeEnum:
+      enum:
+      - constant
+      - linear
+      type: string
+      description: |-
+        * `constant` - constant
+        * `linear` - linear
+    SimilarityThresholdPolicyRequest:
+      type: object
+      description: |-
+        An IoU threshold policy for rectangle, polygon, mask, and ellipse requirements.
+
+        The `iou_threshold` field also accepts a finite number between 0 and 1, such as `0.7`.
+        Existing numeric thresholds are returned as numbers.
+
+        A constant policy uses one threshold for all shapes:
+
+        ```json
+        {"type": "iou", "mode": "constant", "value": 0.7}
+        ```
+
+        A linear policy chooses a threshold from the GT shape area in px²:
+
+        ```json
+        {
+          "type": "iou",
+          "mode": "linear",
+          "input": "gt.shape_area",
+          "extrapolation": "clamp",
+          "points": [{"x": 100, "y": 0.4}, {"x": 1000, "y": 0.9}]
+        }
+        ```
+
+        Linear policies require 2-200 points with unique positive areas sorted in ascending order
+        and thresholds between 0 and 1. Outside the curve, the nearest endpoint applies.
+        Policies without `type` are accepted as IoU for compatibility; responses include it.
+        Other threshold types are not supported.
+
+        Setting a child's threshold to `null` restores inheritance of the whole threshold.
+        Root requirements cannot inherit their threshold.
+      properties:
+        type:
+          allOf:
+          - $ref: '#/components/schemas/SimilarityThresholdPolicyTypeEnum'
+          description: |-
+            Threshold type. Omitted type is accepted as IoU for compatibility; responses always include it.
+
+            * `iou` - iou
+        mode:
+          $ref: '#/components/schemas/SimilarityThresholdPolicyModeEnum'
+        value:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+        input:
+          $ref: '#/components/schemas/InputEnum'
+        extrapolation:
+          $ref: '#/components/schemas/ExtrapolationEnum'
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThresholdPolicyPointRequest'
+          description: 'Required in linear mode: 2-200 points sorted by unique positive
+            GT area.'
+      required:
+      - mode
+    SimilarityThresholdPolicyTypeEnum:
+      enum:
+      - iou
+      type: string
+      description: '* `iou` - iou'
     SortingMethod:
       enum:
       - lexicographical
@@ -13941,6 +14887,38 @@ components:
           type: string
           format: uri
           readOnly: true
+    ThresholdPolicyPoint:
+      type: object
+      properties:
+        x:
+          type: number
+          format: double
+          minimum: 0
+          description: Finite GT shape area in px², strictly greater than zero.
+        y:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+      required:
+      - x
+      - y
+    ThresholdPolicyPointRequest:
+      type: object
+      properties:
+        x:
+          type: number
+          format: double
+          minimum: 0
+          description: Finite GT shape area in px², strictly greater than zero.
+        y:
+          type: number
+          format: double
+          maximum: 1
+          minimum: 0
+      required:
+      - x
+      - y
     Token:
       type: object
       description: Serializer for Token model.
@@ -14028,6 +15006,77 @@ components:
       required:
       - frame
       - type
+    UpdatesAcknowledgementRequest:
+      type: object
+      properties:
+        release_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[0-9]+\.[0-9]+\.[0-9]+$
+        announcements_seen_at:
+          type: string
+          format: date-time
+    UpdatesState:
+      type: object
+      properties:
+        last_seen_release_notes_version:
+          type: string
+        last_seen_announcements_date:
+          type: string
+          format: date-time
+          nullable: true
+        promotion_notifications_allowed:
+          type: boolean
+      required:
+      - last_seen_announcements_date
+      - last_seen_release_notes_version
+      - promotion_notifications_allowed
+    UpdatesSummary:
+      type: object
+      properties:
+        edition:
+          type: string
+          pattern: ^[a-z][a-z0-9-]*$
+        state:
+          $ref: '#/components/schemas/UpdatesState'
+        latest_release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseNote'
+          nullable: true
+        latest_announced_release:
+          allOf:
+          - $ref: '#/components/schemas/ReleaseNote'
+          nullable: true
+        announcements:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnouncementPreview'
+        unavailable_sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnouncementSource'
+          description: Sources that could not be refreshed; their content may be missing
+            or stale.
+        release_history_url:
+          type: string
+          format: uri
+        announcement_history_url:
+          type: string
+          format: uri
+        updates_history_url:
+          type: string
+          format: uri
+      required:
+      - announcement_history_url
+      - announcements
+      - edition
+      - latest_announced_release
+      - latest_release
+      - release_history_url
+      - state
+      - unavailable_sources
+      - updates_history_url
     User:
       type: object
       properties:
@@ -14150,6 +15199,14 @@ components:
           readOnly: true
         promotion_notifications_allowed:
           type: boolean
+        last_seen_release_notes_version:
+          type: string
+          readOnly: true
+        last_seen_announcements_date:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
     UserIdentifiers:
       type: object
       properties:

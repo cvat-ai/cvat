@@ -35,6 +35,7 @@ from cvat.apps.quality_control.backends import (
     QualityBackend,
     make_quality_backend,
 )
+from cvat.apps.quality_control.backends.capabilities import get_backend_capabilities
 from cvat.apps.quality_control.comparison_report import (
     UNMATCHED_LABEL_NAME,
     AnnotationConflict,
@@ -59,6 +60,11 @@ from cvat.apps.quality_control.comparison_report import (
 from cvat.apps.quality_control.filters import RequirementJsonLogicFilter
 from cvat.apps.quality_control.matching import AttributeMatchingResult, MatchingResults
 from cvat.apps.quality_control.models import AnnotationConflictSeverity, AnnotationConflictType
+from cvat.apps.quality_control.threshold_policy import (
+    LinearThresholdPolicy,
+    ThresholdPolicy,
+    parse_threshold_policy,
+)
 
 if TYPE_CHECKING:
     from cvat.apps.quality_control.data_providers import JobDataProvider
@@ -79,10 +85,14 @@ class EffectiveQualityRequirement:
     annotation_type: str
     target_metric: models.QualityTargetMetricType
     target_metric_threshold: float
-    source_requirement_id: int | None = None
+    source_requirement_id: int = attrs.field(validator=attrs.validators.instance_of(int))
     parent_requirement: int | None = None
     sort_order: int = 0
-    iou_threshold: float | None = None
+    similarity_metric: models.ShapeSimilarityMetricType | None = None
+    boundary_f_tolerance: float | None = None
+    boundary_f_threshold: float | None = None
+    iou_threshold: float | ThresholdPolicy | None = None
+    oks_threshold: float | None = None
     oks_sigma: float | None = None
     line_thickness: float | None = None
     point_size_base: str | None = None
@@ -102,6 +112,7 @@ class EffectiveQualityRequirement:
         """Resolve the requirement target to an annotation interface."""
         return {
             models.QualityRequirementAnnotationType.TAG: cdm.Tag,
+            models.QualityRequirementAnnotationType.CUBOID: cdm.Cuboid,
             models.QualityRequirementAnnotationType.RECTANGLE: cdm.Rectangle,
             models.QualityRequirementAnnotationType.POLYGON: cdm.Polygon,
             models.QualityRequirementAnnotationType.POLYLINE: cdm.Polyline,
@@ -113,27 +124,9 @@ class EffectiveQualityRequirement:
         }[models.QualityRequirementAnnotationType(self.annotation_type)]
 
 
-_INHERITED_REQUIREMENT_FIELDS = (
-    "annotation_type",
-    "target_metric",
-    "target_metric_threshold",
-    "iou_threshold",
-    "oks_sigma",
-    "line_thickness",
-    "point_size_base",
-    "compare_line_orientation",
-    "line_orientation_threshold",
-    "compare_groups",
-    "group_match_threshold",
-    "check_covered_annotations",
-    "object_visibility_threshold",
-    "panoptic_comparison",
-    "attribute_comparison",
-)
-
 _REQUIRED_ROOT_REQUIREMENT_FIELDS = tuple(
     field_name
-    for field_name in _INHERITED_REQUIREMENT_FIELDS
+    for field_name in models.INHERITED_REQUIREMENT_FIELDS
     if field_name != "attribute_comparison"
 )
 
@@ -171,7 +164,7 @@ def _make_effective_requirement(
 
         values = {
             field_name: deepcopy(getattr(requirement, field_name))
-            for field_name in _INHERITED_REQUIREMENT_FIELDS
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS
         }
 
         missing_fields = [
@@ -179,6 +172,11 @@ def _make_effective_requirement(
             for field_name in _REQUIRED_ROOT_REQUIREMENT_FIELDS
             if values[field_name] is None
         ]
+        if values["annotation_type"] is not None:
+            capabilities = get_backend_capabilities(values["annotation_type"])
+            missing_fields = [
+                name for name in missing_fields if name in capabilities.supported_parameters
+            ]
         if missing_fields:
             raise ValueError(
                 "Root quality requirement must define inherited fields: "
@@ -187,10 +185,10 @@ def _make_effective_requirement(
     else:
         values = {
             field_name: deepcopy(getattr(inherited, field_name))
-            for field_name in _INHERITED_REQUIREMENT_FIELDS
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS
         }
 
-        for field_name in _INHERITED_REQUIREMENT_FIELDS:
+        for field_name in models.INHERITED_REQUIREMENT_FIELDS:
             local_value = getattr(requirement, field_name, None)
             if local_value is None:
                 continue
@@ -200,12 +198,16 @@ def _make_effective_requirement(
             else:
                 values[field_name] = local_value
 
+    if isinstance(values["iou_threshold"], dict):
+        values["iou_threshold"] = parse_threshold_policy(values["iou_threshold"])
+
     values["attribute_comparison"] = normalize_attribute_comparison(
         values.get("attribute_comparison"),
         fill_default=True,
     )
     values["compare_attributes"] = attribute_comparison_may_compare(values["attribute_comparison"])
     values["target_metric"] = models.QualityTargetMetricType.parse(values["target_metric"])
+    values["similarity_metric"] = models.ShapeSimilarityMetricType(values["similarity_metric"])
 
     effective_filter = _combine_filters(
         inherited.filter if inherited else "",
@@ -319,10 +321,10 @@ def _get_requirement_field(requirement: Any, *names: str, default=None):
     return default
 
 
-def serialize_requirement_parameters(requirement: Any) -> dict[str, Any]:
-    if hasattr(requirement, "to_dict") and callable(requirement.to_dict):
-        params = dict(requirement.to_dict())
-    elif isinstance(requirement, dict):
+def serialize_requirement_parameters(
+    requirement: EffectiveQualityRequirement | dict[str, Any],
+) -> dict[str, Any]:
+    if isinstance(requirement, dict):
         params = dict(requirement)
     else:
         params = {
@@ -359,6 +361,16 @@ def serialize_requirement_parameters(requirement: Any) -> dict[str, Any]:
     ):
         params.pop(field, None)
 
+    policy = params.get("iou_threshold")
+    if isinstance(policy, (dict, ThresholdPolicy)):
+        if isinstance(policy, dict):
+            policy = parse_threshold_policy(policy)
+        params["iou_threshold"] = policy.to_dict()
+        if isinstance(policy, LinearThresholdPolicy):
+            params["iou_threshold_input"] = {
+                "name": "gt.shape_area",
+                "units": "px²",
+            }
     return params
 
 
@@ -755,6 +767,9 @@ class RequirementHandler(ABC):
             annotation_ids=annotation_ids,
             severity=AnnotationConflictSeverity.ERROR,
             attribute_names=sorted(set(attribute_names or [])),
+            requirements=[
+                {"id": self.requirement.source_requirement_id, "name": self.requirement.name}
+            ],
         )
 
     def _make_frame_summary(
@@ -1114,10 +1129,12 @@ class DatasetQualityEstimator:
         requirements: list[EffectiveQualityRequirement],
         report_parameters: ComparisonReportParameters,
     ) -> None:
-        self._requirements = resolve_effective_requirements(requirements)
         self._report_parameters = report_parameters
 
         self._backend = make_quality_backend(ds_data_provider, gt_data_provider)
+        self._requirements = self._backend.get_applicable_requirements(
+            resolve_effective_requirements(requirements)
+        )
 
         self._results: dict[str, dict[int, ComparisonReportFrameComparisonSummary]] = {}
         self._calculations: dict[str, ComparisonReportRequirementCalculation] = {}

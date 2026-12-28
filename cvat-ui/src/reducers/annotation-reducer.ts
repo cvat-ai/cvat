@@ -6,6 +6,7 @@
 import _ from 'lodash';
 import { AnyAction } from 'redux';
 import { AnnotationActionTypes } from 'actions/annotation-actions';
+import { ReviewActionTypes } from 'actions/review-actions';
 import { JobsActionTypes } from 'actions/jobs-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { BoundariesActionTypes } from 'actions/boundaries-actions';
@@ -89,6 +90,7 @@ const defaultState: AnnotationState = {
         instance: null,
         ready: false,
         activeControl: ActiveControl.CURSOR,
+        cameraRays: {},
         activeObjectHidden: false,
     },
     job: {
@@ -252,7 +254,8 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 }
                 workspaceSelected = workspaceSelected || (isReview ? Workspace.REVIEW : Workspace.STANDARD);
             } else {
-                workspaceSelected = Workspace.STANDARD3D;
+                workspaceSelected = queryParameters.initialWorkspace === Workspace.REVIEW || isReview ?
+                    Workspace.REVIEW : Workspace.STANDARD3D;
                 activeShapeType = ShapeType.CUBOID;
             }
 
@@ -324,6 +327,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 canvas: {
                     ...state.canvas,
                     instance: canvas,
+                    cameraRays: {},
                 },
                 colors,
                 workspace: isReview && job.dimension === DimensionType.DIMENSION_2D ?
@@ -631,13 +635,13 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
             };
         }
         case AnnotationActionTypes.UPDATE_ACTIVE_CONTROL: {
-            const { activeControl } = action.payload;
+            const { activeControl, preserveSelection } = action.payload;
 
             return {
                 ...state,
                 annotations: {
                     ...state.annotations,
-                    activatedStateID: null,
+                    activatedStateID: preserveSelection ? state.annotations.activatedStateID : null,
                 },
                 canvas: {
                     ...state.canvas,
@@ -645,6 +649,78 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                     contextMenu: {
                         ...defaultState.canvas.contextMenu,
                     },
+                },
+            };
+        }
+        case AnnotationActionTypes.UPDATE_CAMERA_RAYS: {
+            return {
+                ...state,
+                canvas: {
+                    ...state.canvas,
+                    cameraRays: {
+                        ...state.canvas.cameraRays,
+                        [action.payload.frame]: action.payload.cameraRays,
+                    },
+                },
+            };
+        }
+        case AnnotationActionTypes.REMOVE_CAMERA_RAY: {
+            const { number: frame } = state.player.frame;
+            const cameraRays = state.canvas.cameraRays[frame] || [];
+            const remainingCameraRays = cameraRays.filter((cameraRay) => cameraRay.id !== action.payload.id);
+
+            if (remainingCameraRays.length === cameraRays.length) {
+                return state;
+            }
+
+            return {
+                ...state,
+                canvas: {
+                    ...state.canvas,
+                    cameraRays: {
+                        ...state.canvas.cameraRays,
+                        [frame]: remainingCameraRays,
+                    },
+                },
+            };
+        }
+        case AnnotationActionTypes.CLEAR_CONTEXT_IMAGE_CAMERA_RAYS: {
+            const { number: frame } = state.player.frame;
+            const cameraRays = state.canvas.cameraRays[frame] || [];
+            const remainingCameraRays = cameraRays.filter((cameraRay) => (
+                cameraRay.relatedImageName !== action.payload.relatedImageName
+            ));
+
+            if (remainingCameraRays.length === cameraRays.length) {
+                return state;
+            }
+
+            return {
+                ...state,
+                canvas: {
+                    ...state.canvas,
+                    cameraRays: {
+                        ...state.canvas.cameraRays,
+                        [frame]: remainingCameraRays,
+                    },
+                },
+            };
+        }
+        case AnnotationActionTypes.CLEAR_CURRENT_FRAME_CAMERA_RAYS: {
+            const { number: frame } = state.player.frame;
+            const { cameraRays } = state.canvas;
+            if (!(frame in cameraRays)) {
+                return state;
+            }
+
+            const updatedCameraRays = { ...cameraRays };
+            delete updatedCameraRays[frame];
+
+            return {
+                ...state,
+                canvas: {
+                    ...state.canvas,
+                    cameraRays: updatedCameraRays,
                 },
             };
         }
@@ -669,6 +745,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 nextStates,
                 state.annotations.selectedStatesID,
                 hiddenZLayers,
+                state.annotations.selectedStatesID,
             );
 
             return {
@@ -739,6 +816,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 state.annotations.states,
                 requestedStatesID,
                 hiddenZLayers,
+                state.annotations.selectedStatesID,
             );
             const closeSelectionContextMenu = !selectedStatesID.length &&
                 state.canvas.contextMenu.type === ContextMenuType.CANVAS_SELECTION &&
@@ -1041,6 +1119,13 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 },
             };
         }
+        case ReviewActionTypes.MOVE_ISSUE_SUCCESS:
+        case ReviewActionTypes.ISSUE_MOVE_REPLAYED:
+        case ReviewActionTypes.REMOVE_ISSUE_SUCCESS:
+            return {
+                ...state,
+                annotations: { ...state.annotations, history: action.payload.history },
+            };
         case AnnotationActionTypes.UPDATE_CANVAS_HISTORY: {
             const { source, undoAction, redoAction } = action.payload;
             return {
@@ -1076,6 +1161,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                 states,
                 state.annotations.selectedStatesID,
                 hiddenZLayers,
+                state.annotations.selectedStatesID,
             );
 
             return {

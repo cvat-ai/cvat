@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -14,11 +16,18 @@ from unittest import mock
 import datumaro as dm
 import numpy as np
 from attrs import evolve
+from django.conf import settings
+from fakeredis import FakeRedis
+from pycocotools import mask as mask_utils
+from rq import Queue, SimpleWorker
+from rq.job import Job
+from shapely.errors import ShapelyError
 
 from cvat.apps.dataset_manager import data_model as cdm
 from cvat.apps.dataset_manager.bindings import CommonData
 from cvat.apps.dataset_manager.data_model.adapters.datumaro import adapt_annotation
 from cvat.apps.engine.models import DimensionType
+from cvat.apps.engine.rq import BaseRQMeta
 from cvat.apps.quality_control import data_providers, filters, models, quality_handlers
 from cvat.apps.quality_control.attribute_comparison import CVAT_ATTRIBUTE_SPEC_IDS_ATTR
 from cvat.apps.quality_control.backends import (
@@ -28,13 +37,13 @@ from cvat.apps.quality_control.backends import (
     make_quality_backend,
 )
 from cvat.apps.quality_control.backends.datumaro import Datumaro2DBackend
-from cvat.apps.quality_control.backends.datumaro.matching import Comparator
-from cvat.apps.quality_control.comparison_report import ComparisonReport, ComparisonReportParameters
-from cvat.apps.quality_control.data_providers import JobDataProvider
-from cvat.apps.quality_control.datumaro_data_provider import (
+from cvat.apps.quality_control.backends.datumaro.data_provider import (
     DatumaroJobDataProvider,
     _MemoizingAnnotationConverterFactory,
 )
+from cvat.apps.quality_control.backends.datumaro.matching import Comparator, DistanceComparator
+from cvat.apps.quality_control.comparison_report import ComparisonReport, ComparisonReportParameters
+from cvat.apps.quality_control.data_providers import JobDataProvider
 from cvat.apps.quality_control.matching import (
     AnnotationMatches,
     GroupComparison,
@@ -45,6 +54,17 @@ from cvat.apps.quality_control.quality_handlers import (
     EffectiveQualityRequirement,
     RequirementHandler,
 )
+from cvat.apps.quality_control.threshold_policy import parse_threshold_policy
+from cvat.apps.redis_handler.serializers import RequestSerializer
+from cvat.apps.redis_handler.utils import send_request_failed_signal
+
+LINEAR_POLICY = {
+    "type": "iou",
+    "mode": "linear",
+    "input": "gt.shape_area",
+    "extrapolation": "clamp",
+    "points": [{"x": 100, "y": 0.4}, {"x": 1000, "y": 0.9}],
+}
 
 
 def make_requirement(annotation_type="rectangle", **kwargs):
@@ -55,7 +75,13 @@ def make_requirement(annotation_type="rectangle", **kwargs):
         annotation_type=annotation_type,
         target_metric=models.QualityTargetMetricType.parse("accuracy"),
         target_metric_threshold=0.8,
-        **kwargs,
+        **{
+            "source_requirement_id": 1,
+            "similarity_metric": models.DefaultComparisonSettings.get_default_similarity_metric(
+                annotation_type
+            ),
+            **kwargs,
+        },
     )
 
 
@@ -67,7 +93,12 @@ def make_item(*annotations, frame=0):
     )
 
 
-def make_provider(job_id, *items, labels=None):
+def make_provider(
+    job_id: int,
+    *items: dm.DatasetItem,
+    labels: Sequence[cdm.Label] | None = None,
+    source_frame_ids: Mapping[int, int] | None = None,
+) -> DatumaroJobDataProvider:
     if labels is None:
         labels = (cdm.Label(10, "car", "any"), cdm.Label(20, "person", "any"))
     categories = dm.LabelCategories()
@@ -77,11 +108,12 @@ def make_provider(job_id, *items, labels=None):
     provider = DatumaroJobDataProvider.__new__(DatumaroJobDataProvider)
     provider.job_id = job_id
     provider._load_label_catalog = lambda: cdm.LabelCatalog(tuple(labels))
-    provider.dm_dataset = dm.Dataset.from_iterable(
+    native_dataset = dm.Dataset.from_iterable(
         items, categories={dm.AnnotationType.label: categories}
     )
+    provider._make_dm_dataset = lambda extractor_class: native_dataset
     provider._annotation_memo = _MemoizingAnnotationConverterFactory()
-    provider.dm_item_id_to_frame_id = lambda item: int(item.id)
+    provider._source_frame_ids = dict(source_frame_ids or {})
 
     class JobData(list):
         db_instance = SimpleNamespace(
@@ -141,7 +173,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         result = handler.match_annotations(sample)
         return result, backend, iterator, handler, sample
 
-    def test_matching_and_pairwise_data_preserve_native_results(self):
+    def test_matching_and_pairwise_data_preserve_native_results(self) -> None:
         factories = {
             "rectangle": lambda label, id: dm.Bbox(1, 1, 10, 10, label=label, id=id),
             "polygon": lambda label, id: dm.Polygon(
@@ -168,7 +200,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                         self.assertIsInstance(annotation, requirement.comparison_annotation_type)
                         self.assertEqual(annotation.annotation_type, target)
                     native = Comparator(
-                        backend._gt_provider.dm_dataset.categories(),
+                        backend._gt_provider.dataset.native_dataset.categories(),
                         settings=backend._comparison_parameters(requirement),
                     ).match_annotations(gt_item, ds_item)
                     adapted = backend.compare(
@@ -307,13 +339,10 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                 )
                 self.assertEqual(summary.score, 0 if ds_item.annotations else None)
 
-    def test_provider_cleanup_does_not_materialize_a_dataset(self):
+    def test_provider_cleanup_does_not_materialize_a_dataset(self) -> None:
         provider = DatumaroJobDataProvider.__new__(DatumaroJobDataProvider)
         provider._annotation_memo = _MemoizingAnnotationConverterFactory()
-        with mock.patch(
-            "cvat.apps.quality_control.datumaro_data_provider.GetCVATDataExtractor",
-            side_effect=AssertionError,
-        ):
+        with mock.patch.object(provider, "_make_dm_dataset", side_effect=AssertionError):
             provider.close()
             provider.close()
         self.assertNotIn("dm_dataset", provider.__dict__)
@@ -417,7 +446,7 @@ class TestDatumaroQualityBackend(unittest.TestCase):
                 self.assertEqual(result.summary.conflicts, [])
                 iterator.close()
 
-    def test_multiple_requirements_and_frames_preserve_sources_and_counts(self):
+    def test_multiple_requirements_and_frames_preserve_sources_and_counts(self) -> None:
         gt = make_provider(
             1,
             make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0)),
@@ -438,7 +467,34 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         for target in ("rectangle", "tag"):
             self.assertEqual(report.groups[target].comparison_summary.score, 1)
         self.assertEqual(report.get_conflicts(), [])
-        self.assertEqual(len(list(ds.dm_dataset)[0].annotations), 1)
+        self.assertEqual(len(list(ds.dataset.native_dataset)[0].annotations), 1)
+
+    def test_honeypots_are_compared_with_their_validation_frames(self) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11613
+        gt = make_provider(1, make_item(dm.Bbox(1, 1, 10, 10, id=1, label=0), frame=5))
+        ds = make_provider(
+            2,
+            make_item(dm.Bbox(1, 1, 10, 10, id=11, label=0), frame=0),
+            make_item(dm.Bbox(30, 30, 10, 10, id=12, label=0), frame=2),
+            source_frame_ids={0: 5, 2: 5},
+        )
+
+        report = DatasetQualityEstimator(
+            ds,
+            gt,
+            requirements=[make_requirement()],
+            report_parameters=ComparisonReportParameters(),
+        ).generate_report()
+
+        self.assertEqual(report.comparison_summary.frames, [0, 2])
+        self.assertEqual(
+            sorted(
+                (conflict.frame_id, conflict.type.value)
+                for conflict in report.get_conflicts()
+                if conflict.annotation_ids[0].job_id == 2
+            ),
+            [(2, "extra_annotation")],
+        )
 
     def test_total_samples_counts_the_job_not_only_compared_frames(self):
         gt = make_provider(1, make_item(frame=1))
@@ -482,6 +538,179 @@ class TestDatumaroQualityBackend(unittest.TestCase):
         provider.dimension = DimensionType.DIM_1D
         with self.assertRaisesRegex(ValueError, "only supported for 2D"):
             make_quality_backend(provider, provider)
+
+
+def generate_report_with_nonfinite_gt():
+    return DatasetQualityEstimator(
+        make_provider(2, make_item(frame=7)),
+        make_provider(1, make_item(dm.Bbox(0, 0, math.nan, 10, label=0), frame=7)),
+        requirements=[make_requirement(iou_threshold=parse_threshold_policy(LINEAR_POLICY))],
+        report_parameters=ComparisonReportParameters(),
+    ).generate_report()
+
+
+class TestAdaptiveShapeAreas(unittest.TestCase):
+    def _polygon_group_area(self, polygons):
+        backend = Datumaro2DBackend(mock.Mock(), mock.Mock())
+        annotations = [
+            adapt_annotation(polygon, reference_getter=mock.Mock()) for polygon in polygons
+        ]
+        return backend.shape_area(annotations)
+
+    def _report(self, gt, ds, *, annotation_type="rectangle", policy=None):
+        requirement = make_requirement(
+            annotation_type,
+            iou_threshold=parse_threshold_policy(policy if policy is not None else LINEAR_POLICY),
+        )
+        return DatasetQualityEstimator(
+            make_provider(2, *ds),
+            make_provider(1, *gt),
+            requirements=[requirement],
+            report_parameters=ComparisonReportParameters(),
+        ).generate_report()
+
+    def test_invalid_area_fails_report_even_without_matching_candidates(self):
+        for width in [-1, math.nan, math.inf, -math.inf]:
+            with (
+                self.subTest(width=width),
+                self.assertRaisesRegex(
+                    ValueError, "requirement 'rectangle' on frame '7': invalid ground-truth"
+                ),
+            ):
+                self._report(
+                    [make_item(dm.Bbox(0, 0, width, 10, label=0), frame=7)],
+                    [make_item(frame=7)],
+                )
+
+    def test_zero_area_is_unmatched_and_report_is_computed(self):
+        valid = dm.Bbox(5, 5, 10, 10, label=0)
+        report = self._report(
+            [make_item(dm.Bbox(0, 0, 0, 10, label=0)), make_item(valid, frame=1)],
+            [make_item(valid.wrap()), make_item(valid.wrap(), frame=1)],
+        )
+        summary = report.groups["rectangle"].comparison_summary
+        self.assertEqual(str(summary.calculation.status), "computed")
+        self.assertAlmostEqual(summary.score, 1 / 3)
+        self.assertEqual(report.comparison_summary.requirements.not_computed_count, 0)
+
+    def test_polygon_union_failure_has_context_and_preserves_cause(self):
+        polygons = [
+            dm.Polygon([0, 0, 4, 0, 4, 4, 0, 4], label=0, group=1),
+            dm.Polygon([2, 0, 6, 0, 6, 4, 2, 4], label=0, group=1),
+        ]
+        cause = ShapelyError("Internal geometry failure")
+        with (
+            mock.patch(
+                "cvat.apps.quality_control.backends.datumaro.backend.make_valid",
+                side_effect=cause,
+            ),
+            self.assertRaisesRegex(
+                ValueError, "requirement 'polygon' on frame '3': invalid ground-truth"
+            ) as caught,
+        ):
+            self._report(
+                [make_item(*polygons, frame=3)],
+                [make_item(*(polygon.wrap() for polygon in polygons), frame=3)],
+                annotation_type="polygon",
+            )
+        self.assertIs(caught.exception.__cause__, cause)
+
+    def test_invalid_area_fails_background_request_with_public_message(self):
+        connection = FakeRedis()
+        self.addCleanup(connection.close)
+        queue = Queue(settings.CVAT_QUEUES.QUALITY_REPORTS.value, connection=connection)
+        job = queue.enqueue(
+            generate_report_with_nonfinite_gt, on_failure=send_request_failed_signal
+        )
+        worker = SimpleWorker([queue], connection=connection, prepare_for_work=False)
+        with mock.patch.object(worker, "handle_exception"):
+            self.assertFalse(worker.perform_job(job, queue))
+
+        failed_job = Job.fetch(job.id, connection=connection)
+        self.assertTrue(failed_job.is_failed)
+        serializer = RequestSerializer()
+        serializer._base_rq_job_meta = BaseRQMeta.for_job(failed_job)
+        self.assertEqual(
+            serializer.get_message(failed_job),
+            "ValueError: Cannot compute linear IoU threshold for requirement 'rectangle' "
+            "on frame '7': invalid ground-truth shape area or geometry.\n",
+        )
+
+    def test_self_intersecting_polygon_group_uses_repaired_union_area(self):
+        polygons = [
+            dm.Polygon([0, 0, 4, 4, 0, 4, 4, 0], label=0, group=1),
+            dm.Polygon([2, 0, 6, 0, 6, 4, 2, 4], label=0, group=1),
+        ]
+        # The bowtie has area 8; the rectangle has area 16 and overlaps it by 4.
+        self.assertEqual(self._polygon_group_area(polygons), 20)
+        report = self._report(
+            [make_item(*polygons)],
+            [make_item(*(polygon.wrap() for polygon in polygons))],
+            annotation_type="polygon",
+        )
+        self.assertEqual(report.groups["polygon"].comparison_summary.score, 1)
+
+    def test_polygon_group_hole_area_does_not_depend_on_ring_direction(self):
+        exterior = [(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]
+        interior = [(2, 2), (8, 2), (8, 8), (2, 8), (2, 2)]
+        for reverse_interior in (False, True):
+            with self.subTest(reverse_interior=reverse_interior):
+                ring = interior[::-1] if reverse_interior else interior
+                # Connect the hole to the exterior with a zero-width cut.
+                points = [
+                    coordinate for point in exterior + ring + [exterior[0]] for coordinate in point
+                ]
+                polygons = [
+                    dm.Polygon(points),
+                    dm.Polygon([3, 3, 7, 3, 7, 7, 3, 7]),
+                ]
+                # The outer square (100) minus the hole (36), partially filled by 16.
+                self.assertEqual(self._polygon_group_area(polygons), 80)
+
+    def test_ellipses_use_individual_thresholds(self):
+        report = self._report(
+            [make_item(dm.Ellipse(0, 0, 10, 10, label=0), dm.Ellipse(20, 20, 40, 40, label=0))],
+            [make_item(dm.Ellipse(0, 0, 8, 10, label=0), dm.Ellipse(20, 20, 36, 40, label=0))],
+            annotation_type="ellipse",
+            policy={**LINEAR_POLICY, "points": [{"x": 100, "y": 0.4}, {"x": 300, "y": 0.95}]},
+        )
+        self.assertAlmostEqual(report.groups["ellipse"].comparison_summary.score, 1 / 3)
+
+    def test_linear_iou_policy_is_not_applied_to_boundary_f(self):
+        # the shapes are matched by Boundary F, but would not pass the IoU threshold
+        requirement = make_requirement(
+            "rectangle",
+            similarity_metric=models.ShapeSimilarityMetricType.BOUNDARY_F,
+            boundary_f_tolerance=2,
+            boundary_f_threshold=0.3,
+            iou_threshold=parse_threshold_policy(
+                {**LINEAR_POLICY, "points": [{"x": 100, "y": 1.0}, {"x": 1000, "y": 1.0}]}
+            ),
+        )
+        report = DatasetQualityEstimator(
+            make_provider(2, make_item(dm.Bbox(9, 5, 20, 20, label=0))),
+            make_provider(1, make_item(dm.Bbox(5, 5, 20, 20, label=0))),
+            requirements=[requirement],
+            report_parameters=ComparisonReportParameters(),
+        ).generate_report()
+
+        self.assertEqual(report.groups["rectangle"].comparison_summary.score, 1)
+
+    def test_ellipse_area_matches_its_mask(self):
+        ellipse = dm.Ellipse(5, 5, 25, 15, label=0, attributes={"rotation": 35})
+        polygon = DistanceComparator.to_polygon(ellipse)
+        rle = mask_utils.merge(mask_utils.frPyObjects([polygon.points], 50, 50))
+        provider = make_provider(1, make_item(ellipse, dm.RleMask(rle, label=0)))
+        backend = Datumaro2DBackend(provider, provider)
+        samples = backend.iter_samples()
+        sample = next(samples)
+        try:
+            self.assertEqual(
+                backend.shape_area([sample.gt_annotations[0]]),
+                backend.shape_area([sample.gt_annotations[1]]),
+            )
+        finally:
+            samples.close()
 
 
 class TestQualityBackendBoundary(unittest.TestCase):

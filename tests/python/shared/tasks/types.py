@@ -39,5 +39,8 @@ class ImagesTaskSpec(TaskSpecBase):
         kw_only=True, default=None
     )
 
+    def read_frame_bytes(self, i: int) -> bytes:
+        return self._get_frame(i)
+
     def read_frame(self, i: int) -> Image.Image:
-        return Image.open(io.BytesIO(self._get_frame(i)))
+        return Image.open(io.BytesIO(self.read_frame_bytes(i)))

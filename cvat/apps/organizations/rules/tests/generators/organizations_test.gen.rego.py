@@ -106,7 +106,7 @@ def _get_name(prefix, **kwargs):
         if isinstance(v, dict):
             name += _get_name("", **v)
         else:
-            name += f"_{str(v).upper()}"
+            name += f"_{str(v).upper().replace(':', '_')}"
 
     return name
 
@@ -122,7 +122,7 @@ def is_valid(scope, context, ownership, privilege, membership, resource):
         return False
     if resource is None and scope != "list":
         return False
-    if scope == "list" and ownership != "None":
+    if scope == "list" and ownership != "none":
         return False
 
     return True

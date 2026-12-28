@@ -6,6 +6,7 @@ import React from 'react';
 import { connect } from 'react-redux';
 
 import {
+    changeRoi,
     switchAutoSave,
     changeAutoSaveInterval,
     changeFocusedObjectPadding,
@@ -15,17 +16,21 @@ import {
     changeDefaultApproxPolyAccuracy,
     switchTextFontSize,
     switchControlPointsSize,
+    changePointCloudSizeScale,
     switchTextPosition,
     switchTextContent,
+    switchShowingConflictRequirements,
     switchShowingTagsOnFrame,
     switchAdaptiveZoom,
 } from 'actions/settings-actions';
 
 import { CombinedState } from 'reducers';
+import { RoiSettings } from 'cvat-canvas3d-wrapper';
 
 import WorkspaceSettingsComponent from 'components/header/settings-modal/workspace-settings';
 
 interface StateToProps {
+    roi: RoiSettings;
     autoSave: boolean;
     autoSaveInterval: number;
     focusedObjectPadding: number;
@@ -36,12 +41,15 @@ interface StateToProps {
     intelligentPolygonCrop: boolean;
     textFontSize: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     textPosition: 'auto' | 'center';
     textContent: string;
+    showConflictRequirements: boolean;
     showTagsOnFrame: boolean;
 }
 
 interface DispatchToProps {
+    onChangeRoi(roi: RoiSettings): void;
     onSwitchAutoSave(enabled: boolean): void;
     onChangeAutoSaveInterval(interval: number): void;
     onChangeFocusedObjectPadding(margin: number): void;
@@ -52,14 +60,17 @@ interface DispatchToProps {
     onChangeDefaultApproxPolyAccuracy(approxPolyAccuracy: number): void;
     onChangeTextFontSize(fontSize: number): void;
     onChangeControlPointsSize(pointsSize: number): void;
+    onChangePointCloudSizeScale(pointCloudSizeScale: number): void;
     onChangeTextPosition(position: 'auto' | 'center'): void;
     onChangeTextContent(textContent: string[]): void;
+    onSwitchShowingConflictRequirements(enabled: boolean): void;
     onSwitchShowingTagsOnFrame(enabled: boolean): void;
 }
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const { workspace } = state.settings;
     const {
+        roi,
         autoSave,
         autoSaveInterval,
         focusedObjectPadding,
@@ -70,12 +81,15 @@ function mapStateToProps(state: CombinedState): StateToProps {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
+        showConflictRequirements,
         showTagsOnFrame,
     } = workspace;
 
     return {
+        roi,
         autoSave,
         autoSaveInterval,
         focusedObjectPadding,
@@ -86,13 +100,16 @@ function mapStateToProps(state: CombinedState): StateToProps {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
+        showConflictRequirements,
         showTagsOnFrame,
     };
 }
 
 const mapDispatchToProps: DispatchToProps = {
+    onChangeRoi: changeRoi,
     onSwitchAutoSave: switchAutoSave,
     onChangeAutoSaveInterval: changeAutoSaveInterval,
     onChangeFocusedObjectPadding: changeFocusedObjectPadding,
@@ -103,8 +120,10 @@ const mapDispatchToProps: DispatchToProps = {
     onChangeDefaultApproxPolyAccuracy: changeDefaultApproxPolyAccuracy,
     onChangeTextFontSize: switchTextFontSize,
     onChangeControlPointsSize: switchControlPointsSize,
+    onChangePointCloudSizeScale: changePointCloudSizeScale,
     onChangeTextPosition: switchTextPosition,
     onChangeTextContent: switchTextContent,
+    onSwitchShowingConflictRequirements: switchShowingConflictRequirements,
     onSwitchShowingTagsOnFrame: switchShowingTagsOnFrame,
 };
 

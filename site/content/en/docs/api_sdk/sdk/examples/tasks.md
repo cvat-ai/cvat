@@ -198,6 +198,7 @@ _Other SDK options:_
 | `client.tasks.list(..., search=, sort=)` | Free-text search and server-side ordering (`sort`), in addition to `filter`. |
 | `client.tasks.create_from_backup(path)` | Recreate a task from a task backup archive. |
 | `Task.import_annotations(format_name, path)` | Load annotations into an existing task - the import counterpart of `export_dataset`. |
+| `Task.import_annotations(..., location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | Import a file from a cloud storage; `filename` is then the object key in the bucket. |
 | `Task.get_frame(frame_id: int, *, quality="original" \| "compressed")` | Return a single frame as a file-like object (`io.RawIOBase`) of image bytes. `quality` is an optional keyword argument (`"original"` or `"compressed"`); if omitted, the server default is used. |
 | `Task.download_frames(frame_ids: Sequence[int], outdir=".", quality="original", image_extension=None, filename_pattern="frame_{frame_id:06d}{frame_ext}")` | Save the given frames to disk under `outdir`. `image_extension` (e.g. `"png"`) overrides the auto-detected extension; `quality` is `"original"` or `"compressed"`. |
 | `Task.get_meta()` / `Task.get_frames_info()` | Read frame count, chunk layout, and per-frame metadata. |
@@ -207,6 +208,7 @@ _Other SDK options:_
 | `Task.export_dataset(..., location=Location.CLOUD_STORAGE, cloud_storage_id=<int>)` | Export straight to a registered cloud storage instead of downloading locally. |
 | `client.api_client.events_api.create_export(project_id=, job_id=, user_id=, _from=, to=)` | Scope or time-bound the event-log export beyond a single task. |
 | `data_params={"job_file_mapping": [[...], [...]]}` | Define each job's files explicitly instead of using `segment_size`. |
+| `TaskWriteRequest(..., initial_replicas=N)` | Create `N` {{< ilink "/docs/workspace/jobs-page#replica-jobs" "replica jobs" >}} for each annotation job of the new task. |
 | `PatchedLabelRequest(name=..., type="polygon")` | Restrict a label to one shape type, as the per-label-group recipe does. |
 | `Job.get_frames_info()` | The frames a job really holds, names included. |
 

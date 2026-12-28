@@ -39,14 +39,7 @@ allow if {
 allow if {
     input.scope == utils.CREATE
     utils.has_perm(utils.USER)
-    utils.is_sandbox
-}
-
-allow if {
-    input.scope == utils.CREATE
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
+    organizations.is_same_context_as_resource_with_perm(organizations.MAINTAINER)
 }
 
 allow if {
@@ -57,6 +50,32 @@ allow if {
 allow if {
     input.scope == utils.LIST
     organizations.is_member
+}
+
+allow if {
+    input.scope in {utils.VIEW, utils.LIST_CONTENT}
+    organizations.is_same_context_as_resource
+    utils.is_resource_owner
+}
+
+allow if {
+    input.scope in {utils.VIEW, utils.LIST_CONTENT}
+    organizations.is_same_org_as_resource_with_perm(organizations.SUPERVISOR)
+    utils.has_perm(utils.USER)
+}
+
+allow if {
+    input.scope in {utils.UPDATE, utils.DELETE}
+    organizations.is_same_context_as_resource
+    utils.has_perm(utils.WORKER)
+    utils.is_resource_owner
+}
+
+
+allow if {
+    input.scope in {utils.UPDATE, utils.DELETE}
+    organizations.is_same_org_as_resource_with_perm(organizations.MAINTAINER)
+    utils.has_perm(utils.USER)
 }
 
 base_filter := {} if { # Django Q object to filter list of entries
@@ -73,46 +92,3 @@ base_filter := {} if { # Django Q object to filter list of entries
 }
 
 filter := utils.add_organization_filter(base_filter, ["organization"])
-
-allow if {
-    input.scope in {utils.VIEW, utils.LIST_CONTENT}
-    utils.is_sandbox
-    utils.is_resource_owner
-}
-
-allow if {
-    input.scope in {utils.VIEW, utils.LIST_CONTENT}
-    input.auth.organization.id == input.resource.organization.id
-    organizations.is_member
-    utils.is_resource_owner
-}
-
-allow if {
-    input.scope in {utils.VIEW, utils.LIST_CONTENT}
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.SUPERVISOR)
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    utils.is_sandbox
-    utils.has_perm(utils.WORKER)
-    utils.is_resource_owner
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    input.auth.organization.id == input.resource.organization.id
-    organizations.is_member
-    utils.has_perm(utils.WORKER)
-    utils.is_resource_owner
-}
-
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-}

@@ -4,10 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 import { AnyAction, Store } from 'redux';
-import { ThunkAction, ThunkDispatch } from 'utils/redux';
-import isAbleToChangeFrame from 'utils/is-able-to-change-frame';
+import {
+    ActionWithPayload, createAction, ThunkAction, ThunkDispatch,
+} from 'utils/redux';
+import { canRemoveAnnotations, canReplayHistoryAction, isAbleToChangeFrame } from 'utils/annotation';
 import getHiddenZLayers from 'utils/get-hidden-z-layers';
-import { CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
+import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
+import { cameraRayFromImagePoint, CanvasMode as Canvas3DMode } from 'cvat-canvas3d-wrapper';
 import {
     RectDrawingMethod, CuboidDrawingMethod, Canvas, CanvasMode as Canvas2DMode, CanvasHistorySource,
     finalizePastedShapePoints,
@@ -35,6 +38,7 @@ import {
 } from 'reducers';
 import { updateJobAsync } from './jobs-actions';
 import { loadAudioDataAsync } from './audio-actions';
+import { reviewActions } from './review-actions';
 
 interface AnnotationsParameters {
     filters: object[];
@@ -49,6 +53,7 @@ interface AnnotationsParameters {
 
 const cvat = getCore();
 let store: null | Store<CombinedState> = null;
+let nextCameraRayID = 0;
 
 function getStore(): Store<CombinedState> {
     if (store === null) {
@@ -103,6 +108,10 @@ export enum AnnotationActionTypes {
     UPDATE_CACHED_CHUNKS = 'UPDATE_CACHED_CHUNKS',
 
     UPDATE_ACTIVE_CONTROL = 'UPDATE_ACTIVE_CONTROL',
+    UPDATE_CAMERA_RAYS = 'UPDATE_CAMERA_RAYS',
+    REMOVE_CAMERA_RAY = 'REMOVE_CAMERA_RAY',
+    CLEAR_CONTEXT_IMAGE_CAMERA_RAYS = 'CLEAR_CONTEXT_IMAGE_CAMERA_RAYS',
+    CLEAR_CURRENT_FRAME_CAMERA_RAYS = 'CLEAR_CURRENT_FRAME_CAMERA_RAYS',
 
     COPY_SHAPE = 'COPY_SHAPE',
     PASTE_SHAPE = 'PASTE_SHAPE',
@@ -592,10 +601,13 @@ export function propagateObjectAsync(from: number, to: number): ThunkAction {
 }
 
 export function removeObjectAsync(objectState: ObjectState, force: boolean): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation } = getState();
+        if (!canRemoveAnnotations(annotation)) return;
+
         try {
             const { frame, jobInstance } = receiveAnnotationsParameters();
-            const { selectedStatesID } = getStore().getState().annotation.annotations;
+            const { selectedStatesID } = annotation.annotations;
             await jobInstance.logger.log(EventScope.deleteObject, { count: 1 });
 
             const objectIsSelected = selectedStatesID.includes(objectState.clientID as number);
@@ -672,6 +684,7 @@ export function selectObjectsAsync(requestedStatesID: number[]): ThunkAction {
             state.annotation.annotations.states,
             requestedStatesID,
             getHiddenZLayers(state),
+            previousSelection,
         );
 
         const selectionUnchanged = previousSelection.length === selectedStatesID.length &&
@@ -686,6 +699,16 @@ export function selectObjectsAsync(requestedStatesID: number[]): ThunkAction {
         if (jobInstance && !selectionUnchanged) {
             await jobInstance.actions.recordSelection(previousSelection, selectedStatesID, frame);
             history = await jobInstance.actions.get();
+        }
+
+        const { instance: canvasInstance, activeControl } = getState().annotation.canvas;
+        if (!selectionUnchanged && selectedStatesID.length && activeControl === ActiveControl.CURSOR &&
+            canvasInstance instanceof Canvas && canvasInstance.mode() === Canvas2DMode.IDLE) {
+            canvasInstance.selectObjects({ enabled: true });
+            dispatch({
+                type: AnnotationActionTypes.UPDATE_ACTIVE_CONTROL,
+                payload: { activeControl: ActiveControl.SELECT },
+            });
         }
 
         dispatch({
@@ -730,11 +753,14 @@ export function copySelection(objectStates: ObjectState[]): AnyAction {
 
 // removes the whole multi-selection as a single undoable change
 export function removeSelectionAsync(force: boolean): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation } = getState();
+        if (!canRemoveAnnotations(annotation)) return;
+
         const {
             job: { instance: jobInstance },
             annotations: { states, selectedStatesID },
-        } = getStore().getState().annotation;
+        } = annotation;
 
         const selectedStates = states
             .filter((state: any) => selectedStatesID.includes(state.clientID));
@@ -1012,6 +1038,15 @@ export function switchPlay(playing: boolean): AnyAction {
     };
 }
 
+export function switchNavigationBlocked(navigationBlocked: boolean): AnyAction {
+    return {
+        type: AnnotationActionTypes.SWITCH_NAVIGATION_BLOCKED,
+        payload: {
+            navigationBlocked,
+        },
+    };
+}
+
 export function switchShowSearchFramesModal(visible: boolean): AnyAction {
     return {
         type: AnnotationActionTypes.CHANGE_SHOW_SEARCH_FRAMES_MODAL,
@@ -1207,95 +1242,67 @@ export function changeFrameAsync(
     };
 }
 
-export function undoActionAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
+function replayHistoryAsync(direction: 'undo' | 'redo'): ThunkAction {
+    return async (dispatch, getState): Promise<void> => {
+        const { annotation, review } = getState();
+        const [action] = annotation.annotations.history[direction].slice(-1);
+        const { jobInstance, frame, workspace } = receiveAnnotationsParameters();
+        if (!action || !jobInstance || !canReplayHistoryAction(action[0], workspace)) return;
+
+        const [name, actionFrame] = action;
+        const isIssueEdit = name === HistoryActions.MOVED_ISSUE || name === HistoryActions.EDITED_ISSUE_CUBOID;
+        if (isIssueEdit && (annotation.player.navigationBlocked || review.fetching.issueId !== null)) return;
+
         try {
-            const state = getStore().getState();
-            const { jobInstance, frame } = receiveAnnotationsParameters();
+            let affectedIDs: number[];
+            if (isIssueEdit) dispatch(switchNavigationBlocked(true));
+            try {
+                const actionLog = await jobInstance.logger.log(
+                    direction === 'undo' ? EventScope.undoAction : EventScope.redoAction,
+                    { name, frame: actionFrame, count: 1 },
+                    true,
+                );
+                affectedIDs = await jobInstance.actions[direction]();
+                if (isIssueEdit) {
+                    const history = await jobInstance.actions.get();
+                    if (getState().annotation.job.instance !== jobInstance) return;
+                    dispatch(reviewActions.issueMoveReplayed(history));
+                }
+                await actionLog.close();
+            } finally {
+                if (isIssueEdit && getState().annotation.job.instance === jobInstance) {
+                    dispatch(switchNavigationBlocked(false));
+                }
+            }
 
-            // TODO: use affected IDs as an optimization
-            const [undo] = state.annotation.annotations.history.undo.slice(-1);
-            const undoOnFrame = undo[1];
-            const undoLog = await jobInstance.logger.log(
-                EventScope.undoAction,
-                {
-                    name: undo[0],
-                    frame: undo[1],
-                    count: 1,
-                },
-                true,
-            );
-
-            const affectedIDs = await jobInstance.actions.undo();
-            await undoLog.close();
-
-            if (undoOnFrame !== null && (frame !== undoOnFrame || ['Removed frame', 'Restored frame'].includes(undo[0]))) {
-                // the action below fetches annotations
-                await dispatch(changeFrameAsync(undoOnFrame, undefined, undefined, true, true));
-            } else {
+            if (actionFrame !== null && (frame !== actionFrame || ['Removed frame', 'Restored frame'].includes(name))) {
+                await dispatch(changeFrameAsync(actionFrame, undefined, undefined, true, true));
+            } else if (!isIssueEdit) {
                 await dispatch(fetchAnnotationsAsync());
             }
 
             if ([HistoryActions.CHANGED_SELECTION, HistoryActions.CHANGED_HIDDEN_AND_SELECTION]
-                .includes(undo[0] as HistoryActions)) {
+                .includes(name as HistoryActions)) {
                 dispatch(selectObjects(affectedIDs));
-            } else if (undo[0] === HistoryActions.REMOVED_SELECTION) {
-                const { selectedStatesID } = getStore().getState().annotation.annotations;
+            } else if (direction === 'undo' && name === HistoryActions.REMOVED_SELECTION) {
+                const { selectedStatesID } = getState().annotation.annotations;
                 dispatch(selectObjects([...new Set([...selectedStatesID, ...affectedIDs])]));
             }
         } catch (error) {
             dispatch({
-                type: AnnotationActionTypes.UNDO_ACTION_FAILED,
-                payload: {
-                    error,
-                },
+                type: direction === 'undo' ? AnnotationActionTypes.UNDO_ACTION_FAILED : AnnotationActionTypes.REDO_ACTION_FAILED,
+                payload: { error },
             });
         }
     };
 }
 
+export function undoActionAsync(): ThunkAction {
+    return replayHistoryAsync('undo');
+}
+
 export function redoActionAsync(): ThunkAction {
-    return async (dispatch: ThunkDispatch): Promise<void> => {
-        try {
-            const state = getStore().getState();
-            const { jobInstance, frame } = receiveAnnotationsParameters();
-
-            // TODO: use affected IDs as an optimization
-            const [redo] = state.annotation.annotations.history.redo.slice(-1);
-            const redoOnFrame = redo[1];
-            const redoLog = await jobInstance.logger.log(
-                EventScope.redoAction,
-                {
-                    name: redo[0],
-                    frame: redo[1],
-                    count: 1,
-                },
-                true,
-            );
-
-            const affectedIDs = await jobInstance.actions.redo();
-            await redoLog.close();
-
-            if (redoOnFrame !== null && (frame !== redoOnFrame || ['Removed frame', 'Restored frame'].includes(redo[0]))) {
-                // the action below fetches annotations
-                await dispatch(changeFrameAsync(redoOnFrame, undefined, undefined, true, true));
-            } else {
-                await dispatch(fetchAnnotationsAsync());
-            }
-
-            if ([HistoryActions.CHANGED_SELECTION, HistoryActions.CHANGED_HIDDEN_AND_SELECTION]
-                .includes(redo[0] as HistoryActions)) {
-                dispatch(selectObjects(affectedIDs));
-            }
-        } catch (error) {
-            dispatch({
-                type: AnnotationActionTypes.REDO_ACTION_FAILED,
-                payload: {
-                    error,
-                },
-            });
-        }
-    };
+    return replayHistoryAsync('redo');
 }
 
 export function rotateCurrentFrame(rotation: Rotation): AnyAction {
@@ -1445,7 +1452,8 @@ export function getJobAsync({
             }
 
             let conflicts: QualityConflict[] = [];
-            if (gtJob) {
+            // TODO: Display quality conflicts in 3D review alongside manually created issues.
+            if (gtJob && job.dimension !== DimensionType.DIMENSION_3D) {
                 const [report] = await cvat.analytics.quality.reports({ jobID: job.id, target: 'job' });
                 if (report) {
                     conflicts = await cvat.analytics.quality.conflicts({ reportID: report.id });
@@ -1574,12 +1582,79 @@ export function rememberObject(createParams: {
     };
 }
 
-export function updateActiveControl(activeControl: ActiveControl): AnyAction {
+export function updateActiveControl(activeControl: ActiveControl, preserveSelection = false): ActionWithPayload<
+    AnnotationActionTypes.UPDATE_ACTIVE_CONTROL, { activeControl: ActiveControl; preserveSelection: boolean }
+> {
+    return createAction(AnnotationActionTypes.UPDATE_ACTIVE_CONTROL, { activeControl, preserveSelection });
+}
+
+export function addCameraRayFromContextImagePoint(
+    relatedImageName: string,
+    pixel: [number, number],
+): ThunkAction<boolean> {
+    return (dispatch: ThunkDispatch, getState: () => CombinedState): boolean => {
+        const state = getState();
+        const { number: frame, data: frameData } = state.annotation.player.frame;
+        const cameraRays = state.annotation.canvas.cameraRays[frame] || [];
+
+        const calibratedRelatedImagesMetadata = frameData?.calibratedRelatedImagesMetadata;
+        if (!calibratedRelatedImagesMetadata || !calibratedRelatedImagesMetadata.length) {
+            return false;
+        }
+
+        const meta = getRelatedImageMetadata(
+            calibratedRelatedImagesMetadata,
+            relatedImageName,
+        );
+        if (!meta) {
+            return false;
+        }
+
+        const cameraRay = cameraRayFromImagePoint(meta, pixel);
+        if (!cameraRay) {
+            return false;
+        }
+
+        const relatedImageIndex = calibratedRelatedImagesMetadata.indexOf(meta);
+        const color = cvat.enums.colors[relatedImageIndex % cvat.enums.colors.length];
+        dispatch({
+            type: AnnotationActionTypes.UPDATE_CAMERA_RAYS,
+            payload: {
+                frame,
+                cameraRays: [...cameraRays, {
+                    id: `camera-ray:${nextCameraRayID++}`,
+                    color,
+                    relatedImageName,
+                    pixel,
+                }],
+            },
+        });
+
+        return true;
+    };
+}
+
+export function removeCameraRay(id: string): AnyAction {
     return {
-        type: AnnotationActionTypes.UPDATE_ACTIVE_CONTROL,
+        type: AnnotationActionTypes.REMOVE_CAMERA_RAY,
         payload: {
-            activeControl,
+            id,
         },
+    };
+}
+
+export function clearContextImageCameraRays(relatedImageName: string): AnyAction {
+    return {
+        type: AnnotationActionTypes.CLEAR_CONTEXT_IMAGE_CAMERA_RAYS,
+        payload: {
+            relatedImageName,
+        },
+    };
+}
+
+export function clearCurrentFrameCameraRays(): AnyAction {
+    return {
+        type: AnnotationActionTypes.CLEAR_CURRENT_FRAME_CAMERA_RAYS,
     };
 }
 
@@ -1623,13 +1698,13 @@ async function updateObjectsLayers(
     }
 }
 
-export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = false): ThunkAction {
+function updateAnnotationStatesAsync(
+    statesToUpdate: ObjectState[],
+    saveBatch?: (job: Job, states: ObjectState[]) => Promise<void>,
+): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
         const { jobInstance, workspace } = receiveAnnotationsParameters();
         try {
-            const hiddenWasUpdated = (state: ObjectState): boolean => (
-                state.updateFlags.hidden || state.elements.some(hiddenWasUpdated)
-            );
             if (statesToUpdate.some((state): boolean => state.updateFlags.zOrder)) {
                 // deactivate object to visualize changes immediately (UX)
                 dispatch(activateObject(null, null, null));
@@ -1640,43 +1715,14 @@ export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = fa
                 return;
             }
 
-            const { selectedStatesID } = getState().annotation.annotations;
-            if (batch) {
-                const hidingCompleteSelection = statesToSave.length === selectedStatesID.length &&
-                    statesToSave.every((stateToSave) => (
-                        hiddenWasUpdated(stateToSave) && stateToSave.hidden &&
-                        selectedStatesID.includes(stateToSave.clientID as number)
-                    ));
-                await jobInstance.annotations.saveStates(statesToSave);
-                if (hidingCompleteSelection) {
-                    await jobInstance.actions.recordSelection(
-                        selectedStatesID,
-                        [],
-                        statesToSave[0].frame,
-                        true,
-                    );
-                }
+            if (saveBatch) {
+                await saveBatch(jobInstance, statesToSave);
                 dispatch(fetchAnnotationsAsync());
                 return;
             }
 
-            const hiddenSelectedState = statesToSave.length === 1 &&
-                hiddenWasUpdated(statesToSave[0]) && statesToSave[0].hidden &&
-                selectedStatesID.includes(statesToSave[0].clientID as number);
-            const previousSelection = hiddenSelectedState ? [...selectedStatesID] : [];
-            const nextSelection = hiddenSelectedState ? selectedStatesID.filter(
-                (clientID: number): boolean => clientID !== statesToSave[0].clientID,
-            ) : [];
             const promises = statesToSave.map((objectState) => objectState.save());
             let states = await Promise.all(promises);
-            if (hiddenSelectedState) {
-                await jobInstance.actions.recordSelection(
-                    previousSelection,
-                    nextSelection,
-                    statesToSave[0].frame,
-                    true,
-                );
-            }
 
             if (workspace === Workspace.REVIEW) {
                 states = lockStatesForReviewWorkspace(states);
@@ -1708,10 +1754,19 @@ export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = fa
     };
 }
 
-// Updates several objects at once and records the change as a single undo step
-// (used when a multi-selection is moved together).
+export function updateAnnotationsAsync(statesToUpdate: ObjectState[], batch = false): ThunkAction {
+    return updateAnnotationStatesAsync(
+        statesToUpdate,
+        batch ? (job, states) => job.annotations.saveStates(states) : undefined,
+    );
+}
+
 export function updateAnnotationsBatchAsync(statesToUpdate: ObjectState[]): ThunkAction {
-    return (dispatch: ThunkDispatch): Promise<void> => dispatch(updateAnnotationsAsync(statesToUpdate, true));
+    return updateAnnotationsAsync(statesToUpdate, true);
+}
+
+export function moveAnnotationsAsync(statesToMove: ObjectState[]): ThunkAction {
+    return updateAnnotationStatesAsync(statesToMove, (job, states) => job.annotations.moveStates(states));
 }
 
 export function rotateActiveObjectOrFrame(rotation: Rotation): ThunkAction {
@@ -2202,15 +2257,6 @@ export function setForceExitAnnotationFlag(forceExit: boolean): AnyAction {
         type: AnnotationActionTypes.SET_FORCE_EXIT_ANNOTATION_PAGE_FLAG,
         payload: {
             forceExit,
-        },
-    };
-}
-
-export function switchNavigationBlocked(navigationBlocked: boolean): AnyAction {
-    return {
-        type: AnnotationActionTypes.SWITCH_NAVIGATION_BLOCKED,
-        payload: {
-            navigationBlocked,
         },
     };
 }

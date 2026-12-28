@@ -131,26 +131,15 @@ allow if {
 }
 
 allow if {
-    input.scope == utils.CREATE_IN_ISSUE
-    utils.is_sandbox
-    utils.has_perm(utils.WORKER)
-    is_issue_staff
-}
-
-allow if {
-    input.scope == utils.CREATE_IN_ISSUE
-    input.auth.organization.id == input.resource.organization.id
-    utils.is_organization
+    input.scope in {utils.CREATE_IN_ISSUE, utils.DELETE, utils.UPDATE, utils.VIEW}
+    organizations.is_same_org_as_resource_with_perm(organizations.MAINTAINER)
     utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
 }
 
 allow if {
     input.scope == utils.CREATE_IN_ISSUE
-    input.auth.organization.id == input.resource.organization.id
-    utils.is_organization
+    organizations.is_same_context_as_resource
     utils.has_perm(utils.WORKER)
-    organizations.is_member
     is_issue_staff
 }
 
@@ -162,6 +151,19 @@ allow if {
 allow if {
     input.scope == utils.LIST
     organizations.is_member
+}
+
+allow if {
+    input.scope == utils.VIEW
+    organizations.is_same_context_as_resource
+    is_comment_staff
+}
+
+allow if {
+    input.scope in {utils.UPDATE, utils.DELETE}
+    organizations.is_same_context_as_resource
+    utils.has_perm(utils.WORKER)
+    is_comment_staff
 }
 
 base_filter := {} if { # Django Q object to filter list of entries
@@ -199,45 +201,3 @@ base_filter := {} if { # Django Q object to filter list of entries
 }
 
 filter := utils.add_organization_filter(base_filter, ["issue__job__segment__task__organization"])
-
-allow if {
-    input.scope == utils.VIEW
-    utils.is_sandbox
-    is_comment_staff
-}
-
-allow if {
-    input.scope == utils.VIEW
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-}
-
-allow if {
-    input.scope == utils.VIEW
-    input.auth.organization.id == input.resource.organization.id
-    organizations.is_member
-    is_comment_staff
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    utils.is_sandbox
-    utils.has_perm(utils.WORKER)
-    is_comment_staff
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    input.auth.organization.id == input.resource.organization.id
-    is_comment_staff
-    utils.has_perm(utils.WORKER)
-    organizations.is_member
-}

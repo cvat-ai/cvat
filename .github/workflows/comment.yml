@@ -1,6 +1,6 @@
 name: Comment
 on:
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created]
 
 env:
@@ -55,7 +55,7 @@ jobs:
 
   run-full:
     needs: verify_author
-    uses: ./.github/workflows/full.yml
+    uses: $/.github/workflows/full.yml
     with:
       ref: ${{ needs.verify_author.outputs.ref }}
 

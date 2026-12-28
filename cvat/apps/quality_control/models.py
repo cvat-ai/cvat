@@ -12,20 +12,18 @@ from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.forms.models import model_to_dict
 
 from cvat.apps.engine.models import Job, JobType, Project, ShapeType, Task, TimestampedModel
-from cvat.apps.quality_control.utils import is_current_report_data
+from cvat.apps.quality_control.backends.capabilities import (
+    get_all_backend_capabilities,
+    get_backend_capabilities,
+)
 from cvat.utils import django_database as db_utils
 
 if TYPE_CHECKING:
     from cvat.apps.organizations.models import Organization
-
-
-# QualityReport.data contains a serialized JSON object stored as a JSON string. PostgreSQL's
-# text representation can therefore contain escaped or unescaped quotes around object keys.
-CURRENT_REPORT_DATA_REGEX = r'\\?"groups\\?"\s*:'
 
 
 class AnnotationConflictType(str, Enum):
@@ -79,6 +77,16 @@ class QualityReportTarget(str, Enum):
     @classmethod
     def choices(cls):
         return tuple((x.value, x.name) for x in cls)
+
+
+class QualityReportVersion(models.TextChoices):
+    "The format of QualityReport.data"
+
+    LEGACY = "legacy"
+    "The baseline format with mixed results, used before the quality requirements were introduced"
+
+    GENERALIZED = "generalized"
+    "The updated format with results grouped by quality requirements"
 
 
 class QualityMetric(str, Enum):
@@ -190,6 +198,11 @@ class QualityReport(models.Model):
     assignee_last_updated = models.DateTimeField(null=True)
 
     data = models.JSONField()
+    version = models.CharField(
+        max_length=32,
+        choices=QualityReportVersion.choices,
+        default=QualityReportVersion.GENERALIZED,
+    )
 
     conflicts: models.manager.RelatedManager[AnnotationConflict]
 
@@ -253,17 +266,6 @@ class QualityReport(models.Model):
             "comparison_summary",
         }.issubset(report_data)
 
-    @property
-    def has_current_data_format(self) -> bool:
-        from datumaro.util import parse_json
-
-        try:
-            report_data = parse_json(self.data)
-        except (TypeError, ValueError):
-            return False
-
-        return is_current_report_data(report_data)
-
     def get_task(self) -> Task | None:
         if self.task:
             return self.task
@@ -303,6 +305,7 @@ class AnnotationConflict(models.Model):
     type = models.CharField(max_length=32, choices=AnnotationConflictType.choices())
     severity = models.CharField(max_length=32, choices=AnnotationConflictSeverity.choices())
     attribute_names = models.JSONField(default=list, blank=True)
+    requirements = models.JSONField(default=list, blank=True)
 
     annotation_ids: Sequence[AnnotationId]
 
@@ -359,6 +362,89 @@ class PointSizeBase(str, Enum):
         return tuple((x.value, x.name) for x in cls)
 
 
+class ShapeSimilarityMetricType(models.TextChoices):
+    IOU = "iou", "IoU"
+    OKS = "oks", "OKS"
+    BOUNDARY_F = "boundary_f", "Boundary F"
+    EQUALITY = "equality", "Equality"
+
+
+class DefaultComparisonSettings:
+    # Shared between the quality checks and consensus
+
+    compare_attributes: bool = True
+    "Enables or disables attribute checks"
+
+    boundary_f_tolerance: float = 5
+    "The maximum allowed boundary deviation, px"
+
+    boundary_f_threshold: float = 0.8
+    "Used for distinction between matched / unmatched shapes with the Boundary F metric"
+
+    iou_threshold: float = 0.4
+    "Used for distinction between matched / unmatched shapes with the IoU metric"
+
+    oks_threshold: float = 0.4
+    "Used for distinction between matched / unmatched shapes with the OKS metric"
+
+    # This specific value is from the original implementation:
+    # https://cocodataset.org/#keypoints-eval
+    # https://github.com/cocodataset/cocoapi/blob/8c9bcc3cf640524c4c20a9c40e89cb6a2f2fa0e9/PythonAPI/pycocotools/cocoeval.py#L523
+    oks_sigma: float = 0.09
+    """
+    The point size, as a fraction of the object size, defined by the point size base.
+    Corresponds to the standard deviation of the keypoint position.
+    """
+
+    point_size_base: PointSizeBase = PointSizeBase.GROUP_BBOX_SIZE
+    "Determines how to obtain the object size for point comparisons"
+
+    line_thickness: float = 0.01
+    "Thickness of polylines, relatively to the (image area) ^ 0.5"
+
+    compare_line_orientation: bool = True
+    "Indicates that polylines have direction"
+
+    line_orientation_threshold: float = 0.1
+    """
+    The minimal gain in the IoU between the given and reversed line directions
+    to count the line inverted
+    """
+
+    compare_groups: bool = True
+    "Enables or disables group checks"
+
+    group_match_threshold: float = 0.5
+    "Minimal IoU for groups to be considered matching"
+
+    check_covered_annotations: bool = True
+    "Check for fully-covered annotations"
+
+    object_visibility_threshold: float = 0.05
+    "Minimal visible area % of the spatial annotations"
+
+    panoptic_comparison: bool = True
+    "Use only the visible part of the masks and polygons in comparisons"
+
+    @staticmethod
+    def get_default_similarity_metric(
+        annotation_type: QualityRequirementAnnotationType,
+    ) -> ShapeSimilarityMetricType:
+        return get_backend_capabilities(annotation_type).get_default_similarity_metric(
+            annotation_type
+        )
+
+    @classmethod
+    def as_dict(cls) -> dict[str, Any]:
+        return {
+            k: v
+            for k, v in cls.__dict__.items()
+            if not k.startswith("_")
+            if not callable(v)
+            if not isinstance(v, classmethod | staticmethod)
+        }
+
+
 class QualitySettings(TimestampedModel):
     class Meta:
         constraints = [
@@ -390,6 +476,22 @@ class QualitySettings(TimestampedModel):
 
     requirements: Sequence[QualityRequirement]
 
+    def save(self, *args: Any, touch_parent: bool = True, **kwargs: Any) -> None:
+        """
+        Save the settings and update the parent task or project timestamp.
+        The parent is not updated when the settings are created
+        or when touch_parent is False.
+        """
+        created = self._state.adding
+        super().save(*args, **kwargs)
+        if created or not touch_parent:
+            return
+
+        if self.task_id:
+            self.task.touch()
+        elif self.project_id:
+            self.project.touch()
+
     @property
     def organization_id(self):
         if self.task_id:
@@ -419,6 +521,30 @@ class QualityRequirementAnnotationType(models.TextChoices):
     MASK = "mask"
     POLYGON = "polygon"
     ELLIPSE = "ellipse"
+    CUBOID = "cuboid"
+
+
+INHERITED_REQUIREMENT_FIELDS = (
+    "annotation_type",
+    "target_metric",
+    "target_metric_threshold",
+    "similarity_metric",
+    "boundary_f_tolerance",
+    "boundary_f_threshold",
+    "iou_threshold",
+    "oks_threshold",
+    "oks_sigma",
+    "line_thickness",
+    "point_size_base",
+    "compare_line_orientation",
+    "line_orientation_threshold",
+    "compare_groups",
+    "group_match_threshold",
+    "check_covered_annotations",
+    "object_visibility_threshold",
+    "panoptic_comparison",
+    "attribute_comparison",
+)
 
 
 class QualityRequirement(TimestampedModel):
@@ -466,8 +592,21 @@ class QualityRequirement(TimestampedModel):
         "self", on_delete=models.DO_NOTHING, null=True, blank=True, related_name="children"
     )
 
-    iou_threshold = models.FloatField(null=True, blank=True)
+    similarity_metric = models.CharField(
+        max_length=32,
+        choices=ShapeSimilarityMetricType.choices,
+        null=True,
+        blank=True,
+    )
+
+    boundary_f_tolerance = models.FloatField(null=True, blank=True)
+    boundary_f_threshold = models.FloatField(null=True, blank=True)
+
+    iou_threshold = models.JSONField(null=True, blank=True)
+
+    oks_threshold = models.FloatField(null=True, blank=True)
     oks_sigma = models.FloatField(null=True, blank=True)
+
     line_thickness = models.FloatField(null=True, blank=True)
 
     point_size_base = models.CharField(
@@ -500,35 +639,38 @@ class QualityRequirement(TimestampedModel):
         return self.parent_id is None
 
     @classmethod
-    def get_base_defaults(cls) -> dict[str, Any]:
-        from cvat.apps.quality_control.comparison_report import ComparisonParameters
-
-        default_settings = ComparisonParameters().to_dict()
+    def get_base_defaults(cls, annotation_type: QualityRequirementAnnotationType) -> dict[str, Any]:
+        default_settings = DefaultComparisonSettings.as_dict()
         default_settings.update(
+            similarity_metric=DefaultComparisonSettings.get_default_similarity_metric(
+                annotation_type
+            ),
             target_metric=str(QualityTargetMetricType(metric=QualityMetric.ACCURACY)),
             target_metric_threshold=0.7,
             compare_attributes=False,
             attribute_comparison=None,
         )
-
         existing_fields = {f.name for f in cls._meta.fields}
-        return {k: v for k, v in default_settings.items() if k in existing_fields}
+        default_settings = {k: v for k, v in default_settings.items() if k in existing_fields}
+        capabilities = get_backend_capabilities(annotation_type)
+        for field_name in default_settings:
+            if field_name not in capabilities.supported_parameters:
+                default_settings[field_name] = None
+
+        return default_settings
+
+    @staticmethod
+    def get_supported_similarity_metrics() -> (
+        dict[QualityRequirementAnnotationType, tuple[ShapeSimilarityMetricType, ...]]
+    ):
+        return {
+            annotation_type: metrics
+            for capabilities in get_all_backend_capabilities()
+            for annotation_type, metrics in capabilities.similarity_metrics.items()
+        }
 
     def to_dict(self):
         return model_to_dict(self)
-
-
-_BASE_REQUIREMENT_ANNOTATION_TYPES = (
-    QualityRequirementAnnotationType.TAG,
-    QualityRequirementAnnotationType.RECTANGLE,
-    QualityRequirementAnnotationType.SKELETON,
-    QualityRequirementAnnotationType.SKELETON_KEYPOINT,
-    QualityRequirementAnnotationType.POINTS,
-    QualityRequirementAnnotationType.POLYLINE,
-    QualityRequirementAnnotationType.MASK,
-    QualityRequirementAnnotationType.POLYGON,
-    QualityRequirementAnnotationType.ELLIPSE,
-)
 
 
 def get_base_requirement_name(annotation_type: str) -> str:
@@ -536,36 +678,63 @@ def get_base_requirement_name(annotation_type: str) -> str:
 
 
 def ensure_base_quality_requirements(quality_settings: QualitySettings) -> bool:
-    existing_base_annotation_types = set(
-        quality_settings.requirements.filter(
-            parent__isnull=True,
-            annotation_type__in=_BASE_REQUIREMENT_ANNOTATION_TYPES,
-        ).values_list("annotation_type", flat=True)
-    )
+    annotation_types = tuple(QualityRequirementAnnotationType)
 
-    base_defaults = QualityRequirement.get_base_defaults()
-    requirements_to_create = []
-    for sort_order, annotation_type in enumerate(_BASE_REQUIREMENT_ANNOTATION_TYPES):
-        if annotation_type in existing_base_annotation_types:
-            continue
-
-        requirements_to_create.append(
-            QualityRequirement(
-                settings=quality_settings,
-                name=get_base_requirement_name(annotation_type),
-                sort_order=sort_order,
-                annotation_type=annotation_type,
-                enabled=False,
-                **base_defaults,
-            )
+    existing_types = set(
+        quality_settings.requirements.filter(parent__isnull=True).values_list(
+            "annotation_type", flat=True
         )
-
-    if not requirements_to_create:
+    )
+    if existing_types.issuperset(annotation_types):
         return False
 
-    # Avoid using upsert as it can lead to a deadlock when there are concurrent transactions.
-    # A simple insert should just fail on a constraint in such cases, which is what we need.
-    db_utils.bulk_create(QualityRequirement, requirements_to_create)
-    db_utils.clear_prefetched_relation_cache(quality_settings, "requirements")
-    quality_settings.touch()
-    return True
+    # Serialize initialization without locking settings that already have their bases.
+    with transaction.atomic():
+        QualitySettings.objects.select_for_update().get(pk=quality_settings.pk)
+        # Recheck after locking: another request may have initialized the settings.
+        existing_requirements = list(
+            quality_settings.requirements.values_list(
+                "annotation_type", "parent_id", "sort_order", "name"
+            )
+        )
+        existing_base_annotation_types = {
+            annotation_type
+            for annotation_type, parent_id, _, _ in existing_requirements
+            if parent_id is None
+        }
+        existing_names = {name for _, _, _, name in existing_requirements}
+        next_sort_order = max((order for _, _, order, _ in existing_requirements), default=-1) + 1
+
+        requirements_to_create = []
+        for annotation_type in annotation_types:
+            if annotation_type in existing_base_annotation_types:
+                continue
+
+            base_name = get_base_requirement_name(annotation_type)
+            name = base_name
+            suffix = 2
+            while name in existing_names:
+                name = f"{base_name} ({suffix})"
+                suffix += 1
+
+            requirements_to_create.append(
+                QualityRequirement(
+                    settings=quality_settings,
+                    name=name,
+                    sort_order=next_sort_order,
+                    annotation_type=annotation_type,
+                    enabled=False,
+                    **QualityRequirement.get_base_defaults(annotation_type),
+                )
+            )
+            existing_names.add(name)
+            next_sort_order += 1
+
+        if not requirements_to_create:
+            return False
+
+        db_utils.bulk_create(QualityRequirement, requirements_to_create)
+        db_utils.clear_prefetched_relation_cache(quality_settings, "requirements")
+        # Base requirements are initialized by the server, not changed by the user
+        quality_settings.save(update_fields=["updated_date"], touch_parent=False)
+        return True
