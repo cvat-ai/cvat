@@ -20,7 +20,9 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
-import { LoadingBreadcrumb, ResourceBreadcrumbItem, ResourcePageNavigation } from 'components/common/resource-breadcrumb';
+import {
+    BreadcrumbWithFallback, ResourceBreadcrumbItem, ResourcePageNavigation,
+} from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
 import { CombinedState, InstanceType } from 'reducers';
 import { updateJobAsync } from 'actions/jobs-actions';
@@ -483,7 +485,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         return (
             <div className='cvat-quality-control-page'>
                 <div className='cvat-quality-control-loading'>
-                    <LoadingBreadcrumb resource={instance} section={section} />
+                    <BreadcrumbWithFallback resource={instance} section={section} />
                     <CVATLoadingSpinner />
                 </div>
             </div>

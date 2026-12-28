@@ -19,7 +19,7 @@ import StandardWorkspace3DComponent from 'components/annotation-page/standard3D-
 import TagAnnotationWorkspace from 'components/annotation-page/tag-annotation-workspace/tag-annotation-workspace';
 import FiltersModalComponent from 'components/annotation-page/top-bar/filters-modal';
 import { JobNotFoundComponent } from 'components/common/not-found';
-import ResourceBreadcrumb, { LoadingBreadcrumb } from 'components/common/resource-breadcrumb';
+import ResourceBreadcrumb, { BreadcrumbWithFallback } from 'components/common/resource-breadcrumb';
 import StatisticsModalComponent from 'components/annotation-page/top-bar/statistics-modal';
 import AnnotationTopBarContainer from 'containers/annotation-page/top-bar/top-bar';
 import PolySimplifyController from 'containers/annotation-page/standard-workspace/poly-simplify-controller';
@@ -155,7 +155,7 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
     if (job === null || !annotationsInitialized) {
         return (
             <>
-                <LoadingBreadcrumb resource={job} />
+                <BreadcrumbWithFallback resource={job} />
                 <Spin size='large' className='cvat-spinner' />
             </>
         );

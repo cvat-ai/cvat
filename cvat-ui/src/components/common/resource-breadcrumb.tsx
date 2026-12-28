@@ -220,7 +220,7 @@ function PendingBreadcrumb({ section }: { section?: string }): JSX.Element | nul
     return resource ? <ResourceBreadcrumb resource={resource} section={section} /> : null;
 }
 
-export function LoadingBreadcrumb({ resource, section }: {
+export function BreadcrumbWithFallback({ resource, section }: {
     resource?: BreadcrumbResource | null;
     section?: string;
 }): JSX.Element {
@@ -245,7 +245,7 @@ export function ResourcePageNavigation({
                     {resource && (
                         <ResourceBreadcrumb resource={resource} section={section} sectionParents={sectionParents} />
                     )}
-                    {!resource && loading && <LoadingBreadcrumb section={section} />}
+                    {!resource && loading && <BreadcrumbWithFallback section={section} />}
                     <h1 className='cvat-resource-page-title'>{section}</h1>
                 </div>
                 {actions}

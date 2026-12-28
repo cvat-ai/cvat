@@ -9,7 +9,7 @@ import { useParams } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
 import Spin from 'antd/lib/spin';
 import notification from 'antd/lib/notification';
-import { LoadingBreadcrumb } from 'components/common/resource-breadcrumb';
+import { BreadcrumbWithFallback } from 'components/common/resource-breadcrumb';
 import { TaskNotFoundComponent } from 'components/common/not-found';
 import { useIsMounted } from 'utils/hooks';
 import { getCore, Task } from 'cvat-core-wrapper';
@@ -54,7 +54,7 @@ function CreateJobPage(): JSX.Element {
     if (fetchingTask) {
         return (
             <>
-                <LoadingBreadcrumb section='Add a new job' />
+                <BreadcrumbWithFallback section='Add a new job' />
                 <Spin size='large' className='cvat-spinner' />
             </>
         );
