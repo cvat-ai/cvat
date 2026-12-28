@@ -14,8 +14,6 @@ import { Shape } from './shape';
 import { computeNewSource } from './utils';
 import type { AnnotationInjection } from './types';
 
-type ValidatedMaskPoints = number[] & { initialPoints: number[] };
-
 export class MaskShape extends Shape {
     public left: number;
     public top: number;
@@ -36,19 +34,18 @@ export class MaskShape extends Shape {
 
     protected validateStateBeforeSave(data: ObjectState, updated: ObjectState['updateFlags'], frame?: number): number[] {
         super.validateStateBeforeSave(data, updated, frame);
-        let maskPoints: number[] = [];
-        if (updated.points) {
-            const { width, height } = this.framesInfo[frame];
-            maskPoints = cropMask(data.points, width, height);
-            if (maskPoints.length < 6) {
-                // empty RLE after cropping (e.g. mask moved is outside of the frame) is invalid result
-                maskPoints = [];
-            }
+        if (!updated.points) {
+            return [];
         }
 
-        // keep original points to distinguish between redraw and drag feature
-        // they use similar update path, but the second should not apply removing underlying pixels
-        return Object.assign(maskPoints, { initialPoints: data.points });
+        const { width, height } = this.framesInfo[frame];
+        const maskPoints = cropMask(data.points, width, height);
+        // Reject moves that leave no visible pixels after cropping.
+        return maskPoints.length < 6 ? [] : maskPoints;
+    }
+
+    public move(frame: number, data: ObjectState): ObjectState {
+        return this.saveState(frame, data, this.saveMaskGeometry);
     }
 
     public removeUnderlyingPixels(frame: number):
@@ -158,19 +155,7 @@ export class MaskShape extends Shape {
         };
     }
 
-    protected savePoints(maskPoints: number[], frame: number): void {
-        const validatedMaskPoints = maskPoints as ValidatedMaskPoints;
-        const { initialPoints } = validatedMaskPoints;
-        delete validatedMaskPoints.initialPoints;
-
-        const [initialLeft, initialTop, initialRight, initialBottom] = initialPoints.slice(-4);
-        const initialRLE = initialPoints.slice(0, -4);
-        const isTranslation =
-            initialRight - initialLeft === this.right - this.left &&
-            initialBottom - initialTop === this.bottom - this.top &&
-            initialRLE.length === this.points.length &&
-            initialRLE.every((value, index) => value === this.points[index]);
-
+    private applyPoints(maskPoints: number[]): { undo: () => void; redo: () => void } {
         const undoPoints = this.points;
         const undoLeft = this.left;
         const undoRight = this.right;
@@ -179,9 +164,7 @@ export class MaskShape extends Shape {
         const undoSource = this.source;
 
         const [redoLeft, redoTop, redoRight, redoBottom] = maskPoints.splice(-4);
-        const points = maskPoints;
-
-        const redoPoints = points;
+        const redoPoints = maskPoints;
         const redoSource = computeNewSource(this.source);
 
         const undo = (): void => {
@@ -205,38 +188,40 @@ export class MaskShape extends Shape {
         };
 
         redo();
-        if (config.removeUnderlyingMaskPixels.enabled && !isTranslation) {
-            const {
-                clientIDs,
-                emptyMaskOccurred,
-                undo: undoWithUnderlyingPixels,
-                redo: redoWithUnderlyingPixels,
-            } = this.removeUnderlyingPixels(frame);
-            if (emptyMaskOccurred) {
-                config.removeUnderlyingMaskPixels?.onEmptyMaskOccurrence();
-            }
-            this.history.do(
-                HistoryActions.CHANGED_POINTS,
-                () => {
-                    undoWithUnderlyingPixels();
-                    undo();
-                },
-                () => {
-                    redoWithUnderlyingPixels();
-                    redo();
-                },
-                [this.clientID, ...clientIDs],
-                frame,
-            );
-        } else {
-            this.history.do(
-                HistoryActions.CHANGED_POINTS,
-                undo,
-                redo,
-                [this.clientID],
-                frame,
-            );
+        return { undo, redo };
+    }
+
+    private saveMaskGeometry(maskPoints: number[], frame: number): void {
+        const { undo, redo } = this.applyPoints(maskPoints);
+        this.history.do(HistoryActions.CHANGED_POINTS, undo, redo, [this.clientID], frame);
+    }
+
+    protected savePoints(maskPoints: number[], frame: number): void {
+        if (!config.removeUnderlyingMaskPixels.enabled) {
+            this.saveMaskGeometry(maskPoints, frame);
+            return;
         }
+
+        const { undo, redo } = this.applyPoints(maskPoints);
+        const {
+            clientIDs, emptyMaskOccurred, undo: undoUnderlyingPixels, redo: redoUnderlyingPixels,
+        } = this.removeUnderlyingPixels(frame);
+        if (emptyMaskOccurred) {
+            config.removeUnderlyingMaskPixels.onEmptyMaskOccurrence();
+        }
+        this.history.do(
+            HistoryActions.CHANGED_POINTS,
+            () => {
+                undoUnderlyingPixels();
+                undo();
+            },
+            () => {
+                redoUnderlyingPixels();
+                redo();
+            },
+            [this.clientID, ...clientIDs],
+            frame,
+        );
     }
 
     static distance(rle: number[], x: number, y: number): number | null {

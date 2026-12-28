@@ -3,20 +3,42 @@
 # SPDX-License-Identifier: MIT
 
 import io
+import itertools
+import math
+import tempfile
 import threading
 from logging import Logger
 from pathlib import Path
 
+import av
 import cvat_sdk.datasets as cvatds
 import PIL.Image
+import PIL.ImageDraw
 import pytest
 from cvat_sdk import Client, models
 from cvat_sdk.core.proxies.annotations import AnnotationUpdateAction
 from cvat_sdk.core.proxies.tasks import ResourceType
+from cvat_sdk.datasets._video_chunks.openh264 import services as openh264_services
+from cvat_sdk.datasets._video_chunks.openh264.schemas import VideoFrame
 
 from shared.utils.helpers import generate_image_files, generate_video_file
 
 from .util import restrict_api_requests
+
+requires_openh264_library = pytest.mark.skipif(
+    openh264_services.find_library() == (None, None),
+    reason="The OpenH264 library is not configured",
+)
+
+
+@pytest.fixture
+def fxt_no_openh264_library(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("CVAT_OPENH264_LIBRARY", raising=False)
+    monkeypatch.setattr(
+        openh264_services,
+        "get_expected_install_path",
+        lambda major_version=None: tmp_path / "no-openh264",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +57,47 @@ def _common_setup(
     api_client = client.api_client
     for k in api_client.configuration.logger:
         api_client.configuration.logger[k] = logger
+
+
+def _make_colour_image(index: int, size: tuple[int, int]) -> PIL.Image.Image:
+    width, height = size
+    image = PIL.Image.new("RGB", size, color=(40 + 25 * index, 200 - 20 * index, 90))
+
+    left = 10 * index
+    PIL.ImageDraw.Draw(image).rectangle(
+        (left, height // 4, left + width // 4, height * 3 // 4), fill=(255, 30, 30)
+    )
+
+    return image
+
+
+def _decode_with_ffmpeg(chunk: io.BytesIO) -> list[PIL.Image.Image]:
+    """
+    Decode a video chunk with FFmpeg into RGB images, in frame order.
+
+    The chunk's timestamps follow the frame order, and FFmpeg returns the frames by
+    timestamp, whatever order the chunk stores them in.
+
+    Only the decoding is FFmpeg's: the YUV-to-RGB conversion is the SDK's own, because
+    FFmpeg's chroma upsampling differs from it by up to ~120 levels on sharp colour edges.
+    """
+
+    images = []
+    timestamps = []
+    with av.open(chunk) as container:
+        for frame in container.decode(video=0):
+            timestamps.append(frame.pts)
+            planes = tuple(
+                PIL.Image.frombytes(
+                    "L", (plane.width, plane.height), bytes(plane), "raw", "L", plane.line_size, 1
+                )
+                for plane in frame.planes
+            )
+            images.append(VideoFrame(planes=planes).to_image())
+
+    assert all(earlier < later for earlier, later in itertools.pairwise(timestamps))
+
+    return images
 
 
 class TestTaskDataset:
@@ -277,24 +340,32 @@ class TestTaskDataset:
             media_download_policy=cvatds.MediaDownloadPolicy.FETCH_CHUNKS_ON_DEMAND,
         )
 
+        observed_temp_dirs = []
+        original_temporary_directory = tempfile.TemporaryDirectory
+
+        def recording_temporary_directory(*args, **kwargs):
+            temp_dir = original_temporary_directory(*args, **kwargs)
+            observed_temp_dirs.append(Path(temp_dir.name))
+            return temp_dir
+
+        monkeypatch.setattr(tempfile, "TemporaryDirectory", recording_temporary_directory)
+
         second_chunk_download_started = threading.Event()
         allow_second_chunk_download = threading.Event()
-        observed_temp_chunk_dirs = set()
-        original_ensure_chunk_in_dir = dataset._ensure_chunk_in_dir
+        cache_manager_class = type(dataset._cache_manager)
+        original_ensure_chunk = cache_manager_class.ensure_chunk
 
-        def wrapped_ensure_chunk_in_dir(chunk_dir, chunk_index):
-            if chunk_dir != dataset._chunk_dir:
-                observed_temp_chunk_dirs.add(chunk_dir)
-
-            # Pause the background prefetch of chunk #1. This keeps chunk #0 readable
-            # while proving that chunk #1 is being fetched before callers request it.
-            if chunk_dir != dataset._chunk_dir and chunk_index == 1:
+        def paused_ensure_chunk(cache_manager, *, task, chunk_index):
+            # Pause the background prefetch of chunk #1 into the temporary directory.
+            # This keeps chunk #0 readable while proving that chunk #1 is being fetched
+            # before callers request it.
+            if cache_manager is not dataset._cache_manager and chunk_index == 1:
                 second_chunk_download_started.set()
                 allow_second_chunk_download.wait()
 
-            return original_ensure_chunk_in_dir(chunk_dir, chunk_index)
+            return original_ensure_chunk(cache_manager, task=task, chunk_index=chunk_index)
 
-        monkeypatch.setattr(dataset, "_ensure_chunk_in_dir", wrapped_ensure_chunk_in_dir)
+        monkeypatch.setattr(cache_manager_class, "ensure_chunk", paused_ensure_chunk)
 
         chunk_dir = dataset._cache_manager.chunk_dir(self.task.id)
         assert (chunk_dir / "0.zip").exists()
@@ -310,9 +381,9 @@ class TestTaskDataset:
                 )
 
             second_chunk_download_started.wait()
-            assert len(observed_temp_chunk_dirs) == 1
-            temp_chunk_dir = next(iter(observed_temp_chunk_dirs))
-            assert temp_chunk_dir != chunk_dir
+            assert len(observed_temp_dirs) == 1
+            temp_dir = observed_temp_dirs[0]
+            temp_chunk_dir = next(temp_dir.glob(f"servers/*/tasks/{self.task.id}/chunks"))
             assert (temp_chunk_dir / "0.zip").exists()
             assert not (temp_chunk_dir / "1.zip").exists()
             assert (chunk_dir / "0.zip").exists()
@@ -331,7 +402,7 @@ class TestTaskDataset:
             for _ in samples:
                 pass
 
-        assert not temp_chunk_dir.exists()
+        assert not temp_dir.exists()
 
     def test_iter_samples_works_with_fetch_frames_on_demand(self):
         dataset = cvatds.TaskDataset(
@@ -360,33 +431,6 @@ class TestTaskDataset:
             with dataset.iter_samples(temporary_chunks=True):
                 pass
 
-    def test_non_imageset_video_task_is_unsupported_for_chunk_based_media_access(self):
-        video_file = generate_video_file(4)
-        video_path = self.tmp_path / video_file.name
-        video_path.write_bytes(video_file.getbuffer())
-
-        video_task = self.client.tasks.create_from_data(
-            models.TaskWriteRequest(
-                "Dataset layer video task",
-                labels=[models.PatchedLabelRequest(name="video-object")],
-            ),
-            resource_type=ResourceType.LOCAL,
-            resources=[video_path],
-        )
-
-        assert video_task.data_original_chunk_type != "imageset"
-
-        with pytest.raises(
-            cvatds.UnsupportedDatasetError,
-            match="tasks whose original chunks are image sets",
-        ):
-            cvatds.TaskDataset(
-                self.client,
-                video_task.id,
-                load_annotations=False,
-                media_download_policy=cvatds.MediaDownloadPolicy.FETCH_CHUNKS_ON_DEMAND,
-            )
-
     @pytest.mark.parametrize(
         "media_download_policy",
         [
@@ -414,3 +458,106 @@ class TestTaskDataset:
                 )
 
         assert all((chunk_dir / f"{chunk_index}.zip").exists() for chunk_index in range(4))
+
+    def _create_video_task(self):
+        video_file = generate_video_file(7, make_image=_make_colour_image)
+        video_path = self.tmp_path / video_file.name
+        video_path.write_bytes(video_file.getbuffer())
+
+        return self.client.tasks.create_from_data(
+            models.TaskWriteRequest(
+                "Dataset layer video task",
+                labels=[models.PatchedLabelRequest(name="car")],
+            ),
+            resource_type=ResourceType.LOCAL,
+            resources=[video_path],
+            # 7 frames give chunks of 3, 3 and 1 frames
+            data_params={"chunk_size": 3},
+        )
+
+    @requires_openh264_library
+    @pytest.mark.parametrize(
+        "media_download_policy",
+        [
+            cvatds.MediaDownloadPolicy.PRELOAD_ALL,
+            cvatds.MediaDownloadPolicy.FETCH_CHUNKS_ON_DEMAND,
+        ],
+    )
+    def test_video_task(self, media_download_policy: cvatds.MediaDownloadPolicy):
+        video_task = self._create_video_task()
+        assert video_task.data_original_chunk_type == "video"
+
+        dataset = cvatds.TaskDataset(
+            self.client,
+            video_task.id,
+            load_annotations=False,
+            media_download_policy=media_download_policy,
+        )
+
+        # The server encodes the chunks itself, and its output is not reproducible across
+        # environments, so the expected frames come from FFmpeg decoding the same chunks.
+        expected_images = []
+        for chunk_index in range(math.ceil(video_task.size / video_task.data_chunk_size)):
+            chunk = io.BytesIO()
+            video_task.download_chunk(chunk_index, chunk, quality="original")
+            chunk.seek(0)
+            expected_images.extend(_decode_with_ffmpeg(chunk=chunk))
+
+        assert len(dataset.samples) == len(expected_images) == video_task.size == 7
+
+        with dataset.iter_samples() as samples:
+            for index, sample in zip(range(video_task.size), samples, strict=True):
+                assert sample.frame_index == index
+                assert sample.media.load_image() == expected_images[index]
+
+    @requires_openh264_library
+    def test_video_task_media_can_only_be_read_through_iter_samples(self):
+        video_task = self._create_video_task()
+
+        dataset = cvatds.TaskDataset(
+            self.client,
+            video_task.id,
+            load_annotations=False,
+            media_download_policy=cvatds.MediaDownloadPolicy.PRELOAD_ALL,
+        )
+
+        with pytest.raises(
+            cvatds.UnsupportedDatasetError, match="can only be read through iter_samples"
+        ):
+            dataset.samples[0].media.load_image()
+
+    @pytest.mark.parametrize(
+        "media_download_policy",
+        [
+            cvatds.MediaDownloadPolicy.PRELOAD_ALL,
+            cvatds.MediaDownloadPolicy.FETCH_CHUNKS_ON_DEMAND,
+        ],
+    )
+    def test_video_task_without_openh264_library_is_rejected(
+        self,
+        fxt_no_openh264_library: None,
+        media_download_policy: cvatds.MediaDownloadPolicy,
+    ):
+        video_task = self._create_video_task()
+
+        with pytest.raises(cvatds.UnsupportedDatasetError, match="CVAT_OPENH264_LIBRARY"):
+            cvatds.TaskDataset(
+                self.client,
+                video_task.id,
+                load_annotations=False,
+                media_download_policy=media_download_policy,
+            )
+
+    def test_video_task_without_openh264_library_works_with_fetch_frames_on_demand(
+        self, fxt_no_openh264_library: None
+    ):
+        video_task = self._create_video_task()
+
+        dataset = cvatds.TaskDataset(
+            self.client,
+            video_task.id,
+            load_annotations=False,
+            media_download_policy=cvatds.MediaDownloadPolicy.FETCH_FRAMES_ON_DEMAND,
+        )
+
+        assert len(dataset.samples) == video_task.size

@@ -479,7 +479,12 @@ $excluded-background: #d9d9d973;
 }
 
 .cvat-table-wrapper:has(.cvat-frame-allocation-table) {
-    @include cvat-table-dynamic-size;
+    @media screen and (min-width: $scroll-breakpoint) {
+        @include cvat-table-dynamic-size;
+
+        // Keep the frame header and pagination reachable on short viewports.
+        min-height: $grid-unit-size * 16;
+    }
 
     margin-bottom: $grid-unit-size;
 
@@ -491,17 +496,18 @@ $excluded-background: #d9d9d973;
 .cvat-quality-control-page-tabs {
     @include cvat-management-page-tabs;
 
-    &:has(.ant-tabs-tabpane-active .cvat-quality-control-management-tab) {
-        overflow: visible;
+    @media screen and (max-width: ($scroll-breakpoint - 1px)) {
+        &:has(.ant-tabs-tabpane-active .cvat-quality-control-management-tab) {
+            overflow: visible;
+        }
     }
 }
 
 .cvat-quality-control-management-tab-summary {
-    margin-left: - $grid-unit-size;
-    margin-right: - $grid-unit-size;
+    gap: $grid-unit-size * 2;
 
     > .ant-col {
-        padding: 0 $grid-unit-size;
+        flex: 1;
     }
 }
 
@@ -517,6 +523,14 @@ $excluded-background: #d9d9d973;
     display: flex;
     flex-direction: column;
     height: 100%;
+
+    @media screen and (min-width: $scroll-breakpoint) {
+        overflow-y: auto;
+    }
+
+    > .ant-row {
+        flex-shrink: 0;
+    }
 }
 
 .cvat-quality-page-header {

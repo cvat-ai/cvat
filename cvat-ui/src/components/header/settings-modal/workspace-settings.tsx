@@ -10,13 +10,24 @@ import InputNumber from 'antd/lib/input-number';
 import Text from 'antd/lib/typography/Text';
 import Slider from 'antd/lib/slider';
 import Select from 'antd/lib/select';
+import Tag from 'antd/lib/tag';
+import Button from 'antd/lib/button';
+import Badge from 'antd/lib/badge';
+import Icon from '@ant-design/icons';
 
+import { DimensionType } from 'cvat-core-wrapper';
+import { RoiSettings } from 'cvat-canvas3d-wrapper';
+import { ColorizeIcon } from 'icons';
+import ColorPicker from 'components/annotation-page/standard-workspace/objects-side-bar/color-picker';
 import {
     MAX_ACCURACY,
 } from 'components/annotation-page/standard-workspace/controls-side-bar/approximation-accuracy';
+import CVATTooltip from 'components/common/cvat-tooltip';
 import { clamp } from 'utils/math';
 
 interface Props {
+    roi: RoiSettings;
+    onChangeRoi(roi: RoiSettings): void;
     autoSave: boolean;
     autoSaveInterval: number;
     focusedObjectPadding: number;
@@ -27,6 +38,7 @@ interface Props {
     defaultApproxPolyAccuracy: number;
     textFontSize: number;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     textPosition: 'center' | 'auto';
     textContent: string;
     showConflictRequirements: boolean;
@@ -41,14 +53,26 @@ interface Props {
     onSwitchIntelligentPolygonCrop(enabled: boolean): void;
     onChangeTextFontSize(fontSize: number): void;
     onChangeControlPointsSize(pointsSize: number): void;
+    onChangePointCloudSizeScale(pointCloudSizeScale: number): void;
     onChangeTextPosition(position: 'auto' | 'center'): void;
     onChangeTextContent(textContent: string[]): void;
     onSwitchShowingConflictRequirements(enabled: boolean): void;
     onSwitchShowingTagsOnFrame(enabled: boolean): void;
 }
 
+function DimensionTags({ dimensions }: { dimensions: DimensionType[] }): JSX.Element {
+    return (
+        <CVATTooltip title={`Applies to ${dimensions.join(', ').toUpperCase()} workspaces`}>
+            <span className='cvat-workspace-settings-dimensions'>
+                {dimensions.map((dimension) => <Tag key={dimension}>{dimension.toUpperCase()}</Tag>)}
+            </span>
+        </CVATTooltip>
+    );
+}
+
 function WorkspaceSettingsComponent(props: Props): JSX.Element {
     const {
+        roi,
         autoSave,
         autoSaveInterval,
         focusedObjectPadding,
@@ -59,6 +83,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         defaultApproxPolyAccuracy,
         textFontSize,
         controlPointsSize,
+        pointCloudSizeScale,
         textPosition,
         textContent,
         showConflictRequirements,
@@ -73,10 +98,12 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
         onChangeDefaultApproxPolyAccuracy,
         onChangeTextFontSize,
         onChangeControlPointsSize,
+        onChangePointCloudSizeScale,
         onChangeTextPosition,
         onChangeTextContent,
         onSwitchShowingConflictRequirements,
         onSwitchShowingTagsOnFrame,
+        onChangeRoi,
     } = props;
 
     const minAutoSaveInterval = 1;
@@ -85,6 +112,10 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
     const maxFocusedObjectPadding = 1000;
     const minControlPointsSize = 2;
     const maxControlPointsSize = 10;
+    const minRoiRadius = 1;
+    const maxRoiRadius = 1000;
+    const minRoiThickness = 1;
+    const maxRoiThickness = 5;
 
     return (
         <div className='cvat-workspace-settings'>
@@ -120,7 +151,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 </Col>
             </Row>
             <Row className='cvat-player-setting'>
-                <Col span={12} className='cvat-workspace-settings-show-interpolated'>
+                <Col span={24} className='cvat-workspace-settings-show-interpolated'>
                     <Row>
                         <Checkbox
                             className='cvat-text-color'
@@ -136,6 +167,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         <Text type='secondary'> Show hidden interpolated objects in the side panel</Text>
                     </Row>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-show-text-always cvat-player-setting'>
                 <Col span={24}>
@@ -154,6 +186,13 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         Show text for an object on the canvas not only when the object is activated
                     </Text>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
+            </Row>
+            <Row className='cvat-workspace-settings-text-heading'>
+                <Col span={24}>
+                    <Text strong>Object text</Text>
+                </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-text-settings cvat-player-setting'>
                 <Col span={24}>
@@ -215,6 +254,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         Show requirements in conflict tooltips
                     </Checkbox>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-adaptive-zoom cvat-player-setting'>
                 <Col span={24}>
@@ -233,6 +273,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         Enable smoother version of zooming, compatible with a trackpad and pinch gestures
                     </Text>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-intelligent-polygon-cropping cvat-player-setting'>
                 <Col span={24}>
@@ -249,6 +290,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 <Col span={24}>
                     <Text type='secondary'>Try to crop polygons automatically when editing</Text>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-show-frame-tags cvat-player-setting'>
                 <Col span={24}>
@@ -265,6 +307,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 <Col span={24}>
                     <Text type='secondary'>Show frame tags in the corner of the workspace</Text>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
             <Row className='cvat-workspace-settings-focused-object-padding cvat-player-setting'>
                 <Col>
@@ -285,6 +328,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                 <Col span={24}>
                     <Text type='secondary'>Adds extra space in pixels around an object when it gets fitted</Text>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-control-points-size cvat-player-setting'>
                 <Col>
@@ -302,12 +346,87 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         }}
                     />
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D, DimensionType.DIMENSION_3D]} />
+            </Row>
+            <Row className='cvat-workspace-settings-point-cloud-size cvat-player-setting'>
+                <Col>
+                    <Text className='cvat-text-color'>Point cloud size</Text>
+                </Col>
+                <Col span={9} offset={1}>
+                    <Slider
+                        min={0.8}
+                        max={1.2}
+                        step={0.1}
+                        value={pointCloudSizeScale}
+                        dots
+                        tooltip={{ formatter: (value): string => `${Math.round(value * 100)}%` }}
+                        onChange={onChangePointCloudSizeScale}
+                    />
+                </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_3D]} />
+            </Row>
+            <Row className='cvat-player-setting'>
+                <Col span={24}>
+                    <Checkbox
+                        checked={roi.enabled}
+                        onChange={(event: CheckboxChangeEvent): void => {
+                            onChangeRoi({ ...roi, enabled: event.target.checked });
+                        }}
+                    >
+                        Show region of interest
+                    </Checkbox>
+                </Col>
+                <Col span={24} className='cvat-workspace-settings-roi-controls'>
+                    <Text>Radius </Text>
+                    <InputNumber
+                        size='small'
+                        min={minRoiRadius}
+                        max={maxRoiRadius}
+                        step={1}
+                        value={roi.radius}
+                        onChange={(value: number | null): void => {
+                            if (value !== null) {
+                                onChangeRoi({ ...roi, radius: value });
+                            }
+                        }}
+                    />
+                    <Text> Thickness </Text>
+                    <InputNumber
+                        size='small'
+                        min={minRoiThickness}
+                        max={maxRoiThickness}
+                        step={1}
+                        precision={0}
+                        value={roi.thickness}
+                        onChange={(value: number | null): void => {
+                            if (value !== null && Number.isInteger(value)) {
+                                onChangeRoi({ ...roi, thickness: value });
+                            }
+                        }}
+                    />
+                    <ColorPicker
+                        value={roi.color}
+                        onChange={(color): void => onChangeRoi({ ...roi, color })}
+                        resetVisible={false}
+                    >
+                        <Button size='small' aria-label='Change ROI color'>
+                            <Badge color={roi.color} text={<Icon component={ColorizeIcon} />} />
+                        </Button>
+                    </ColorPicker>
+                </Col>
+                <Col span={24}>
+                    <Text type='secondary'>
+                        A ring centered at the origin. Radius is in point cloud units;
+                        thickness is in tenths of a unit.
+                    </Text>
+                </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_3D]} />
             </Row>
             <Row className='cvat-workspace-settings-approx-poly-threshold cvat-player-setting'>
                 <Col>
                     <Text className='cvat-text-color'>Default polygon simplification threshold</Text>
                 </Col>
-                <Col span={7} offset={1}>
+                <Col span={9} offset={1}>
                     <Slider
                         min={0}
                         max={MAX_ACCURACY}
@@ -323,6 +442,7 @@ function WorkspaceSettingsComponent(props: Props): JSX.Element {
                         OpenCV scissors, and polygon simplification
                     </Text>
                 </Col>
+                <DimensionTags dimensions={[DimensionType.DIMENSION_2D]} />
             </Row>
         </div>
     );

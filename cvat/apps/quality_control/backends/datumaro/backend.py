@@ -29,6 +29,7 @@ from cvat.apps.quality_control.backends.base import (
     FrameComparisonSample,
     QualityBackend,
 )
+from cvat.apps.quality_control.backends.datumaro.capabilities import CAPABILITIES
 from cvat.apps.quality_control.backends.datumaro.matching import (
     Comparator,
     ComparisonParameters,
@@ -58,6 +59,8 @@ if TYPE_CHECKING:
 
 
 class Datumaro2DBackend(QualityBackend):
+    capabilities = CAPABILITIES
+
     def __init__(
         self, ds_provider: DatumaroJobDataProvider, gt_provider: DatumaroJobDataProvider
     ) -> None:
@@ -95,9 +98,10 @@ class Datumaro2DBackend(QualityBackend):
                 views.append(self._views.setdefault(key, view))
             return tuple(views)
 
-        for gt_item in self._gt_provider.dataset:
-            ds_item = self._ds_provider.dataset.get(gt_item.id, subset=gt_item.subset)
-            if ds_item is None:
+        for ds_item in self._ds_provider.dataset:
+            gt_frame_id = self._ds_provider.get_source_frame_id(ds_item.frame_id)
+            gt_item = self._gt_provider.dataset.get(str(gt_frame_id), subset=ds_item.subset)
+            if gt_item is None:
                 continue
 
             self._native_items = (
@@ -111,7 +115,11 @@ class Datumaro2DBackend(QualityBackend):
                     frame_id=ds_item.frame_id,
                 )
             finally:
-                self.close()
+                self._clear_sample_cache()
+
+    def _clear_sample_cache(self) -> None:
+        self._native_items = None
+        self._views.clear()
 
     def prepare_sample(
         self,
@@ -363,5 +371,4 @@ class Datumaro2DBackend(QualityBackend):
         )
 
     def close(self) -> None:
-        self._native_items = None
-        self._views.clear()
+        self._clear_sample_cache()

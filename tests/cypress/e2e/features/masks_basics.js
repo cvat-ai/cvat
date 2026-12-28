@@ -374,6 +374,10 @@ context('Manipulations with masks', { scrollBehavior: false }, () => {
             cy.drawMask(secondMask);
             cy.finishMaskDrawing();
 
+            cy.getObjectSidebarItem(2).find('.cvat-object-item-button-pinned-enabled').click();
+            cy.getObjectSidebarItem(2).trigger('mouseenter');
+            cy.get('#cvat_canvas_shape_2').should('have.class', 'cvat_canvas_shape_draggable');
+
             cy.get('#cvat_canvas_shape_1').then(([$firstMask]) => {
                 const firstMaskBox = $firstMask.getBoundingClientRect();
                 const target = {
@@ -399,6 +403,11 @@ context('Manipulations with masks', { scrollBehavior: false }, () => {
                     });
                     cy.get('.cvat-canvas-container').trigger('mouseup', {
                         clientX: target.x, clientY: target.y, bubbles: true,
+                    });
+                    cy.get('#cvat_canvas_shape_2').should(([$movedMask]) => {
+                        const box = $movedMask.getBoundingClientRect();
+                        expect(box.left + box.width / 2).to.be.closeTo(target.x, 1);
+                        expect(box.top + box.height / 2).to.be.closeTo(target.y, 1);
                     });
                 });
             });
@@ -444,6 +453,47 @@ context('Manipulations with masks', { scrollBehavior: false }, () => {
             cy.get('#cvat_canvas_shape_1').should('not.exist');
             cy.get('#cvat_canvas_shape_2').should('exist').and('be.visible');
             cy.get('.cvat-empty-masks-notification').should('be.visible');
+            cy.closeNotification('.cvat-empty-masks-notification');
+
+            cy.startMaskDrawing();
+            cy.drawMask([{ method: 'underlying-pixels', value: false }]);
+            cy.finishMaskDrawing();
+        });
+
+        // Regression from the mask drag safeguard in https://github.com/cvat-ai/cvat/pull/11152.
+        it('Underlying pixels are removed when a mask edit leaves its pixels unchanged', () => {
+            const frameSize = 800;
+            const frameEdge = frameSize - 1;
+            cy.window().then(async ({ cvat }) => {
+                const [job] = await cvat.jobs.get({ jobID: jobId });
+                const [label] = job.labels;
+                // Both masks reach the bottom-right corner, where the canvas adds no padding.
+                const shapes = [20, 40].map((maskSize, zOrder) => ({
+                    type: 'mask',
+                    frame: 0,
+                    label_id: label.id,
+                    z_order: zOrder,
+                    points: [0, maskSize ** 2, frameSize - maskSize, frameSize - maskSize, frameEdge, frameEdge],
+                }));
+                await cvat.server.request(`/api/jobs/${jobId}/annotations`, {
+                    method: 'PUT',
+                    data: { shapes, tracks: [], tags: [] },
+                });
+            });
+            cy.reload();
+            cy.get('#cvat_canvas_shape_1').should('be.visible');
+            cy.get('#cvat_canvas_shape_2').should('be.visible');
+
+            cy.interactAnnotationObjectMenu('#cvat-objects-sidebar-state-item-2', 'Edit');
+            cy.drawMask([{ method: 'underlying-pixels', value: true }]);
+            cy.get('.cvat_masks_canvas_wrapper .lower-canvas').should(([$canvas]) => {
+                const { data } = $canvas.getContext('2d').getImageData(790, 790, 1, 1);
+                expect(data[3]).to.be.greaterThan(0);
+            });
+            cy.finishMaskDrawing();
+
+            cy.get('#cvat_canvas_shape_1').should('not.exist');
+            cy.get('#cvat_canvas_shape_2').should('be.visible');
             cy.closeNotification('.cvat-empty-masks-notification');
 
             cy.startMaskDrawing();

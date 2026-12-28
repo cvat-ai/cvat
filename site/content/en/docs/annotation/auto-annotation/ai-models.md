@@ -164,6 +164,27 @@ source .venv/bin/activate
 python -m pip install --upgrade pip cvat-cli
 ```
 
+To run a detector on tasks created from video, the agent also needs the
+[OpenH264](https://github.com/cisco/openh264) 2.x shared library.
+This command downloads Cisco's build for the agent's machine:
+
+```bash
+cvat-cli openh264 install
+```
+
+OpenH264 Video Codec provided by Cisco Systems, Inc.
+The library is distributed under [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt).
+
+To use your own OpenH264 2.x library instead, built for the operating system and CPU architecture
+of the agent's machine, set `CVAT_OPENH264_LIBRARY` to its path:
+
+```bash
+export CVAT_OPENH264_LIBRARY=/path/to/libopenh264.so
+```
+
+Without it, the agent still works on image tasks, but requests for video tasks fail
+with an error that says what is missing. Interactors and trackers don't need the library.
+
 Create a {{< ilink "/docs/api_sdk/access_tokens" "Personal Access Token" >}} in CVAT, then configure your connection:
 
 ```bash
@@ -233,6 +254,7 @@ provides Python functions for supported models. You can use them directly withou
 | ------- | ------------ | --------------- |
 | YOLO | Detection, segmentation, or pose estimation | AI assistance → Auto-labeling |
 | RF-DETR | Detection, instance segmentation, or keypoint detection | AI assistance → Auto-labeling |
+| RT-DETRv2-OBB | Aerial object detection with rotated rectangles | AI assistance → Auto-labeling |
 | Hugging Face Transformers | Detection, segmentation, or classification | AI assistance → Auto-labeling |
 | SAM2 tracking | Tracks an existing mask or polygon | Run annotation action |
 | [SAM2 interactor](https://github.com/cvat-ai/cvat-models/tree/develop/interactor/sam2) | Segments objects from points and boxes | AI assistance → Prompting |
@@ -353,6 +375,47 @@ For local weights, use `-p model=str:/absolute/path/to/best.pth` with the matchi
 
 See the [RF-DETR README](https://github.com/cvat-ai/cvat-models/tree/develop/detector/detr)
 for exact architecture names, checkpoint requirements, and custom keypoint schemas.
+
+{{% /tab %}}
+
+{{% tab header="RT-DETRv2-OBB" %}}
+
+RT-DETRv2-OBB detects objects in aerial imagery and returns rotated rectangles. The agent's default
+configuration uses the DOTA-v1.0 multi-scale X checkpoint, as shown below. The agent also supports
+checkpoints trained on DIOR-R dataset.
+
+1. Clone the pinned RiO-DETR source and install dependencies:
+
+   ```bash
+   bash detector/rtdetrv2_obb/clone_upstream.sh
+   python -m pip install -r detector/rtdetrv2_obb/requirements.txt
+   ```
+
+2. Register the model:
+
+   ```bash
+   cvat-cli --server-host "$CVAT_SERVER_URL" --org "$CVAT_ORG" function create-native "RT-DETRv2-OBB" \
+     --function-file detector/rtdetrv2_obb/func.py \
+     -p checkpoint_group=str:dota_1_ms -p model_size=str:X -p device=str:cpu
+   ```
+
+3. Start the agent:
+
+   ```bash
+   cvat-cli --server-host "$CVAT_SERVER_URL" --org "$CVAT_ORG" function run-agent <function_id> \
+     --function-file detector/rtdetrv2_obb/func.py \
+     -p checkpoint_group=str:dota_1_ms -p model_size=str:X -p device=str:cpu
+   ```
+
+To use the DIOR-R X checkpoint, replace `-p checkpoint_group=str:dota_1_ms` with
+`-p checkpoint_group=str:diorr` in both commands. If you already registered the DOTA model,
+register DIOR-R as a separate function so CVAT uses the DIOR-R classes.
+
+In a CVAT job, select **AI assistance → Auto-labeling → Model → RT-DETRv2-OBB**,
+map the model labels to the task labels, and run it.
+
+See the [RT-DETRv2-OBB README](https://github.com/cvat-ai/cvat-models/tree/develop/detector/rtdetrv2_obb)
+for the supported DOTA and DIOR-R checkpoints and how to use local weights.
 
 {{% /tab %}}
 

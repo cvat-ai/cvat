@@ -5,6 +5,7 @@
 import io
 import json
 import os.path as osp
+import re
 import zipfile
 from logging import Logger
 from pathlib import Path
@@ -22,10 +23,10 @@ from PIL import Image
 from pytest_cases import fixture_ref, parametrize
 
 from shared.fixtures.data import CloudStorageAssets
-from shared.utils.config import make_sdk_client
+from shared.utils.config import IMPORT_EXPORT_BUCKET_ID, make_sdk_client
 from shared.utils.helpers import generate_image_files
 
-from .common import TestDatasetExport
+from .common import TestDatasetExport, make_import_export_s3_client
 from .util import make_pbar
 
 
@@ -491,6 +492,85 @@ class TestTaskUsecases(TestDatasetExport):
             s.type.value == "polygon" if convert else "mask" for s in imported_annotations.shapes
         )
 
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_from_cloud_storage(
+        self,
+        fxt_new_task: Task,
+        fxt_coco_file: Path,
+        fxt_uploaded_s3_file,
+        cloud_storages: CloudStorageAssets,
+    ):
+        key = f"sdk_cloud_import/{fxt_new_task.id}/coco.json"
+        fxt_uploaded_s3_file(
+            make_import_export_s3_client(cloud_storages), path=key, data=fxt_coco_file.read_bytes()
+        )
+
+        fxt_new_task.import_annotations(
+            "COCO 1.0",
+            key,
+            location=Location.CLOUD_STORAGE,
+            cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            import_mode="replace",
+        )
+
+        assert len(fxt_new_task.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_can_import_annotations_locally_into_task_with_cloud_source_storage(
+        self, fxt_new_task_with_source_storage: Task, fxt_coco_file: Path
+    ):
+        # A local import must not read the file
+        # from the task's cloud source storage
+        assert (
+            fxt_new_task_with_source_storage.source_storage.location.value == Location.CLOUD_STORAGE
+        )
+
+        fxt_new_task_with_source_storage.import_annotations("COCO 1.0", fxt_coco_file)
+
+        assert len(fxt_new_task_with_source_storage.get_annotations().shapes) == 1
+        assert self.stdout.getvalue() == ""
+
+    @pytest.mark.with_external_services
+    def test_import_annotations_from_cloud_storage_reports_missing_file(self, fxt_new_task: Task):
+        key = "sdk_cloud_import/no_such_file.json"
+
+        with pytest.raises(
+            BackgroundRequestException, match=re.escape(f"'{key}' not found on the cloud storage")
+        ):
+            fxt_new_task.import_annotations(
+                "COCO 1.0",
+                key,
+                location=Location.CLOUD_STORAGE,
+                cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            )
+
+    def test_cannot_import_annotations_from_cloud_storage_without_id(self, fxt_new_task: Task):
+        with pytest.raises(ValueError, match="Cloud storage ID must be specified"):
+            fxt_new_task.import_annotations(
+                "COCO 1.0", "coco.json", location=Location.CLOUD_STORAGE
+            )
+
+    def test_import_annotations_rejects_unknown_location(
+        self, fxt_new_task: Task, fxt_coco_file: Path
+    ):
+        with pytest.raises(ValueError, match="is not a valid Location"):
+            fxt_new_task.import_annotations("COCO 1.0", fxt_coco_file, location="s3")
+
+    @pytest.mark.parametrize("location", [None, Location.LOCAL])
+    def test_cannot_import_annotations_with_cloud_storage_id_and_non_cloud_location(
+        self, fxt_new_task: Task, fxt_coco_file: Path, location: Location | None
+    ):
+        with pytest.raises(ValueError, match="Cloud storage ID can only be specified"):
+            fxt_new_task.import_annotations(
+                "COCO 1.0",
+                fxt_coco_file,
+                location=location,
+                cloud_storage_id=IMPORT_EXPORT_BUCKET_ID,
+            )
+
+        assert not fxt_new_task.get_annotations().shapes
+
     def _test_can_create_from_backup(self, fxt_new_task: Task, fxt_backup_file: Path):
         pbar_out = io.StringIO()
         pbar = make_pbar(file=pbar_out)
@@ -595,6 +675,19 @@ class TestTaskUsecases(TestDatasetExport):
         assert len(anns.tracks) == 0
         assert len(anns.shapes) == 0
         assert self.stdout.getvalue() == ""
+
+    @pytest.mark.parametrize("on_job", [False, True], ids=["task", "job"])
+    def test_empty_annotation_ids_warn_without_sending_a_request(
+        self, fxt_task_with_shapes: Task, on_job: bool
+    ) -> None:
+        # Regression test for https://github.com/cvat-ai/cvat/issues/11486
+        entity = fxt_task_with_shapes.get_jobs()[0] if on_job else fxt_task_with_shapes
+
+        with mock.patch.object(self.client.api_client, "request") as request:
+            with pytest.warns(UserWarning, match="'ids' is empty"):
+                entity.remove_annotations(ids=[])
+
+        request.assert_not_called()
 
     def test_can_remove_annotations(self, fxt_new_task: Task):
         labels = fxt_new_task.get_labels()
