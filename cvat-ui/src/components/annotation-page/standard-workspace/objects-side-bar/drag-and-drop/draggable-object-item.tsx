@@ -12,8 +12,7 @@ import { isMultiSelectObjectModifierPressed } from 'utils/multi-selection';
 import { layerObjectDropID, objectDragID } from './index';
 
 interface Props {
-    objectStates: ObjectState[];
-    clientID: number;
+    objectState: ObjectState;
     zOrder: number;
     lastInLayer: boolean;
     visibleObjectIDs: number[];
@@ -24,6 +23,7 @@ interface Props {
     multiSelectionSupported: boolean;
     partsExpanded?: boolean;
     onPartsExpandedChange?(clientID: number, expanded: boolean): void;
+    onFocusObject?(objectState: ObjectState): void;
 }
 
 function isRangeModifierPressed(event: React.MouseEvent | React.PointerEvent): boolean {
@@ -33,9 +33,10 @@ function isRangeModifierPressed(event: React.MouseEvent | React.PointerEvent): b
 // Wraps an object item with dnd-kit drag behavior while preserving the original object item rendering.
 function DraggableObjectItem(props: Props): JSX.Element {
     const {
-        objectStates, clientID, zOrder, lastInLayer, visibleObjectIDs, draggable, visibleSkeletonElements,
-        toggleSelection, selectRange, multiSelectionSupported, partsExpanded, onPartsExpandedChange,
+        objectState, zOrder, lastInLayer, visibleObjectIDs, draggable, visibleSkeletonElements,
+        toggleSelection, selectRange, multiSelectionSupported, partsExpanded, onPartsExpandedChange, onFocusObject,
     } = props;
+    const clientID = objectState.clientID as number;
 
     const {
         attributes, listeners, setNodeRef: setDraggableNodeRef, isDragging,
@@ -88,12 +89,12 @@ function DraggableObjectItem(props: Props): JSX.Element {
             style={style}
         >
             <ObjectItemContainer
-                objectStates={objectStates}
-                clientID={clientID}
+                objectState={objectState}
                 visibleObjectIDs={visibleObjectIDs}
                 visibleSkeletonElements={visibleSkeletonElements}
                 partsExpanded={partsExpanded}
                 onPartsExpandedChange={onPartsExpandedChange}
+                onFocusObject={onFocusObject}
                 zLayerDragging={isDragging}
                 zLayerDragProps={draggable ? {} : undefined}
             />

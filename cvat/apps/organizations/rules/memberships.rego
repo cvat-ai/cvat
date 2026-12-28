@@ -47,22 +47,6 @@ allow if {
     organizations.is_member
 }
 
-base_filter := {} if { # Django Q object to filter list of entries
-    utils.is_admin
-} else := qobject if {
-    utils.is_sandbox
-    qobject := ["&",
-        {"user": input.auth.user.id},
-        {"is_active": true},
-    ]
-} else := {} if {
-    organizations.is_staff
-} else := qobject if {
-    qobject := {"is_active": true}
-}
-
-filter := utils.add_organization_filter(base_filter, ["organization"])
-
 allow if {
     input.scope == utils.VIEW
     input.resource.is_active
@@ -118,3 +102,19 @@ allow if {
     input.resource.role != organizations.OWNER
     utils.has_perm(utils.WORKER)
 }
+
+base_filter := {} if { # Django Q object to filter list of entries
+    utils.is_admin
+} else := qobject if {
+    utils.is_sandbox
+    qobject := ["&",
+        {"user": input.auth.user.id},
+        {"is_active": true},
+    ]
+} else := {} if {
+    organizations.is_staff
+} else := qobject if {
+    qobject := {"is_active": true}
+}
+
+filter := utils.add_organization_filter(base_filter, ["organization"])

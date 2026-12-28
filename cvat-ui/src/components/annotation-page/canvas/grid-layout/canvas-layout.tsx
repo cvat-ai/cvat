@@ -5,7 +5,9 @@
 import './styles.scss';
 import 'react-grid-layout/css/styles.css';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, {
+    useCallback, useEffect, useImperativeHandle, useRef, useState,
+} from 'react';
 import { useSelector } from 'react-redux';
 import RGL, { WidthProvider } from 'react-grid-layout';
 import PropTypes from 'prop-types';
@@ -22,6 +24,7 @@ import {
 } from '@ant-design/icons';
 
 import config from 'config';
+import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { Canvas } from 'cvat-canvas-wrapper';
 import { DimensionType } from 'cvat-core-wrapper';
 import { CombinedState } from 'reducers';
@@ -33,14 +36,31 @@ import CanvasWrapper3DComponent, {
     FrontViewComponent,
 } from 'components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D';
 import ContextImage from 'components/annotation-page/canvas/views/context-image/context-image';
+import ContextImage3D from 'components/annotation-page/canvas/views/context-image/context-image-3d';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { subKeyMap } from 'utils/component-subkeymap';
+import { ShortcutScope } from 'utils/enums';
 import { useUpdateEffect } from 'utils/hooks';
+import GlobalHotKeys from 'utils/mousetrap-react';
 import { shallowEqual } from 'utils/redux';
 import defaultLayout, { ItemLayout, ViewType } from './canvas-layout.conf';
 
 const ReactGridLayout = WidthProvider(RGL);
 
-const ViewFabric = (itemLayout: ItemLayout): JSX.Element => {
+const componentShortcuts = {
+    TOGGLE_FULL_VIEW: {
+        name: 'Toggle full view',
+        description: 'Expand the hovered view or restore the grid view',
+        sequences: ['shift+v'],
+        scope: ShortcutScope.ANNOTATION_PAGE,
+    },
+};
+
+registerComponentShortcuts(componentShortcuts);
+
+const ViewFabric = (
+    itemLayout: ItemLayout, dimension: DimensionType, onObjectFocused?: () => void,
+): JSX.Element => {
     const { viewType: type, offset } = itemLayout;
 
     let component = null;
@@ -52,7 +72,8 @@ const ViewFabric = (itemLayout: ItemLayout): JSX.Element => {
             component = <PerspectiveViewComponent />;
             break;
         case ViewType.RELATED_IMAGE:
-            component = <ContextImage offset={offset} />;
+            component = dimension === DimensionType.DIMENSION_3D ?
+                <ContextImage3D offset={offset} onObjectFocused={onObjectFocused} /> : <ContextImage offset={offset} />;
             break;
         case ViewType.CANVAS_3D_FRONT:
             component = <FrontViewComponent />;
@@ -143,15 +164,28 @@ const fitLayout = (type: DimensionType, layoutConfig: ItemLayout[]): ItemLayout[
     return updatedLayout;
 };
 
-function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
+export interface CanvasLayoutHandle {
+    revealMainView(): void;
+}
+
+interface Props {
+    type?: DimensionType;
+    layoutRef?: React.Ref<CanvasLayoutHandle>;
+}
+
+function CanvasLayout({ type, layoutRef }: Props): JSX.Element {
     const {
         relatedFiles,
         canvasInstance,
         canvasBackgroundColor,
+        keyMap,
+        normalizedKeyMap,
     } = useSelector((state: CombinedState) => ({
         relatedFiles: state.annotation.player.frame.relatedFiles,
         canvasInstance: state.annotation.canvas.instance,
         canvasBackgroundColor: state.settings.player.canvasBackgroundColor,
+        keyMap: state.shortcuts.keyMap,
+        normalizedKeyMap: state.shortcuts.normalizedKeyMap,
     }), shallowEqual);
 
     const computeRowHeight = (): number => {
@@ -176,6 +210,7 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
     const [layoutConfig, setLayoutConfig] = useState<ItemLayout[]>(getLayout());
     const [rowHeight, setRowHeight] = useState<number>(Math.floor(computeRowHeight()));
     const [fullscreenKey, setFullscreenKey] = useState<string>('');
+    const hoveredViewKey = useRef<string>('');
 
     const fitCanvas = useCallback(() => {
         if (canvasInstance instanceof Canvas) {
@@ -211,7 +246,6 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
         window.dispatchEvent(new Event('resize'));
     }, [layoutConfig]);
 
-    const children = layoutConfig.map((value: ItemLayout) => ViewFabric(value));
     const layout = layoutConfig.map((value: ItemLayout) => ({
         x: value.x,
         y: value.y,
@@ -219,6 +253,34 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
         h: value.h,
         i: typeof (value.viewIndex) !== 'undefined' ? `${value.viewType}_${value.viewIndex}` : `${value.viewType}`,
     }));
+
+    const setFullView = useCallback((key: string): void => {
+        setFullscreenKey(key);
+        window.dispatchEvent(new Event('resize'));
+    }, []);
+    const restoreGridView = useCallback((): void => setFullView(''), [setFullView]);
+
+    useImperativeHandle(layoutRef, () => ({
+        revealMainView(): void {
+            const mainView = type === DimensionType.DIMENSION_3D ? ViewType.CANVAS_3D : ViewType.CANVAS;
+            if (fullscreenKey && fullscreenKey !== mainView) restoreGridView();
+        },
+    }), [type, fullscreenKey, restoreGridView]);
+
+    const children = layoutConfig.map((value, index) => ViewFabric(
+        value, type as DimensionType, fullscreenKey === layout[index].i ? restoreGridView : undefined,
+    ));
+
+    const handlers = {
+        TOGGLE_FULL_VIEW: (): boolean => {
+            if (!fullscreenKey && !layout.some((item) => item.i === hoveredViewKey.current)) {
+                return true;
+            }
+
+            setFullView(fullscreenKey ? '' : hoveredViewKey.current);
+            return false;
+        },
+    };
 
     const singleClassName = 'cvat-canvas-grid-root-single';
     const className = !relatedFiles && children.length <= 1 ?
@@ -285,6 +347,7 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
 
     return (
         <Layout.Content>
+            <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
             { !!rowHeight && (
                 <ReactGridLayout
                     cols={config.CANVAS_WORKSPACE_COLS}
@@ -323,41 +386,45 @@ function CanvasLayout({ type }: { type?: DimensionType }): JSX.Element {
                                     'cvat-canvas-grid-item cvat-canvas-grid-fullscreen-item' :
                                     'cvat-canvas-grid-item'}
                                 key={key}
+                                onMouseEnter={() => {
+                                    hoveredViewKey.current = key;
+                                }}
+                                onMouseLeave={() => {
+                                    hoveredViewKey.current = '';
+                                }}
                             >
                                 <DragOutlined className='cvat-grid-item-drag-handler' />
-                                <CloseOutlined
-                                    className='cvat-grid-item-close-button'
-                                    style={{
-                                        pointerEvents: viewType !== ViewType.RELATED_IMAGE ? 'none' : undefined,
-                                        opacity: viewType !== ViewType.RELATED_IMAGE ? 0.2 : undefined,
-                                    }}
-                                    onClick={() => {
-                                        if (viewType === ViewType.RELATED_IMAGE) {
+                                { viewType === ViewType.RELATED_IMAGE && (
+                                    <CloseOutlined
+                                        className='cvat-grid-item-close-button'
+                                        onClick={() => {
+                                            if (fullscreenKey === key) {
+                                                setFullView('');
+                                            }
+
                                             setLayoutConfig(
                                                 layoutConfig
                                                     .filter((item: ItemLayout) => !(
                                                         item.viewType === viewType && item.viewIndex === viewIndex
                                                     )),
                                             );
-                                        }
-                                    }}
-                                />
+                                        }}
+                                    />
+                                )}
                                 {fullscreenKey === key ? (
-                                    <FullscreenExitOutlined
-                                        className='cvat-grid-item-fullscreen-handler'
-                                        onClick={() => {
-                                            window.dispatchEvent(new Event('resize'));
-                                            setFullscreenKey('');
-                                        }}
-                                    />
+                                    <CVATTooltip title={`Restore grid view ${normalizedKeyMap.TOGGLE_FULL_VIEW}`}>
+                                        <FullscreenExitOutlined
+                                            className='cvat-grid-item-fullscreen-handler'
+                                            onClick={restoreGridView}
+                                        />
+                                    </CVATTooltip>
                                 ) : (
-                                    <FullscreenOutlined
-                                        className='cvat-grid-item-fullscreen-handler'
-                                        onClick={() => {
-                                            window.dispatchEvent(new Event('resize'));
-                                            setFullscreenKey(key);
-                                        }}
-                                    />
+                                    <CVATTooltip title={`Expand view ${normalizedKeyMap.TOGGLE_FULL_VIEW}`}>
+                                        <FullscreenOutlined
+                                            className='cvat-grid-item-fullscreen-handler'
+                                            onClick={() => setFullView(key)}
+                                        />
+                                    </CVATTooltip>
                                 )}
 
                                 { child }

@@ -53,7 +53,7 @@ def task_counts(task, label_names: dict[int, str]) -> Counter:
     for tag in annotations.tags:
         counts[(label_names[tag.label_id], "tag")] += 1
     for shape in annotations.shapes:
-        counts[(label_names[shape.label_id], str(shape.type))] += 1
+        counts[(label_names[shape.label_id], shape.type)] += 1
     for track in annotations.tracks:
         counts[(label_names[track.label_id], "track")] += 1
     return counts

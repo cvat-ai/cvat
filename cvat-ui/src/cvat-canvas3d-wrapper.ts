@@ -10,11 +10,36 @@ import {
     CameraAction,
     ViewsDOM,
     CanvasMode,
+    cameraRayFromImagePoint,
+    CUBOID_EDGES,
+    CUBOID_FACES,
+    projectCuboid,
+    projectPoint,
+    focusTargetFromIssuePosition,
+    isIssueCuboid,
+    isIssuePoint,
 } from 'cvat-canvas3d/src/typescript/canvas3d';
-import { OrientationVisibility } from 'cvat-canvas3d/src/typescript/canvas3dModel';
+import type {
+    CameraCalibration, CameraRayData, ProjectedPoint, IssueCuboidResize,
+} from 'cvat-canvas3d/src/typescript/canvas3d';
+import { OrientationVisibility, RoiSettings } from 'cvat-canvas3d/src/typescript/canvas3dModel';
 
 export {
-    Canvas3d, MouseInteraction, ViewType, CameraAction, CanvasMode,
+    cameraRayFromImagePoint,
+    CUBOID_EDGES,
+    CUBOID_FACES,
+    projectCuboid,
+    projectPoint,
+    focusTargetFromIssuePosition,
+    isIssueCuboid,
+    isIssuePoint,
+    Canvas3d,
+    MouseInteraction,
+    ViewType,
+    CameraAction,
+    CanvasMode,
 };
 
-export type { ViewsDOM, OrientationVisibility };
+export type {
+    ViewsDOM, OrientationVisibility, RoiSettings, CameraCalibration, CameraRayData, ProjectedPoint, IssueCuboidResize,
+};

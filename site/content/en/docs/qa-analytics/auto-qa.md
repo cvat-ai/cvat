@@ -11,14 +11,14 @@ products:
 ---
 
 In CVAT, it's possible to evaluate the quality of annotation through the creation
-of a validation subset of images. To estimate the task quality, CVAT compares
+of a validation subset of frames. To estimate the task quality, CVAT compares
 all other jobs in the task against the established **Ground truth** job,
 and calculates annotation quality based on this comparison.
 
-{{% alert title="Note" color="primary" %}}
-Quality estimation only supports
-2d tasks. It supports all the annotation types except 2d cuboids.
-{{% /alert %}}
+Quality estimation supports 2D tasks (all annotation types except 2D cuboids)
+and 3D point cloud tasks (cuboids).
+See [Validation modes](#validation-modes) for the types of tasks and annotations
+you can use with Ground Truth and Honeypots.
 
 {{% alert title="Note" color="primary" %}}
 Quality estimation is available for projects, tasks, and jobs.
@@ -206,8 +206,8 @@ This mode can only be used at task creation and cannot be changed later.
 
 The mode has some limitations on the compatible tasks:
 - It's not possible to use it for an already existing task, the task has to be recreated.
-- This mode assumes random frame ordering, so it is only available for image annotation tasks
-  and not for ordered sequences like videos.
+- This mode assumes random frame ordering, so it is available for image and point cloud
+  annotation tasks. Ordered sequences like videos are not supported.
 - Tracks are not supported in such tasks.
 
 The validation set can be managed after the task is created - annotations can be edited,
@@ -393,13 +393,18 @@ For example, you can require at least 90% recall for car bounding boxes while us
 threshold for pedestrians.
 
 Each enabled quality requirement has its own annotation type, target metric, threshold,
-filter, and comparison options. CVAT provides non-removable base requirements for supported
-annotation types. You can rename a base requirement, change its settings, or disable it.
+filter, and comparison options. CVAT provides non-removable base requirements for all supported
+2D and 3D annotation types when a task or project is created. You can change a base requirement's
+settings or disable it. Project requirements can be configured before or after adding tasks
+or Ground Truth jobs.
 ![Requirements configuration table](/images/requirement-table.webp)
 
 The table shows the requirement hierarchy, target annotation type, metric, threshold, and
 enabled state. Use the arrow beside a row to expand its child requirements. The actions in
 each row let you create a child rule, edit the rule, and, for custom rules, copy or delete it.
+All requirements remain visible regardless of the task's media. Quality reports evaluate only
+the requirements applicable to each task: 2D requirements for 2D tasks and cuboid requirements
+for point cloud tasks. Other requirements remain saved for use with matching data.
 
 ##### Root requirements and custom rules
 
@@ -435,7 +440,7 @@ return to the parent value. A child requirement always keeps its parent and anno
 The **Filter** control selects the annotations evaluated by a requirement. Use it to narrow a
 rule by label, annotation type, area, source, visibility, track properties, or label-specific
 attributes. Combine rules in the filter builder to describe the subset that the requirement
-must evaluate.
+must evaluate. Area filters are not available for cuboid requirements.
 
 Parent filters are displayed alongside the current filter. They are always applied to child
 requirements, so a child can only narrow its parent's scope. For example, a parent filtered
@@ -472,13 +477,13 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 
 | Group | Parameter | Description |
 | - | - | - |
-| General | Name | A unique name for the requirement. |
-| General | Target | The annotation type that the requirement evaluates. Child requirements inherit this from their parent. |
-| General | Filter | Limits the annotations evaluated by the requirement. Child filters are applied in addition to their parent filters. |
-| General | Target metric | The metric used to evaluate the requirement. |
-| General | Target metric threshold | The minimum target metric score required to complete the requirement. |
-| General | Enabled | Includes or excludes the requirement from reports and immediate feedback. |
-| Shape comparison | Similarity metric | The metric used to compare the shapes. The available metrics depend on the target annotation type. Read more in [Shape types](#shape-types). |
+| General (all requirements) | Name | A unique name for the requirement. |
+| General (all requirements) | Target | The annotation type that the requirement evaluates. Child requirements inherit this from their parent. |
+| General (all requirements) | Filter | Limits the annotations evaluated by the requirement. Child filters are applied in addition to their parent filters. |
+| General (all requirements) | Target metric | The metric used to evaluate the requirement. |
+| General (all requirements) | Target metric threshold | The minimum target metric score required to complete the requirement. |
+| General (all requirements) | Enabled | Includes or excludes the requirement from reports and immediate feedback. |
+| Shape comparison | Similarity metric | The metric used to compare the shapes. Read more in [Shape types](#shape-types). |
 | Shape comparison (IoU metric) | IoU threshold | The minimum IoU value used to distinguish matched and unmatched shapes. For rectangles, polygons, masks, and ellipses, it can depend on the GT shape area. Read more in [Interpolated annotation similarity thresholds](#interpolated-annotation-similarity-thresholds). |
 | Shape comparison (Boundary F metric) | Boundary F threshold | The minimum Boundary F value used to distinguish matched and unmatched shapes. |
 | Shape comparison (Boundary F metric) | Boundary tolerance | The maximum allowed distance between the shape boundaries, in pixels. Boundary deviations within this distance are not counted as errors. |
@@ -491,10 +496,10 @@ controls also depend on the selected [similarity metric](#similarity-metrics):
 | Shape comparison (polygons, masks) | Check covered annotations | Checks for partially covered polygon and mask annotations. |
 | Shape comparison (polygons, masks) | Object visibility threshold | The minimum visible area for polygon and mask annotations. |
 | Shape comparison (polygons, masks) | Panoptic comparison | Allows to use only the visible parts of masks and polygons for comparison. |
-| Group comparison | Match groups | Enables annotation-group matching. |
-| Group comparison | Min group match threshold | The minimum share of matched annotations, computed as the IoU of the group members, required for groups to be considered matching. |
-| Attribute comparison | Match unspecified attributes exactly | Matches every attribute without an explicit rule using the Exact comparator. |
-| Attribute comparison | Attribute rules | Configures a comparator for individual attributes. The Levenshtein comparator also has a similarity threshold. |
+| Group comparison (except cuboids) | Match groups | Enables annotation-group matching. |
+| Group comparison (except cuboids) | Min group match threshold | The minimum share of matched annotations, computed as the IoU of the group members, required for groups to be considered matching. |
+| Attribute comparison (all requirements) | Match unspecified attributes exactly | Matches every attribute without an explicit rule using the Exact comparator. |
+| Attribute comparison (all requirements) | Attribute rules | Configures a comparator for individual attributes. The Levenshtein comparator also has a similarity threshold. |
 
 Save the settings after editing them. Changes apply when the next quality report is
 calculated; they do not alter existing reports. Open the **Requirements** tab to see the results.
@@ -691,6 +696,12 @@ For example, for a pair of bounding boxes it can be visualized this way:
 
 The green part is the intersection, and green, yellow and red ones together are the union.
 
+For 3D cuboids, IoU compares intersection and union volumes:
+
+```
+IoU = intersection volume / union volume
+```
+
 IoU evaluates the whole object area, so it's a good default choice for most of the
 shape types. However, it can be too strict for small and thin objects, where a shift of
 a few pixels makes a big part of the area, and too permissive for large objects, where
@@ -825,10 +836,16 @@ The available similarity metrics and the comparison details depend on the shape 
 | Points | OKS |
 | Skeletons | OKS |
 | Skeleton keypoints | OKS |
+| 3D cuboids | IoU |
 
 ##### Rectangles and ellipses
 
 Rectangles are compared including their rotation.
+
+##### 3D cuboids
+
+Cuboids in point cloud tasks are compared including their rotation around all three axes.
+Each cuboid is compared as a separate object, and the IoU threshold is a fixed number.
 
 ##### Polygons and masks
 

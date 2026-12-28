@@ -13,5 +13,5 @@ metadata:
 immutable: false
 {{- end }}
 data:
-{{ (.Files.Glob "analytics/vector/*.toml").AsConfig | indent 2 }}
+{{ (.Files.Glob "analytics/vector/*.yaml").AsConfig | indent 2 }}
 {{- end}}

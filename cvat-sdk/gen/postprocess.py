@@ -69,10 +69,24 @@ class Replacer:
 
         return type_repr
 
+    def make_enum_member(self, name: str, value: str) -> str:
+        member_name = re.sub(r"\W+", "_", name).strip("_")
+        if member_name[0].isdigit():
+            # Python names can't start with a digit
+            member_name = f"VALUE_{member_name}"
+
+        member = f"{member_name} = {value}"
+        if member_name != name:
+            # Add an alias to make the member available by the original name: Enum["ORIGINAL:NAME"]
+            member += f"\n    locals()[{name!r}] = {member_name}"
+
+        return member
+
     allowed_actions = {
         "make_operation_id",
         "make_api_name",
         "make_type_annotation",
+        "make_enum_member",
     }
 
     def _process_file(self, contents: str):
