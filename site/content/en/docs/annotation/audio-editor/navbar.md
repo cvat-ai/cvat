@@ -6,19 +6,9 @@ description: 'Use the Audio Editor menu and top bar to manage audio annotations 
 ---
 
 The Audio Editor top bar contains job actions, save and undo controls, and audio playback navigation.
-The header shows the current job ID and links to its task and project when you have access.
-When you open a job from a list or a direct link, the arrows follow jobs in the current task
-in descending ID order, excluding replicas. List filters and sorting stay on the list.
-Hover over an arrow or focus it to see the destination job and its available project and task names.
-To open the destination in a new tab, middle-click the arrow or hold **Ctrl** (**Cmd** on Mac) while clicking.
-The new tab starts with the destination task’s default queue.
-Use **Filter jobs** to move through a different set of jobs across tasks or projects.
-Use **Sort jobs** to choose the order, then select **Apply**. The current job stays open.
-If the current job falls outside the filter, the counter shows how many jobs match.
-Select **Next job** to open the first match. With one result, **1 match** means you can jump
-to that job, and **1/1** means you are already there.
-Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
-Select the compass icon in the header to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
+
+To switch jobs or change their order, see
+{{< ilink "/docs/annotation/annotation-editor/navbar#job-navigation" "Job navigation" >}}.
 
 ![CVAT Audio Menu and Navigation Bar](/images/audio_editor_navbar_01.webp)
 
