@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect } from 'react';
 import { connect } from 'react-redux';
 import { useHistory, useLocation } from 'react-router';
 import { Link } from 'react-router-dom';
@@ -206,10 +206,13 @@ function HeaderComponent(props: Props): JSX.Element {
     const { pathname } = useLocation();
     const workspacePath = normalizeResourcePath(pathname);
     const getListUrl = useResourceListUrl();
-    const { setBreadcrumbTarget, singleResourcePage } = useHeaderBreadcrumb();
-    const showWorkspaceLinks = singleResourcePage || workspaceLists.some(
-        ({ key }) => workspacePath === `/${key}`,
-    );
+    const { setBreadcrumbTarget, showWorkspaceLinks, setShowWorkspaceLinks } = useHeaderBreadcrumb();
+
+    useLayoutEffect(() => {
+        // Keep the current layout until the details page knows which parent links are available.
+        if (/^\/(projects|tasks)\/\d+$/.test(workspacePath)) return;
+        setShowWorkspaceLinks(workspaceLists.some(({ key }) => workspacePath === `/${key}`));
+    }, [workspacePath, setShowWorkspaceLinks]);
 
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
         SWITCH_SHORTCUTS: (event: KeyboardEvent | undefined) => {

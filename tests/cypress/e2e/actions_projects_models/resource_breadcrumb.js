@@ -11,6 +11,30 @@ context('Resource breadcrumbs', () => {
     const pageTitle = '.cvat-resource-details-heading h1';
     const projectHeading = '.cvat-project-details h4.cvat-project-name';
 
+    // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5072006298
+    it('keeps workspace links visible while opening a project from Projects', () => {
+        const { projectId } = resources;
+        const projectPath = `/projects/${projectId}`;
+        let releaseProject;
+        cy.visit(`/projects?search=${encodeURIComponent(projectName)}`);
+        cy.contains('.cvat-projects-project-item-title', projectName).should('be.visible');
+        cy.intercept({ method: 'GET', pathname: `/api${projectPath}`, times: 1 }, (request) => {
+            request.continue(() => new Cypress.Promise((resolve) => { releaseProject = resolve; }));
+        }).as('loadProject');
+
+        cy.contains('.cvat-projects-project-item-title', projectName).click();
+        cy.location('pathname').should('equal', projectPath);
+        cy.wrap(null).should(() => expect(releaseProject).to.be.a('function'));
+        cy.get('.cvat-header-projects-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
+
+        cy.then(() => releaseProject());
+        cy.wait('@loadProject');
+        cy.contains(projectHeading, projectName).should('be.visible');
+        cy.get('.cvat-header-projects-button').should('be.visible');
+        cy.get(browseButton).should('not.exist');
+    });
+
     it('shows resource IDs and links to the task and project from a direct job link', () => {
         const { taskId, jobIds: [jobId] } = resources.projectTask;
         cy.visit(`/tasks/${taskId}/jobs/${jobId}`);
