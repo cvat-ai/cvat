@@ -11,6 +11,7 @@ import re
 import tempfile
 import typing
 import uuid
+import warnings
 
 from {{packageName}}.exceptions import (
     ApiKeyError,
@@ -383,6 +384,19 @@ class ModelStringEnum(OpenApiModel, enum.StrEnum):
     """
 
     _nullable = enum.nonmember(False)
+
+    def to_str(self) -> str:
+        """
+        Returns the string representation of the model.
+
+        Deprecated, use `value` instead.
+        """
+        warnings.warn(
+            "to_str() of string enums is deprecated, use the 'value' attribute instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.value
 
     @classmethod
     def _missing_(cls, value: typing.Any) -> typing.NoReturn:

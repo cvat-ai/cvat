@@ -149,6 +149,13 @@ def test_string_enum_fields_reject_none():
         models.LabeledShapeRequest(type=None, frame=0, label_id=1, points=[0.0, 0.0, 5.0, 5.0])
 
 
+def test_can_convert_string_enums_with_to_str():
+    with pytest.warns(DeprecationWarning, match="use the 'value' attribute"):
+        value = models.RequestStatus.FINISHED.to_str()
+
+    assert value == "finished"
+
+
 def test_can_get_string_enum_members_by_original_names():
     assert models.EventsEnum["CREATE:TASK"] is models.EventsEnum.CREATE_TASK
 
