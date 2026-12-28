@@ -49,7 +49,7 @@ function ModelsPageComponent(): JSX.Element {
     const filteredModels = filterModels(allModels, updatedQuery);
     const isSearchingOrFiltering = Boolean(updatedQuery.search?.trim() || updatedQuery.filter);
     const integrationCardCount = isSearchingOrFiltering ? 0 : 1;
-    const showIntegrationCard = !isSearchingOrFiltering && (updatedQuery.page === 1 || !filteredModels.length);
+    const showIntegrationCard = !isSearchingOrFiltering && updatedQuery.page === 1;
     const totalCards = filteredModels.length + integrationCardCount;
     // The integration card occupies the first position in the unfiltered grid.
     const models = filteredModels.slice(
