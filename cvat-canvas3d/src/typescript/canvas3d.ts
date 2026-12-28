@@ -19,6 +19,8 @@ import {
 } from './canvas3dModel';
 import {
     Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction, PickResult, PerspectiveView, IssueCuboidResize,
+    type OrthographicFocusOptions, type OrthographicFocusTarget,
+    CuboidTransform,
 } from './canvas3dView';
 import {
     cameraRayFromImagePoint, projectCuboid, projectPoint,
@@ -43,6 +45,7 @@ interface Canvas3d {
     fitCanvas(): void;
     fit(): void;
     focus(clientID: number): void;
+    transformCuboid(clientID: number, transform: CuboidTransform): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
@@ -50,7 +53,7 @@ interface Canvas3d {
     pick(clientX: number, clientY: number, view?: ViewType): PickResult | null;
     projectPosition(position: number[], view: ViewType): [number, number] | null;
     focusPosition(position: number[]): void;
-    focusOrthographicViews(position: number[]): void;
+    focusOrthographicViews(target: OrthographicFocusTarget, options?: OrthographicFocusOptions): void;
     getView(): PerspectiveView | null;
     restoreView(view: PerspectiveView): void;
     movePosition(position: number[], view: ViewType, from: [number, number], to: [number, number]): number[] | null;
@@ -136,6 +139,10 @@ class Canvas3dImpl implements Canvas3d {
         this.view.focusObjectByClientId(clientID, true);
     }
 
+    public transformCuboid(clientID: number, transform: CuboidTransform): void {
+        this.view.transformCuboid(clientID, transform);
+    }
+
     public setupIssueCuboids(regions: IssueCuboid[], activeID: number | null = null): void {
         this.view.setupIssueCuboids(regions, activeID);
     }
@@ -164,8 +171,8 @@ class Canvas3dImpl implements Canvas3d {
         this.view.focusPosition(position);
     }
 
-    public focusOrthographicViews(position: number[]): void {
-        this.view.focusOrthographicViews(position);
+    public focusOrthographicViews(target: OrthographicFocusTarget, options?: OrthographicFocusOptions): void {
+        this.view.focusOrthographicViews(target, options);
     }
 
     public getView(): PerspectiveView | null {
@@ -203,6 +210,8 @@ export {
 
 export type {
     ViewsDOM, CameraCalibration, CameraRayData, ProjectedPoint, PerspectiveView, IssueCuboidResize,
+    OrthographicFocusOptions, OrthographicFocusTarget,
 };
 
-export { isIssueCuboid, isIssuePoint } from './issueCuboid';
+export { OrthographicFocusAlignment } from './canvas3dView';
+export { focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint } from './issueCuboid';

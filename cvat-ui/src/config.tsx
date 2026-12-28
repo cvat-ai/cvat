@@ -17,7 +17,8 @@ const UPGRADE_GUIDE_URL = 'https://docs.cvat.ai/docs/administration/advanced/upg
 const SHARE_MOUNT_GUIDE_URL =
     'https://docs.cvat.ai/docs/administration/basics/installation/#share-path';
 const NUCLIO_GUIDE =
-    'https://docs.cvat.ai//docs/administration/advanced/installation_automatic_annotation/';
+    `${GUIDE_URL}/administration/community/advanced/installation_automatic_annotation/`;
+const NUCLIO_CUSTOM_MODEL_GUIDE = `${GUIDE_URL}/guides/serverless-tutorial/#adding-your-own-dl-models`;
 const FILTERS_GUIDE_URL = 'https://docs.cvat.ai/docs/manual/advanced/filter/';
 const DATASET_MANIFEST_GUIDE_URL = 'https://docs.cvat.ai/docs/manual/advanced/dataset_manifest/';
 const CANVAS_BACKGROUND_COLORS = ['#ffffff', '#f1f1f1', '#e5e5e5', '#d8d8d8', '#CCCCCC', '#B3B3B3', '#999999'];
@@ -155,6 +156,7 @@ export default {
     CANVAS_BACKGROUND_COLORS,
     NEW_LABEL_COLOR,
     NUCLIO_GUIDE,
+    NUCLIO_CUSTOM_MODEL_GUIDE,
     FILTERS_GUIDE_URL,
     LATEST_COMMENTS_SHOWN_QUICK_ISSUE,
     QUICK_ISSUE_INCORRECT_POSITION_TEXT,

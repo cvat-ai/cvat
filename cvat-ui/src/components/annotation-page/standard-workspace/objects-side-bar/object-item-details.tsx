@@ -181,6 +181,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
                                             </Text>
                                         </CVATTooltip>
                                         <InputNumber
+                                            step={0.1}
                                             value={sizeParams[field.key] || ''}
                                             onChange={(value) => {
                                                 if (typeof value === 'number') {

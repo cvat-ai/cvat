@@ -10,7 +10,7 @@ import Select from 'antd/lib/select';
 import { Label } from 'cvat-core-wrapper';
 import GlobalHotKeys, { KeyMap, KeyMapItem } from 'utils/mousetrap-react';
 import { shift } from 'utils/math';
-import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { registerComponentShortcuts, updateComponentShortcuts } from 'actions/shortcuts-actions';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { useSelector } from 'react-redux';
@@ -94,7 +94,7 @@ function ShortcutsSelect(props: Props): JSX.Element {
             }
         }
 
-        registerComponentShortcuts(updatedComponentShortcuts);
+        updateComponentShortcuts(updatedComponentShortcuts);
     }, [shortcutLabelMap]);
 
     Object.keys(shortcutLabelMap)

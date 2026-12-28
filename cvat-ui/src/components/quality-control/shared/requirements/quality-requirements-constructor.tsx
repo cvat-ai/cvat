@@ -21,7 +21,7 @@ import {
     QualitySettings,
 } from 'cvat-core-wrapper';
 import {
-    ANNOTATION_TYPE_LABELS,
+    ANNOTATION_TYPE_GROUPS,
     METRIC_LABELS,
     QUALITY_REQUIREMENTS_ENABLED_FIELD,
     buildRequirementsById,
@@ -33,8 +33,13 @@ import {
 
 // The table rows hold formatted display labels (see buildRequirementTree), so the select
 // option values must be those labels for jsonLogic filtering to match.
-const annotationTypeFilterValues = Object.values(ANNOTATION_TYPE_LABELS)
-    .map((label) => ({ value: label, title: label }));
+const annotationTypeFilterOptions = ANNOTATION_TYPE_GROUPS.map((group) => ({
+    label: group.label,
+    options: group.types.map((type) => ({ value: formatAnnotationType(type), label: formatAnnotationType(type) })),
+}));
+const annotationTypeFilterValues = annotationTypeFilterOptions.flatMap((group) => (
+    group.options.map((option) => ({ value: option.value, title: option.label }))
+));
 const metricFilterValues = Object.values(METRIC_LABELS)
     .map((label) => ({ value: label, title: label }));
 
@@ -52,6 +57,18 @@ const requirementsFilterConfig: Partial<Config> = {
             operators: ['select_any_in', 'select_equals'],
             fieldSettings: {
                 listValues: annotationTypeFilterValues,
+            },
+            widgets: {
+                select: {
+                    widgetProps: {
+                        customProps: { options: annotationTypeFilterOptions, optionFilterProp: 'label' },
+                    },
+                },
+                multiselect: {
+                    widgetProps: {
+                        customProps: { options: annotationTypeFilterOptions, optionFilterProp: 'label' },
+                    },
+                },
             },
         },
         metric: {
@@ -119,8 +136,19 @@ function buildRequirementTree(requirements: QualityRequirement[]): RequirementRo
         childrenByParent.set(normalizedParentId, siblings);
     }
 
-    for (const siblings of childrenByParent.values()) {
-        siblings.sort(compareRequirements);
+    for (const [parentId, siblings] of childrenByParent) {
+        siblings.sort((first, second) => {
+            if (parentId === null) {
+                const firstGroup = ANNOTATION_TYPE_GROUPS.findIndex((group) => (
+                    group.types.includes(first.annotationType)
+                ));
+                const secondGroup = ANNOTATION_TYPE_GROUPS.findIndex((group) => (
+                    group.types.includes(second.annotationType)
+                ));
+                if (firstGroup !== secondGroup) return firstGroup - secondGroup;
+            }
+            return compareRequirements(first, second);
+        });
     }
 
     const buildRows = (parentId: number | null): RequirementRow[] => (

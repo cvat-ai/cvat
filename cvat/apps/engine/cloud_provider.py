@@ -1041,7 +1041,17 @@ class GcsCloudStorageClient(CloudStorageClient):
     ):
         super().__init__(prefix=prefix)
         if service_account_json:
-            self._client = storage.Client.from_service_account_json(service_account_json)
+            with open(service_account_json, "r", encoding="UTF-8") as f:
+                service_account_info = json.load(f)
+
+            # In a maliciously crafted service account key file, this field might point to an
+            # internal server, enabling SSRF attacks. To mitigate this, override it with the
+            # regular token endpoint (documented here:
+            # https://developers.google.com/identity/protocols/oauth2/service-account#httprest).
+            service_account_info["token_uri"] = "https://oauth2.googleapis.com/token"
+
+            self._client = storage.Client.from_service_account_info(service_account_info)
+
         elif anonymous_access:
             self._client = storage.Client.create_anonymous_client()
         else:

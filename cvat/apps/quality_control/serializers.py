@@ -13,6 +13,7 @@ from django.db import models as django_models
 from django.db import transaction
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import fields, serializers
+from rest_framework.settings import api_settings
 
 from cvat.apps.engine import field_validation
 from cvat.apps.engine import serializers as engine_serializers
@@ -25,14 +26,16 @@ from cvat.apps.quality_control.attribute_comparison import (
     attribute_comparison_may_compare,
     normalize_attribute_comparison,
 )
+from cvat.apps.quality_control.backends.capabilities import (
+    UnsupportedRequirementParameterError,
+    get_backend_capabilities,
+)
 from cvat.apps.quality_control.comparison_report import (
     RequirementCalculationReason,
     RequirementCalculationStatus,
 )
 from cvat.apps.quality_control.filters import RequirementJsonLogicFilter
-from cvat.apps.quality_control.quality_handlers import INHERITED_REQUIREMENT_FIELDS
 from cvat.apps.quality_control.threshold_policy import (
-    ADAPTIVE_IOU_TYPES,
     MAX_THRESHOLD_POINTS,
     ThresholdPolicyMode,
 )
@@ -505,10 +508,11 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
         help_text=(
-            "The minimal IoU for distinction between matched / unmatched objects. "
+            "The minimum IoU for two shapes to match. "
             f"Only used with the '{models.ShapeSimilarityMetricType.IOU}' similarity metric. "
-            "A constant threshold or an IoU policy by GT shape area "
-            "(rectangle, polygon, mask, ellipse). "
+            "Provide a number between 0 and 1 for a fixed threshold. "
+            "IoU policy objects, including constant policies, are supported only "
+            "for rectangles, polygons, masks, and ellipses. "
             "Null inherits the whole threshold from the parent."
         ),
     )
@@ -661,6 +665,23 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         effective_requirement = resolve_effective_requirement(obj)
         return serialize_requirement_parameters(effective_requirement)
+
+    def validate_name(self, value: str) -> str:
+        if self.instance is not None:
+            if value == self.instance.name:
+                return value
+            if self.instance.is_base:
+                raise serializers.ValidationError(
+                    "Base quality requirement names cannot be changed."
+                )
+        if value in {
+            models.get_base_requirement_name(annotation_type)
+            for annotation_type in models.QualityRequirementAnnotationType
+        }:
+            raise serializers.ValidationError(
+                "This name is reserved for a base quality requirement."
+            )
+        return value
 
     def validate_filter(self, value):
         annotation_type = self.initial_data.get("annotation_type")
@@ -933,38 +954,19 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
 
         extra_kwargs.setdefault("boundary_f_tolerance", {}).setdefault("min_value", 0)
 
-    def _validate_similarity_metric(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        similarity_metric = attrs.get("similarity_metric")
-        if similarity_metric is None:
-            return
-
-        supported_metrics = models.QualityRequirement.get_supported_similarity_metrics()[
-            models.QualityRequirementAnnotationType(annotation_type)
-        ]
-        if similarity_metric not in supported_metrics:
-            raise serializers.ValidationError(
-                {
-                    "similarity_metric": (
-                        f"The '{similarity_metric}' similarity metric is not supported "
-                        f"for '{annotation_type}' requirements. Supported metrics: "
-                        + ", ".join(f"'{metric}'" for metric in sorted(supported_metrics))
-                        + "."
-                    )
-                }
+    def _validate_requirement_parameters(self, attrs: dict[str, Any], annotation_type: str) -> None:
+        parameters = {
+            field_name: attrs.get(field_name, getattr(self.instance, field_name, None))
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS
+        }
+        try:
+            get_backend_capabilities(annotation_type).validate_requirement_parameters(
+                annotation_type, parameters
             )
-
-    def _validate_similarity_threshold(self, attrs: dict[str, Any], annotation_type: str) -> None:
-        if isinstance(attrs.get("iou_threshold"), dict):
-            if annotation_type not in ADAPTIVE_IOU_TYPES:
-                raise serializers.ValidationError(
-                    {
-                        "iou_threshold": (
-                            "IoU policies only support {} requirements.".format(
-                                ", ".join(t.value for t in ADAPTIVE_IOU_TYPES)
-                            )
-                        )
-                    }
-                )
+        except UnsupportedRequirementParameterError as error:
+            raise serializers.ValidationError(
+                {self._field_to_public_name(error.field_name): str(error)}
+            ) from error
 
     def validate_parent_requirement(
         self, parent: models.QualityRequirement | None
@@ -1050,12 +1052,14 @@ class QualityRequirementSerializer(serializers.ModelSerializer):
                 {"annotation_type": "This field is required for root requirements."}
             )
 
-        self._validate_similarity_metric(attrs, effective_annotation_type)
-        self._validate_similarity_threshold(attrs, effective_annotation_type)
+        self._validate_requirement_parameters(attrs, effective_annotation_type)
 
         if parent_requirement is None:
-            for field_name in INHERITED_REQUIREMENT_FIELDS:
+            capabilities = get_backend_capabilities(effective_annotation_type)
+            for field_name in models.INHERITED_REQUIREMENT_FIELDS:
                 if field_name == "attribute_comparison":
+                    continue
+                if field_name not in capabilities.supported_parameters:
                     continue
 
                 if field_name in attrs and attrs[field_name] is None:
@@ -1368,11 +1372,6 @@ class QualitySettingsRequirementsSerializer(QualityRequirementListSerializer):
         if not attrs:
             raise serializers.ValidationError("At least one quality requirement must be specified.")
 
-        if len(attrs) > QualityRequirementSerializer._get_requirement_limit():
-            raise serializers.ValidationError(
-                QualityRequirementSerializer.get_requirement_limit_error_message()
-            )
-
         return attrs
 
 
@@ -1496,16 +1495,35 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
 
             retained_requirement_ids.add(requirement_id)
 
-        obsolete_requirement_ids = set(existing_requirements) - retained_requirement_ids
-        obsolete_base_requirements = [
-            existing_requirements[requirement_id].name
-            for requirement_id in obsolete_requirement_ids
-            if existing_requirements[requirement_id].is_base
-        ]
-        if obsolete_base_requirements:
+        # Existing clients can resend the full set they fetched before the cuboid base was added.
+        omitted_base_ids = {
+            requirement_id
+            for requirement_id, requirement in existing_requirements.items()
+            if requirement.is_base and requirement_id not in retained_requirement_ids
+        }
+        if any(
+            existing_requirements[requirement_id].annotation_type
+            != models.QualityRequirementAnnotationType.CUBOID
+            for requirement_id in omitted_base_ids
+        ):
             raise serializers.ValidationError(
                 {"requirements": "Base quality requirements cannot be deleted."}
             )
+        retained_requirement_ids.update(omitted_base_ids)
+        if len(requirements_data) + len(omitted_base_ids) > max(
+            QualityRequirementSerializer._get_requirement_limit(), len(existing_requirements)
+        ):
+            raise serializers.ValidationError(
+                {
+                    "requirements": {
+                        api_settings.NON_FIELD_ERRORS_KEY: [
+                            QualityRequirementSerializer.get_requirement_limit_error_message()
+                        ]
+                    }
+                }
+            )
+
+        obsolete_requirement_ids = set(existing_requirements) - retained_requirement_ids
 
         # Collected before any changes are applied, as the requirements
         # with these rules can be updated or deleted in the same request
@@ -1575,11 +1593,13 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
         for child_serializer in child_serializers:
             child_serializer.save()
 
-    def to_representation(self, instance):
+    def to_representation(self, instance: models.QualitySettings) -> dict[str, Any]:
         models.ensure_base_quality_requirements(instance)
         return super().to_representation(instance)
 
-    def update(self, instance, validated_data):
+    def update(
+        self, instance: models.QualitySettings, validated_data: dict[str, Any]
+    ) -> models.QualitySettings:
         requirements_data = validated_data.pop("requirements", serializers.empty)
 
         with transaction.atomic():
@@ -1590,10 +1610,5 @@ class QualitySettingsSerializer(WriteOnceMixin, serializers.ModelSerializer):
                 self._sync_requirements(instance, requirements_data)
                 db_utils.clear_prefetched_relation_cache(instance, "requirements")
                 instance.touch()
-
-            if instance.task_id:
-                instance.task.touch()
-            elif instance.project_id:
-                instance.project.touch()
 
         return instance

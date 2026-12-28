@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
 from http import HTTPStatus
 from math import ceil
 from pathlib import Path
@@ -109,3 +110,40 @@ class TestTusUpload:
 
         assert error.value.status == HTTPStatus.FORBIDDEN
         patch.assert_called_once()
+
+
+class TestUploadQueryParameters:
+    # Regression tests for https://github.com/cvat-ai/cvat/issues/11481
+
+    def test_can_upload_backup_without_query_params(
+        self, fxt_login: tuple[Client, str], fxt_new_task: Task, tmp_path: Path
+    ) -> None:
+        client, _ = fxt_login
+        backup = tmp_path / "backup.zip"
+        fxt_new_task.download_backup(backup)
+        url = client.api_map.make_endpoint_url(client.tasks.api.create_backup_endpoint.path)
+
+        response = uploading.Uploader(client).upload_file(
+            url, backup, meta={"filename": backup.name}
+        )
+        request, _ = client.wait_for_completion(json.loads(response.data)["rq_id"])
+
+        assert request.result_id != fxt_new_task.id
+        assert client.tasks.retrieve(request.result_id).size == fxt_new_task.size
+
+    def test_annotation_upload_preserves_query_params(
+        self, fxt_login: tuple[Client, str], fxt_new_task: Task, fxt_coco_file: Path
+    ) -> None:
+        client, _ = fxt_login
+        url = client.api_map.make_endpoint_url(
+            fxt_new_task.api.create_annotations_endpoint.path, kwsub={"id": fxt_new_task.id}
+        )
+        query_params = {"format": "COCO 1.0", "filename": fxt_coco_file.name}
+        original = query_params.copy()
+
+        response = uploading.Uploader(client).upload_file(
+            url, fxt_coco_file, meta={"filename": fxt_coco_file.name}, query_params=query_params
+        )
+        client.wait_for_completion(json.loads(response.data)["rq_id"])
+
+        assert query_params == original

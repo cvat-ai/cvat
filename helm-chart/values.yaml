@@ -243,7 +243,7 @@ cvat:
   opa:
     replicas: 1
     image: openpolicyagent/opa
-    tag: 1.12.2
+    tag: 1.23.3
     imagePullPolicy: IfNotPresent
     labels: {}
     #  test: test
@@ -307,7 +307,7 @@ cvat:
       name: "{{ .Release.Name }}-kvrocks-secret"
       password: cvat_kvrocks
     image: apache/kvrocks
-    tag: 2.15.0
+    tag: 2.17.0
     imagePullPolicy: IfNotPresent
     labels: {}
     #  test: test
@@ -473,6 +473,10 @@ analytics:
   enabled: true
   ingress:
     annotations: {}
+  secret:
+    # Set to false to supply the Secret externally. Its name is currently fixed
+    # to cvat-analytics-secret across the backend, Vector, Grafana and ClickHouse.
+    create: true
   clickhouseDb: cvat
   clickhouseUser: user
   clickhousePassword: user
@@ -482,6 +486,9 @@ analytics:
   clickhousePort: 8123
 
 vector:
+  env:
+    - name: VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION
+      value: "true"
   envFrom:
     - secretRef:
         name: cvat-analytics-secret
@@ -498,7 +505,7 @@ vector:
         port: 8282
         protocol: TCP
   image:
-    tag: "0.26.0-alpine"
+    base: alpine
   securityContext:
     runAsNonRoot: true
 
@@ -601,7 +608,7 @@ grafana:
   dashboardsConfigMaps:
     default: "cvat-grafana-dashboards"
   plugins:
-    - grafana-clickhouse-datasource 4.8.2
+    - grafana-clickhouse-datasource@4.26.0
   grafana.ini:
     server:
       root_url: https://cvat.local/analytics

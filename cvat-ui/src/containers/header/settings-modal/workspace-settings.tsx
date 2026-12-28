@@ -6,6 +6,7 @@ import React from 'react';
 import { connect } from 'react-redux';
 
 import {
+    changeRoi,
     switchAutoSave,
     changeAutoSaveInterval,
     changeFocusedObjectPadding,
@@ -24,10 +25,12 @@ import {
 } from 'actions/settings-actions';
 
 import { CombinedState } from 'reducers';
+import { RoiSettings } from 'cvat-canvas3d-wrapper';
 
 import WorkspaceSettingsComponent from 'components/header/settings-modal/workspace-settings';
 
 interface StateToProps {
+    roi: RoiSettings;
     autoSave: boolean;
     autoSaveInterval: number;
     focusedObjectPadding: number;
@@ -46,6 +49,7 @@ interface StateToProps {
 }
 
 interface DispatchToProps {
+    onChangeRoi(roi: RoiSettings): void;
     onSwitchAutoSave(enabled: boolean): void;
     onChangeAutoSaveInterval(interval: number): void;
     onChangeFocusedObjectPadding(margin: number): void;
@@ -66,6 +70,7 @@ interface DispatchToProps {
 function mapStateToProps(state: CombinedState): StateToProps {
     const { workspace } = state.settings;
     const {
+        roi,
         autoSave,
         autoSaveInterval,
         focusedObjectPadding,
@@ -84,6 +89,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
     } = workspace;
 
     return {
+        roi,
         autoSave,
         autoSaveInterval,
         focusedObjectPadding,
@@ -103,6 +109,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
 }
 
 const mapDispatchToProps: DispatchToProps = {
+    onChangeRoi: changeRoi,
     onSwitchAutoSave: switchAutoSave,
     onChangeAutoSaveInterval: changeAutoSaveInterval,
     onChangeFocusedObjectPadding: changeFocusedObjectPadding,

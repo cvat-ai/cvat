@@ -136,7 +136,7 @@ class Uploader:
         filename: Path,
         *,
         meta: dict[str, Any],
-        query_params: dict[str, Any] = None,
+        query_params: dict[str, Any] | None = None,
         fields: dict[str, Any] | None = None,
         pbar: ProgressReporter | None = None,
     ) -> urllib3.HTTPResponse:
@@ -166,6 +166,7 @@ class Uploader:
         # "CVAT-TUS" protocol has 2 extra messages
         # query params are used only in the extra messages
         assert meta["filename"]
+        query_params = dict(query_params or {})
 
         if pbar is None:
             pbar = NullProgressReporter()

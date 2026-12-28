@@ -7,7 +7,7 @@ import { Canvas3d } from 'cvat-canvas3d/src/typescript/canvas3d';
 import {
     Canvas, RectDrawingMethod, CuboidDrawingMethod, RenderData, CanvasHistorySource,
 } from 'cvat-canvas-wrapper';
-import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
+import { OrientationVisibility, RoiSettings } from 'cvat-canvas3d-wrapper';
 import {
     Webhook, MLModel, Organization, Job, Task, Project, Label, User, QualityConflict,
     QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
@@ -401,6 +401,11 @@ export interface PluginsState {
                 details: string | null;
             }) => JSX.Element)[];
         };
+        modelsPage: {
+            addAIIntegrationModal: {
+                nativeAIAgentsNotice: (() => JSX.Element | null)[];
+            };
+        };
         annotationPage: {
             header: {
                 saveAnnotationButton: (() => JSX.Element)[];
@@ -480,6 +485,12 @@ export interface PluginsState {
             };
             menuActions: {
                 items: PluginComponent[];
+            };
+            objectMenu: {
+                items: PluginComponent[];
+            };
+            objectsList: {
+                shortcuts: PluginComponent[];
             };
         }
         taskPage: {
@@ -1116,6 +1127,7 @@ export interface PlayerSettingsState {
 }
 
 export interface WorkspaceSettingsState {
+    roi: RoiSettings;
     autoSave: boolean;
     autoSaveInterval: number; // in ms
     focusedObjectPadding: number;

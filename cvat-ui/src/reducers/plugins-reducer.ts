@@ -30,6 +30,11 @@ const defaultState: PluginsState = {
         app: {
             serverUnavailable: [],
         },
+        modelsPage: {
+            addAIIntegrationModal: {
+                nativeAIAgentsNotice: [],
+            },
+        },
         annotationPage: {
             header: {
                 // not used
@@ -80,6 +85,12 @@ const defaultState: PluginsState = {
             },
             menuActions: {
                 items: [],
+            },
+            objectMenu: {
+                items: [],
+            },
+            objectsList: {
+                shortcuts: [],
             },
         },
         taskPage: {

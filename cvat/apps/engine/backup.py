@@ -671,6 +671,18 @@ class TaskExporter(_ExporterBase, _TaskBackupBase):
                     media_files = (
                         os.path.join(data_dir, im.path) for im in self._db_data.images.all()
                     )
+                    # For tasks with filtered frames
+                    # e.g. created with frame_filter/start_frame/stop_frame
+                    # Related related_files collection still includes all related images selected
+                    # from the share. Ideally, they should be filtered early along
+                    # with the frames themselves. But for now we filter them here.
+                    related_files = (
+                        os.path.join(data_dir, str(rf.path))
+                        for rf in self._db_data.related_files.filter(
+                            images__data=self._db_data
+                        ).distinct()
+                    )
+                    media_files = itertools.chain(media_files, related_files)
                 case (media_type, mode):
                     assert False, f"Unknown media type '{media_type}' with '{mode}' mode"
 
