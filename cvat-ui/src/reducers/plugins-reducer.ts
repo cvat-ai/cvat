@@ -81,6 +81,12 @@ const defaultState: PluginsState = {
             menuActions: {
                 items: [],
             },
+            objectMenu: {
+                items: [],
+            },
+            objectsList: {
+                shortcuts: [],
+            },
         },
         taskPage: {
             details: {
