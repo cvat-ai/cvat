@@ -81,6 +81,7 @@ export default function AddAIIntegrationCard(): JSX.Element {
                 </span>
             </Card>
             <Modal
+                className='cvat-add-ai-integration-modal'
                 title={title}
                 open={open}
                 onCancel={closeModal}

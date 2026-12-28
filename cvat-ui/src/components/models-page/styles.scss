@@ -136,6 +136,10 @@
     color: #595959;
 }
 
+.cvat-add-ai-integration-modal .ant-modal-body {
+    padding-block-end: $grid-unit-size * 1.5;
+}
+
 .cvat-ai-integration-overview {
     margin-bottom: $grid-unit-size;
     padding: $grid-unit-size * 1.5;
