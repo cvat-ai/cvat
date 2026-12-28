@@ -1,4 +1,5 @@
 ### Fixed
 
-- \[SDK\] Inferred mask bounds no longer allocate a pair of coordinates for every
-  foreground pixel when encoding large segmentation masks.
+- \[SDK\] `cvat_sdk.masks.encode_mask()` now uses less memory and time
+  when `bbox` is not specified
+  (<https://github.com/cvat-ai/cvat/pull/11472>)
