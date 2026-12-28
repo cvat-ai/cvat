@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum  # noqa: F401
 import typing
 
 import re  # noqa: F401
@@ -13,6 +14,7 @@ from {{packageName}}.model_utils import (  # noqa: F401
     ModelComposed,
     ModelNormal,
     ModelSimple,
+    ModelStringEnum,
     cached_property,
     change_keys_js_to_python,
     convert_js_args_to_python_args,
@@ -47,7 +49,12 @@ def lazy_import():
 {{> model_templates/model_simple }}
 {{/isArray}}
 {{#isEnum}}
+{{#isString}}
+{{> model_templates/model_string_enum }}
+{{/isString}}
+{{^isString}}
 {{> model_templates/model_simple }}
+{{/isString}}
 {{/isEnum}}
 {{#isAlias}}
 {{> model_templates/model_simple }}

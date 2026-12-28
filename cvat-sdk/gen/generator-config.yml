@@ -3,6 +3,8 @@ additionalProperties:
   packageUrl: "https://github.com/cvat-ai/cvat"
   packageName: "cvat_sdk.api_client"
   initRequiredVars: true
+  # Otherwise, a new value can change the names of the existing enum members
+  removeEnumValuePrefix: false
   generateSourceCodeOnly: true
 globalProperties:
   generateAliasAsModel: true
