@@ -42,7 +42,7 @@ import { logoutAsync } from 'actions/auth-actions';
 import { shortcutsActions, registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { getOrganizationsAsync, organizationActions } from 'actions/organization-actions';
 import { AboutState, CombinedState } from 'reducers';
-import { useIsMounted, usePlugins, useResourceListUrl } from 'utils/hooks';
+import { useIsMounted, usePlugins } from 'utils/hooks';
 import GlobalHotKeys, { KeyMap, keepNavigationKeys } from 'utils/mousetrap-react';
 import { normalizeResourcePath } from 'utils/resource-query';
 import { ShortcutScope } from 'utils/enums';
@@ -205,7 +205,6 @@ function HeaderComponent(props: Props): JSX.Element {
     const history = useHistory();
     const { pathname } = useLocation();
     const workspacePath = normalizeResourcePath(pathname);
-    const getListUrl = useResourceListUrl();
     const { setBreadcrumbTarget, showWorkspaceLinks, setShowWorkspaceLinks } = useHeaderBreadcrumb();
 
     useLayoutEffect(() => {
@@ -355,7 +354,7 @@ function HeaderComponent(props: Props): JSX.Element {
                 icon: <MailOutlined />,
                 label: 'Invitations',
                 className: 'cvat-header-menu-organization-invitations-item',
-                onClick: () => history.push(getListUrl('/invitations')),
+                onClick: () => history.push('/invitations'),
             }, {
                 key: 'create_organization',
                 icon: <PlusOutlined />,
@@ -432,7 +431,7 @@ function HeaderComponent(props: Props): JSX.Element {
         href: string;
         target?: string;
         rel?: string;
-    }[] = workspaceLists.map(({ key, label }) => ({ key, label, href: getListUrl(`/${key}`) }));
+    }[] = workspaceLists.map(({ key, label }) => ({ key, label, href: `/${key}` }));
     if (isAnalyticsPluginActive && user.hasAnalyticsAccess) {
         workspaceLinks.push({
             key: 'analytics',

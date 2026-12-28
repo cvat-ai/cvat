@@ -81,11 +81,8 @@ context('Job navigation', () => {
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
         cy.get(breadcrumb).contains('a', projectTaskName).click();
-        cy.location('search').should((value) => {
-            const params = new URLSearchParams(value);
-            expect(params.get('sort')).to.equal('id');
-            expect(params.get('filter')).to.equal(filter);
-        });
+        cy.location('search').should('equal', '');
+        cy.get('.cvat-task-job-list .cvat-job-item').should('have.length', 2);
     });
 
     it('uses the current task and descending job IDs after opening a sorted, filtered Jobs list item', () => {
@@ -123,7 +120,7 @@ context('Job navigation', () => {
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${first}`);
         cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
         cy.browseWorkspace('Jobs');
-        cy.location('search').should('equal', `?${search}`);
+        cy.location('search').should('equal', '');
     });
 
     it('applies a new sort order from the separate job sorting popup', () => {

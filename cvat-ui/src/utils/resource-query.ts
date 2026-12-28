@@ -16,10 +16,10 @@ export function normalizeResourcePath(pathname: string): string {
     return pathname.replace(/\/+$/, '') || '/';
 }
 
-export function updateHistoryFromQuery(query: ResourceQuery | URLSearchParams): string {
+export function updateHistoryFromQuery(query: ResourceQuery): string {
     const params = new URLSearchParams();
     for (const key of listQueryKeys) {
-        const value = query instanceof URLSearchParams ? query.get(key) : query[key];
+        const value = query[key];
         if (value) {
             params.set(key, String(value));
         }

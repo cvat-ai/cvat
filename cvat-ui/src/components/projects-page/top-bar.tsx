@@ -67,6 +67,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                 <div className='cvat-projects-page-filters-wrapper'>
                     <div>
                         <Input.Search
+                            key={query.search}
                             enterButton
                             onSearch={(phrase: string) => {
                                 onApplySearch(phrase);

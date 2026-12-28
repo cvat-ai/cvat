@@ -5,7 +5,7 @@
 
 import { breadcrumb, browseButton, setupNavigation } from '../../support/navigation';
 
-context('Resource list restoration', () => {
+context('Resource list navigation', () => {
     const resources = setupNavigation();
     const { projectName, projectTaskName } = resources;
 
@@ -74,45 +74,70 @@ context('Resource list restoration', () => {
         });
     });
 
-    // https://github.com/cvat-ai/cvat/issues/5119
-    it('restores a project task list from its breadcrumb and project card', () => {
+    // https://github.com/cvat-ai/cvat/pull/11627
+    it('opens the default task list from the project breadcrumb and project card', () => {
         const projectPath = `/projects/${resources.projectId}`;
-        const search = `?${new URLSearchParams({
+        const search = new URLSearchParams({
             search: projectTaskName, sort: 'name', page: '1', pageSize: '20',
-        })}`;
-        cy.visit(`${projectPath}${search}`);
-        cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
+        });
+        const searchInput = '.cvat-project-page-tasks-search-bar input';
 
+        function checkDefaultList() {
+            cy.location('pathname').should('equal', projectPath);
+            cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
+            cy.get(searchInput).should('have.value', '');
+            cy.location('search').should((value) => {
+                const params = new URLSearchParams(value);
+                expect(params.has('search')).to.be.false;
+                expect(params.has('sort')).to.be.false;
+                expect(params.get('pageSize')).to.equal('10');
+            });
+        }
+
+        cy.visit(`${projectPath}?${search}`);
+        cy.get(searchInput).should('have.value', projectTaskName);
         cy.get('.cvat-item-open-task-button').click();
-        cy.get(breadcrumb).contains('a', projectName)
-            .should('have.attr', 'href', `${projectPath}${search}`).click();
+        cy.get(breadcrumb).contains('a', projectName).should('have.attr', 'href', projectPath).click();
+        checkDefaultList();
 
-        cy.location('pathname').should('equal', projectPath);
-        cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
-        cy.location('search').should('equal', search);
-
+        cy.get(searchInput).type(`${projectTaskName}{enter}`);
+        cy.location('search').should('include', 'search=');
         cy.browseWorkspace('Projects');
         cy.contains('.cvat-projects-project-item-card', projectName).click();
-
-        cy.location('pathname').should('equal', projectPath);
-        cy.contains('.cvat-item-task-name', projectTaskName).should('be.visible');
-        cy.location('search').should('equal', search);
+        checkDefaultList();
     });
 
-    it('restores the jobs list query from the header', () => {
-        const search = '?sort=-id&page=1&pageSize=24';
-        cy.visit(`/jobs${search}`);
+    it('opens Jobs without the previous sort order or pagination from the header', () => {
+        cy.visit('/jobs?sort=id&page=1&pageSize=24');
         cy.get('.cvat-jobs-page-pagination').should('be.visible');
 
         cy.browseWorkspace('Tasks');
         cy.location('pathname').should('equal', '/tasks');
         cy.get(browseButton).should('not.exist');
         cy.get('.cvat-header-tasks-button').should('have.attr', 'aria-current', 'page');
-        cy.get('.cvat-header-jobs-button').should('have.attr', 'href', `/jobs${search}`).click();
+        cy.get('.cvat-header-jobs-button').should('have.attr', 'href', '/jobs').click();
 
         cy.location('pathname').should('equal', '/jobs');
-        cy.location('search').should('equal', search);
+        cy.location('search').should('equal', '');
         cy.get('.cvat-header-jobs-button').should('have.attr', 'aria-current', 'page');
+    });
+
+    [
+        ['projects', '.cvat-projects-project-item-title'],
+        ['tasks', '.cvat-item-task-name'],
+        ['jobs', '.cvat-job-page-list-item-id'],
+    ].forEach(([path, item]) => {
+        it(`clears the search when clicking the active ${path} link`, () => {
+            const search = `missing-${projectName}`;
+            const searchInput = `.cvat-${path}-page-search-bar input`;
+            cy.visit(`/${path}?search=${encodeURIComponent(search)}`);
+            cy.get(searchInput).should('have.value', search);
+            cy.get(`.cvat-empty-${path}-list .ant-empty`).should('be.visible');
+            cy.get(`.cvat-header-${path}-button`).click();
+            cy.location('search').should('equal', '');
+            cy.get(searchInput).should('have.value', '');
+            cy.get(item).first().should('be.visible');
+        });
     });
 
     it('clears the active Tasks search when clicking the CVAT logo on Tasks', () => {
@@ -130,7 +155,7 @@ context('Resource list restoration', () => {
         cy.get('.cvat-item-task-name').should('have.length', 1).and('contain.text', projectTaskName);
     });
 
-    it('opens the filtered Tasks list from Browse with the keyboard', () => {
+    it('opens Tasks without a previous search from Browse with the keyboard', () => {
         const { jobIds: [jobId] } = resources.projectTask;
         const search = `?search=${encodeURIComponent(projectTaskName)}`;
         cy.visit(`/tasks${search}`);
@@ -145,22 +170,21 @@ context('Resource list restoration', () => {
         cy.realPress('Enter');
 
         cy.location('pathname').should('equal', '/tasks');
-        cy.location('search').should((value) => {
-            expect(new URLSearchParams(value).get('search')).to.equal(projectTaskName);
-        });
+        cy.location('search').should('equal', '');
+        cy.get('.cvat-tasks-page-search-bar input').should('have.value', '');
         cy.get('.cvat-header-tasks-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
     });
 
-    it('restores the task job list query through the breadcrumb', () => {
+    it('opens the default job list through the task breadcrumb', () => {
         const { taskId, jobIds: [jobId] } = resources.projectTask;
         const taskPath = `/tasks/${taskId}`;
         const search = '?sort=id&page=1&pageSize=10';
         cy.visit(`${taskPath}${search}`);
         cy.contains('a', `Job #${jobId}`).click();
 
-        cy.get(breadcrumb).contains('a', projectTaskName).should('have.attr', 'href', `${taskPath}${search}`).click();
+        cy.get(breadcrumb).contains('a', projectTaskName).should('have.attr', 'href', taskPath).click();
         cy.location('pathname').should('equal', taskPath);
-        cy.location('search').should('equal', search);
+        cy.location('search').should('equal', '');
     });
 });

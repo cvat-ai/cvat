@@ -15,7 +15,7 @@ import { MenuProps } from 'antd/lib/menu';
 
 import { MainMenuIcon } from 'icons';
 import { JobState } from 'cvat-core-wrapper';
-import { useIsMounted, usePlugins, useResourceListUrl } from 'utils/hooks';
+import { useIsMounted, usePlugins } from 'utils/hooks';
 
 import { openAnnotationsActionModal } from 'components/annotation-page/annotations-actions/annotations-actions-modal';
 import { CombinedState } from 'reducers';
@@ -47,7 +47,6 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
     } = props;
     const dispatch = useDispatch();
     const history = useHistory();
-    const getListUrl = useResourceListUrl();
     const isMounted = useIsMounted();
     const { instance: jobInstance } = useSelector((state: CombinedState) => state.annotation.job);
     const [removeAnnotationsConfirmOpen, setRemoveAnnotationsConfirmOpen] = useState(false);
@@ -73,8 +72,8 @@ function AnnotationMenuComponent(props: Props): JSX.Element {
     }, []);
 
     const openTask = useCallback(() => {
-        history.push(getListUrl(`/tasks/${jobInstance.taskId}`));
-    }, [history, jobInstance.taskId, getListUrl]);
+        history.push(`/tasks/${jobInstance.taskId}`);
+    }, [history, jobInstance.taskId]);
 
     const uploadAnnotations = useCallback(() => {
         dispatch(importActions.openImportDatasetModal(jobInstance));

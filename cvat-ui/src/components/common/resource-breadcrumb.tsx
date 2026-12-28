@@ -11,7 +11,6 @@ import {
     DimensionType, Job, Project, Task, ProjectOrTaskOrJob,
 } from 'cvat-core-wrapper';
 import { formatTimeShort } from 'audio/utils/format-audio-time';
-import { useResourceListUrl } from 'utils/hooks';
 import { keepNavigationKeys } from 'utils/mousetrap-react';
 import CVATTooltip from './cvat-tooltip';
 import { useHeaderBreadcrumb } from './header-breadcrumb-context';
@@ -51,7 +50,6 @@ function resourceLabel(title: string, truncate?: boolean): React.ReactNode {
 export default function ResourceBreadcrumb({
     resource, section, sectionParents = [], currentActions,
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
-    const getListUrl = useResourceListUrl();
     const { breadcrumbTarget, setShowWorkspaceLinks } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
     const hasProjectLink = !(resource instanceof Project) &&
@@ -122,7 +120,7 @@ export default function ResourceBreadcrumb({
         const link = href.startsWith('#') ? (
             <a href={href} onKeyDown={keepNavigationKeys}>{label}</a>
         ) : (
-            <Link to={getListUrl(href)} onKeyDown={keepNavigationKeys}>{label}</Link>
+            <Link to={href} onKeyDown={keepNavigationKeys}>{label}</Link>
         );
         return {
             key: href,

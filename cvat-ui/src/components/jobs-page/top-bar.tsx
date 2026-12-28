@@ -49,6 +49,7 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                 <div>
                     <div>
                         <Input.Search
+                            key={query.search}
                             enterButton
                             onSearch={(phrase: string) => {
                                 onApplySearch(phrase);

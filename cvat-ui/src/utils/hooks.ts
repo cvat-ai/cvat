@@ -8,15 +8,14 @@ import {
     useRef, useEffect, useState, useCallback,
     useLayoutEffect, EffectCallback, DependencyList,
 } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { useHistory, useLocation, useParams } from 'react-router';
 import { CombinedState, PluginComponent, InstanceType } from 'reducers';
 import { updateComponentShortcuts } from 'actions/shortcuts-actions';
-import { navigationActions } from 'actions/navigation-actions';
 import { authQuery } from './auth-query';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
 import { dispatchContextMenuEvent } from './context-menu-helper';
-import { normalizeResourcePath, ResourceQuery, updateHistoryFromQuery } from './resource-query';
+import type { ResourceQuery } from './resource-query';
 
 export function usePrevious<T>(value: T): T | undefined {
     const ref = useRef<T>();
@@ -245,20 +244,12 @@ export function useDropdownEditField(): DropdownEditField {
 
 type ResourceQueryDefaultParams = Partial<Pick<ResourceQuery, 'page' | 'pageSize' | 'filter'>>;
 
-export function useResourceListUrl(): (pathname: string) => string {
-    const listSearchByPath = useSelector((state: CombinedState) => state.navigation.listSearchByPath);
-    return useCallback((pathname: string): string => (
-        `${pathname}${listSearchByPath[normalizeResourcePath(pathname)] ?? ''}`
-    ), [listSearchByPath]);
-}
-
 export function useGoBack(): () => void {
     const history = useHistory();
     const prevLocation = useSelector((state: CombinedState) => state.navigation.prevLocation) ?? '/tasks';
-    const getListUrl = useResourceListUrl();
     return useCallback(() => {
-        history.push(getListUrl(prevLocation));
-    }, [history, prevLocation, getListUrl]);
+        history.push(prevLocation);
+    }, [history, prevLocation]);
 }
 
 export function useResourceQuery<QueryType extends ResourceQuery>(
@@ -270,15 +261,8 @@ export function useResourceQuery<QueryType extends ResourceQuery>(
         filter = null,
     } = defaultParams;
 
-    const dispatch = useDispatch();
-    const { pathname, search } = useLocation();
-
+    const { search } = useLocation();
     const queryParams = new URLSearchParams(search);
-    const listSearch = updateHistoryFromQuery(queryParams);
-    useEffect(() => {
-        dispatch(navigationActions.rememberListSearch(normalizeResourcePath(pathname), listSearch));
-    }, [dispatch, pathname, listSearch]);
-
     const updatedQuery = { ...query };
     for (const key of Object.keys(updatedQuery)) {
         (updatedQuery as Record<string, any>)[key] = queryParams.get(key) || null;

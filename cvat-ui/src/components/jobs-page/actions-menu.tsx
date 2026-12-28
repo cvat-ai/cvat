@@ -11,7 +11,7 @@ import Modal from 'antd/lib/modal';
 import {
     Job, JobStage, JobState, JobType, User,
 } from 'cvat-core-wrapper';
-import { useDropdownEditField, usePlugins, useResourceListUrl } from 'utils/hooks';
+import { useDropdownEditField, usePlugins } from 'utils/hooks';
 import { CombinedState } from 'reducers';
 import { exportActions } from 'actions/export-actions';
 import { importActions } from 'actions/import-actions';
@@ -42,7 +42,6 @@ function JobActionsComponent(
         onApplyFilter,
     } = props;
     const dispatch = useDispatch();
-    const getListUrl = useResourceListUrl();
 
     const pluginActions = usePlugins((state: CombinedState) => state.plugins.components.jobActions.items, props);
     const {
@@ -230,7 +229,6 @@ function JobActionsComponent(
             jobId: jobInstance.id,
             taskId: jobInstance.taskId,
             projectId: jobInstance.projectId,
-            getListUrl,
             pluginActions,
             isMergingConsensusEnabled: mergingConsensus[makeKey(jobInstance)],
             onOpenBugTracker: jobInstance.bugTracker ? onOpenBugTracker : null,
