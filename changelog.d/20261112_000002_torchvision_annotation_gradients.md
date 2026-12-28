@@ -1,5 +1,4 @@
 ### Fixed
 
-- \[SDK\] Built-in torchvision auto-annotation functions no longer retain
-  autograd intermediates during inference
-  (<https://github.com/cvat-ai/cvat/issues/11473>)
+- \[SDK\] Excessive memory usage in the built-in torchvision auto-annotation functions
+  (<https://github.com/cvat-ai/cvat/pull/11474>)
