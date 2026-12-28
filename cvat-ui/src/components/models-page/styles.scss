@@ -84,6 +84,74 @@
 
 }
 
+.cvat-add-ai-integration-card.ant-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+
+    .ant-card-body {
+        display: flex;
+        flex: 1;
+        padding: 0;
+        border-radius: inherit;
+    }
+
+    .cvat-add-ai-integration-button {
+        display: grid;
+        grid-template-rows: 1fr 1fr;
+        width: 100%;
+        min-height: 200px;
+        padding: 0;
+        overflow: hidden;
+        border: 0;
+        border-radius: inherit;
+        color: #ff7300;
+        background: transparent;
+        font: inherit;
+        text-align: center;
+        cursor: pointer;
+    }
+}
+
+.cvat-add-ai-integration-visual {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, #fff1e5, #ffe0c8);
+}
+
+.cvat-add-ai-integration-icon.anticon {
+    font-size: $grid-unit-size * 6;
+}
+
+.cvat-add-ai-integration-copy {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: $grid-unit-size * 0.5;
+    padding: $grid-unit-size * 1.5;
+}
+
+.cvat-add-ai-integration-title {
+    font-size: $grid-unit-size * 3;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.cvat-add-ai-integration-description {
+    color: #595959;
+}
+
+.cvat-ai-integration-overview {
+    p,
+    ul {
+        margin: 0 0 $grid-unit-size;
+    }
+
+    ul {
+        padding-inline-start: $grid-unit-size * 3;
+    }
+}
+
 .cvat-model-info-modal {
     .ant-modal-content {
         overflow: hidden;

@@ -47,9 +47,11 @@ function ModelsPageComponent(): JSX.Element {
 
     const allModels = [...interactors, ...detectors, ...trackers, ...reid];
     const filteredModels = filterModels(allModels, updatedQuery);
+    const totalCards = filteredModels.length + 1;
+    // The integration card occupies the first position in the paginated grid.
     const models = filteredModels.slice(
-        (updatedQuery.page - 1) * updatedQuery.pageSize,
-        updatedQuery.page * updatedQuery.pageSize,
+        Math.max(0, (updatedQuery.page - 1) * updatedQuery.pageSize - 1),
+        updatedQuery.page * updatedQuery.pageSize - 1,
     );
 
     const setQuery = useCallback((nextQuery: ModelsQuery): void => {
@@ -64,11 +66,11 @@ function ModelsPageComponent(): JSX.Element {
     }, []);
 
     useEffect(() => {
-        const pages = Math.ceil(filteredModels.length / updatedQuery.pageSize);
-        if (!fetching && pages && updatedQuery.page > pages) {
+        const pages = Math.ceil(totalCards / updatedQuery.pageSize);
+        if (!fetching && updatedQuery.page > pages) {
             setQuery({ ...updatedQuery, page: 1 });
         }
-    }, [fetching, filteredModels.length, updatedQuery.page, updatedQuery.pageSize]);
+    }, [fetching, totalCards, updatedQuery.page, updatedQuery.pageSize]);
 
     const onSelectAll = useCallback(() => {
         dispatch(selectionActions.selectResources(
@@ -76,19 +78,6 @@ function ModelsPageComponent(): JSX.Element {
             SelectedResourceType.MODELS,
         ));
     }, [models]);
-
-    const content = filteredModels.length ? (
-        <DeployedModelsList
-            query={updatedQuery}
-            models={models}
-            totalCount={filteredModels.length}
-            onChangePage={(page: number, pageSize: number) => setQuery({
-                ...updatedQuery,
-                page,
-                pageSize,
-            })}
-        />
-    ) : <EmptyListComponent notFound={allModels.length > 0} />;
 
     return (
         <div className='cvat-models-page'>
@@ -122,7 +111,21 @@ function ModelsPageComponent(): JSX.Element {
                 <div className='cvat-empty-models-list'>
                     <Spin size='large' className='cvat-spinner' />
                 </div>
-            ) : content }
+            ) : (
+                <>
+                    <DeployedModelsList
+                        query={updatedQuery}
+                        models={models}
+                        totalCards={totalCards}
+                        onChangePage={(page: number, pageSize: number) => setQuery({
+                            ...updatedQuery,
+                            page,
+                            pageSize,
+                        })}
+                    />
+                    {allModels.length > 0 && !filteredModels.length && <EmptyListComponent />}
+                </>
+            )}
         </div>
     );
 }

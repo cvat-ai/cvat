@@ -1,0 +1,103 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+@import 'base';
+
+.cvat-native-ai-agents {
+    h3 {
+        margin: $grid-unit-size * 2 0 $grid-unit-size;
+        font-size: 16px;
+        font-weight: 600;
+    }
+
+    p {
+        margin: 0 0 $grid-unit-size;
+    }
+}
+
+.cvat-native-ai-agents-flow {
+    margin: 0;
+    padding: $grid-unit-size * 2;
+    border: 1px solid #efdfd3;
+    border-radius: $border-radius-base;
+    background: #fffbf7;
+
+    figcaption {
+        margin-top: $grid-unit-size * 2;
+        color: #595959;
+        text-align: center;
+    }
+}
+
+.cvat-native-ai-agents-diagram {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
+    align-items: center;
+    gap: $grid-unit-size;
+    text-align: center;
+}
+
+.cvat-native-ai-agents-endpoint {
+    display: grid;
+    justify-items: center;
+    gap: $grid-unit-size;
+
+    .anticon {
+        display: grid;
+        place-items: center;
+        width: $grid-unit-size * 6;
+        height: $grid-unit-size * 6;
+        border: 1px solid #efdfd3;
+        border-radius: $border-radius-base;
+        color: #a04300;
+        background: $background-color-1;
+        font-size: 24px;
+    }
+}
+
+.cvat-native-ai-agents-exchange {
+    display: grid;
+    gap: $grid-unit-size;
+    color: #742100;
+    font-size: 12px;
+}
+
+.cvat-native-ai-agents-arrow {
+    display: flex;
+    align-items: center;
+    color: #a04300;
+
+    &::before {
+        flex: 1;
+        border-top: 1px solid currentcolor;
+        content: '';
+    }
+}
+
+.cvat-native-ai-agents-arrow-return {
+    flex-direction: row-reverse;
+}
+
+.cvat-native-ai-agents .cvat-native-ai-agents-deployment {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $grid-unit-size;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+        padding: $grid-unit-size;
+        border: 1px solid $border-color-1;
+        border-radius: $border-radius-base;
+    }
+
+    a {
+        font-weight: 600;
+    }
+
+    @media (width < 560px) {
+        grid-template-columns: 1fr;
+    }
+}
