@@ -12,9 +12,22 @@ import { useSelector } from 'react-redux';
 import config from 'config';
 import { CombinedState } from 'reducers';
 import { usePlugins } from 'utils/hooks';
+import IntegrationGuideLinks from './integration-guide-links';
 import NativeAIAgentsContent from './native-ai-agents-content';
 
 const title = 'New AI Integration';
+const nuclioGuides = [
+    {
+        label: 'Enable Nuclio support',
+        url: config.NUCLIO_GUIDE,
+        description: 'Set up CVAT’s serverless component and configure GPU support if needed.',
+    },
+    {
+        label: 'Add a custom Nuclio function',
+        url: config.NUCLIO_CUSTOM_MODEL_GUIDE,
+        description: 'Package your model as a serverless function and deploy it to Nuclio.',
+    },
+];
 
 export interface AIIntegrationTabProps {
     onClose: () => void;
@@ -26,31 +39,28 @@ export type AIIntegrationTabComponent = React.ComponentType<AIIntegrationTabProp
     tab: Pick<TabItem, 'key' | 'label'>;
 };
 
-function InstanceIntegrationContent(): JSX.Element {
+function NuclioIntegrationContent(): JSX.Element {
     return (
-        <>
-            <p>
-                Deploy your own model as a Nuclio function on a self-hosted CVAT instance.
-                You need access to the infrastructure that runs CVAT and Nuclio.
-            </p>
-            <p>
-                Deployed models are available to all users and organizations on the instance.
-            </p>
-            <ol>
-                <li>
-                    <a href={config.NUCLIO_GUIDE} target='_blank' rel='noopener noreferrer'>
-                        Enable support for Nuclio functions
-                    </a>
-                    <p>Set up CVAT’s serverless component and configure GPU support if needed.</p>
-                </li>
-                <li>
-                    <a href={config.NUCLIO_CUSTOM_MODEL_GUIDE} target='_blank' rel='noopener noreferrer'>
-                        Add a custom Nuclio function
-                    </a>
-                    <p>Package your model as a serverless function and deploy it to Nuclio.</p>
-                </li>
-            </ol>
-        </>
+        <div className='cvat-ai-integration-tab cvat-nuclio-integration'>
+            <section>
+                <h3>Before you start</h3>
+                <p>Deploy a model as a Nuclio function on your self-hosted CVAT instance.</p>
+                <dl>
+                    <div>
+                        <dt>Access required</dt>
+                        <dd>You need access to the infrastructure running CVAT and Nuclio.</dd>
+                    </div>
+                    <div>
+                        <dt>Who can use it</dt>
+                        <dd>All users and organizations on the instance can use the deployed model.</dd>
+                    </div>
+                </dl>
+            </section>
+            <section>
+                <h3>Setup guides</h3>
+                <IntegrationGuideLinks links={nuclioGuides} />
+            </section>
+        </div>
     );
 }
 
@@ -77,7 +87,7 @@ export default function AddAIIntegrationCard(): JSX.Element {
             item: {
                 key: 'nuclio',
                 label: 'Nuclio',
-                children: <InstanceIntegrationContent />,
+                children: <NuclioIntegrationContent />,
             },
         },
         ...pluginTabs.map(({ component, weight }) => {
@@ -123,20 +133,23 @@ export default function AddAIIntegrationCard(): JSX.Element {
             >
                 <div className='cvat-ai-integration-overview'>
                     <p>
-                        Connect an AI model as an agent to CVAT to automate annotation.
-                        Depending on the model, you can annotate individual frames or process a whole task.
+                        Connect a model to annotate frames or entire tasks, depending on its capabilities.
                     </p>
                     <ul>
                         <li>
                             <strong>Auto-labeling</strong>
-                            {' '}
-                            detects objects, segments regions, or predicts tags and poses.
+                            <span>Generate boxes, masks, tags, or poses.</span>
                         </li>
-                        <li><strong>Prompting</strong> segments objects from clicks or bounding boxes.</li>
-                        <li><strong>Tracking</strong> follows objects across video frames.</li>
+                        <li>
+                            <strong>Prompting</strong>
+                            <span>Segment objects from clicks or boxes.</span>
+                        </li>
+                        <li>
+                            <strong>Tracking</strong>
+                            <span>Follow objects across frames.</span>
+                        </li>
                     </ul>
                 </div>
-                <h3 className='cvat-ai-integration-options-title'>Integration options</h3>
                 <Tabs items={tabs.map(({ item }) => item)} />
             </Modal>
         </>
