@@ -18,9 +18,9 @@ import {
 } from './header-breadcrumb-context';
 import './resource-breadcrumb.scss';
 
-export interface ResourceBreadcrumbLink {
+export interface ResourceBreadcrumbItem {
     title: string;
-    href: string;
+    href?: string;
     truncate?: boolean;
     details?: string;
 }
@@ -28,7 +28,7 @@ export interface ResourceBreadcrumbLink {
 interface ResourceBreadcrumbProps {
     resource: BreadcrumbResource;
     section?: string;
-    sectionParents?: ResourceBreadcrumbLink[];
+    sectionParents?: ResourceBreadcrumbItem[];
     currentActions?: React.ReactNode;
 }
 
@@ -81,7 +81,7 @@ export default function ResourceBreadcrumb({
 
     if (!breadcrumbTarget || singleResourcePage) return null;
 
-    const parents: ResourceBreadcrumbLink[] = [];
+    const parents: ResourceBreadcrumbItem[] = [];
     let resourcePath: string | null;
     const resourceTitle = isJob ? `Job #${resource.id}` : resource.name;
     const details = isJob ? jobDetails(resource) :
@@ -122,6 +122,8 @@ export default function ResourceBreadcrumb({
         title, href, truncate, details: parentDetails,
     }) => {
         const label = resourceLabel(title, truncate);
+        if (!href) return { key: title, title: label };
+
         const link = href.startsWith('#') ? (
             <a href={href} onKeyDown={keepNavigationKeys}>{label}</a>
         ) : (
@@ -237,7 +239,7 @@ export function ResourcePageNavigation({
 }: {
     resource: ProjectOrTaskOrJob | null;
     section: string;
-    sectionParents?: ResourceBreadcrumbLink[];
+    sectionParents?: ResourceBreadcrumbItem[];
     actions?: React.ReactNode;
     loading?: boolean;
 }): JSX.Element {

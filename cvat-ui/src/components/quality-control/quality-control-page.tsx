@@ -20,7 +20,7 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
-import { LoadingBreadcrumb, ResourceBreadcrumbLink, ResourcePageNavigation } from 'components/common/resource-breadcrumb';
+import { LoadingBreadcrumb, ResourceBreadcrumbItem, ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
 import { CombinedState, InstanceType } from 'reducers';
 import { updateJobAsync } from 'actions/jobs-actions';
@@ -37,8 +37,8 @@ type QualityControlTabItem = NonNullable<TabsProps['items']>[0];
 
 export interface QualityControlSubpage {
     title: string;
-    parent: ResourceBreadcrumbLink;
-    resource?: ResourceBreadcrumbLink;
+    tab: 'requirements' | 'jobs' | 'tasks';
+    resourceLabel?: string;
 }
 
 interface State {
@@ -443,9 +443,10 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         setActiveTab(key);
     }, []);
 
-    const subpage = breadcrumbSubpage?.parent.href.split('?')[0] === `#${activeTab}` ? breadcrumbSubpage : null;
-    const sectionParents = subpage ? [{ title: 'Quality control', href: '#' }, subpage.parent] : [];
-    if (subpage?.resource) sectionParents.push(subpage.resource);
+    const section = 'Quality control';
+    const subpage = breadcrumbSubpage?.tab === activeTab ? breadcrumbSubpage : null;
+    const sectionParents: ResourceBreadcrumbItem[] = subpage ? [{ title: section, href: `#${activeTab}` }] : [];
+    if (subpage?.resourceLabel) sectionParents.push({ title: subpage.resourceLabel });
     let tabs: JSX.Element | null = null;
 
     const {
@@ -476,7 +477,6 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         );
     }
 
-    const section = 'Quality control';
     if (fetching || qualitySettingsFetching) {
         return (
             <div className='cvat-quality-control-page'>
