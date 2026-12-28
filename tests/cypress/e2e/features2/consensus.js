@@ -294,8 +294,8 @@ context('Basic manipulations with consensus job replicas', () => {
 
             cy.contains('.cvat-header .cvat-resource-breadcrumb a', taskSpec.name).click();
             cy.location('pathname').should('equal', `/tasks/${consensusTaskId}`);
-            cy.get('.cvat-clear-filters-button').should('be.disabled');
-            cy.get('.cvat-tag-replica').should('have.length', initialReplicas);
+            cy.get('.cvat-tag-parent').should('be.visible');
+            cy.get('.cvat-tag-replica').should('not.exist');
         });
 
         it('Create annotations and check that job replicas merge correctly', () => {
@@ -339,6 +339,8 @@ context('Basic manipulations with consensus job replicas', () => {
                 .find('.cvat-job-item-state').first()
                 .invoke('text')
                 .should('eq', 'completed');
+            cy.get('.cvat-clear-filters-button').click();
+            cy.get('.cvat-tag-replica').should('have.length', initialReplicas);
             cy.contains('.cvat-job-item', `Job #${jobIds[middle]}`).scrollIntoView();
             cy.openJob(middle, false).then(() => {
                 cy.get('.cvat_canvas_shape').then(($el) => {
