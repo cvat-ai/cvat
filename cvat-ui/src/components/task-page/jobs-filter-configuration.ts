@@ -5,10 +5,10 @@
 import _ from 'lodash';
 import type { Config } from '@react-awesome-query-builder/antd';
 import {
-    config as jobsFilterConfig, predefinedFilterValues as jobQuickFilters,
+    config as jobFilterConfig, predefinedFilterValues as jobQuickFilters,
 } from 'components/jobs-page/jobs-filter-configuration';
 
-const { fields } = jobsFilterConfig;
+const { fields } = jobFilterConfig;
 
 export const config: Partial<Config> = {
     fields: {
