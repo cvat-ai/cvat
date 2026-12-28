@@ -14,7 +14,7 @@ import {
 } from './canvas3dModel';
 import {
     createRotationHelper, removeRotationHelper,
-    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners,
+    createCuboidEdges, removeCuboidEdges, CuboidModel, CuboidResize, cuboidCorners, cuboidToPoints,
     CUBOID_DEPTH_AXES, CUBOID_SIDE_PLANE_ANGLES,
 } from './cuboid';
 import { ObjectState, ObjectType } from '.';
@@ -27,6 +27,8 @@ import {
     focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
 } from './issueCuboid';
 
+export type CuboidTransform = (points: number[], cloud: THREE.Points) => number[] | null;
+
 const PERSPECTIVE_POINT_CLOUD_SIZE = 0.05;
 const ORTHOGRAPHIC_POINT_CLOUD_SIZE = 0.5;
 
@@ -35,6 +37,7 @@ export interface Canvas3dView {
     render(): void;
     cameraControl(action: CameraAction): void;
     focusObjectByClientId(clientID: number, animate?: boolean): void;
+    transformCuboid(clientID: number, transform: CuboidTransform): void;
     setupIssueCuboids(regions: IssueCuboid[], activeID?: number | null): void;
     pickIssueCuboid(clientX: number, clientY: number, view: ViewType): number | null;
     beginIssueCuboidResize(clientX: number, clientY: number, view: ViewType): IssueCuboidResize | null;
@@ -716,10 +719,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 );
             }
             if (this.model.mode === Mode.DRAW && e.ctrlKey && this.model.data.drawData.initialState) {
-                const { x, y, z } = this.cube.perspective.position;
-                const { x: width, y: height, z: depth } = this.cube.perspective.scale;
-                const { x: rotationX, y: rotationY, z: rotationZ } = this.cube.perspective.rotation;
-                const points = [x, y, z, rotationX, rotationY, rotationZ, width, height, depth, 0, 0, 0, 0, 0, 0, 0];
+                const { position, rotation, scale } = this.cube.perspective;
+                const points = cuboidToPoints(position, rotation, scale);
                 const initState = this.model.data.drawData.initialState;
                 this.dispatchEvent(
                     new CustomEvent('canvas.drawn', {
@@ -876,10 +877,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
             this.controller.drawData.enabled = false;
             this.mode = Mode.IDLE;
-            const { x, y, z } = this.cube.perspective.position;
-            const { x: width, y: height, z: depth } = this.cube.perspective.scale;
-            const { x: rotationX, y: rotationY, z: rotationZ } = this.cube.perspective.rotation;
-            const points = [x, y, z, rotationX, rotationY, rotationZ, width, height, depth, 0, 0, 0, 0, 0, 0, 0];
+            const { position, rotation, scale } = this.cube.perspective;
+            const points = cuboidToPoints(position, rotation, scale);
             const initState = this.model.data.drawData.initialState;
             const { redraw, issueRegion } = this.model.data.drawData;
             if (issueRegion) {
@@ -1480,6 +1479,21 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         this.model.mode = Mode.IDLE;
     }
 
+    public transformCuboid(clientID: number, transform: CuboidTransform): void {
+        if (!this.model.data.configuration.cuboidEditingEnabled || this.mode !== Mode.IDLE ||
+            this.model.data.isFrameUpdating) return;
+
+        const state = this.model.objects.find((object: ObjectState) => object.clientID === clientID);
+        const cloud = this.views.perspective.scene.children.find((child) => child instanceof THREE.Points) as
+            THREE.Points | undefined;
+        if (!state || state.lock || state.outside || !this.drawnObjects[clientID] || !cloud) return;
+
+        const points = transform([...state.points], cloud);
+        if (!points) return;
+
+        this.dispatchEvent(new CustomEvent('canvas.edited', { detail: { state, points } }));
+    }
+
     private leaveEditView(view: ViewType): void {
         this.completeActions();
         this.clearEditCursor(view);
@@ -1494,10 +1508,8 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             return;
         }
 
-        const { x, y, z } = this.selectedCuboid[scan].position;
-        const { x: width, y: height, z: depth } = this.selectedCuboid[scan].scale;
-        const { x: rotationX, y: rotationY, z: rotationZ } = this.selectedCuboid[scan].rotation;
-        const points = [x, y, z, rotationX, rotationY, rotationZ, width, height, depth, 0, 0, 0, 0, 0, 0, 0];
+        const { position, rotation, scale } = this.selectedCuboid[scan];
+        const points = cuboidToPoints(position, rotation, scale);
         const [state] = this.model.objects.filter(
             (_state: any): boolean => _state.clientID === Number(this.selectedCuboid[scan].name),
         );
@@ -1512,7 +1524,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
             }),
         );
 
-        this.translateReferencePlane(new THREE.Vector3(x, y, z));
+        this.translateReferencePlane(position.clone());
         this.resetActions();
     }
 
