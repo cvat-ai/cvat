@@ -40,11 +40,7 @@ function jobDetails(job: Job): string {
 }
 
 function resourceLabel(title: string, truncate?: boolean): React.ReactNode {
-    return truncate ? (
-        <span className='cvat-resource-breadcrumb-label'>
-            <span className='cvat-resource-breadcrumb-name'>{title}</span>
-        </span>
-    ) : title;
+    return truncate ? <span className='cvat-resource-breadcrumb-name'>{title}</span> : title;
 }
 
 export default function ResourceBreadcrumb({
