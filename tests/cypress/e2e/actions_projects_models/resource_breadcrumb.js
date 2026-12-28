@@ -91,11 +91,27 @@ context('Resource breadcrumbs', () => {
         cy.get(breadcrumb).should('not.exist');
     });
 
-    it('aligns the workspace compass with the breadcrumb when opening a job', () => {
+    // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5072262973
+    it('keeps the task path visible while opening a job and aligns it with the compass', () => {
         const { taskId, jobIds: [jobId] } = resources.projectTask;
+        let releaseJob;
         cy.visit(`/tasks/${taskId}`);
+        cy.intercept({ method: 'GET', pathname: `/api/jobs/${jobId}`, times: 1 }, (request) => {
+            request.continue(() => new Cypress.Promise((resolve) => { releaseJob = resolve; }));
+        }).as('loadJob');
         cy.contains('a', `Job #${jobId}`).click();
 
+        cy.wrap(null).should(() => expect(releaseJob).to.be.a('function'));
+        cy.get(breadcrumb).within(() => {
+            cy.contains('a', projectName).should('be.visible');
+            cy.contains('a', projectTaskName).should('be.visible');
+            cy.contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
+        });
+        cy.get('[aria-label="Job navigation"]').should('not.exist');
+
+        cy.then(() => releaseJob());
+        cy.wait('@loadJob');
+        cy.get('[aria-label="Job navigation"]').should('be.visible');
         cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
         cy.get('.cvat-header').should(([header]) => {
             const nav = header.querySelector('nav[aria-label="Main navigation"]').getBoundingClientRect();

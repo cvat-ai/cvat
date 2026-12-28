@@ -10,7 +10,7 @@ import notification from 'antd/lib/notification';
 import Button from 'antd/lib/button';
 
 import './styles.scss';
-import { DimensionType, LabelType } from 'cvat-core-wrapper';
+import { DimensionType, Job, LabelType } from 'cvat-core-wrapper';
 import AttributeAnnotationWorkspace from 'components/annotation-page/attribute-annotation-workspace/attribute-annotation-workspace';
 import SingleShapeWorkspace from 'components/annotation-page/single-shape-workspace/single-shape-workspace';
 import ReviewAnnotationsWorkspace from 'components/annotation-page/review-workspace/review-workspace';
@@ -34,6 +34,7 @@ import SearchFramesModal from './top-bar/search-modal';
 
 interface Props {
     jobState: AnnotationState['job'] | null;
+    listedJob?: Job;
     annotationsInitialized: boolean;
     frameNumber: number;
     workspace: Workspace;
@@ -45,7 +46,7 @@ interface Props {
 
 export default function AnnotationPageComponent(props: Props): JSX.Element {
     const {
-        jobState, annotationsInitialized, workspace, frameNumber,
+        jobState, listedJob, annotationsInitialized, workspace, frameNumber,
         getJob, closeJob, saveLogs, changeFrame,
     } = props;
     const job = jobState ? jobState.instance : null;
@@ -153,7 +154,13 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
     }
 
     if (job === null || !annotationsInitialized) {
-        return <Spin size='large' className='cvat-spinner' />;
+        const breadcrumbJob = job ?? listedJob;
+        return (
+            <>
+                {breadcrumbJob && <ResourceBreadcrumb resource={breadcrumbJob} />}
+                <Spin size='large' className='cvat-spinner' />
+            </>
+        );
     }
 
     const breadcrumb = <ResourceBreadcrumb resource={job} currentActions={<JobNavigation job={job} />} />;
