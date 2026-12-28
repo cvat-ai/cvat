@@ -29,6 +29,12 @@
             color: $text-color;
             text-decoration: underline;
             text-underline-offset: 2px;
+
+            &:hover,
+            &:focus-visible {
+                color: #0958d9;
+                background-color: transparent;
+            }
         }
     }
 
@@ -56,10 +62,6 @@
     max-width: 24ch;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.cvat-resource-breadcrumb-name {
-    color: $text-color;
 }
 
 .cvat-resource-breadcrumb-tooltip {
