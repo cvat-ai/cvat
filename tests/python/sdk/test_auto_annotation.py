@@ -1096,6 +1096,7 @@ if torchvision_models is not None:
 
         def forward(self, images: torch.Tensor) -> torch.Tensor:
             assert isinstance(images, torch.Tensor)
+            assert not torch.is_grad_enabled()
 
             probs = [0.0] * 1000
             # Since the function does a softmax operation over the output,
@@ -1120,6 +1121,7 @@ if torchvision_models is not None:
         def forward(self, images: list[torch.Tensor]) -> list[dict]:
             assert isinstance(images, list)
             assert all(isinstance(t, torch.Tensor) for t in images)
+            assert not torch.is_grad_enabled()
 
             return [
                 {
@@ -1144,6 +1146,7 @@ if torchvision_models is not None:
         def forward(self, images: list[torch.Tensor]) -> list[dict]:
             assert isinstance(images, list)
             assert all(isinstance(t, torch.Tensor) for t in images)
+            assert not torch.is_grad_enabled()
 
             def make_box(im, a1, a2):
                 return [im.shape[2] * a1, im.shape[1] * a1, im.shape[2] * a2, im.shape[1] * a2]
@@ -1219,6 +1222,7 @@ if torchvision_models is not None:
         def forward(self, images: list[torch.Tensor]) -> list[dict]:
             assert isinstance(images, list)
             assert all(isinstance(t, torch.Tensor) for t in images)
+            assert not torch.is_grad_enabled()
 
             return [
                 {
