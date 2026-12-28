@@ -6,12 +6,9 @@ import React, { useState } from 'react';
 import { PlusOutlined } from '@ant-design/icons';
 import Card from 'antd/lib/card';
 import Modal from 'antd/lib/modal';
-import Tabs, { TabsProps } from 'antd/lib/tabs';
-import { useSelector } from 'react-redux';
+import Tabs from 'antd/lib/tabs';
 
 import config from 'config';
-import { CombinedState } from 'reducers';
-import { usePlugins } from 'utils/hooks';
 import IntegrationGuideLinks from './integration-guide-links';
 import NativeAIAgentsContent from './native-ai-agents-content';
 
@@ -28,16 +25,6 @@ const nuclioGuides = [
         description: 'Package your model as a serverless function and deploy it to Nuclio.',
     },
 ];
-
-export interface AIIntegrationTabProps {
-    onClose: () => void;
-}
-
-type TabItem = NonNullable<TabsProps['items']>[number];
-
-export type AIIntegrationTabComponent = React.ComponentType<AIIntegrationTabProps> & {
-    tab: Pick<TabItem, 'key' | 'label'>;
-};
 
 function NuclioIntegrationContent(): JSX.Element {
     return (
@@ -66,38 +53,8 @@ function NuclioIntegrationContent(): JSX.Element {
 
 export default function AddAIIntegrationCard(): JSX.Element {
     const [open, setOpen] = useState(false);
-    const isVerified = useSelector((state: CombinedState) => !!state.auth.user?.isVerified);
-    const pluginTabs = usePlugins(
-        (state: CombinedState) => state.plugins.components.modelsPage.addAIIntegrationModal.tabs.items,
-        { isVerified },
-    );
     const openModal = (): void => setOpen(true);
     const closeModal = (): void => setOpen(false);
-    const tabs = [
-        {
-            weight: 0,
-            item: {
-                key: 'native-ai-agents',
-                label: 'Native AI Agents',
-                children: <NativeAIAgentsContent />,
-            },
-        },
-        {
-            weight: 10,
-            item: {
-                key: 'nuclio',
-                label: 'Nuclio',
-                children: <NuclioIntegrationContent />,
-            },
-        },
-        ...pluginTabs.map(({ component, weight }) => {
-            const Tab: AIIntegrationTabComponent = component;
-            return {
-                weight,
-                item: { ...Tab.tab, children: <Tab onClose={closeModal} /> },
-            };
-        }),
-    ].sort((first, second) => first.weight - second.weight);
 
     return (
         <>
@@ -150,7 +107,20 @@ export default function AddAIIntegrationCard(): JSX.Element {
                         </li>
                     </ul>
                 </div>
-                <Tabs items={tabs.map(({ item }) => item)} />
+                <Tabs
+                    items={[
+                        {
+                            key: 'native-ai-agents',
+                            label: 'Native AI Agents',
+                            children: <NativeAIAgentsContent />,
+                        },
+                        {
+                            key: 'nuclio',
+                            label: 'Nuclio',
+                            children: <NuclioIntegrationContent />,
+                        },
+                    ]}
+                />
             </Modal>
         </>
     );

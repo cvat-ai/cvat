@@ -107,11 +107,6 @@ const defaultState: PluginsState = {
             },
         },
         modelsPage: {
-            addAIIntegrationModal: {
-                tabs: {
-                    items: [],
-                },
-            },
             topBar: {
                 items: [],
             },
@@ -210,7 +205,7 @@ export default function (state: PluginsState = defaultState, action: PluginActio
             container.push({
                 component,
                 data: {
-                    weight: data?.weight ?? Number.MAX_SAFE_INTEGER,
+                    weight: data?.weight || Number.MAX_SAFE_INTEGER,
                     shouldBeRendered: (componentProps: object = {}, componentState: object = {}) => {
                         if (data?.shouldBeRendered) {
                             return data.shouldBeRendered(Object.freeze(componentProps), Object.freeze(componentState));

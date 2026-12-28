@@ -507,11 +507,6 @@ export interface PluginsState {
             };
         };
         modelsPage: {
-            addAIIntegrationModal: {
-                tabs: {
-                    items: PluginComponent[];
-                };
-            };
             topBar: {
                 items: PluginComponent[];
             };
