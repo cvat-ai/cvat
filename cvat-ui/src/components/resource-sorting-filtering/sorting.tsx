@@ -3,7 +3,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SortableContainer, SortableElement } from 'react-sortable-hoc';
 import {
     OrderedListOutlined, SortAscendingOutlined, SortDescendingOutlined,
@@ -13,6 +13,8 @@ import Popover from 'antd/lib/popover';
 import Radio from 'antd/lib/radio';
 
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { usePrevious } from 'utils/hooks';
+import { shallowEqual } from 'utils/redux';
 
 interface SortingFieldsProps {
     sortingFields: string[];
@@ -121,6 +123,13 @@ const SortableList = SortableContainer<SortableListProps>(
 function SortingEditor(props: Readonly<SortingFieldsProps>): JSX.Element {
     const { sortingFields, defaultFields, onApplySorting } = props;
     const [items, setItems] = useState(() => getInitialItems(defaultFields, sortingFields));
+    const previousFields = usePrevious(defaultFields);
+
+    useEffect(() => {
+        if (previousFields && !shallowEqual(previousFields, defaultFields)) {
+            setItems(getInitialItems(defaultFields, sortingFields));
+        }
+    }, [defaultFields, previousFields, sortingFields]);
 
     function updateItems(nextItems: string[]): void {
         setItems(nextItems);
@@ -158,7 +167,7 @@ function SortingComponent(props: Readonly<Props>): JSX.Element {
     const {
         visible, onVisibleChange, disabled, inline, ...editorProps
     } = props;
-    const editor = <SortingEditor key={editorProps.defaultFields.join(',')} {...editorProps} />;
+    const editor = <SortingEditor {...editorProps} />;
     if (inline) return editor;
 
     return (

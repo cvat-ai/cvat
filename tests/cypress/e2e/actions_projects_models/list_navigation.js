@@ -9,20 +9,25 @@ context('Resource list navigation', () => {
     const resources = setupNavigation();
     const { projectName, projectTaskName } = resources;
 
-    it('keeps the Jobs sort control in sync with browser history', () => {
+    // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5075621268
+    it('keeps the open Jobs sort control in sync with browser history without losing focus', () => {
         const sortButton = '.cvat-switch-sort-constructor-button';
         const direction = '.cvat-switch-sort-order-button:enabled';
         cy.visit('/jobs?sort=-id&page=1&pageSize=12');
         cy.get(sortButton).click();
+        cy.get(direction).focus();
         cy.get(direction).click();
         cy.location('search').should('include', 'sort=id');
-        cy.get(direction).find('[aria-label="sort-ascending"]').should('be.visible');
-        cy.get(sortButton).click();
+        cy.get(direction).should('have.focus').find('[aria-label="sort-ascending"]').should('be.visible');
 
         cy.go('back');
         cy.location('search').should('include', 'sort=-id');
-        cy.get(sortButton).click();
         cy.get(direction).find('[aria-label="sort-descending"]').should('be.visible');
+
+        cy.go('forward');
+        cy.location('search').should('include', 'sort=id');
+        cy.get(direction).find('[aria-label="sort-ascending"]').should('be.visible');
+        cy.get(sortButton).click();
     });
 
     it('shares recent task filters between Tasks and a project without applying them automatically', () => {
