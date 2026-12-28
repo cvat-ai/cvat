@@ -2,7 +2,26 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { Project, QualitySettings, Task } from 'cvat-core-wrapper';
+import {
+    AnnotationConflict, ObjectState, Project, QualitySettings, Task,
+} from 'cvat-core-wrapper';
+
+export function findConflictAnnotation(
+    states: ObjectState[],
+    conflict: AnnotationConflict,
+): ObjectState | undefined {
+    const matches = (state: ObjectState): boolean => (
+        state.serverID === conflict.serverID && state.objectType === conflict.type
+    );
+
+    for (const state of states) {
+        if (matches(state)) return state;
+        const element = state.elements.find(matches);
+        if (element) return element;
+    }
+
+    return undefined;
+}
 
 export function sorter(path: string) {
     return (obj1: any, obj2: any): number => {

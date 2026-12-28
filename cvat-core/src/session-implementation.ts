@@ -7,7 +7,7 @@ import { omit } from 'lodash';
 import config from './config';
 import { ArgumentError } from './exceptions';
 import {
-    HistoryActions, JobStage, JobState, JobType,
+    DimensionType, HistoryActions, JobStage, JobState, JobType,
     RQStatus,
 } from './enums';
 import { Task as TaskClass, Job as JobClass } from './session';
@@ -23,7 +23,8 @@ import {
     hasUnsavedFrameChanges,
     clear as clearFrames,
     findFrame,
-    getContextImage,
+    getContextImageByName,
+    getContextImageNames,
     patchMeta,
     resolvePreviewResponse,
 } from './frames';
@@ -43,6 +44,7 @@ import requestsManager from './requests-manager';
 import { Request } from './request';
 import User from './user';
 import { JobValidationLayout, TaskValidationLayout } from './validation-layout';
+import type ObjectState from './object-state';
 
 // must be called with task/job context
 async function deleteFrameWrapper(jobID, frame): Promise<void> {
@@ -145,6 +147,44 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
                 message,
             });
             return new Issue(result);
+        },
+    });
+
+    Object.defineProperty(Job.prototype.moveIssue, 'implementation', {
+        value: async function moveIssueImplementation(
+            this: JobClass, issue: Issue, position: number[],
+        ): Promise<void> {
+            checkObjectType('issue', issue, null, { cls: Issue, name: 'Issue' });
+            if (issue.job !== this.id || typeof issue.id !== 'number' || !issue.position) {
+                throw new ArgumentError('The issue must be saved in this job');
+            }
+
+            const before = [...issue.position];
+            await issue.move(position);
+            const after = [...issue.position];
+            if (before.length === after.length && before.every((value, index) => value === after[index])) return;
+
+            const isCuboid = this.dimension === DimensionType.DIMENSION_3D && after.length > 3;
+            getHistory(this).do(
+                isCuboid ? HistoryActions.EDITED_ISSUE_CUBOID : HistoryActions.MOVED_ISSUE,
+                () => issue.move(before),
+                () => issue.move(after),
+                [],
+                issue.frame,
+                issue.id,
+            );
+        },
+    });
+
+    Object.defineProperty(Job.prototype.deleteIssue, 'implementation', {
+        value: async function deleteIssueImplementation(this: JobClass, issue: Issue): Promise<void> {
+            checkObjectType('issue', issue, null, { cls: Issue, name: 'Issue' });
+            if (issue.job !== this.id || typeof issue.id !== 'number') {
+                throw new ArgumentError('The issue must be saved in this job');
+            }
+
+            await issue.delete();
+            getHistory(this).forgetIssue(issue.id);
         },
     });
 
@@ -302,12 +342,22 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         },
     });
 
-    Object.defineProperty(Job.prototype.frames.contextImage, 'implementation', {
-        value: function contextImageImplementation(
+    Object.defineProperty(Job.prototype.frames.contextImageByName, 'implementation', {
+        value: function contextImageByNameImplementation(
             this: JobClass,
-            frameId: Parameters<typeof JobClass.prototype.frames.contextImage>[0],
-        ): ReturnType<typeof JobClass.prototype.frames.contextImage> {
-            return getContextImage(this.id, frameId, (frame) => this.frames.contextImageData(frame));
+            frameId: Parameters<typeof JobClass.prototype.frames.contextImageByName>[0],
+            name: Parameters<typeof JobClass.prototype.frames.contextImageByName>[1],
+        ): ReturnType<typeof JobClass.prototype.frames.contextImageByName> {
+            return getContextImageByName(this.id, frameId, name, (frame) => this.frames.contextImageData(frame));
+        },
+    });
+
+    Object.defineProperty(Job.prototype.frames.contextImageNames, 'implementation', {
+        value: function contextImageNamesImplementation(
+            this: JobClass,
+            frameId: number,
+        ): Promise<string[]> {
+            return getContextImageNames(this.id, frameId, (frame) => this.frames.contextImageData(frame));
         },
     });
 
@@ -551,6 +601,12 @@ export function implementJob(Job: typeof JobClass): typeof JobClass {
         ): ReturnType<typeof JobClass.prototype.annotations.saveStates> {
             getCollection(this).saveStates(states);
             return Promise.resolve();
+        },
+    });
+
+    Object.defineProperty(Job.prototype.annotations.moveStates, 'implementation', {
+        async value(this: JobClass, states: ObjectState[]): Promise<void> {
+            getCollection(this).moveStates(states);
         },
     });
 
@@ -1184,10 +1240,18 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
         },
     });
 
-    Object.defineProperty(Task.prototype.frames.contextImage, 'implementation', {
-        value: function contextImageImplementation(
+    Object.defineProperty(Task.prototype.frames.contextImageByName, 'implementation', {
+        value: function contextImageByNameImplementation(
             this: TaskClass,
-        ): ReturnType<typeof TaskClass.prototype.frames.contextImage> {
+        ): ReturnType<typeof TaskClass.prototype.frames.contextImageByName> {
+            throw new Error('Not implemented for Task');
+        },
+    });
+
+    Object.defineProperty(Task.prototype.frames.contextImageNames, 'implementation', {
+        value: function contextImageNamesImplementation(
+            this: TaskClass,
+        ): Promise<string[]> {
             throw new Error('Not implemented for Task');
         },
     });
@@ -1401,6 +1465,12 @@ export function implementTask(Task: typeof TaskClass): typeof TaskClass {
         ): ReturnType<typeof TaskClass.prototype.annotations.saveStates> {
             getCollection(this).saveStates(states);
             return Promise.resolve();
+        },
+    });
+
+    Object.defineProperty(Task.prototype.annotations.moveStates, 'implementation', {
+        async value(this: TaskClass, states: ObjectState[]): Promise<void> {
+            getCollection(this).moveStates(states);
         },
     });
 

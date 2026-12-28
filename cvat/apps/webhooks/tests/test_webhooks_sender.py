@@ -200,9 +200,8 @@ class TestServerWebhooksOnInvitation(ApiTestBase):
     org_slug = "testorg"
 
     @classmethod
-    def setUpClass(cls):
+    def setUpTestData(cls) -> None:
         cls.admin = User.objects.create_superuser(username="admin", email="", password="admin")
-        return super().setUpClass()
 
     def setUp(self):
         super().setUp()

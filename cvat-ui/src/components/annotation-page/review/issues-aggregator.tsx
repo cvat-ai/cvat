@@ -7,13 +7,15 @@ import './styles.scss';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
+import { visibleFrameIssues } from 'utils/review/issue-visibility';
 import getHiddenZLayers from 'utils/get-hidden-z-layers';
+import { findConflictAnnotation } from 'utils/quality';
 
 import { ActiveControl, CombinedState, NewIssueSource } from 'reducers';
 
 import { commentIssueAsync, resolveIssueAsync, reopenIssueAsync } from 'actions/review-actions';
 import {
-    AnnotationConflict, ConflictSeverity, ObjectState, ObjectType, QualityConflict,
+    AnnotationConflict, ConflictSeverity, ObjectType, QualityConflict,
 } from 'cvat-core-wrapper';
 import { Canvas, CanvasMode } from 'cvat-canvas-wrapper';
 import { highlightConflict, updateActiveControl } from 'actions/annotation-actions';
@@ -115,11 +117,13 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
             canvasInstance.html().addEventListener('canvas.zoom', geometryListener);
             canvasInstance.html().addEventListener('canvas.fit', geometryListener);
             canvasInstance.html().addEventListener('canvas.reshape', geometryListener);
+            canvasInstance.html().addEventListener('canvas.setup', geometryListener);
 
             return () => {
                 canvasInstance.html().removeEventListener('canvas.zoom', geometryListener);
                 canvasInstance.html().removeEventListener('canvas.fit', geometryListener);
                 canvasInstance.html().removeEventListener('canvas.reshape', geometryListener);
+                canvasInstance.html().removeEventListener('canvas.setup', geometryListener);
             };
         }
 
@@ -129,15 +133,14 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
     useEffect(() => {
         if (canvasReady) {
             type IssueRegionSet = Record<number, { hidden: boolean; points: number[] }>;
-            const regions = !issuesHidden ? frameIssues
-                .filter((_issue: any) => !issuesResolvedHidden || !_issue.resolved)
-                .reduce((acc: IssueRegionSet, issue: any): IssueRegionSet => {
+            const regions = visibleFrameIssues(frameIssues, issuesHidden, issuesResolvedHidden)
+                .reduce<IssueRegionSet>((acc, issue) => {
                     acc[issue.id] = {
                         points: issue.position,
                         hidden: issue.resolved,
                     };
                     return acc;
-                }, {}) : {};
+                }, {});
 
             if (newIssuePosition) {
                 // regions[0] is always empty because key is an id of an issue (<0, >0 are possible)
@@ -163,14 +166,10 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
         if (canvasReady && showConflicts && qualityConflicts.length) {
             const updatedConflictMapping = qualityConflicts
                 .map((conflict: QualityConflict) => {
-                    const mainAnnotationsConflict = conflict.annotationConflicts[0];
-                    const state = objectStates.find((_state: ObjectState) => (
-                        _state.serverID === mainAnnotationsConflict.serverID &&
-                        _state.objectType === mainAnnotationsConflict.type
-                    ));
+                    const state = findConflictAnnotation(objectStates, conflict.annotationConflicts[0]);
 
                     if (state && !hiddenZLayers.has(state.zOrder) && !state.hidden) {
-                        const points = canvasInstance.setupConflictRegions(state);
+                        const points = canvasInstance.setupConflictRegions(state.clientID);
                         if (points) {
                             return {
                                 description: conflict.description,
@@ -289,7 +288,7 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
         ) || false;
         conflictLabels.push(
             <ConflictLabel
-                key={(Math.random() + 1).toString(36).substring(7)}
+                key={conflict.conflict.id}
                 text={conflict.description}
                 top={conflict.y}
                 left={conflict.x}

@@ -134,13 +134,13 @@ class _AnnotationMapper:
         # we'll just use exact comparisons for now.
         if ds_attr.input_type != fun_attr.input_type:
             raise BadFunctionError(
-                f"{attr_desc} has input type {fun_attr.input_type!r} in the function,"
-                f" but {ds_attr.input_type!r} in the dataset"
+                f"{attr_desc} has input type {fun_attr.input_type.value!r} in the function,"
+                f" but {ds_attr.input_type.value!r} in the dataset"
             )
 
-        if ds_attr.input_type.value in {"text", "checkbox"}:
+        if ds_attr.input_type in {models.InputTypeEnum.TEXT, models.InputTypeEnum.CHECKBOX}:
             values_match = True
-        elif ds_attr.input_type.value in {"select", "radio"}:
+        elif ds_attr.input_type in {models.InputTypeEnum.SELECT, models.InputTypeEnum.RADIO}:
             values_match = sorted(ds_attr.values) == sorted(fun_attr.values)
         else:
             values_match = ds_attr.values == fun_attr.values
@@ -373,9 +373,9 @@ class _AnnotationMapper:
 
         element.frame = ds_frame
 
-        if element.type.value != "points":
+        if element.type != models.ShapeType.POINTS:
             raise BadFunctionError(
-                f"function output skeleton with element type other than 'points' ({element.type.value})"
+                f"function output skeleton with element type other than 'points' ({element.type})"
             )
 
         try:
@@ -404,7 +404,7 @@ class _AnnotationMapper:
     def _remap_elements(
         self, shape: models.LabeledShapeRequest, ds_frame: int, label_id_mapping: _LabelIdMapping
     ) -> None:
-        if shape.type.value == "skeleton":
+        if shape.type == models.ShapeType.SKELETON:
             seen_sl_ids = set()
 
             shape.elements[:] = [
@@ -461,15 +461,13 @@ class _AnnotationMapper:
         if object_type == "shape":
             shape = cast(models.LabeledShapeRequest, annotation)
 
-            if not self._are_label_types_compatible(
-                shape.type.value, label_id_mapping.expected_type
-            ):
+            if not self._are_label_types_compatible(shape.type, label_id_mapping.expected_type):
                 raise BadFunctionError(
                     f"function output shape of type {shape.type.value!r}"
                     f" (expected {label_id_mapping.expected_type!r})"
                 )
 
-            if annotation.type.value == "mask" and self._conv_mask_to_poly:
+            if annotation.type == models.ShapeType.MASK and self._conv_mask_to_poly:
                 raise BadFunctionError("function output mask shape despite conv_mask_to_poly=True")
 
             self._remap_elements(shape, ds_frame, label_id_mapping)
@@ -534,8 +532,6 @@ def annotate_task(
     Downloads data for the task with the given ID, applies the given function to it
     and uploads the resulting annotations back to the task.
 
-    Only tasks with 2D image (not video) data are supported at the moment.
-
     client is used to make all requests to the CVAT server.
 
     Currently, the only type of auto-annotation function supported is the detection function.
@@ -592,8 +588,11 @@ def annotate_task(
     tags = []
     shapes = []
 
-    with pbar.task(total=len(dataset.samples), unit="samples"):
-        for sample in pbar.iter(dataset.samples):
+    with (
+        pbar.task(total=len(dataset.samples), unit="samples"),
+        dataset.iter_samples() as samples,
+    ):
+        for sample in pbar.iter(samples):
             frame_annotations = function.detect(
                 # https://github.com/pylint-dev/pylint/issues/9013
                 # pylint: disable-next=abstract-class-instantiated

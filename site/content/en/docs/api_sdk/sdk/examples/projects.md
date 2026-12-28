@@ -134,6 +134,7 @@ _Other SDK options:_
 | `Project.download_backup(..., lightweight=True)` | Produce a smaller backup that omits media. |
 | `client.projects.create_from_dataset(...)` | Create a project directly from a dataset archive. |
 | `Project.import_dataset(format_name, path)` | Import annotations/data into an existing project - the import counterpart of `export_dataset`. |
+| `Project.import_dataset(..., location=Location.CLOUD_STORAGE, cloud_storage_id=...)` | Import a dataset from a cloud storage; `filename` is then the object key in the bucket. |
 | `Project.get_annotations()` | Fetch the project's labeled data. |
 
 _Notes:_

@@ -165,7 +165,9 @@ class TestQualitySettingsRequirementsSerializer(unittest.TestCase):
         )
 
     def test_reports_base_deletion_before_missing_parent(self) -> None:
-        base_requirement = SimpleNamespace(id=1, name="Base rectangle", is_base=True)
+        base_requirement = SimpleNamespace(
+            id=1, name="Base rectangle", is_base=True, annotation_type="rectangle"
+        )
         settings = Mock()
         settings.requirements.select_related.return_value.all.return_value = [base_requirement]
 

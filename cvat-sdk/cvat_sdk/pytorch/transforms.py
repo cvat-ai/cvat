@@ -83,7 +83,7 @@ class ExtractBoundingBoxes:
         labels = []
 
         for shape in target.annotations.shapes:
-            if shape.type.value not in self.include_shape_types:
+            if shape.type not in self.include_shape_types:
                 continue
 
             if shape.rotation != 0:
@@ -134,16 +134,13 @@ class ExtractInstanceMasks:
         boxes: list[Sequence[float]] = []
         labels: list[int] = []
         shapes = [
-            shape
-            for shape in target.annotations.shapes
-            if shape.type.value in self.include_shape_types
+            shape for shape in target.annotations.shapes if shape.type in self.include_shape_types
         ]
         masks = torch.empty(
             (len(shapes), target.image_size[1], target.image_size[0]), dtype=torch.uint8
         )
 
         for index, shape in enumerate(shapes):
-
             if shape.rotation != 0:
                 raise UnsupportedDatasetError("Rotated shapes are not supported")
 

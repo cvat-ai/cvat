@@ -302,11 +302,15 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
     let handlers: Partial<Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void>> = {
         CLOCKWISE_ROTATION_STANDARD_CONTROLS: (event: KeyboardEvent | undefined) => {
             event?.preventDefault();
-            rotateActiveObjectOrFrame(Rotation.CLOCKWISE90);
+            if (!frameData.deleted) {
+                rotateActiveObjectOrFrame(Rotation.CLOCKWISE90);
+            }
         },
         ANTICLOCKWISE_ROTATION_STANDARD_CONTROLS: (event: KeyboardEvent | undefined) => {
             event?.preventDefault();
-            rotateActiveObjectOrFrame(Rotation.ANTICLOCKWISE90);
+            if (!frameData.deleted) {
+                rotateActiveObjectOrFrame(Rotation.ANTICLOCKWISE90);
+            }
         },
         SWITCH_GROUP_MODE_STANDARD_CONTROLS: (event: KeyboardEvent | undefined): void => {
             event?.preventDefault();
@@ -428,6 +432,7 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
                 <ObservedRotateControl
                     anticlockwiseShortcut={normalizedKeyMap.ANTICLOCKWISE_ROTATION_STANDARD_CONTROLS}
                     clockwiseShortcut={normalizedKeyMap.CLOCKWISE_ROTATION_STANDARD_CONTROLS}
+                    disabled={frameData.deleted}
                     rotateFrame={rotateFrame}
                 />
 
@@ -521,7 +526,7 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
                     )
                 }
 
-                <ObservedSnapToolsControl />
+                <ObservedSnapToolsControl disabled={controlsDisabled} />
 
                 <hr />
 

@@ -5,15 +5,17 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Iterator, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import define, field, validators
 
-from cvat.apps.dataset_manager import data_model as cdm
-from cvat.apps.quality_control.matching import AttributeMatchingFunction, MatchingResults
+from cvat.apps.quality_control.backends.capabilities import QualityBackendCapabilities
 
 if TYPE_CHECKING:
+    from cvat.apps.dataset_manager import data_model as cdm
+    from cvat.apps.engine.models import Task
+    from cvat.apps.quality_control.matching import AttributeMatchingFunction, MatchingResults
     from cvat.apps.quality_control.models import QualityRequirementAnnotationType
     from cvat.apps.quality_control.quality_handlers import EffectiveQualityRequirement
 
@@ -35,6 +37,34 @@ class QualityBackend(ABC):
     Consume each sample before advancing the iterator. A backend may retain
     native media and identity mappings for the duration of that sample.
     """
+
+    capabilities: ClassVar[QualityBackendCapabilities]
+
+    @classmethod
+    def get_capabilities(cls) -> QualityBackendCapabilities:
+        return cls.capabilities
+
+    @classmethod
+    def get_applicable_requirements(
+        cls, requirements: Iterable[EffectiveQualityRequirement]
+    ) -> list[EffectiveQualityRequirement]:
+        return [
+            requirement
+            for requirement in requirements
+            if requirement.annotation_type in cls.get_capabilities().similarity_metrics
+        ]
+
+    @classmethod
+    def validate_task(cls, task: Task) -> None:
+        capabilities = cls.get_capabilities()
+        if (
+            task.dimension != capabilities.dimension
+            or task.media_type not in capabilities.media_types
+        ):
+            raise ValueError(
+                f"Quality reports require {capabilities.dimension} data with media type "
+                + ", ".join(f"'{media_type}'" for media_type in sorted(capabilities.media_types))
+            )
 
     @property
     @abstractmethod
@@ -74,11 +104,6 @@ class QualityBackend(ABC):
         attribute_matcher: AttributeMatchingFunction,
     ) -> MatchingResults:
         raise NotImplementedError
-
-    @abstractmethod
-    def shape_area(self, annotations: Sequence[cdm.Annotation]) -> float:
-        """Area of a GT object before comparison transforms; groups use their union."""
-        raise NotImplementedError("This quality backend does not support GT shape areas")
 
     @abstractmethod
     def close(self) -> None:

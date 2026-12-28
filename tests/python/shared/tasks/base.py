@@ -16,6 +16,7 @@ class TaskSpecBase(ITaskSpec):
     _params: dict | models.TaskWriteRequest
     _data_params: dict | models.DataRequest
     size: int = attrs.field(kw_only=True)
+    manual_gt_frames: list[int] | None = attrs.field(kw_only=True, default=None)
 
     @property
     def frame_step(self) -> int:

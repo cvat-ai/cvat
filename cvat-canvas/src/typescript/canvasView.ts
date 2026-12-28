@@ -49,6 +49,22 @@ import {
 const SELECTED_OBJECTS_BOX_PADDING = 6;
 const SELECTED_OBJECTS_BOX_STROKE_WIDTH = 2;
 
+export enum CanvasEditOperation {
+    EDIT = 'edit',
+    MOVE = 'move',
+}
+
+interface EditableState {
+    clientID: number;
+    parentID?: number | null;
+    rotation?: number | null;
+}
+
+interface EditDoneOptions {
+    rotation?: number;
+    operation?: CanvasEditOperation;
+}
+
 interface SelectionPreviewHandler {
     el: SVG.Element;
     nested?: SVG.Container;
@@ -66,7 +82,7 @@ interface SelectionPreviewShape {
 
 export interface CanvasView {
     html(): HTMLDivElement;
-    setupConflictRegions(clientID: number): number[];
+    setupConflictRegions(clientID: number): [number, number] | null;
     translateFromSVG(points: number[]): number[];
     undo(): boolean;
     redo(): boolean;
@@ -140,7 +156,6 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
     private set mode(value: Mode) {
         this.controller.mode = value;
-        this.canvas?.classList.toggle('cvat_canvas_selecting_objects', value === Mode.SELECT);
     }
 
     private get mode(): Mode {
@@ -402,7 +417,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                 const [state] = this.controller.objects
                     .filter((_state: any): boolean => _state.clientID === clientID);
 
-                this.onEditDone(state, points, data.rotation);
+                this.onEditDone(state, points, { rotation: data.rotation });
                 this.dispatchCanceledEvent();
                 return;
             }
@@ -462,7 +477,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
 
     // Mark a drawn state as edited so the diff logic redraws it during the next objects setup.
     // (points is set to an empty array on purpose — see the note below.)
-    private markStateEdited(state: any): void {
+    private markStateEdited(state: EditableState): void {
         // we need to store "updated" and set "points" to an empty array
         // as this information is used to define "updated" objects in diff logic during canvas objects setup
         // if because of any reason updating was actually rejected somewhere, we must reset view inside this logic
@@ -490,7 +505,11 @@ export class CanvasViewImpl implements CanvasView, Listener {
         }
     }
 
-    private onEditDone = (state: any, points: number[], rotation?: number): void => {
+    private onEditDone = (
+        state: EditableState | null | undefined,
+        points: number[] | null,
+        { rotation, operation = CanvasEditOperation.EDIT }: EditDoneOptions = {},
+    ): void => {
         this.canvas.style.cursor = '';
         this.mode = Mode.IDLE;
         if (state && points) {
@@ -503,6 +522,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                     state,
                     points,
                     rotation: typeof rotation === 'number' ? rotation : state.rotation,
+                    operation,
                 },
             });
 
@@ -1795,8 +1815,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                             const points = [...state.points];
                             const x = Math.trunc(shape.x()) - this.geometry.offset;
                             const y = Math.trunc(shape.y()) - this.geometry.offset;
-                            points.splice(-4);
-                            points.push(x, y, x + shape.width() - 1, y + shape.height() - 1);
+                            points.splice(-4, 4, x, y, x + shape.width() - 1, y + shape.height() - 1);
                             draggedPoints = points;
                         } else if (state.shapeType === 'skeleton') {
                             const points = [];
@@ -1823,7 +1842,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                             draggedPoints = this.translateFromCanvas(points);
                         }
 
-                        this.onEditDone(state, draggedPoints);
+                        this.onEditDone(state, draggedPoints, { operation: CanvasEditOperation.MOVE });
                     }
 
                     this.canvas.dispatchEvent(
@@ -2020,7 +2039,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                     if (resized) {
                         if (state.shapeType === 'skeleton') {
                             if (rotation) {
-                                this.onEditDone(state, state.points, rotation);
+                                this.onEditDone(state, state.points, { rotation });
                             } else {
                                 const points: number[] = [];
                                 state.elements.forEach((element: any) => {
@@ -2035,7 +2054,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                                         ));
                                     }
                                 });
-                                this.onEditDone(state, points, 0);
+                                this.onEditDone(state, points, { rotation: 0 });
                             }
                         } else {
                             // these points does not take into account possible transformations, applied on the element
@@ -2044,7 +2063,7 @@ export class CanvasViewImpl implements CanvasView, Listener {
                             if (rotation) {
                                 points = this.translatePointsFromRotatedShape(shape, points);
                             }
-                            this.onEditDone(state, this.translateFromCanvas(points), rotation);
+                            this.onEditDone(state, this.translateFromCanvas(points), { rotation });
                         }
 
                         this.canvas.dispatchEvent(
@@ -2486,7 +2505,6 @@ export class CanvasViewImpl implements CanvasView, Listener {
         this.canvas.addEventListener('contextmenu', (event: MouseEvent): void => {
             if (this.mode !== Mode.SELECT || !this.selectedObjectsBox) return;
 
-            // The selection outline is click-through in Select mode, but keeps its context menu.
             const [x, y] = translateToSVG(this.content, [event.clientX, event.clientY]);
             const box = this.selectedObjectsBox.bbox();
             if (x >= box.x && x <= box.x2 && y >= box.y && y <= box.y2) {
@@ -3090,15 +3108,12 @@ export class CanvasViewImpl implements CanvasView, Listener {
         return this.masksHandler.redo();
     }
 
-    public setupConflictRegions(state: any): number[] {
-        let cx = 0;
-        let cy = 0;
-        const shape = this.svgShapes[state.clientID];
-        if (!shape) return [];
-        const box = (shape.node as any).getBBox();
-        cx = box.x + (box.width) / 2;
-        cy = box.y;
-        return [cx, cy];
+    public setupConflictRegions(clientID: number): [number, number] | null {
+        const node: Element | undefined = this.svgShapes[clientID]?.node;
+        if (!(node instanceof SVGGraphicsElement) || node.closest('.cvat_canvas_hidden')) return null;
+
+        const box = node.getBBox();
+        return [box.x + box.width / 2, box.y];
     }
 
     public translateFromSVG(point: number[]): number[] {
@@ -3856,7 +3871,9 @@ export class CanvasViewImpl implements CanvasView, Listener {
         if (this.highlightedElements.elementsIDs.length) {
             this.deactivate();
             const clientID = this.highlightedElements.elementsIDs[0];
-            this.activate({ clientID, attributeID: null });
+            if (this.drawnStates[clientID]) {
+                this.activate({ clientID, attributeID: null });
+            }
         }
     }
 
@@ -4125,13 +4142,20 @@ export class CanvasViewImpl implements CanvasView, Listener {
         let moved = false;
 
         (this.selectedObjectsBox as any).draggable();
-        this.selectedObjectsBox.on('contextmenu', (event: MouseEvent): void => {
+        this.selectedObjectsBox.on('click', (event: MouseEvent): void => {
+            if (moved && this.mode === Mode.SELECT) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            moved = false;
+        }).on('contextmenu', (event: MouseEvent): void => {
             event.preventDefault();
             event.stopPropagation();
             this.openSelectedObjectsMenu(event.clientX, event.clientY);
         }).on('beforedrag', (event: CustomEvent): void => {
             const sourceEvent = event.detail.event as MouseEvent;
-            sourceEvent.stopPropagation();
+            const startingSelection = this.mode === Mode.SELECT && this.isMultiSelectModifierPressed(sourceEvent);
+            if (!startingSelection) sourceEvent.stopPropagation();
             if (this.isMultiSelectModifierPressed(sourceEvent) ||
                 this.isMultiSelectObjectModifierPressed(sourceEvent) ||
                 !this.hasMovableSelectedObjects()) {
@@ -4216,7 +4240,6 @@ export class CanvasViewImpl implements CanvasView, Listener {
             }
 
             dragging = false;
-            moved = false;
             movableStates = [];
             previewShapes = [];
             startPointer = null;
