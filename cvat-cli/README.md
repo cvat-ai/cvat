@@ -37,8 +37,13 @@ The following subcommands are supported:
   - `delete` - remove a saved profile
   - `list` - list saved profiles
 
-- Configuration:
+- Configuration (`config`):
   - `default-server` - print, set, or unset the default server
+
+- OpenH264 library (`openh264`):
+  - `install` - download the OpenH264 library used to read video tasks
+  - `remove` - delete downloaded OpenH264 libraries
+  - `status` - list the OpenH264 libraries found and show which one is used
 
 ## Installation
 
