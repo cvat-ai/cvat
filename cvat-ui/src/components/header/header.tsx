@@ -467,8 +467,9 @@ function HeaderComponent(props: Props): JSX.Element {
                     </Button>
                 )) : (
                     <Dropdown
-                        autoFocus
-                        trigger={['click']}
+                        trigger={['hover', 'click']}
+                        mouseEnterDelay={0.25}
+                        mouseLeaveDelay={0.15}
                         menu={{
                             className: 'cvat-workspace-browse-menu',
                             items: workspaceLinks.map(({
@@ -484,7 +485,6 @@ function HeaderComponent(props: Props): JSX.Element {
                             type='text'
                             size='large'
                             icon={<CompassOutlined />}
-                            title='Browse'
                             aria-label='Browse'
                             aria-haspopup='menu'
                         />

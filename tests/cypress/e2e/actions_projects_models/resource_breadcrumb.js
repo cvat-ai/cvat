@@ -200,15 +200,22 @@ context('Resource breadcrumbs', () => {
         cy.get(queue).find('a[aria-label="Previous job"]').should('have.attr', 'href', `/tasks/${taskId}/jobs/${first}`);
     });
 
-    it('offers workspace links from the task header', () => {
+    it('shows workspace links on hover without moving keyboard focus', () => {
         cy.visit(`/tasks/${resources.projectTask.taskId}`);
+        cy.get('.cvat-header-brand').focus();
 
-        cy.get(browseButton).click();
+        cy.get(browseButton).realHover();
+        cy.get('.cvat-workspace-browse-menu').should('be.visible');
+        cy.get('.cvat-header-brand').should('have.focus');
         cy.get('.cvat-workspace-browse-menu a').should(($links) => {
             expect($links.toArray().map((link) => link.textContent)).to.include.members([
                 'Projects', 'Tasks', 'Jobs', 'Cloud Storages', 'Requests', 'Models',
             ]);
         });
+
+        cy.get('.cvat-workspace-browse-menu a').first().realHover();
+        cy.get('.cvat-header-brand').realHover();
+        cy.get('.cvat-workspace-browse-menu:visible').should('not.exist');
     });
 
     it('keeps the task breadcrumb in sync when renaming the task', () => {

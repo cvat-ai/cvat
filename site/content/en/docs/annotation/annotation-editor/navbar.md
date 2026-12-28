@@ -26,7 +26,7 @@ See:
 The Annotation Editor and Audio Editor share the same job navigation controls.
 The header shows the current job ID and links to its task and project when you have access.
 Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
-Select the compass icon to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
+Hover over or click the compass icon to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
 
 When you open a job from a list or a direct link, the arrows follow jobs in the current task
 in descending ID order, excluding replicas. List filters and sorting stay on the list.
