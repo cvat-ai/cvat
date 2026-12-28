@@ -207,6 +207,10 @@ You can change this using the following constructor parameters:
 Both parameters can be set,
 in which case tasks must fulfill both criteria to be included.
 
+If the project has no tasks, or all of them are excluded, the dataset will be empty.
+Note that `torch.utils.data.DataLoader` raises a `ValueError`
+when it is created with an empty dataset and `shuffle=True`.
+
 ### Caching
 
 The images and annotations of a dataset can be substantial in size,
