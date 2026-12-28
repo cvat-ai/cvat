@@ -31,6 +31,7 @@ function AnalyticsPageHeader(props: Props): JSX.Element {
         <ResourcePageNavigation
             resource={resource}
             section='Analytics'
+            loading={fetching}
             actions={resource && (
                 <div>
                     <DatePicker.RangePicker

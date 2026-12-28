@@ -212,7 +212,7 @@ function AnnotationGuidePage(): JSX.Element {
             { fetching && <CVATLoadingSpinner /> }
             <Col {...dimensions}>
                 <div className='cvat-guide-page-card'>
-                    <ResourcePageNavigation resource={resource} section='Annotation guide' />
+                    <ResourcePageNavigation resource={resource} section='Annotation guide' loading={fetching} />
                     <div className='cvat-guide-page-editor-wrapper'>
                         <MDEditor
                             visibleDragbar={false}

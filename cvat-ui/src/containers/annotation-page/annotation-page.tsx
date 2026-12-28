@@ -8,7 +8,6 @@ import { withRouter } from 'react-router-dom';
 import { RouteComponentProps } from 'react-router';
 
 import AnnotationPageComponent from 'components/annotation-page/annotation-page';
-import type { Job } from 'cvat-core-wrapper';
 import {
     getJobAsync, saveLogsAsync, changeFrameAsync,
     closeJob as closeJobAction,
@@ -24,7 +23,6 @@ type OwnProps = RouteComponentProps<{
 
 interface StateToProps {
     jobState: CombinedState['annotation']['job'] | null;
-    listedJob?: Job;
     frameNumber: number;
     annotationsInitialized: boolean;
     workspace: Workspace;
@@ -40,7 +38,6 @@ interface DispatchToProps {
 function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     const { params } = own.match;
     const jobID = +params.jid;
-    const taskID = +params.tid;
     const {
         annotation: {
             job,
@@ -57,11 +54,8 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         true : state.annotation.annotations.initialized;
 
     const isRequestedJob = jobID === job.requestedId || (Number.isNaN(jobID) && Number.isNaN(job.requestedId));
-    const jobState = isRequestedJob ? job : null;
     return {
-        jobState,
-        listedJob: !jobState || jobState.instance === null ?
-            state.jobs.current.find((item) => item.id === jobID && item.taskId === taskID) : undefined,
+        jobState: isRequestedJob ? job : null,
         workspace,
         frameNumber,
         annotationsInitialized,

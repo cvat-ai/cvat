@@ -11,7 +11,7 @@ import { useParams } from 'react-router';
 import { Row, Col } from 'antd/lib/grid';
 import notification from 'antd/lib/notification';
 import { ConsensusSettings, Task, getCore } from 'cvat-core-wrapper';
-import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
+import { LoadingBreadcrumb, ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 
 import Tabs, { TabsProps } from 'antd/lib/tabs';
 import Result from 'antd/lib/result';
@@ -209,10 +209,12 @@ function ConsensusManagementPage(): JSX.Element {
         );
     }
 
+    const section = 'Consensus management';
     if (fetching || consensusSettingsFetching) {
         return (
             <div className='cvat-consensus-management-page'>
                 <div className='cvat-consensus-management-loading'>
+                    <LoadingBreadcrumb resource={instance} section={section} />
                     <CVATLoadingSpinner />
                 </div>
             </div>
@@ -254,7 +256,7 @@ function ConsensusManagementPage(): JSX.Element {
                 <Col span={24}>
                     <Row justify='center' className='cvat-consensus-management-inner-wrapper'>
                         <Col span={22} xl={18} xxl={14} className='cvat-consensus-management-inner'>
-                            <ResourcePageNavigation resource={instance} section='Consensus management' />
+                            <ResourcePageNavigation resource={instance} section={section} />
                             {tabs}
                         </Col>
                     </Row>

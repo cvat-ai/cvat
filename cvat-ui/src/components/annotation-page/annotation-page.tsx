@@ -10,7 +10,7 @@ import notification from 'antd/lib/notification';
 import Button from 'antd/lib/button';
 
 import './styles.scss';
-import { DimensionType, Job, LabelType } from 'cvat-core-wrapper';
+import { DimensionType, LabelType } from 'cvat-core-wrapper';
 import AttributeAnnotationWorkspace from 'components/annotation-page/attribute-annotation-workspace/attribute-annotation-workspace';
 import SingleShapeWorkspace from 'components/annotation-page/single-shape-workspace/single-shape-workspace';
 import ReviewAnnotationsWorkspace from 'components/annotation-page/review-workspace/review-workspace';
@@ -19,7 +19,7 @@ import StandardWorkspace3DComponent from 'components/annotation-page/standard3D-
 import TagAnnotationWorkspace from 'components/annotation-page/tag-annotation-workspace/tag-annotation-workspace';
 import FiltersModalComponent from 'components/annotation-page/top-bar/filters-modal';
 import { JobNotFoundComponent } from 'components/common/not-found';
-import ResourceBreadcrumb from 'components/common/resource-breadcrumb';
+import ResourceBreadcrumb, { LoadingBreadcrumb } from 'components/common/resource-breadcrumb';
 import StatisticsModalComponent from 'components/annotation-page/top-bar/statistics-modal';
 import AnnotationTopBarContainer from 'containers/annotation-page/top-bar/top-bar';
 import PolySimplifyController from 'containers/annotation-page/standard-workspace/poly-simplify-controller';
@@ -34,7 +34,6 @@ import SearchFramesModal from './top-bar/search-modal';
 
 interface Props {
     jobState: AnnotationState['job'] | null;
-    listedJob?: Job;
     annotationsInitialized: boolean;
     frameNumber: number;
     workspace: Workspace;
@@ -46,7 +45,7 @@ interface Props {
 
 export default function AnnotationPageComponent(props: Props): JSX.Element {
     const {
-        jobState, listedJob, annotationsInitialized, workspace, frameNumber,
+        jobState, annotationsInitialized, workspace, frameNumber,
         getJob, closeJob, saveLogs, changeFrame,
     } = props;
     const job = jobState ? jobState.instance : null;
@@ -154,10 +153,9 @@ export default function AnnotationPageComponent(props: Props): JSX.Element {
     }
 
     if (job === null || !annotationsInitialized) {
-        const breadcrumbJob = job ?? listedJob;
         return (
             <>
-                {breadcrumbJob && <ResourceBreadcrumb resource={breadcrumbJob} />}
+                <LoadingBreadcrumb resource={job} />
                 <Spin size='large' className='cvat-spinner' />
             </>
         );

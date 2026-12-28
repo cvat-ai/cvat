@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useHistory, useLocation } from 'react-router';
 
 import type { Job } from 'cvat-core-wrapper';
+import { useHeaderBreadcrumb } from 'components/common/header-breadcrumb-context';
 import { DEFAULT_JOB_SORT } from 'components/jobs-page/jobs-filter-configuration';
 import { excludeReplicasRule } from 'components/task-page/jobs-filter-configuration';
 import { getJobQueue, JobDestination, JobQueue } from './job-queue';
@@ -57,6 +58,13 @@ export default function useJobNavigation(job: Job): JobNavigation {
     } = location.state ?? {};
     const [queue, setQueue] = useState<JobQueue | null>(null);
     const [failed, setFailed] = useState(false);
+    const { setAdjacentJobs } = useHeaderBreadcrumb();
+
+    useLayoutEffect(() => {
+        if (!queue) return undefined;
+        setAdjacentJobs([queue.previous, queue.next].filter((target) => target !== undefined));
+        return () => setAdjacentJobs([]);
+    }, [queue, setAdjacentJobs]);
 
     useEffect(() => {
         const controller = new AbortController();

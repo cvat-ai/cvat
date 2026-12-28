@@ -4,6 +4,7 @@
 
 import type { PaginatedResource } from 'cvat-core/src/core-types';
 import { getCore, Job, ServerError } from 'cvat-core-wrapper';
+import type { BreadcrumbJob } from 'components/common/header-breadcrumb-context';
 
 const core = getCore();
 const PAGE_SIZE = 12;
@@ -11,7 +12,7 @@ const PAGE_SIZE = 12;
 // Match the maximum page size in cvat/settings/base.py when locating a job after sorting.
 const LOOKUP_PAGE_SIZE = 500;
 
-export interface JobDestination extends Pick<Job, 'id' | 'taskId' | 'taskName' | 'projectName'> {
+export interface JobDestination extends BreadcrumbJob {
     page?: number;
 }
 
@@ -76,6 +77,7 @@ function destination(job: Job | undefined, position: number): JobDestination | u
         id: job.id,
         taskId: job.taskId,
         taskName: job.taskName,
+        projectId: job.projectId,
         projectName: job.projectName,
         page: Math.ceil(position / PAGE_SIZE),
     };

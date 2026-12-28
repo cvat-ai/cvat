@@ -2,18 +2,20 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Breadcrumb from 'antd/lib/breadcrumb';
-import { Link } from 'react-router-dom';
+import { Link, useRouteMatch } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 
-import {
-    DimensionType, Job, Project, Task, ProjectOrTaskOrJob,
-} from 'cvat-core-wrapper';
+import type { CombinedState } from 'reducers';
+import { DimensionType, Job, ProjectOrTaskOrJob } from 'cvat-core-wrapper';
 import { formatTimeShort } from 'audio/utils/format-audio-time';
 import { keepNavigationKeys } from 'utils/mousetrap-react';
 import CVATTooltip from './cvat-tooltip';
-import { useHeaderBreadcrumb } from './header-breadcrumb-context';
+import {
+    BreadcrumbJob, BreadcrumbResource, BreadcrumbTask, useHeaderBreadcrumb,
+} from './header-breadcrumb-context';
 import './resource-breadcrumb.scss';
 
 export interface ResourceBreadcrumbLink {
@@ -24,13 +26,15 @@ export interface ResourceBreadcrumbLink {
 }
 
 interface ResourceBreadcrumbProps {
-    resource: ProjectOrTaskOrJob;
+    resource: BreadcrumbResource;
     section?: string;
     sectionParents?: ResourceBreadcrumbLink[];
     currentActions?: React.ReactNode;
 }
 
-function jobDetails(job: Job): string {
+function jobDetails(job: BreadcrumbJob): string {
+    if (!(job instanceof Job)) return `Job #${job.id}`;
+
     const { startFrame, stopFrame } = job;
     const range = job.dimension === DimensionType.DIMENSION_1D ?
         `${formatTimeShort(startFrame / 1000)}–${formatTimeShort(stopFrame / 1000)}` :
@@ -46,12 +50,18 @@ function resourceLabel(title: string, truncate?: boolean): React.ReactNode {
 export default function ResourceBreadcrumb({
     resource, section, sectionParents = [], currentActions,
 }: ResourceBreadcrumbProps): React.ReactPortal | null {
-    const { breadcrumbTarget, setShowWorkspaceLinks } = useHeaderBreadcrumb();
+    const { breadcrumbTarget, setShowWorkspaceLinks, setActiveResource } = useHeaderBreadcrumb();
     const currentRef = useRef<HTMLSpanElement>(null);
-    const hasProjectLink = !(resource instanceof Project) &&
-        resource.projectId !== null && resource.projectName !== null;
-    const isResourceDetailsPage = !(resource instanceof Job) && !section && !sectionParents.length;
+    const isJob = 'taskId' in resource;
+    const isProject = !('projectId' in resource);
+    const hasProjectLink = !isProject && resource.projectId !== null && resource.projectName !== null;
+    const isResourceDetailsPage = !isJob && !section && !sectionParents.length;
     const singleResourcePage = isResourceDetailsPage && !hasProjectLink;
+
+    useLayoutEffect(() => {
+        setActiveResource(resource);
+        return () => setActiveResource(null);
+    }, [resource, setActiveResource]);
 
     useLayoutEffect(() => {
         if (isResourceDetailsPage) setShowWorkspaceLinks(singleResourcePage);
@@ -73,10 +83,9 @@ export default function ResourceBreadcrumb({
 
     const parents: ResourceBreadcrumbLink[] = [];
     let resourcePath: string | null;
-    const isJob = resource instanceof Job;
     const resourceTitle = isJob ? `Job #${resource.id}` : resource.name;
     const details = isJob ? jobDetails(resource) :
-        `${resource instanceof Task ? 'Task' : 'Project'} #${resource.id} · ${resourceTitle}`;
+        `${isProject ? 'Project' : 'Task'} #${resource.id} · ${resourceTitle}`;
 
     if (hasProjectLink) {
         parents.push({
@@ -99,7 +108,7 @@ export default function ResourceBreadcrumb({
         }
         resourcePath = taskId === null ? null : `/tasks/${taskId}/jobs/${resource.id}`;
     } else {
-        resourcePath = resource instanceof Task ? `/tasks/${resource.id}` : `/projects/${resource.id}`;
+        resourcePath = isProject ? `/projects/${resource.id}` : `/tasks/${resource.id}`;
     }
 
     if (section && resourcePath) {
@@ -161,13 +170,76 @@ export default function ResourceBreadcrumb({
     );
 }
 
+interface ResourceParams {
+    id?: string;
+    pid?: string;
+    tid?: string;
+    jid?: string;
+}
+
+function getBreadcrumbTask(resource: BreadcrumbResource, id: number): BreadcrumbTask | null {
+    if (!('projectId' in resource)) return null;
+    if (!('taskId' in resource)) return resource.id === id ? resource : null;
+    if (resource.taskId !== id || resource.taskName === null) return null;
+    return {
+        id, name: resource.taskName, projectId: resource.projectId, projectName: resource.projectName,
+    };
+}
+
+function PendingBreadcrumb({ section }: { section?: string }): JSX.Element | null {
+    const { path, params } = useRouteMatch<ResourceParams>();
+    const { activeResource, adjacentJobs } = useHeaderBreadcrumb();
+    const projectPage = path.startsWith('/projects/');
+    const id = Number(params.jid ?? params.tid ?? params.pid ?? params.id);
+    const taskId = Number(params.tid);
+    const listed = useSelector((state: CombinedState) => {
+        if (params.jid) return state.jobs.current.find((job) => job.id === id && job.taskId === taskId);
+        if (projectPage) return state.projects.current.find((project) => project.id === id);
+        return state.tasks.current.find((task) => task.id === id);
+    });
+
+    // Capture the matching part of the outgoing path before its page unmounts.
+    const [resource] = useState<BreadcrumbResource | undefined>(() => {
+        if (!activeResource) return listed;
+        if (projectPage) {
+            if (!('projectId' in activeResource)) return activeResource.id === id ? activeResource : listed;
+            const { projectId, projectName } = activeResource;
+            return projectId === id && projectName !== null ? { id, name: projectName } : listed;
+        }
+        if (!params.jid) return getBreadcrumbTask(activeResource, id) ?? listed;
+        if ('taskId' in activeResource && activeResource.id === id && activeResource.taskId === taskId) {
+            return activeResource;
+        }
+        const job = adjacentJobs.find((item) => item.id === id && item.taskId === taskId) ?? listed;
+        if (job) return job;
+
+        const task = getBreadcrumbTask(activeResource, taskId);
+        if (!task) return undefined;
+        return {
+            id, taskId, taskName: task.name, projectId: task.projectId, projectName: task.projectName,
+        };
+    });
+
+    return resource ? <ResourceBreadcrumb resource={resource} section={section} /> : null;
+}
+
+export function LoadingBreadcrumb({ resource, section }: {
+    resource?: BreadcrumbResource | null;
+    section?: string;
+}): JSX.Element {
+    const { url } = useRouteMatch();
+    return resource ? <ResourceBreadcrumb resource={resource} section={section} /> :
+        <PendingBreadcrumb key={url} section={section} />;
+}
+
 export function ResourcePageNavigation({
-    resource, section, sectionParents, actions,
+    resource, section, sectionParents, actions, loading,
 }: {
     resource: ProjectOrTaskOrJob | null;
     section: string;
     sectionParents?: ResourceBreadcrumbLink[];
     actions?: React.ReactNode;
+    loading?: boolean;
 }): JSX.Element {
     return (
         <div className='cvat-resource-details-heading cvat-resource-page-navigation'>
@@ -176,6 +248,7 @@ export function ResourcePageNavigation({
                     {resource && (
                         <ResourceBreadcrumb resource={resource} section={section} sectionParents={sectionParents} />
                     )}
+                    {!resource && loading && <LoadingBreadcrumb section={section} />}
                     <h1 className='cvat-resource-page-title'>{section}</h1>
                 </div>
                 {actions}

@@ -208,9 +208,10 @@ function HeaderComponent(props: Props): JSX.Element {
     const { setBreadcrumbTarget, showWorkspaceLinks, setShowWorkspaceLinks } = useHeaderBreadcrumb();
 
     useLayoutEffect(() => {
-        // Keep the current layout until the details page knows which parent links are available.
-        if (/^\/(projects|tasks)\/\d+$/.test(workspacePath)) return;
-        setShowWorkspaceLinks(workspaceLists.some(({ key }) => workspacePath === `/${key}`));
+        // The task breadcrumb chooses the layout based on access to its parent project.
+        if (/^\/tasks\/\d+$/.test(workspacePath)) return;
+        const isProjectPage = /^\/projects\/\d+$/.test(workspacePath);
+        setShowWorkspaceLinks(isProjectPage || workspaceLists.some(({ key }) => workspacePath === `/${key}`));
     }, [workspacePath, setShowWorkspaceLinks]);
 
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {

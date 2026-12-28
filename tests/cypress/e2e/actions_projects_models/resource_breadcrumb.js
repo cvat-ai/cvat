@@ -11,25 +11,38 @@ context('Resource breadcrumbs', () => {
     const pageTitle = '.cvat-resource-details-heading h1';
     const projectHeading = '.cvat-project-details h4.cvat-project-name';
 
+    function holdResponse(pathname) {
+        let resume;
+        cy.intercept({ method: 'GET', pathname, times: 1 }, (request) => {
+            request.continue(() => new Cypress.Promise((resolve) => { resume = resolve; }));
+        }).as('loadResource');
+
+        return {
+            waitUntilPending() {
+                cy.wrap(null).should(() => expect(resume).to.be.a('function'));
+            },
+            release() {
+                cy.then(() => resume());
+                cy.wait('@loadResource');
+            },
+        };
+    }
+
     // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5072006298
     it('keeps workspace links visible while opening a project from Projects', () => {
         const { projectId } = resources;
         const projectPath = `/projects/${projectId}`;
-        let releaseProject;
         cy.visit(`/projects?search=${encodeURIComponent(projectName)}`);
         cy.contains('.cvat-projects-project-item-title', projectName).should('be.visible');
-        cy.intercept({ method: 'GET', pathname: `/api${projectPath}`, times: 1 }, (request) => {
-            request.continue(() => new Cypress.Promise((resolve) => { releaseProject = resolve; }));
-        }).as('loadProject');
+        const request = holdResponse(`/api${projectPath}`);
 
         cy.contains('.cvat-projects-project-item-title', projectName).click();
         cy.location('pathname').should('equal', projectPath);
-        cy.wrap(null).should(() => expect(releaseProject).to.be.a('function'));
+        request.waitUntilPending();
         cy.get('.cvat-header-projects-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
 
-        cy.then(() => releaseProject());
-        cy.wait('@loadProject');
+        request.release();
         cy.contains(projectHeading, projectName).should('be.visible');
         cy.get('.cvat-header-projects-button').should('be.visible');
         cy.get(browseButton).should('not.exist');
@@ -66,6 +79,51 @@ context('Resource breadcrumbs', () => {
         cy.get(breadcrumb).should('not.exist');
     });
 
+    // https://github.com/cvat-ai/cvat/pull/11627
+    it('keeps the task path visible while opening Quality control from Actions', () => {
+        const { taskId } = resources.projectTask;
+        cy.openTaskById(taskId);
+        const request = holdResponse(`/api/tasks/${taskId}`);
+
+        cy.get('.cvat-task-page-actions-button').click();
+        cy.contains('a', 'Quality control').click();
+        request.waitUntilPending();
+        cy.get(breadcrumb).within(() => {
+            cy.contains('a', projectName).should('have.attr', 'href', `/projects/${resources.projectId}`);
+            cy.contains('a', projectTaskName).should('have.attr', 'href', `/tasks/${taskId}`);
+            cy.contains('[aria-current="page"]', 'Quality control').should('be.visible');
+        });
+
+        request.release();
+        cy.contains(pageTitle, 'Quality control').should('be.visible');
+        cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', 'Quality control');
+    });
+
+    // https://github.com/cvat-ai/cvat/pull/11627
+    ['job', 'quality-control'].forEach((source) => {
+        it(`keeps the project and task visible while returning from ${source}`, () => {
+            const { taskId, jobIds: [jobId] } = resources.projectTask;
+            const taskPath = `/tasks/${taskId}`;
+            const subpath = source === 'job' ? `jobs/${jobId}` : source;
+            cy.visit(`${taskPath}/${subpath}`);
+            cy.get(breadcrumb).contains('a', projectTaskName).should('be.visible');
+            const request = holdResponse(`/api${taskPath}`);
+
+            cy.get(breadcrumb).contains('a', projectTaskName).click();
+            request.waitUntilPending();
+            cy.get(breadcrumb).within(() => {
+                cy.contains('a', projectName).should('have.attr', 'href', `/projects/${resources.projectId}`);
+                cy.contains('[aria-current="page"]', projectTaskName).should('be.visible');
+                cy.get('.ant-breadcrumb-separator').should('have.length', 1);
+            });
+            cy.get('[aria-label="Job navigation"]').should('not.exist');
+
+            request.release();
+            cy.contains('.cvat-task-details-task-name h4', projectTaskName).should('be.visible');
+            cy.get(breadcrumb).find('[aria-current="page"]').should('have.text', projectTaskName);
+        });
+    });
+
     it('shows workspace links without a breadcrumb on a standalone task', () => {
         cy.visit(`/tasks/${resources.standaloneTask.taskId}`);
 
@@ -94,14 +152,11 @@ context('Resource breadcrumbs', () => {
     // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5072262973
     it('keeps the task path visible while opening a job and aligns it with the compass', () => {
         const { taskId, jobIds: [jobId] } = resources.projectTask;
-        let releaseJob;
         cy.visit(`/tasks/${taskId}`);
-        cy.intercept({ method: 'GET', pathname: `/api/jobs/${jobId}`, times: 1 }, (request) => {
-            request.continue(() => new Cypress.Promise((resolve) => { releaseJob = resolve; }));
-        }).as('loadJob');
+        const request = holdResponse(`/api/jobs/${jobId}`);
         cy.contains('a', `Job #${jobId}`).click();
 
-        cy.wrap(null).should(() => expect(releaseJob).to.be.a('function'));
+        request.waitUntilPending();
         cy.get(breadcrumb).within(() => {
             cy.contains('a', projectName).should('be.visible');
             cy.contains('a', projectTaskName).should('be.visible');
@@ -109,8 +164,7 @@ context('Resource breadcrumbs', () => {
         });
         cy.get('[aria-label="Job navigation"]').should('not.exist');
 
-        cy.then(() => releaseJob());
-        cy.wait('@loadJob');
+        request.release();
         cy.get('[aria-label="Job navigation"]').should('be.visible');
         cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${jobId}`).should('be.visible');
         cy.get('.cvat-header').should(([header]) => {

@@ -18,6 +18,7 @@ import {
     getCore, Task, Job, FramesMetaData, MediaType,
 } from 'cvat-core-wrapper';
 import { TaskNotFoundComponent } from 'components/common/not-found';
+import { LoadingBreadcrumb } from 'components/common/resource-breadcrumb';
 import JobListComponent from 'components/task-page/job-list';
 import ModelRunnerModal from 'components/model-runner-modal/model-runner-dialog';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
@@ -102,7 +103,12 @@ function TaskPageComponent(): JSX.Element {
     } : undefined), [isAudioTask]);
 
     if (fetchingTask) {
-        return <Spin size='large' className='cvat-spinner' />;
+        return (
+            <>
+                <LoadingBreadcrumb resource={taskInstance} />
+                <Spin size='large' className='cvat-spinner' />
+            </>
+        );
     }
 
     if (!taskInstance) {
