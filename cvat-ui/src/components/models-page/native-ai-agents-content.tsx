@@ -29,7 +29,7 @@ const deploymentOptions = [
     },
 ];
 
-function CommunityNotice(): JSX.Element {
+function AvailabilityNotice(): JSX.Element {
     return (
         <Alert
             type='warning'
@@ -39,11 +39,11 @@ function CommunityNotice(): JSX.Element {
     );
 }
 
-export default function NativeAIAgentsContent(): JSX.Element {
+function NativeAIAgentsContent(): JSX.Element {
     const overrides = useSelector((state: CombinedState) => (
         state.plugins.overridableComponents.modelsPage.addAIIntegrationModal.nativeAIAgentsNotice
     ));
-    const Notice = overrides[overrides.length - 1] ?? CommunityNotice;
+    const Notice = overrides[overrides.length - 1] ?? AvailabilityNotice;
 
     return (
         <div className='cvat-native-ai-agents'>
@@ -117,3 +117,5 @@ export default function NativeAIAgentsContent(): JSX.Element {
         </div>
     );
 }
+
+export default React.memo(NativeAIAgentsContent);

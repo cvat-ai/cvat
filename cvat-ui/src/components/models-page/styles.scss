@@ -90,9 +90,9 @@
     width: 100%;
 
     .ant-card-body {
-        display: grid;
+        display: flex;
         flex: 1;
-        grid-template-rows: 1fr 1fr;
+        flex-direction: column;
         min-height: 200px;
         padding: 0;
         overflow: hidden;
@@ -100,17 +100,17 @@
         color: #ff7300;
         text-align: center;
 
-        // Ant Design's clearfix would otherwise occupy grid cells.
-        &::before,
-        &::after {
-            content: none;
+        > span {
+            flex: 1 1 0;
+            min-height: 0;
         }
     }
 }
 
-.cvat-add-ai-integration-visual {
-    display: grid;
-    place-items: center;
+.cvat-add-ai-integration-icon-panel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     background: linear-gradient(145deg, #fff1e5, #ffe0c8);
 }
 
@@ -118,12 +118,12 @@
     font-size: $grid-unit-size * 6;
 }
 
-.cvat-add-ai-integration-copy {
+.cvat-add-ai-integration-text-panel {
     display: flex;
     flex-direction: column;
     justify-content: center;
     gap: $grid-unit-size * 0.5;
-    padding: $grid-unit-size * 1.5;
+    padding-inline: $grid-unit-size * 1.5;
 }
 
 .cvat-add-ai-integration-title {
@@ -145,6 +145,12 @@
     ul {
         padding-inline-start: $grid-unit-size * 3;
     }
+}
+
+.cvat-ai-integration-options-title {
+    margin: $grid-unit-size * 2 0 0;
+    font-size: 16px;
+    font-weight: 600;
 }
 
 .cvat-model-info-modal {

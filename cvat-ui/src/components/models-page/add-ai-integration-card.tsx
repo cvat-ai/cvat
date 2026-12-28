@@ -105,10 +105,10 @@ export default function AddAIIntegrationCard(): JSX.Element {
                     }
                 }}
             >
-                <span className='cvat-add-ai-integration-visual' aria-hidden>
+                <span className='cvat-add-ai-integration-icon-panel' aria-hidden>
                     <PlusOutlined className='cvat-add-ai-integration-icon' />
                 </span>
-                <span className='cvat-add-ai-integration-copy'>
+                <span className='cvat-add-ai-integration-text-panel'>
                     <span className='cvat-add-ai-integration-title'>{title}</span>
                     <span className='cvat-add-ai-integration-description'>Connect an AI annotations assistant</span>
                 </span>
@@ -136,6 +136,7 @@ export default function AddAIIntegrationCard(): JSX.Element {
                         <li><strong>Tracking</strong> follows objects across video frames.</li>
                     </ul>
                 </div>
+                <h3 className='cvat-ai-integration-options-title'>Integration options</h3>
                 <Tabs items={tabs.map(({ item }) => item)} />
             </Modal>
         </>
