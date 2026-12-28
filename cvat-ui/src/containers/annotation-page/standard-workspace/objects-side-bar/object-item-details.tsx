@@ -9,17 +9,14 @@ import ObjectItemDetails, { SizeType } from 'components/annotation-page/standard
 import { updateAnnotationsAsync, collapseObjectItems } from 'actions/annotation-actions';
 import { connect } from 'react-redux';
 import { ThunkDispatch } from 'utils/redux';
-import { getObjectStateByClientID } from 'utils/objects-sidebar';
 
 interface OwnProps {
     readonly: boolean;
-    clientID: number;
-    parentID: number | null;
+    objectState: ObjectState;
 }
 
 interface StateToProps {
     collapsed: boolean;
-    state: ObjectState | null;
     workspace: Workspace;
     textContent: string;
 }
@@ -30,9 +27,7 @@ interface DispatchToProps {
 }
 
 function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
-    const { clientID } = own;
-    const { states } = state.annotation.annotations;
-    const objectState = getObjectStateByClientID(states, clientID);
+    const { clientID } = own.objectState;
 
     const {
         annotation: {
@@ -53,7 +48,6 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
 
     return {
         collapsed,
-        state: objectState,
         workspace,
         textContent,
     };
@@ -61,8 +55,8 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
 
 function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
     return {
-        updateState(state: ObjectState): void {
-            dispatch(updateAnnotationsAsync([state]));
+        updateState(objectState: ObjectState): void {
+            dispatch(updateAnnotationsAsync([objectState]));
         },
         collapseOrExpand(objectState: ObjectState, collapsed: boolean): void {
             dispatch(collapseObjectItems([objectState], collapsed));
@@ -74,20 +68,20 @@ type Props = StateToProps & DispatchToProps & OwnProps;
 
 class ObjectItemDetailsContainer extends React.PureComponent<Props> {
     private changeAttribute = (id: number, value: string): void => {
-        const { state, readonly, updateState } = this.props;
-        if (!readonly && state) {
+        const { objectState, readonly, updateState } = this.props;
+        if (!readonly) {
             const attr: Record<number, string> = {};
             attr[id] = value;
-            state.attributes = attr;
-            updateState(state);
+            objectState.attributes = attr;
+            updateState(objectState);
         }
     };
 
     private changeSize = (type: SizeType, value: number): void => {
-        const { state, readonly, updateState } = this.props;
-        if (!readonly && state) {
-            if (state.shapeType === ShapeType.CUBOID && state.points) {
-                const points = state.points.slice();
+        const { objectState, readonly, updateState } = this.props;
+        if (!readonly) {
+            if (objectState.shapeType === ShapeType.CUBOID && objectState.points) {
+                const points = objectState.points.slice();
                 switch (type) {
                     case SizeType.LENGTH:
                         points[6] = value;
@@ -101,51 +95,49 @@ class ObjectItemDetailsContainer extends React.PureComponent<Props> {
                     default:
                         break;
                 }
-                state.points = points;
+                objectState.points = points;
             }
-            updateState(state);
+            updateState(objectState);
         }
     };
 
     private collapse = (): void => {
-        const { state, collapseOrExpand, collapsed } = this.props;
-        collapseOrExpand(state, !collapsed);
+        const { objectState, collapseOrExpand, collapsed } = this.props;
+        collapseOrExpand(objectState, !collapsed);
     };
 
-    public render(): JSX.Element | null {
+    public render(): JSX.Element {
         const {
-            readonly, collapsed, state, workspace, textContent,
+            readonly, collapsed, objectState, workspace, textContent,
         } = this.props;
 
-        if (state) {
-            let sizeParams = null;
+        let sizeParams = null;
 
-            if (state.shapeType === ShapeType.CUBOID && workspace === Workspace.STANDARD3D && state.points) {
-                sizeParams = {
-                    length: parseFloat(state.points[6].toFixed(2)), // X
-                    width: parseFloat(state.points[7].toFixed(2)), // Y
-                    height: parseFloat(state.points[8].toFixed(2)), // Z
-                };
-            }
-            return (
-                <ObjectItemDetails
-                    readonly={readonly}
-                    collapsed={collapsed}
-                    collapse={this.collapse}
-                    changeAttribute={this.changeAttribute}
-                    values={{ ...state.attributes }}
-                    attributes={[...state.label.attributes]}
-                    changeSize={this.changeSize}
-                    sizeParams={sizeParams}
-                    source={state.source}
-                    score={state.score}
-                    votes={state.votes}
-                    textContent={textContent}
-                />
-            );
+        if (
+            objectState.shapeType === ShapeType.CUBOID && workspace === Workspace.STANDARD3D && objectState.points
+        ) {
+            sizeParams = {
+                length: parseFloat(objectState.points[6].toFixed(2)), // X
+                width: parseFloat(objectState.points[7].toFixed(2)), // Y
+                height: parseFloat(objectState.points[8].toFixed(2)), // Z
+            };
         }
-
-        return null;
+        return (
+            <ObjectItemDetails
+                readonly={readonly}
+                collapsed={collapsed}
+                collapse={this.collapse}
+                changeAttribute={this.changeAttribute}
+                values={{ ...objectState.attributes }}
+                attributes={[...objectState.label.attributes]}
+                changeSize={this.changeSize}
+                sizeParams={sizeParams}
+                source={objectState.source}
+                score={objectState.score}
+                votes={objectState.votes}
+                textContent={textContent}
+            />
+        );
     }
 }
 

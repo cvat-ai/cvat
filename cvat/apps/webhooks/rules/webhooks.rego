@@ -73,6 +73,34 @@ allow if {
     organizations.is_member
 }
 
+allow if {
+    input.scope == utils.VIEW
+    organizations.is_same_context_as_resource
+    input.resource.type != SERVER
+    utils.is_resource_owner
+}
+
+allow if {
+    input.scope == utils.VIEW
+    organizations.is_same_context_as_resource
+    is_project_owner
+}
+
+allow if {
+    input.scope in {utils.UPDATE, utils.DELETE}
+    organizations.is_same_context_as_resource
+    utils.has_perm(utils.WORKER)
+    input.resource.type != SERVER
+    utils.is_resource_owner
+}
+
+allow if {
+    input.scope in {utils.UPDATE, utils.DELETE}
+    organizations.is_same_context_as_resource
+    utils.has_perm(utils.WORKER)
+    is_project_owner
+}
+
 base_filter := {} if { # Django Q object to filter list of entries
     utils.is_admin
 } else := qobject if {
@@ -101,32 +129,3 @@ base_filter := {} if { # Django Q object to filter list of entries
 }
 
 filter := utils.add_organization_filter(base_filter, ["organization"])
-
-
-allow if {
-    input.scope == utils.VIEW
-    organizations.is_same_context_as_resource
-    input.resource.type != SERVER
-    utils.is_resource_owner
-}
-
-allow if {
-    input.scope == utils.VIEW
-    organizations.is_same_context_as_resource
-    is_project_owner
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    organizations.is_same_context_as_resource
-    utils.has_perm(utils.WORKER)
-    input.resource.type != SERVER
-    utils.is_resource_owner
-}
-
-allow if {
-    input.scope in {utils.UPDATE, utils.DELETE}
-    organizations.is_same_context_as_resource
-    utils.has_perm(utils.WORKER)
-    is_project_owner
-}

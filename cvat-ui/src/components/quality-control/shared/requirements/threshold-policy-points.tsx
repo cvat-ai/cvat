@@ -29,7 +29,7 @@ interface Props {
     onAdd: () => void;
 }
 
-const PAGE_SIZE = 10;
+const DEFAULT_PAGE_SIZE = 10;
 
 export default function ThresholdPolicyPoints(props: Readonly<Props>): JSX.Element {
     const {
@@ -38,6 +38,7 @@ export default function ThresholdPolicyPoints(props: Readonly<Props>): JSX.Eleme
     const controlID = useId();
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
     const [editing, setEditing] = useState<number | null>(null);
     const revealed = useRef(reveal);
 
@@ -48,10 +49,10 @@ export default function ThresholdPolicyPoints(props: Readonly<Props>): JSX.Eleme
             const index = points.findIndex((point) => point.id === reveal.id);
             if (index !== -1) {
                 setSearch('');
-                setPage(Math.floor(index / PAGE_SIZE) + 1);
+                setPage(Math.floor(index / pageSize) + 1);
             }
         }
-    }, [reveal, points]);
+    }, [reveal, points, pageSize]);
 
     const data = points.map((point, index) => {
         let areaError = '';
@@ -67,7 +68,7 @@ export default function ThresholdPolicyPoints(props: Readonly<Props>): JSX.Eleme
         [point.index + 1, formatThresholdCoordinate(point.x), formatThresholdCoordinate(thresholdPercent(point.y))]
             .join(' ').toLowerCase().includes(search.toLowerCase())
     ));
-    const currentPage = Math.min(page, Math.max(1, Math.ceil(data.length / PAGE_SIZE)));
+    const currentPage = Math.min(page, Math.max(1, Math.ceil(data.length / pageSize)));
     const focus = (id: number): void => { setEditing(id); onSelect(id); };
     const commit = (): void => { setEditing(null); onCommit(); };
 
@@ -81,10 +82,13 @@ export default function ThresholdPolicyPoints(props: Readonly<Props>): JSX.Eleme
                 dataSource={data}
                 pagination={{
                     current: currentPage,
-                    pageSize: PAGE_SIZE,
-                    showSizeChanger: false,
-                    hideOnSinglePage: true,
-                    onChange: setPage,
+                    pageSize,
+                    showSizeChanger: true,
+                    hideOnSinglePage: data.length <= DEFAULT_PAGE_SIZE && pageSize === DEFAULT_PAGE_SIZE,
+                    onChange: (nextPage, nextPageSize) => {
+                        setPage(nextPage);
+                        setPageSize(nextPageSize);
+                    },
                 }}
                 rowClassName={(point: EditableThresholdPoint) => (
                     `cvat-threshold-policy-row${selected === point.id ? ' selected' : ''}`

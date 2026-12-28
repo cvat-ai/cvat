@@ -33,6 +33,7 @@ from django.utils import timezone
 
 from cvat.apps.engine import models
 from cvat.apps.engine.cache import MediaCache
+from cvat.apps.engine.geometry import CUBOID_3D_DIMENSIONS
 from cvat.apps.engine.label_colors import get_label_color
 from cvat.apps.engine.lazy_list import LazyList
 from cvat.apps.engine.media_io.frame_provider import FrameOutputType, TaskFrameProvider
@@ -664,6 +665,11 @@ class CommonData(InstanceLabelData):
                 yield self._export_labeled_shape(shape)
 
     def get_included_frames(self):
+        """
+        Return the relative frame numbers of visible frames.
+        Deleted frames are not included.
+        """
+
         if self._initialized_included_frames is None:
             self._initialized_included_frames = set(
                 i
@@ -672,6 +678,7 @@ class CommonData(InstanceLabelData):
                 and not self._is_frame_excluded(i)
                 and self._is_frame_required(i)
             )
+
         return self._initialized_included_frames
 
     def _is_frame_deleted(self, frame):
@@ -1780,6 +1787,10 @@ class MediaProvider2D(MediaProvider):
 
 
 class MediaProvider3D(MediaProvider):
+    class RelatedImage(NamedTuple):
+        path: str
+        camera_calibration: datumaro.components.media.CameraCalibration | None
+
     class PointCloudFromLazyChunk(datumaro.components.media.PointCloudFromBytes):
         def __init__(
             self,
@@ -1816,8 +1827,8 @@ class MediaProvider3D(MediaProvider):
 
         ThroughModel = models.RelatedFile.images.through
 
-        self._ri_per_source: dict[int, dict[int, list[str]]] = {}
-        "{source_id -> {frame_id -> [ri, ...]}}"
+        self._ri_per_source: dict[int, dict[int, list[MediaProvider3D.RelatedImage]]] = {}
+        "{source_id -> {frame_id -> [related image, ...]}}"
 
         for source_id, source in sources.items():
             source_ris = self._ri_per_source.setdefault(source_id, {})
@@ -1825,10 +1836,27 @@ class MediaProvider3D(MediaProvider):
             db_related_files = (
                 ThroughModel.objects.filter(relatedfile__data=source.db_task.data)
                 .order_by("image__frame", "relatedfile__path")
-                .values_list("image__frame", "relatedfile__path")
+                .values_list(
+                    "image__frame",
+                    "relatedfile__path",
+                    "relatedfile__intrinsic_matrix",
+                    "relatedfile__extrinsic_matrix",
+                )
             )
-            for frame_idx, ri_path in db_related_files:
-                source_ris.setdefault(frame_idx, []).append(ri_path)
+            for frame_idx, ri_path, intrinsic_matrix, extrinsic_matrix in db_related_files:
+                camera_calibration = None
+                if intrinsic_matrix and extrinsic_matrix:
+                    camera_calibration = datumaro.components.media.CameraCalibration(
+                        intrinsic_matrix=tuple(intrinsic_matrix),
+                        extrinsic_matrix=tuple(extrinsic_matrix),
+                    )
+
+                source_ris.setdefault(frame_idx, []).append(
+                    self.RelatedImage(
+                        path=ri_path,
+                        camera_calibration=camera_calibration,
+                    )
+                )
 
     def unload(self) -> None:
         self._unload_source()
@@ -1838,7 +1866,7 @@ class MediaProvider3D(MediaProvider):
 
         point_cloud_path = image_kwargs["path"]
 
-        related_image_paths = self._ri_per_source[source_id].get(frame_id, [])
+        related_images = self._ri_per_source[source_id].get(frame_id, [])
 
         def get_pcd_bytes():
             self._load_source(source_id, source)
@@ -1853,8 +1881,12 @@ class MediaProvider3D(MediaProvider):
             return self._get_ri_chunk(frame_id)[path]
 
         dm_related_images = [
-            self.ImageFromLazyChunk(ri_path, data_getter=partial(get_ri_frame, ri_path))
-            for ri_path in related_image_paths
+            self.ImageFromLazyChunk(
+                related_image.path,
+                data_getter=partial(get_ri_frame, related_image.path),
+                camera_calibration=related_image.camera_calibration,
+            )
+            for related_image in related_images
         ]
 
         return self.PointCloudFromLazyChunk(
@@ -1959,8 +1991,10 @@ class CVATDataExtractorMixin:
 
     @staticmethod
     def _load_user_info(meta: dict):
+        # The owner is empty if the user has been deleted
+        owner = meta["owner"]
         return {
-            "name": meta["owner"]["username"],
+            "name": owner["username"] if owner else "",
             "createdAt": meta["created"],
             "updatedAt": meta["updated"],
         }
@@ -2325,7 +2359,8 @@ class CvatToDmAnnotationConverter:
                 anno_id = getattr(shape, "track_id", None)
                 if anno_id is None:
                     anno_id = self.num_of_tracks + index
-                position, rotation, scale = dm_points[0:3], dm_points[3:6], dm_points[6:9]
+                position, rotation = dm_points[0:3], dm_points[3:6]
+                scale = dm_points[CUBOID_3D_DIMENSIONS]
                 anno = dm.Cuboid3d(
                     id=anno_id,
                     position=position,
@@ -2856,14 +2891,20 @@ def load_dataset_data(
 
                 if isinstance(dataset_item.media.extra_images, list):
                     for ri in dataset_item.media.extra_images:
-                        add_media_path(ri.path)
+                        if isinstance(ri, dm.Image):
+                            add_media_path(ri.path, osp.basename(ri.path))
+                            for af in ri.auxiliary_files:
+                                add_media_path(af, osp.basename(af))
 
         if len(root_paths):
             dataset_root = osp.commonpath(root_paths) + osp.sep
 
         project_annotation.add_task(
             task_fields,
-            {"media": media_paths, "data_root": dataset_root},
+            {
+                "media": media_paths,
+                "data_root": dataset_root,
+            },
             project_data,
         )
 

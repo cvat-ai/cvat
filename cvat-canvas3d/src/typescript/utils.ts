@@ -4,6 +4,8 @@
 
 import * as THREE from 'three';
 
+export type PointCloudPoints = THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+
 function disposeMaterial(material: THREE.Material): void {
     Object.keys(material).forEach((prop) => {
         const value = material[prop];

@@ -15,12 +15,21 @@ import withVisibilityHandling from './handle-popover-visibility';
 export interface Props {
     clockwiseShortcut: string;
     anticlockwiseShortcut: string;
+    disabled: boolean;
     rotateFrame(rotation: Rotation): void;
 }
 
 const CustomPopover = withVisibilityHandling(Popover, 'rotate-canvas');
 function RotateControl(props: Props): JSX.Element {
-    const { anticlockwiseShortcut, clockwiseShortcut, rotateFrame } = props;
+    const {
+        anticlockwiseShortcut, clockwiseShortcut, disabled, rotateFrame,
+    } = props;
+
+    if (disabled) {
+        return (
+            <Icon className='cvat-rotate-canvas-control cvat-disabled-canvas-control' component={RotateIcon} aria-disabled />
+        );
+    }
 
     return (
         <CustomPopover

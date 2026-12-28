@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isEqual, cloneDeep } from 'lodash';
-import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { updateComponentShortcuts } from 'actions/shortcuts-actions';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
 import { ShortcutScope } from './enums';
 
@@ -219,7 +219,7 @@ export function unsetExistingShortcuts(
             updatedShortcuts[key] = { ...conflictingItem, sequences: newSequences };
         }
     }
-    registerComponentShortcuts(updatedShortcuts);
+    updateComponentShortcuts(updatedShortcuts);
 }
 
 function removeConflictingSequences(

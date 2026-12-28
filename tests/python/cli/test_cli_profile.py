@@ -4,6 +4,7 @@
 
 
 import json
+from pathlib import Path
 
 import pytest
 from cvat_sdk.core.auth import AuthStore, ProfileEntry
@@ -144,6 +145,30 @@ class TestProfileCreate:
         assert entry.token == "pat-token"
         assert store.get_default_profile()[0] == "mycvat"
         assert "mycvat" in capsys.readouterr().out
+
+    def test_create_after_unsetting_default(
+        self, store_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Regression test for https://github.com/cvat-ai/cvat/pull/11512
+        _seed(store_path, "existing", "https://app.cvat.ai", "existing-pat", default=True)
+        run_cli(self, "profile", "default", "--unset")
+        capsys.readouterr()
+
+        run_cli(
+            self,
+            "--server-host",
+            "https://app.cvat.ai",
+            "profile",
+            "create",
+            "--name",
+            "staging",
+            "staging-pat",
+        )
+
+        assert capsys.readouterr().out == "Saved profile 'staging' for https://app.cvat.ai.\n"
+        store = AuthStore(path=store_path)
+        assert store.get_profile("staging").token == "staging-pat"
+        assert store.get_default_profile() is None
 
     def test_create_prompts_for_token_without_echo(self, store_path, monkeypatch):
         prompts = []

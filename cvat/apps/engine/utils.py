@@ -320,7 +320,10 @@ def sendfile(
     if attachment_filename:
         attachment_filename = make_attachment_file_name(attachment_filename)
 
-    return _sendfile(request, filename, attachment, attachment_filename, mimetype, encoding)
+    response = _sendfile(request, filename, attachment, attachment_filename, mimetype, encoding)
+    if response.has_header("X-Accel-Redirect"):
+        del response["Content-Length"]
+    return response
 
 
 def build_backup_file_name(
@@ -419,6 +422,8 @@ Controls maximum rendered list items. The remainder is appended as ' (and X more
 def format_list(
     items: Sequence[str], *, max_items: int | None = None, separator: str = ", "
 ) -> str:
+    "Returns a string like '1, 2, 3 (and 50 more)'"
+
     if max_items is None:
         max_items = FORMATTED_LIST_DISPLAY_THRESHOLD
 
@@ -427,6 +432,21 @@ def format_list(
         separator.join(items[:max_items]),
         f" (and {remainder_count} more)" if 0 < remainder_count else "",
     )
+
+
+def format_short_list(items: Sequence[str]) -> str:
+    "Returns a string like '1, 2, 3 or 4'"
+
+    if not items:
+        return ""
+
+    head = items[:-1]
+    last = items[-1]
+    formatted = ", ".join(head or [last])
+    if 1 < len(items):
+        formatted = " or ".join([formatted, last])
+
+    return formatted
 
 
 _K = TypeVar("_K")

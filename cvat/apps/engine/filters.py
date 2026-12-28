@@ -5,7 +5,7 @@
 
 import json
 import operator
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from functools import reduce
 from textwrap import dedent
 from typing import Any, TypeAlias
@@ -23,6 +23,7 @@ from rest_framework import filters
 from rest_framework.exceptions import ValidationError
 
 from cvat.apps.engine.types import ExtendedRequest
+from cvat.apps.engine.utils import format_short_list
 
 DEFAULT_FILTER_FIELDS_ATTR = "filter_fields"
 DEFAULT_LOOKUP_MAP_ATTR = "lookup_fields"
@@ -129,19 +130,25 @@ class JsonLogicFilter(filters.BaseFilterBackend):
         """))
 
     def _build_Q(self, rules, lookup_fields, *, parent_op: str | None = None):
-        def _validate_arg(arg: Any, *, allowed_type: type):
+        def _require_arg(
+            arg: Any, *, allowed_type: type, operation: str, allow_empty: bool = False
+        ):
             assert allowed_type in (list, dict)
 
-            if isinstance(arg, allowed_type) and bool(arg):
+            if isinstance(arg, allowed_type) and (allow_empty or bool(arg)):
                 return
 
             allowed_type_suffix = allowed_type.__name__
-            non_empty_suffix = "non-empty "
+
+            non_empty_suffix = ""
+            if not allow_empty:
+                non_empty_suffix = "non-empty "
+
             invalid_value_suffix = f"got '{arg}' of type '{type(arg).__name__}'"
 
-            if parent_op:
+            if operation:
                 message = (
-                    f"operation '{op}' requires "
+                    f"operation '{operation}' requires "
                     f"a {non_empty_suffix}{allowed_type_suffix} argument, "
                     f"{invalid_value_suffix}"
                 )
@@ -153,42 +160,119 @@ class JsonLogicFilter(filters.BaseFilterBackend):
 
             raise FilterParsingError(message)
 
+        def _require_arg_list(args: Any, *, allowed_lengths: Sequence[int], operation: str):
+            _require_arg(
+                args, allowed_type=list, allow_empty=0 in allowed_lengths, operation=operation
+            )
+
+            if len(args) not in allowed_lengths:
+                raise FilterParsingError(
+                    f"operation '{operation}' requires "
+                    f"{format_short_list([str(v) for v in sorted(allowed_lengths)])} arguments, "
+                    f"got '{args}' with {len(args)} arguments"
+                )
+
+        def _require_field_arg(args: list, *, allowed_indices: Sequence[int], operation: str):
+            assert allowed_indices
+            assert len(allowed_indices) <= len(args)  # should have been checked before
+
+            if any(_is_var_object(args[arg_index]) for arg_index in allowed_indices):
+                return
+
+            formatted_indices = format_short_list([str(v) for v in sorted(allowed_indices)])
+
+            raise FilterParsingError(
+                f"operation '{operation}' requires "
+                f'a {{"var": "<name>"}} object at '
+                f'position{"s" if 1 < len(allowed_indices) else ''} {formatted_indices}, '
+                f"got '{args}'"
+            )
+
+        def _is_var_object(arg: Any) -> bool:
+            return (
+                isinstance(arg, dict)
+                and "var" in arg
+                and _check_var_name(arg["var"], raise_on_error=False)
+            )
+
+        def _check_var_name(arg: Any, *, raise_on_error: bool = True) -> bool:
+            if isinstance(arg, str) and arg:
+                return True
+
+            if raise_on_error:
+                raise FilterParsingError(
+                    "'var' requires a non-empty string value, "
+                    f"got '{arg}' of type '{type(arg).__name__}'"
+                )
+            else:
+                return False
+
         def _get_lookup_field(filter_term: str) -> str:
             try:
                 return lookup_fields[filter_term]
             except KeyError:
                 raise FilterParsingError(f"term '{filter_term}' is not supported")
 
-        _validate_arg(rules, allowed_type=dict)
+        _require_arg(rules, allowed_type=dict, operation=parent_op)
         op, args = next(iter(rules.items()))
 
         if op in ["or", "and"]:
-            _validate_arg(args, allowed_type=list)
+            _require_arg(args, allowed_type=list, operation=op)
             return reduce(
                 {"or": operator.or_, "and": operator.and_}[op],
                 [self._build_Q(arg, lookup_fields, parent_op=op) for arg in args],
             )
+
         elif op == "!":
             return ~self._build_Q(args, lookup_fields, parent_op=op)
+
         elif op == "!!":
             return self._build_Q(args, lookup_fields, parent_op=op)
+
         elif op == "var":
-            return Q(**{args + "__isnull": False})
-        elif op in ["==", "<", ">", "<=", ">="] and len(args) == 2:
+            _check_var_name(args, raise_on_error=True)
+            var = _get_lookup_field(args)
+            return Q(**{var + "__isnull": False})
+
+        elif op in ["==", "<", ">", ">="]:  # "<=" has several options, handled separately below
+            _require_arg_list(args, allowed_lengths=[2], operation=op)
+            _require_field_arg(args, allowed_indices=[0], operation=op)
             var = _get_lookup_field(args[0]["var"])
-            q_var = var + {"==": "", "<": "__lt", "<=": "__lte", ">": "__gt", ">=": "__gte"}[op]
+            q_var = var + {"==": "", "<": "__lt", ">": "__gt", ">=": "__gte"}[op]
             return Q(**{q_var: args[1]})
+
         elif op == "in":
-            if isinstance(args[0], dict):
+            _require_arg_list(args, allowed_lengths=[2], operation=op)
+            _require_field_arg(args, allowed_indices=[0, 1], operation=op)
+
+            if _is_var_object(args[0]):
+                _require_arg(args[1], allowed_type=list, allow_empty=True, operation=op)
                 var = _get_lookup_field(args[0]["var"])
                 return Q(**{var + "__in": args[1]})
+
             else:
+                if not (isinstance(args[0], str | int) and not isinstance(args[0], bool)):
+                    raise FilterParsingError(
+                        f"operation '{op}' requires a string or a number at position 0, "
+                        f"got '{args[0]}' of type '{type(args[0]).__name__}'"
+                    )
+
                 var = _get_lookup_field(args[1]["var"])
                 return Q(**{var + "__contains": args[0]})
-        elif op == "<=" and len(args) == 3:
-            _validate_arg(args, allowed_type=list)
-            var = _get_lookup_field(args[1]["var"])
-            return Q(**{var + "__gte": args[0]}) & Q(**{var + "__lte": args[2]})
+
+        elif op == "<=":
+            _require_arg_list(args, allowed_lengths=[2, 3], operation=op)
+
+            if len(args) == 2:
+                _require_field_arg(args, allowed_indices=[0], operation=op)
+                var = _get_lookup_field(args[0]["var"])
+                return Q(**{var + "__lte": args[1]})
+
+            else:
+                _require_field_arg(args, allowed_indices=[1], operation=op)
+                var = _get_lookup_field(args[1]["var"])
+                return Q(**{var + "__gte": args[0]}) & Q(**{var + "__lte": args[2]})
+
         else:
             raise FilterParsingError(f"operation '{op}' with arguments '{args}' is not supported")
 
@@ -196,7 +280,7 @@ class JsonLogicFilter(filters.BaseFilterBackend):
         try:
             rules = json.loads(json_rules)
             if raise_on_empty and not rules:
-                raise ValidationError(f"filter shouldn't be empty")
+                raise ValidationError("filter shouldn't be empty")
         except json.decoder.JSONDecodeError as e:
             raise ValidationError(f"filter: can't parse filter expression: {e}") from e
 
