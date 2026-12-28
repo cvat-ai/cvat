@@ -4,7 +4,6 @@
 
 import React, { useState } from 'react';
 import { Col, Row } from 'antd/lib/grid';
-import Input from 'antd/lib/input';
 
 import { JobsQuery } from 'reducers';
 import dimensions from 'utils/dimensions';
@@ -12,6 +11,7 @@ import {
     SortingComponent,
     ResourceFilterHOC,
     defaultVisibility,
+    ResourceSearch,
     ResourceSelectionInfo,
 } from 'components/resource-sorting-filtering';
 import JobsCSVExportButton from './jobs-csv-export-button';
@@ -48,15 +48,10 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
             <Col {...dimensions}>
                 <div>
                     <div>
-                        <Input.Search
-                            key={query.search}
-                            enterButton
-                            onSearch={(phrase: string) => {
-                                onApplySearch(phrase);
-                            }}
-                            defaultValue={query.search ?? ''}
+                        <ResourceSearch
                             className='cvat-jobs-page-search-bar'
-                            placeholder='Search ...'
+                            search={query.search}
+                            onSearch={onApplySearch}
                         />
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </div>

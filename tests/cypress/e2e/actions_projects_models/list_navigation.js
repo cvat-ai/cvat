@@ -127,12 +127,19 @@ context('Resource list navigation', () => {
         ['tasks', '.cvat-item-task-name'],
         ['jobs', '.cvat-job-page-list-item-id'],
     ].forEach(([path, item]) => {
-        it(`clears the search when clicking the active ${path} link`, () => {
+        // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5075335342
+        it(`keeps focus on search submission and clears the search via the active ${path} link`, () => {
             const search = `missing-${projectName}`;
             const searchInput = `.cvat-${path}-page-search-bar input`;
-            cy.visit(`/${path}?search=${encodeURIComponent(search)}`);
-            cy.get(searchInput).should('have.value', search);
+            cy.visit(`/${path}`);
+            cy.get(item).first().should('be.visible');
+            cy.get(searchInput).type(search);
+            cy.location('search').should((query) => expect(new URLSearchParams(query).has('search')).to.equal(false));
+            cy.get(searchInput).type('{enter}');
+            cy.location('search').should((query) => expect(new URLSearchParams(query).get('search')).to.equal(search));
             cy.get(`.cvat-empty-${path}-list .ant-empty`).should('be.visible');
+            cy.get(searchInput).should('have.value', search).and('have.focus');
+
             cy.get(`.cvat-header-${path}-button`).click();
             cy.location('search').should('equal', '');
             cy.get(searchInput).should('have.value', '');
