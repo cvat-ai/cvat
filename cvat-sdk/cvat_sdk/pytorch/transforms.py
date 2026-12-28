@@ -136,6 +136,7 @@ class ExtractInstanceMasks:
         shapes = [
             shape for shape in target.annotations.shapes if shape.type in self.include_shape_types
         ]
+        # Fill the batch in place: stacking separate masks would double the peak memory usage.
         masks = torch.empty(
             (len(shapes), target.image_size[1], target.image_size[0]), dtype=torch.uint8
         )
