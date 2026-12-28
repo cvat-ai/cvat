@@ -61,6 +61,7 @@ export default function AddAIIntegrationCard(): JSX.Element {
         (state: CombinedState) => state.plugins.components.modelsPage.addAIIntegrationModal.tabs.items,
         { isVerified },
     );
+    const openModal = (): void => setOpen(true);
     const closeModal = (): void => setOpen(false);
     const tabs = [
         {
@@ -90,21 +91,27 @@ export default function AddAIIntegrationCard(): JSX.Element {
 
     return (
         <>
-            <Card hoverable className='cvat-add-ai-integration-card'>
-                <button
-                    type='button'
-                    className='cvat-add-ai-integration-button'
-                    aria-haspopup='dialog'
-                    onClick={() => setOpen(true)}
-                >
-                    <span className='cvat-add-ai-integration-visual' aria-hidden>
-                        <PlusOutlined className='cvat-add-ai-integration-icon' />
-                    </span>
-                    <span className='cvat-add-ai-integration-copy'>
-                        <span className='cvat-add-ai-integration-title'>{title}</span>
-                        <span className='cvat-add-ai-integration-description'>Connect an AI annotations assistant</span>
-                    </span>
-                </button>
+            <Card
+                hoverable
+                className='cvat-add-ai-integration-card'
+                role='button'
+                tabIndex={0}
+                aria-haspopup='dialog'
+                onClick={openModal}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        openModal();
+                    }
+                }}
+            >
+                <span className='cvat-add-ai-integration-visual' aria-hidden>
+                    <PlusOutlined className='cvat-add-ai-integration-icon' />
+                </span>
+                <span className='cvat-add-ai-integration-copy'>
+                    <span className='cvat-add-ai-integration-title'>{title}</span>
+                    <span className='cvat-add-ai-integration-description'>Connect an AI annotations assistant</span>
+                </span>
             </Card>
             <Modal
                 title={title}

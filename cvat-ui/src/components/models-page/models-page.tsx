@@ -47,11 +47,14 @@ function ModelsPageComponent(): JSX.Element {
 
     const allModels = [...interactors, ...detectors, ...trackers, ...reid];
     const filteredModels = filterModels(allModels, updatedQuery);
-    const totalCards = filteredModels.length + 1;
-    // The integration card occupies the first position in the paginated grid.
+    const isSearchingOrFiltering = Boolean(updatedQuery.search?.trim() || updatedQuery.filter);
+    const integrationCardCount = isSearchingOrFiltering ? 0 : 1;
+    const showIntegrationCard = !isSearchingOrFiltering && (updatedQuery.page === 1 || !filteredModels.length);
+    const totalCards = filteredModels.length + integrationCardCount;
+    // The integration card occupies the first position in the unfiltered grid.
     const models = filteredModels.slice(
-        Math.max(0, (updatedQuery.page - 1) * updatedQuery.pageSize - 1),
-        updatedQuery.page * updatedQuery.pageSize - 1,
+        Math.max(0, (updatedQuery.page - 1) * updatedQuery.pageSize - integrationCardCount),
+        updatedQuery.page * updatedQuery.pageSize - integrationCardCount,
     );
 
     const setQuery = useCallback((nextQuery: ModelsQuery): void => {
@@ -66,7 +69,7 @@ function ModelsPageComponent(): JSX.Element {
     }, []);
 
     useEffect(() => {
-        const pages = Math.ceil(totalCards / updatedQuery.pageSize);
+        const pages = Math.max(1, Math.ceil(totalCards / updatedQuery.pageSize));
         if (!fetching && updatedQuery.page > pages) {
             setQuery({ ...updatedQuery, page: 1 });
         }
@@ -117,13 +120,14 @@ function ModelsPageComponent(): JSX.Element {
                         query={updatedQuery}
                         models={models}
                         totalCards={totalCards}
+                        showIntegrationCard={showIntegrationCard}
                         onChangePage={(page: number, pageSize: number) => setQuery({
                             ...updatedQuery,
                             page,
                             pageSize,
                         })}
                     />
-                    {allModels.length > 0 && !filteredModels.length && <EmptyListComponent />}
+                    {isSearchingOrFiltering && !filteredModels.length && <EmptyListComponent />}
                 </>
             )}
         </div>

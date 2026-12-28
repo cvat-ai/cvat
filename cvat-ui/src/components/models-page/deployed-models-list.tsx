@@ -19,19 +19,19 @@ interface Props {
     query: ModelsQuery;
     models: MLModel[];
     totalCards: number;
+    showIntegrationCard: boolean;
     onChangePage: (page: number, pageSize: number) => void;
 }
 
 export default function DeployedModelsListComponent(props: Readonly<Props>): JSX.Element {
     const {
-        query, models, totalCards, onChangePage,
+        query, models, totalCards, showIntegrationCard, onChangePage,
     } = props;
     const { page, pageSize } = query;
 
     const selectableModels = models.filter((model) => model.isSelectable);
     const modelIdToIndex = new Map<string | number, number>();
     selectableModels.forEach((model, index) => modelIdToIndex.set(model.id, index));
-    const showIntegrationCard = page === 1 || totalCards === 1;
 
     return (
         <>
@@ -76,7 +76,7 @@ export default function DeployedModelsListComponent(props: Readonly<Props>): JSX
                     </BulkWrapper>
                 </Col>
             </Row>
-            {totalCards > 1 && (
+            {totalCards > Number(showIntegrationCard) && (
                 <Row justify='center' align='middle' className='cvat-resource-pagination-wrapper'>
                     <Pagination
                         className='cvat-models-pagination'

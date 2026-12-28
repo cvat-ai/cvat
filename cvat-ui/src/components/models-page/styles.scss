@@ -90,26 +90,21 @@
     width: 100%;
 
     .ant-card-body {
-        display: flex;
-        flex: 1;
-        padding: 0;
-        border-radius: inherit;
-    }
-
-    .cvat-add-ai-integration-button {
         display: grid;
+        flex: 1;
         grid-template-rows: 1fr 1fr;
-        width: 100%;
         min-height: 200px;
         padding: 0;
         overflow: hidden;
-        border: 0;
         border-radius: inherit;
         color: #ff7300;
-        background: transparent;
-        font: inherit;
         text-align: center;
-        cursor: pointer;
+
+        // Ant Design's clearfix would otherwise occupy grid cells.
+        &::before,
+        &::after {
+            content: none;
+        }
     }
 }
 
