@@ -35,12 +35,6 @@ const core = getCore();
 
 type QualityControlTabItem = NonNullable<TabsProps['items']>[0];
 
-export interface QualityControlSubpage {
-    title: string;
-    tab: 'requirements' | 'jobs' | 'tasks';
-    resourceLabel?: string;
-}
-
 interface State {
     instance: Task | Project | null;
     instanceType: InstanceType | null;
@@ -228,7 +222,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     });
 
     const [activeTab, setActiveTab] = useState(getQualityTabFromHash);
-    const [breadcrumbSubpage, onBreadcrumbSubpageChange] = useState<QualityControlSubpage | null>(null);
+    const [matrixVisible, setMatrixVisible] = useState(false);
 
     const { instance } = state;
     const pluginTabs = usePlugins((combinedState: CombinedState) => (
@@ -444,9 +438,17 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     }, []);
 
     const section = 'Quality control';
-    const subpage = breadcrumbSubpage?.tab === activeTab ? breadcrumbSubpage : null;
-    const sectionParents: ResourceBreadcrumbItem[] = subpage ? [{ title: section, href: `#${activeTab}` }] : [];
-    if (subpage?.resourceLabel) sectionParents.push({ title: subpage.resourceLabel });
+    const [hashTab, hashQuery] = window.location.hash.slice(1).split('?');
+    const showMatrix = matrixVisible && hashTab === activeTab && Boolean(hashQuery);
+    const sectionParents: ResourceBreadcrumbItem[] = [];
+    if (showMatrix) {
+        sectionParents.push({ title: section, href: `#${activeTab}` });
+        const params = new URLSearchParams(hashQuery);
+        const jobId = params.get('job');
+        const taskId = params.get('task');
+        if (activeTab === 'jobs' && jobId) sectionParents.push({ title: `Job #${jobId}` });
+        if (activeTab === 'tasks' && taskId) sectionParents.push({ title: `Task #${taskId}` });
+    }
     let tabs: JSX.Element | null = null;
 
     const {
@@ -498,12 +500,12 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
             const renderPluginTab = component as (
                 props: {
                     key: number;
-                    targetProps: State & { onBreadcrumbSubpageChange(subpage: QualityControlSubpage | null): void };
+                    targetProps: State & { onMatrixVisibilityChange(visible: boolean): void };
                 }
             ) => QualityControlTabItem | null;
             const tabItem = renderPluginTab({
                 key: index,
-                targetProps: { ...state, onBreadcrumbSubpageChange },
+                targetProps: { ...state, onMatrixVisibilityChange: setMatrixVisible },
             });
 
             if (tabItem) {
@@ -583,7 +585,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
                     <Col span={22} xl={18} xxl={14} className='cvat-quality-control-inner'>
                         <ResourcePageNavigation
                             resource={instance}
-                            section={subpage?.title ?? section}
+                            section={showMatrix ? 'Confusion matrix' : section}
                             sectionParents={sectionParents}
                         />
                         {tabs}
