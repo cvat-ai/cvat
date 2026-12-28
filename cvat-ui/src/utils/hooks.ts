@@ -11,7 +11,7 @@ import {
 import { useDispatch, useSelector } from 'react-redux';
 import { useHistory, useLocation, useParams } from 'react-router';
 import { CombinedState, PluginComponent, InstanceType } from 'reducers';
-import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+import { updateComponentShortcuts } from 'actions/shortcuts-actions';
 import { navigationActions } from 'actions/navigation-actions';
 import { authQuery } from './auth-query';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
@@ -139,7 +139,7 @@ export function useResetShortcutsOnUnmount(componentShortcuts: Record<string, Ke
             };
             return acc;
         }, {});
-        registerComponentShortcuts(revertedShortcuts);
+        updateComponentShortcuts(revertedShortcuts);
     }, []);
 }
 
