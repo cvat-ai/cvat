@@ -3,18 +3,22 @@
 // SPDX-License-Identifier: MIT
 
 import React, { useState } from 'react';
-import { LeftOutlined, OrderedListOutlined, RightOutlined } from '@ant-design/icons';
+import Icon, { OrderedListOutlined } from '@ant-design/icons';
 import Button from 'antd/lib/button';
 import Popover from 'antd/lib/popover';
 import Space from 'antd/lib/space';
 import Text from 'antd/lib/typography/Text';
 
 import type { Job } from 'cvat-core-wrapper';
+import {
+    FirstIcon, PreviousIcon, NextIcon, LastIcon,
+} from 'icons';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { getSortLabel, ResourceFilterHOC, SortingComponent } from 'components/resource-sorting-filtering';
 import {
     config, DEFAULT_JOB_SORT, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
 } from 'components/jobs-page/jobs-filter-configuration';
+import type { JobDestination } from './job-queue';
 import useJobNavigation, { JobLink, JobProgress } from './use-job-navigation';
 
 import './job-navigation.scss';
@@ -33,7 +37,7 @@ function formatProgress(progress: JobProgress | undefined, failed: boolean): str
     return total === 1 ? '1 match' : `${total} matches`;
 }
 
-function renderJobPreview({ target }: JobLink, actionLabel?: string): JSX.Element {
+function renderJobPreview(target: JobDestination, actionLabel?: string): JSX.Element {
     const { projectName, taskName } = target;
     return (
         <>
@@ -53,8 +57,15 @@ function renderJobPreview({ target }: JobLink, actionLabel?: string): JSX.Elemen
     );
 }
 
+const jobArrows = {
+    first: { label: 'First job', icon: FirstIcon },
+    previous: { label: 'Previous job', icon: PreviousIcon },
+    next: { label: 'Next job', icon: NextIcon },
+    last: { label: 'Last job', icon: LastIcon },
+};
+
 interface JobArrowProps {
-    direction: 'previous' | 'next';
+    direction: keyof typeof jobArrows;
     link?: JobLink;
     actionLabel?: string;
     showPreview: boolean;
@@ -64,17 +75,19 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
     const {
         direction, link, actionLabel, showPreview,
     } = props;
-    const isPrevious = direction === 'previous';
+    const { label, icon } = jobArrows[direction];
+    const preview = link?.target ? renderJobPreview(link.target, actionLabel) : label;
 
     function handleClick(event: React.MouseEvent): void {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const newTab = event.button === 1 || event.metaKey || event.ctrlKey || event.shiftKey;
+        if (event.button > 1 || event.altKey || (newTab && link?.href)) return;
         event.preventDefault();
-        link?.open();
+        link?.open(newTab);
     }
 
     return (
         <CVATTooltip
-            title={showPreview && link ? renderJobPreview(link, actionLabel) : undefined}
+            title={showPreview && link ? preview : undefined}
             trigger={['hover', 'focus']}
             rootClassName='cvat-job-navigation-tooltip'
         >
@@ -82,10 +95,13 @@ function JobArrow(props: Readonly<JobArrowProps>): JSX.Element {
                 type='text'
                 href={link?.href}
                 disabled={!link}
-                aria-label={isPrevious ? 'Previous job' : 'Next job'}
+                aria-label={label}
                 aria-description={actionLabel}
-                icon={isPrevious ? <LeftOutlined /> : <RightOutlined />}
+                icon={<Icon component={icon} />}
+                onMouseEnter={showPreview ? link?.prepare : undefined}
+                onFocus={link?.prepare}
                 onClick={handleClick}
+                onAuxClick={handleClick}
             />
         </CVATTooltip>
     );
@@ -181,11 +197,13 @@ export default function JobNavigation({ job }: { job: Job | null }): JSX.Element
     return (
         <div className='cvat-job-navigation' role='toolbar' aria-label='Job navigation' onKeyDown={handleKeyDown}>
             <div className='cvat-job-navigation-stepper'>
+                <JobArrow direction='first' link={navigation.first} showPreview={!openMenu} />
                 <JobArrow direction='previous' link={navigation.previous} showPreview={!openMenu} />
                 <span className='cvat-job-navigation-status' role='status' aria-busy={navigation.loading}>
                     {formatProgress(progress, navigation.failed)}
                 </span>
                 <JobArrow direction='next' link={navigation.next} actionLabel={nextAction} showPreview={!openMenu} />
+                <JobArrow direction='last' link={navigation.last} showPreview={!openMenu} />
             </div>
             <JobSorting
                 sort={navigation.sort}

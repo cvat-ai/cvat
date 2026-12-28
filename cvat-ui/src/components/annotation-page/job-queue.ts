@@ -17,8 +17,10 @@ export interface JobDestination extends BreadcrumbJob {
 }
 
 export interface JobQueue {
+    first?: JobDestination;
     previous?: JobDestination;
     next?: JobDestination;
+    last?: JobDestination;
     total: number;
     position: number | null;
 }
@@ -85,6 +87,22 @@ function destination(job: Job | undefined, position: number): JobDestination | u
 
 type GetPage = (page: number, pageSize: number) => Promise<PaginatedResource<Job> | null>;
 
+function getSortOrder(sort: string): string {
+    return sort.split(',').some((field) => field === 'id' || field === '-id') ? sort : `${sort},-id`;
+}
+
+export async function getJobAtPosition(
+    position: number, filter: string | null, sort: string,
+): Promise<JobDestination | undefined> {
+    const jobs = await core.jobs.get({
+        page: position,
+        pageSize: 1,
+        sort: getSortOrder(sort),
+        ...(filter === null ? {} : { filter }),
+    });
+    return destination(jobs[0], position);
+}
+
 async function findJobPage(query: JobQueueQuery, getPage: GetPage): Promise<{
     jobs: PaginatedResource<Job> | null;
     index: number;
@@ -117,12 +135,10 @@ async function findJobPage(query: JobQueueQuery, getPage: GetPage): Promise<{
     }
 }
 
-export async function getJobQueue(query: JobQueueQuery): Promise<JobQueue> {
+async function getQueueByPage(query: JobQueueQuery): Promise<JobQueue> {
     const { sort, filter, signal } = query;
-    if (sort === 'id' || sort === '-id') return getQueueById(query);
-
     const request = {
-        sort: sort.split(',').some((field) => field === 'id' || field === '-id') ? sort : `${sort},-id`,
+        sort: getSortOrder(sort),
         ...(filter === null ? {} : { filter }),
     };
     const getPage: GetPage = async (pageNumber, pageSize) => {
@@ -140,7 +156,13 @@ export async function getJobQueue(query: JobQueueQuery): Promise<JobQueue> {
     } = await findJobPage(query, getPage);
     if (!jobs || index === -1) {
         const firstPage = pageNumber === 1 && jobs ? jobs : await getPage(1, 1);
-        return { next: destination(firstPage?.[0], 1), total: firstPage?.count ?? 0, position: null };
+        const total = firstPage?.count ?? 0;
+        return {
+            next: destination(firstPage?.[0], 1),
+            last: firstPage?.length === total ? destination(firstPage.at(-1), total) : undefined,
+            total,
+            position: null,
+        };
     }
 
     const position = (pageNumber - 1) * pageSize + index + 1;
@@ -150,9 +172,20 @@ export async function getJobQueue(query: JobQueueQuery): Promise<JobQueue> {
     ]);
 
     return {
+        first: pageNumber === 1 ? destination(jobs[0], 1) : undefined,
         previous: destination(jobs[index - 1] ?? before?.at(-1), position - 1),
         next: destination(jobs[index + 1] ?? after?.[0], position + 1),
+        last: pageNumber * pageSize >= jobs.count ? destination(jobs.at(-1), jobs.count) : undefined,
         total: jobs.count,
         position,
     };
+}
+
+export async function getJobQueue(query: JobQueueQuery): Promise<JobQueue> {
+    const queue = query.sort === 'id' || query.sort === '-id' ?
+        await getQueueById(query) : await getQueueByPage(query);
+    if (queue.position === null) queue.first = queue.next;
+    if (queue.position === 2) queue.first = queue.previous;
+    if ((queue.position ?? 0) + 1 === queue.total) queue.last = queue.next;
+    return queue;
 }

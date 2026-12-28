@@ -31,6 +31,8 @@ Select the compass icon to open the **Browse** menu for Projects, Tasks, Jobs, a
 When you open a job from a list or a direct link, the arrows follow jobs in the current task
 in descending ID order, excluding replicas. List filters and sorting stay on the list.
 
+- Use **First job** and **Last job** to jump to either end of the filtered list in the current sort order.
+- Use **Previous job** and **Next job** to move one job at a time.
 - Hover over an arrow or focus it to see the destination job and its available project and task names.
 - To open a job in a new tab, middle-click the arrow or hold **Ctrl** (**Cmd** on Mac) while clicking.
   The new tab starts with the destination task’s default queue.

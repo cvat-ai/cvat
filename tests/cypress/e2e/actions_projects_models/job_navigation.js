@@ -10,8 +10,10 @@ context('Job navigation', () => {
     const { projectName, projectTaskName, standaloneTaskName } = resources;
     const queue = '[aria-label="Job navigation"]';
     const builder = '.cvat-resource-page-filters-builder';
+    const firstJob = '[aria-label="First job"]';
     const previousLink = 'a[aria-label="Previous job"]';
     const nextLink = 'a[aria-label="Next job"]';
+    const lastJob = '[aria-label="Last job"]';
     const filterButton = `${queue} button[aria-label="Filter jobs"]`;
 
     function jobIdsInDefaultOrder(jobIds) {
@@ -57,6 +59,34 @@ context('Job navigation', () => {
         cy.get(queue).find(nextLink).should('have.attr', 'href', `/tasks/${taskId}/jobs/${second}`).click();
         cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
         cy.get(queue).find('button[aria-label="Next job"]').should('be.disabled');
+    });
+
+    // https://github.com/cvat-ai/cvat/pull/11627
+    it('jumps to both ends of a filtered queue spanning multiple tasks', () => {
+        const { projectTask, standaloneTask } = resources;
+        const first = Math.max(...standaloneTask.jobIds);
+        const last = Math.min(...projectTask.jobIds);
+        const bounds = `${builder} input[role="spinbutton"]`;
+        visitJobDirectly(`/tasks/${standaloneTask.taskId}/jobs/${first}`);
+        cy.get(filterButton).click();
+        cy.get(builder).contains('.ant-select-selector', '==').click();
+        cy.get('.ant-select-dropdown:visible').contains('.ant-select-item-option-content', 'Between').click();
+        cy.get(bounds).first().type(`{selectall}{backspace}${projectTask.taskId}`);
+        cy.get(bounds).last().type(`{selectall}{backspace}${standaloneTask.taskId}`);
+        cy.get(bounds).last().blur();
+        cy.get(builder).contains('button', 'Apply').click();
+
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 4');
+        cy.get(queue).find(firstJob).should('be.disabled');
+        cy.get(queue).find(lastJob).click();
+        cy.location('pathname').should('equal', `/tasks/${projectTask.taskId}/jobs/${last}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '4 of 4').and('have.attr', 'aria-busy', 'false');
+        cy.get(queue).find(lastJob).should('be.disabled');
+        cy.get(queue).find(firstJob).realHover();
+        cy.get(queue).find(firstJob).should('have.attr', 'href', `/tasks/${standaloneTask.taskId}/jobs/${first}`);
+        cy.get(queue).find(firstJob).click();
+        cy.location('pathname').should('equal', `/tasks/${standaloneTask.taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 4');
     });
 
     // https://github.com/cvat-ai/cvat/pull/11627#discussion_r5075240517
@@ -172,6 +202,8 @@ context('Job navigation', () => {
         cy.get(sortPopup).contains('button', 'Apply').click();
         cy.location('pathname').should('equal', start);
         cy.get(queue).find('[role="status"]').should('have.text', '2 of 2');
+        cy.get(queue).find(firstJob).should('have.attr', 'href', `/tasks/${taskId}/jobs/${second}`);
+        cy.get(queue).find(lastJob).should('be.disabled');
         cy.get(queue).find(previousLink).click();
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
     });
@@ -261,6 +293,8 @@ context('Job navigation', () => {
 
         cy.location('pathname').should('equal', `/tasks/${taskId}/jobs/${second}`);
         cy.get(queue).find('[role="status"]').should('have.text', '1/1');
+        cy.get(queue).find(firstJob).should('be.disabled');
+        cy.get(queue).find(lastJob).should('be.disabled');
         cy.get(queue).find('button[aria-label="Previous job"]').should('be.disabled');
         cy.get(queue).find('button[aria-label="Next job"]').should('be.disabled');
     });
