@@ -38,6 +38,20 @@ The following subcommands are supported:
   - `delete` - delete a function
   - `run-agent` - process requests for a native function
 
+- Profiles:
+  - `create` - save an access token and its server as a local profile
+  - `default` - print, set, or unset the default profile
+  - `delete` - remove a saved profile
+  - `list` - list saved profiles
+
+- Configuration (`config`):
+  - `default-server` - print, set, or unset the default server
+
+- OpenH264 library (`openh264`):
+  - `install` - download the OpenH264 library used to read video tasks
+  - `remove` - delete downloaded OpenH264 libraries
+  - `status` - list the OpenH264 libraries found and show which one is used
+
 ## Installation
 
 To install an [official release of CVAT CLI](https://pypi.org/project/cvat-cli/), use this command:
