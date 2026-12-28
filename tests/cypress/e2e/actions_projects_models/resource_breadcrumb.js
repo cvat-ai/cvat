@@ -175,6 +175,31 @@ context('Resource breadcrumbs', () => {
         });
     });
 
+    // https://github.com/cvat-ai/cvat/pull/11627
+    it('shows the destination position and controls while the next job loads', () => {
+        const { taskId, jobIds } = resources.projectTask;
+        const [first, second] = [...jobIds].sort((a, b) => b - a);
+        const queue = '[aria-label="Job navigation"]';
+        cy.visit(`/tasks/${taskId}/jobs/${first}`);
+        cy.get(queue).find('[role="status"]').should('have.text', '1 of 2');
+        const request = holdResponse(`/api/jobs/${second}`);
+
+        cy.get(queue).find('a[aria-label="Next job"]').click();
+        request.waitUntilPending();
+        cy.get(breadcrumb).contains('[aria-current="page"]', `Job #${second}`).should('be.visible');
+        cy.get(queue).within(() => {
+            cy.get('[role="status"]').should('have.text', '2 of 2').and('have.attr', 'aria-busy', 'true');
+            cy.get('button[aria-label="Previous job"]').should('be.disabled');
+            cy.get('button[aria-label="Next job"]').should('be.disabled');
+            cy.get('button[aria-label="Sort jobs"]').should('be.visible');
+            cy.get('button[aria-label="Filter jobs"]').should('be.visible');
+        });
+
+        request.release();
+        cy.get(queue).find('[role="status"]').should('have.text', '2 of 2').and('have.attr', 'aria-busy', 'false');
+        cy.get(queue).find('a[aria-label="Previous job"]').should('have.attr', 'href', `/tasks/${taskId}/jobs/${first}`);
+    });
+
     it('offers workspace links from the task header', () => {
         cy.visit(`/tasks/${resources.projectTask.taskId}`);
 

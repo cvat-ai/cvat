@@ -183,7 +183,9 @@ function getBreadcrumbTask(resource: BreadcrumbResource, id: number): Breadcrumb
     };
 }
 
-function PendingBreadcrumb({ section }: { section?: string }): JSX.Element | null {
+type BreadcrumbContentProps = Pick<ResourceBreadcrumbProps, 'section' | 'currentActions'>;
+
+function PendingBreadcrumb(props: Readonly<BreadcrumbContentProps>): JSX.Element | null {
     const { path, params } = useRouteMatch<ResourceParams>();
     const { activeResource, adjacentJobs } = useHeaderBreadcrumb();
     const projectPage = path.startsWith('/projects/');
@@ -217,16 +219,15 @@ function PendingBreadcrumb({ section }: { section?: string }): JSX.Element | nul
         };
     });
 
-    return resource ? <ResourceBreadcrumb resource={resource} section={section} /> : null;
+    return resource ? <ResourceBreadcrumb resource={resource} {...props} /> : null;
 }
 
-export function BreadcrumbWithFallback({ resource, section }: {
+export function BreadcrumbWithFallback({ resource, ...props }: BreadcrumbContentProps & {
     resource?: BreadcrumbResource | null;
-    section?: string;
 }): JSX.Element {
     const { url } = useRouteMatch();
-    return resource ? <ResourceBreadcrumb resource={resource} section={section} /> :
-        <PendingBreadcrumb key={url} section={section} />;
+    return resource ? <ResourceBreadcrumb resource={resource} {...props} /> :
+        <PendingBreadcrumb key={url} {...props} />;
 }
 
 export function ResourcePageNavigation({

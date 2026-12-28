@@ -102,13 +102,14 @@ function describeSorting(sort: string): string {
 interface JobSortingProps {
     sort: string;
     visible: boolean;
+    disabled: boolean;
     onVisibleChange(visible: boolean): void;
     onApplySorting(sort: string): void;
 }
 
 function JobSorting(props: Readonly<JobSortingProps>): JSX.Element {
     const {
-        sort, visible, onVisibleChange, onApplySorting,
+        sort, visible, disabled, onVisibleChange, onApplySorting,
     } = props;
     const [draftSort, setDraftSort] = useState(sort);
 
@@ -151,6 +152,7 @@ function JobSorting(props: Readonly<JobSortingProps>): JSX.Element {
             <Button
                 type='text'
                 icon={<OrderedListOutlined />}
+                disabled={disabled}
                 aria-label='Sort jobs'
                 aria-expanded={visible}
                 title='Sort jobs'
@@ -159,10 +161,12 @@ function JobSorting(props: Readonly<JobSortingProps>): JSX.Element {
     );
 }
 
-export default function JobNavigation({ job }: { job: Job }): JSX.Element {
+export default function JobNavigation({ job }: { job: Job | null }): JSX.Element | null {
     const navigation = useJobNavigation(job);
     const [openMenu, setOpenMenu] = useState<JobMenu>(null);
     const { progress } = navigation;
+    if (!job && !progress) return null;
+
     let nextAction: string | undefined;
     if (navigation.next && progress?.position === null) {
         nextAction = progress.total === 1 ? 'Open matching job' : 'Open first matching job';
@@ -185,12 +189,14 @@ export default function JobNavigation({ job }: { job: Job }): JSX.Element {
             </div>
             <JobSorting
                 sort={navigation.sort}
+                disabled={!job}
                 visible={openMenu === 'sort'}
                 onVisibleChange={(visible) => setOpenMenu(visible ? 'sort' : null)}
                 onApplySorting={navigation.applySorting}
             />
             <JobQueueFilter
                 compact
+                disabled={!job}
                 value={navigation.filter}
                 resetValue={navigation.taskFilter}
                 builderVisible={openMenu === 'filter' || openMenu === 'recent'}

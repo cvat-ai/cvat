@@ -46,13 +46,13 @@ function getTaskFilter(taskId: Job['taskId']): string | null {
     });
 }
 
-export default function useJobNavigation(job: Job): JobNavigation {
+export default function useJobNavigation(job: Job | null): JobNavigation {
     const history = useHistory<JobNavigationLocationState>();
     const location = useLocation<JobNavigationLocationState>();
     const {
         id, taskId, stage, state, assignee,
-    } = job;
-    const taskFilter = getTaskFilter(taskId);
+    } = job ?? {};
+    const taskFilter = getTaskFilter(taskId ?? null);
     const {
         jobFilter: filter = taskFilter, jobSort: sort = DEFAULT_JOB_SORT, jobPage: page = 1, jobProgress,
     } = location.state ?? {};
@@ -67,6 +67,8 @@ export default function useJobNavigation(job: Job): JobNavigation {
     }, [queue, setAdjacentJobs]);
 
     useEffect(() => {
+        if (id === undefined) return undefined;
+
         const controller = new AbortController();
         const { signal } = controller;
         setQueue(null);
