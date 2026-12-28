@@ -278,6 +278,42 @@ class TestDeleteAccessToken:
 class TestTokenAuthPermissions:
     # Some operations are not allowed with token auth for security reasons, even if not read only
 
+    @pytest.mark.parametrize(
+        "admin, read_only, expected_status",
+        [
+            (True, False, HTTPStatus.CREATED),
+            (True, True, HTTPStatus.FORBIDDEN),
+            (False, False, HTTPStatus.FORBIDDEN),
+            (False, True, HTTPStatus.FORBIDDEN),
+        ],
+    )
+    def test_only_admin_write_tokens_can_send_events(
+        self,
+        access_tokens_by_username: dict[str, list[dict]],
+        users_by_name: dict[str, dict],
+        admin: bool,
+        read_only: bool,
+        expected_status: HTTPStatus,
+    ) -> None:
+        token = next(
+            token
+            for username, tokens in access_tokens_by_username.items()
+            if ("admin" in users_by_name[username]["groups"]) == admin
+            for token in tokens
+            if token["read_only"] == read_only
+        )
+        now = datetime.now(timezone.utc)
+        with make_api_client(access_token=token["private_key"]) as api_client:
+            _, response = api_client.events_api.create(
+                client_events_request=models.ClientEventsRequest(
+                    timestamp=now, events=[models.EventRequest(scope="load:cvat", timestamp=now)]
+                ),
+                _check_status=False,
+                _parse_response=False,
+            )
+
+        assert response.status == expected_status
+
     def test_cannot_change_password_when_using_token_auth(
         self, admin_user, access_tokens_by_username
     ):
