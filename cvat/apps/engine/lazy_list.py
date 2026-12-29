@@ -164,7 +164,8 @@ class LazyList(list[T], metaclass=LazyListMeta):
 
             return list.__getitem__(self, index)
 
-        self._parse_up_to(index)
+        # negative indices need the exact length, see the slice case above
+        self._parse_up_to(-1 if index < 0 else index)
         return list.__getitem__(self, index)
 
     def __iter__(self) -> Iterator[T]:
@@ -191,9 +192,6 @@ class LazyList(list[T], metaclass=LazyListMeta):
             list.extend(self, [self._converter(str_item) for str_item in element_strs if str_item])
             self._mark_parsed()
             return
-
-        if index < 0:
-            index += self._compute_max_length(self._string)
 
         start = list.__len__(self)
         if start > index:
