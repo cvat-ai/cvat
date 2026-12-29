@@ -74,6 +74,23 @@ function indexGenerator(length: number, from: number, to: number, direction: 'fo
     return result;
 }
 
+function removeRepeatedPoints(contour: number[]): number[] {
+    const result: number[] = [];
+    for (let i = 0; i < contour.length; i += 2) {
+        const [x, y] = [contour[i], contour[i + 1]];
+        // a point is repeated if it equals the previous one, or if it is the last one and equals the first one
+        const isRepeated = i > 0 && (
+            (x === result[result.length - 2] && y === result[result.length - 1]) ||
+            (i === contour.length - 2 && x === contour[0] && y === contour[1])
+        );
+        if (!isRepeated) {
+            result.push(x, y);
+        }
+    }
+
+    return result;
+}
+
 function getAllIntersections(segment: Segment, segments: Segment[]): Record<number, [number, number]> {
     const intersections: Record<number, [number, number]> = {};
     for (let i = 0; i < segments.length; i++) {
@@ -263,6 +280,10 @@ export class SliceHandlerImpl implements SliceHandler {
             const secondIntersectedSegmentIdx = +Object.keys(intersections)[0];
             const firstIntersectionPoint = points[0];
             const secondIntersectionPoint = intersections[secondIntersectedSegmentIdx];
+            if (!secondIntersectionPoint.every(Number.isFinite)) {
+                // the line overlaps a contour segment, there is no single intersection point
+                return;
+            }
 
             let contour1 = [];
             let contour2 = [];
@@ -328,6 +349,9 @@ export class SliceHandlerImpl implements SliceHandler {
                         .map((idx) => contourSegments[idx][0]).slice(0, -1).flat(),
                 ];
             }
+
+            contour1 = removeRepeatedPoints(contour1);
+            contour2 = removeRepeatedPoints(contour2);
 
             if (sliceData.shapeType === 'mask') {
                 const shape = this.canvas
