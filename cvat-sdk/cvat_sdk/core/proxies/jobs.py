@@ -103,9 +103,10 @@ class Job(
         *,
         quality: str | None = None,
     ) -> io.RawIOBase:
-        _, response = self.api.retrieve_data(
-            self.id, number=frame_id, quality=quality, type="frame"
-        )
+        params = {}
+        if quality:
+            params["quality"] = quality
+        _, response = self.api.retrieve_data(self.id, number=frame_id, **params, type="frame")
         return io.BytesIO(response.data)
 
     def get_preview(
