@@ -38,5 +38,11 @@ import data.utils
 default allow := false
 
 allow if {
+    input.scope == utils.SEND_EVENTS
+    utils.is_admin
+    input.auth.token.read_only == false
+}
+
+allow if {
     input.scope in {utils.DOWNLOAD_EXPORTED_FILE, utils.DUMP_EVENTS}
 }
