@@ -497,6 +497,38 @@ export function findIntersection(seg1: Segment, seg2: Segment): [number, number]
     const B2 = x4 - x3;
     const C1 = -A1 * x1 - B1 * y1;
     const C2 = -A2 * x3 - B2 * y3;
+    const isSeg1Degenerate = A1 === 0 && B1 === 0;
+    const isSeg2Degenerate = A2 === 0 && B2 === 0;
+    if (isSeg1Degenerate || isSeg2Degenerate) {
+        if (isSeg1Degenerate && isSeg2Degenerate) {
+            return x1 === x3 && y1 === y3 ? [x1, y1] : null;
+        }
+
+        if (isSeg1Degenerate) {
+            const distanceToLine = Math.abs(A2 * (x1 - x3) + B2 * (y1 - y3));
+            if (
+                distanceToLine <= 1e-9 * Math.hypot(A2, B2) &&
+                numberIsBetween(x3, x4, x1) &&
+                numberIsBetween(y3, y4, y1)
+            ) {
+                return [x1, y1];
+            }
+
+            return null;
+        }
+
+        const distanceToLine = Math.abs(A1 * (x3 - x1) + B1 * (y3 - y1));
+        if (
+            distanceToLine <= 1e-9 * Math.hypot(A1, B1) &&
+            numberIsBetween(x1, x2, x3) &&
+            numberIsBetween(y1, y2, y3)
+        ) {
+            return [x3, y3];
+        }
+
+        return null;
+    }
+
     const determinant = determinant2D(A1, B1, A2, B2);
     if (determinant === 0) {
         if (
@@ -533,13 +565,17 @@ export function findClosestPointOnSegment(
     const numberIsBetween = (a: number, b: number, c: number): boolean => Math.min(a, b) <= c && c <= Math.max(a, b);
     const [[x1, y1], [x2, y2]] = segment;
     const [x3, y3] = point;
+    const denominator = (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
+    if (denominator === 0) {
+        return [x1, y1];
+    }
 
     const x = (x1 * x1 * x3 - 2 * x1 * x2 * x3 + x2 * x2 * x3 + x2 *
         (y1 - y2) * (y1 - y3) - x1 * (y1 - y2) * (y2 - y3)) /
-        ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
+        denominator;
     const y = (x2 * x2 * y1 + x1 * x1 * y2 + x2 * x3 * (y2 - y1) - x1 *
         (x3 * (y2 - y1) + x2 * (y1 + y2)) + (y1 - y2) * (y1 - y2) * y3) /
-        ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
+        denominator;
 
     if (numberIsBetween(x1, x2, x) && numberIsBetween(y1, y2, y)) {
         return [x, y];

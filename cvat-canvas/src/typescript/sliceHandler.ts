@@ -74,6 +74,35 @@ function indexGenerator(length: number, from: number, to: number, direction: 'fo
     return result;
 }
 
+function removeConsecutiveDuplicatePoints(points: number[], circuit = true): number[] {
+    const EPSILON = 1e-6;
+    const result: number[] = [];
+
+    for (let i = 0; i < points.length - 1; i += 2) {
+        const x = points[i];
+        const y = points[i + 1];
+        if (
+            result.length >= 2 &&
+            Math.abs(result[result.length - 2] - x) < EPSILON &&
+            Math.abs(result[result.length - 1] - y) < EPSILON
+        ) {
+            continue;
+        }
+        result.push(x, y);
+    }
+
+    if (
+        circuit &&
+        result.length > 2 &&
+        Math.abs(result[0] - result[result.length - 2]) < EPSILON &&
+        Math.abs(result[1] - result[result.length - 1]) < EPSILON
+    ) {
+        result.splice(-2, 2);
+    }
+
+    return result;
+}
+
 function getAllIntersections(segment: Segment, segments: Segment[]): Record<number, [number, number]> {
     const intersections: Record<number, [number, number]> = {};
     for (let i = 0; i < segments.length; i++) {
@@ -156,7 +185,9 @@ export class SliceHandlerImpl implements SliceHandler {
             this.hideObject(clientIDs);
         });
 
-        const translatedContour = translateToCanvas(this.geometry.offset, sliceData.contour);
+        const translatedContour = removeConsecutiveDuplicatePoints(
+            translateToCanvas(this.geometry.offset, sliceData.contour),
+        );
         this.shapeContour = this.canvas.polygon(stringifyPoints(translatedContour));
         this.shapeContour.attr({ 'stroke-width': consts.BASE_STROKE_WIDTH / this.geometry.scale });
         this.shapeContour.attr('stroke', this.outlinedBorders);
@@ -263,6 +294,9 @@ export class SliceHandlerImpl implements SliceHandler {
             const secondIntersectedSegmentIdx = +Object.keys(intersections)[0];
             const firstIntersectionPoint = points[0];
             const secondIntersectionPoint = intersections[secondIntersectedSegmentIdx];
+            if (!Number.isFinite(secondIntersectionPoint[0]) || !Number.isFinite(secondIntersectionPoint[1])) {
+                return;
+            }
 
             let contour1 = [];
             let contour2 = [];
@@ -327,6 +361,19 @@ export class SliceHandlerImpl implements SliceHandler {
                     ...indexGenerator(contourSegments.length, secondSegmentIdx, firstSegmentIdx, 'backward')
                         .map((idx) => contourSegments[idx][0]).slice(0, -1).flat(),
                 ];
+            }
+
+            contour1 = removeConsecutiveDuplicatePoints(contour1);
+            contour2 = removeConsecutiveDuplicatePoints(contour2);
+
+            const hasValidContours = (
+                contour1.length >= 6 &&
+                contour2.length >= 6 &&
+                contour1.every(Number.isFinite) &&
+                contour2.every(Number.isFinite)
+            );
+            if (!hasValidContours) {
+                return;
             }
 
             if (sliceData.shapeType === 'mask') {
