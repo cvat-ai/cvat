@@ -285,7 +285,9 @@ TEMPLATES = [
 # IAM settings
 IAM_TYPE = "BASIC"
 IAM_BASE_EXCEPTION = None  # a class which will be used by IAM to report errors
-IAM_DEFAULT_ROLE = "user"
+IAM_DEFAULT_ROLE = os.getenv("CVAT_IAM_DEFAULT_ROLE", "user")
+if IAM_DEFAULT_ROLE not in {"user", "worker"}:
+    raise ImproperlyConfigured("CVAT_IAM_DEFAULT_ROLE must be 'user' or 'worker'")
 
 IAM_ADMIN_ROLE = "admin"
 # Index in the list below corresponds to the priority (0 has highest priority)
