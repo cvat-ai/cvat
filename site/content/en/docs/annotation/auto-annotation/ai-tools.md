@@ -57,8 +57,8 @@ To annotate with visual prompts, do the following:
         style="display: block; margin: 0 auto; width: 100%; max-width: 650px; height: auto; border: 1px solid #d9d9d9; border-radius: 8px;">
 
 3. From the **Label** drop-down, select a label for the object.
-4. (Optional) If the model returns masks, and you need to
-   convert masks to polygons, use the **Convert masks to polygons** toggle.
+4. If the model returns masks, use **Convert masks to polygons** to get polygons instead.
+   For polygon labels, CVAT turns this option on automatically and disables the toggle.
 5. Click **Add visual prompts**.
 6. Use the left click to add positive points and the right click to add negative points.
    <br>Number of points you can add depends on the model.
