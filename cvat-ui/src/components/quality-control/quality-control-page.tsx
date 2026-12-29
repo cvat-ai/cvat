@@ -9,7 +9,6 @@ import React, {
 } from 'react';
 import { Row, Col } from 'antd/lib/grid';
 import Tabs, { TabsProps } from 'antd/lib/tabs';
-import Title from 'antd/lib/typography/Title';
 import notification from 'antd/lib/notification';
 import Result from 'antd/lib/result';
 import { useDispatch } from 'react-redux';
@@ -21,8 +20,10 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
+import {
+    BreadcrumbWithFallback, ResourceBreadcrumbItem, ResourcePageNavigation,
+} from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
-import ResourceLink from 'components/common/resource-link';
 import { CombinedState, InstanceType } from 'reducers';
 import { updateJobAsync } from 'actions/jobs-actions';
 import { ActionUnion, createAction } from 'utils/redux';
@@ -223,6 +224,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     });
 
     const [activeTab, setActiveTab] = useState(getQualityTabFromHash);
+    const [matrixVisible, setMatrixVisible] = useState(false);
 
     const { instance } = state;
     const pluginTabs = usePlugins((combinedState: CombinedState) => (
@@ -437,14 +439,18 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         setActiveTab(key);
     }, []);
 
-    const backNavigation: JSX.Element | null = (
-        <Row justify='center'>
-            <Col span={22} xl={18} xxl={14} className='cvat-task-top-bar'>
-                <GoBackButton />
-            </Col>
-        </Row>
-    );
-    let title: JSX.Element | null = null;
+    const section = 'Quality control';
+    const [hashTab, hashQuery] = window.location.hash.slice(1).split('?');
+    const showMatrix = matrixVisible && hashTab === activeTab && Boolean(hashQuery);
+    const sectionParents: ResourceBreadcrumbItem[] = [];
+    if (showMatrix) {
+        sectionParents.push({ title: section, href: `#${activeTab}` });
+        const params = new URLSearchParams(hashQuery);
+        const jobId = params.get('job');
+        const taskId = params.get('task');
+        if (activeTab === 'jobs' && jobId) sectionParents.push({ title: `Job #${jobId}` });
+        if (activeTab === 'tasks' && taskId) sectionParents.push({ title: `Task #${taskId}` });
+    }
     let tabs: JSX.Element | null = null;
 
     const {
@@ -468,7 +474,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
                         status='error'
                         title='Could not open the page'
                         subTitle={error.message}
-                        extra={backNavigation}
+                        extra={<GoBackButton />}
                     />
                 </div>
             </div>
@@ -479,6 +485,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         return (
             <div className='cvat-quality-control-page'>
                 <div className='cvat-quality-control-loading'>
+                    <BreadcrumbWithFallback resource={instance} section={section} />
                     <CVATLoadingSpinner />
                 </div>
             </div>
@@ -486,15 +493,6 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     }
 
     if (instance) {
-        title = (
-            <Col className='cvat-quality-page-header'>
-                <Title level={4} className='cvat-text-color'>
-                    {'Quality control for '}
-                    <ResourceLink resource={instance} />
-                </Title>
-            </Col>
-        );
-
         const tabsItems: QualityControlTabItem[] = [];
         const isTaskWithGT = instance instanceof Task && !!gtJobInstance && !!gtJobMeta;
         const isProject = instance instanceof Project;
@@ -502,11 +500,14 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         const sortedPluginTabs = [...pluginTabs].sort((first, second) => first.weight - second.weight);
         for (const [index, { component }] of sortedPluginTabs.entries()) {
             const renderPluginTab = component as (
-                props: { key: number; targetProps: State }
+                props: {
+                    key: number;
+                    targetProps: State & { onMatrixVisibilityChange(visible: boolean): void };
+                }
             ) => QualityControlTabItem | null;
             const tabItem = renderPluginTab({
                 key: index,
-                targetProps: state,
+                targetProps: { ...state, onMatrixVisibilityChange: setMatrixVisible },
             });
 
             if (tabItem) {
@@ -582,10 +583,13 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     return (
         <Row className='cvat-quality-control-page'>
             <Col className='cvat-quality-control-wrapper' span={24}>
-                {backNavigation}
                 <Row justify='center' className='cvat-quality-control-inner-wrapper'>
                     <Col span={22} xl={18} xxl={14} className='cvat-quality-control-inner'>
-                        {title}
+                        <ResourcePageNavigation
+                            resource={instance}
+                            section={showMatrix ? 'Confusion matrix' : section}
+                            sectionParents={sectionParents}
+                        />
                         {tabs}
                     </Col>
                 </Row>

@@ -12,10 +12,6 @@
     @include cvat-management-page-inner-wrapper;
 }
 
-.cvat-consensus-management-header {
-    @include cvat-management-page-header;
-}
-
 .cvat-consensus-management-page-tabs {
     @include cvat-management-page-tabs;
 }

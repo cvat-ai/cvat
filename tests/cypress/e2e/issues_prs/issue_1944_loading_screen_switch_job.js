@@ -21,7 +21,7 @@ context(
                 cy.get('input[role="spinbutton"]').should('have.value', '0');
             });
             it('Return to tasks page', () => {
-                cy.get('[value="tasks"]').click();
+                cy.browseWorkspace('Tasks');
                 cy.url().should('include', '/tasks').and('not.contain', '/jobs');
             });
             it('Open the task. Open second job', () => {

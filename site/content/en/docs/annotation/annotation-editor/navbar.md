@@ -10,6 +10,8 @@ aliases:
 The navigation panel and drop-down **Menu**, allow you to switch
 between frames, change the annotation mode, save your work, and more.
 
+To switch between jobs, see {{< ilink "/docs/annotation/job-navigation" "Job navigation" >}}.
+
 ![CVAT Navbar](/images/cvat_job_menu.png)
 
 See:

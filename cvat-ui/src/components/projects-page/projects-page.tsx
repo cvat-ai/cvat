@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useHistory } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
@@ -13,7 +13,7 @@ import { CombinedState, ProjectsQuery, SelectedResourceType } from 'reducers';
 import { getProjectsAsync } from 'actions/projects-actions';
 import { updateHistoryFromQuery } from 'components/resource-sorting-filtering';
 import { anySearch } from 'utils/any-search';
-import { useResourceQuery } from 'utils/hooks';
+import { usePrevious, useResourceQuery } from 'utils/hooks';
 import { selectionActions } from 'actions/selection-actions';
 import EmptyListComponent from './empty-list';
 import TopBarComponent from './top-bar';
@@ -43,7 +43,6 @@ export default function ProjectsPageComponent(): JSX.Element {
         deletedProjects: state.projects.activities.deletes,
         selectedCount: state.projects.selected.length,
     }), shallowEqual);
-    const [isMounted, setIsMounted] = useState(false);
     const isAnySearch = anySearch<ProjectsQuery>(query);
 
     const selectableProjectIds = currentProjects
@@ -52,20 +51,18 @@ export default function ProjectsPageComponent(): JSX.Element {
         dispatch(selectionActions.selectResources(selectableProjectIds, SelectedResourceType.PROJECTS));
     }, [selectableProjectIds]);
 
-    const updatedQuery = useResourceQuery<ProjectsQuery>(query, { pageSize: 12 });
+    const urlQuery = useResourceQuery<ProjectsQuery>(query, { pageSize: 12 });
+    const previousQuery = usePrevious(query);
 
     useEffect(() => {
-        dispatch(getProjectsAsync({ ...updatedQuery }));
-        setIsMounted(true);
-    }, []);
+        if (previousQuery && shallowEqual(query, urlQuery)) return;
 
-    useEffect(() => {
-        if (isMounted) {
-            history.replace({
-                search: updateHistoryFromQuery(query),
-            });
+        if (!previousQuery || previousQuery === query) {
+            dispatch(getProjectsAsync(urlQuery));
+        } else {
+            history.replace({ search: updateHistoryFromQuery(query) });
         }
-    }, [query]);
+    }, [dispatch, history, previousQuery, query, urlQuery]);
 
     const content = count ? <ProjectListComponent /> : <EmptyListComponent notFound={isAnySearch} />;
 
@@ -76,7 +73,7 @@ export default function ProjectsPageComponent(): JSX.Element {
                     dispatch(
                         getProjectsAsync({
                             ...query,
-                            search,
+                            search: search || null,
                             page: 1,
                         }, { ...tasksQuery, page: 1 }),
                     );
@@ -99,7 +96,7 @@ export default function ProjectsPageComponent(): JSX.Element {
                         }, { ...tasksQuery, page: 1 }),
                     );
                 }}
-                query={updatedQuery}
+                query={urlQuery}
                 importing={importing}
                 selectedCount={selectedCount}
                 onSelectAll={onSelectAll}

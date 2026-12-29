@@ -32,15 +32,6 @@ context('Rename a task.', () => {
         password: 'Pass!UserCase39',
     };
 
-    function renameTask(myTaskName, newValue) {
-        cy.get('.cvat-task-details-task-name').within(() => {
-            cy.get('[aria-label="edit"]').click();
-        });
-        cy.contains('.cvat-text-color', myTaskName).click();
-        cy.contains('.cvat-text-color', myTaskName).type(newValue);
-        cy.get('.cvat-spinner').should('not.exist');
-    }
-
     before(() => {
         cy.imageGenerator(imagesFolder, imageFileName, width, height, color, posX, posY, labelName, imagesCount);
         cy.createZipArchive(directoryToArchive, archivePath);
@@ -68,8 +59,7 @@ context('Rename a task.', () => {
 
     describe(`Testing "${labelName}". Issue 2572.`, () => {
         it('The admin tries to rename the task and assigns to the second user. Issue is not reproduce.', () => {
-            renameTask(taskName, '{leftarrow}{leftarrow}33{Enter}');
-            cy.contains('.cvat-task-details-task-name', newTaskName).should('exist');
+            cy.renameTask(taskName, newTaskName);
             cy.assignTaskToUser(secondUserName);
             cy.logout();
         });

@@ -15,6 +15,7 @@ import InputNumber from 'antd/lib/input-number';
 import Space from 'antd/lib/space';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 
 import { JobType, MediaType } from 'cvat-core/src/enums';
 import { Task } from 'cvat-core-wrapper';
@@ -259,6 +260,7 @@ function JobForm(props: Props): JSX.Element {
     return (
         <Row className='cvat-create-job-form-wrapper'>
             <Col span={24}>
+                <ResourcePageNavigation resource={task} section='Add a new job' />
                 <Form
                     form={form}
                     layout='vertical'

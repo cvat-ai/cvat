@@ -4,9 +4,10 @@
 // SPDX-License-Identifier: MIT
 
 import './styles.scss';
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect } from 'react';
 import { connect } from 'react-redux';
 import { useHistory, useLocation } from 'react-router';
+import { Link } from 'react-router-dom';
 import { Row, Col } from 'antd/lib/grid';
 import { MenuProps } from 'antd/lib/menu';
 import {
@@ -22,6 +23,7 @@ import {
     TeamOutlined,
     PlusOutlined,
     MailOutlined,
+    CompassOutlined,
 } from '@ant-design/icons';
 import Layout from 'antd/lib/layout';
 import Button from 'antd/lib/button';
@@ -34,6 +36,7 @@ import config from 'config';
 import { Organization } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import CVATLogo from 'components/common/cvat-logo';
+import { useHeaderBreadcrumb } from 'components/common/header-breadcrumb-context';
 import { switchSettingsModalVisible as switchSettingsModalVisibleAction } from 'actions/settings-actions';
 import { logoutAsync } from 'actions/auth-actions';
 import { shortcutsActions, registerComponentShortcuts } from 'actions/shortcuts-actions';
@@ -41,6 +44,7 @@ import { getOrganizationsAsync, organizationActions } from 'actions/organization
 import { AboutState, CombinedState } from 'reducers';
 import { useIsMounted, usePlugins } from 'utils/hooks';
 import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
+import { normalizeResourcePath } from 'utils/resource-query';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
 import SettingsModal from './settings-modal/settings-modal';
@@ -89,6 +93,15 @@ const componentShortcuts = {
 };
 
 registerComponentShortcuts(componentShortcuts);
+
+const workspaceLists = [
+    { key: 'projects', label: 'Projects' },
+    { key: 'tasks', label: 'Tasks' },
+    { key: 'jobs', label: 'Jobs' },
+    { key: 'cloudstorages', label: 'Cloud Storages' },
+    { key: 'requests', label: 'Requests' },
+    { key: 'models', label: 'Models' },
+];
 
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
@@ -190,7 +203,16 @@ function HeaderComponent(props: Props): JSX.Element {
     }, []);
 
     const history = useHistory();
-    const location = useLocation();
+    const { pathname } = useLocation();
+    const workspacePath = normalizeResourcePath(pathname);
+    const { setBreadcrumbTarget, showWorkspaceLinks, setShowWorkspaceLinks } = useHeaderBreadcrumb();
+
+    useLayoutEffect(() => {
+        // The task breadcrumb chooses the layout based on access to its parent project.
+        if (/^\/tasks\/\d+$/.test(workspacePath)) return;
+        const isProjectPage = /^\/projects\/\d+$/.test(workspacePath);
+        setShowWorkspaceLinks(isProjectPage || workspaceLists.some(({ key }) => workspacePath === `/${key}`));
+    }, [workspacePath, setShowWorkspaceLinks]);
 
     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
         SWITCH_SHORTCUTS: (event: KeyboardEvent | undefined) => {
@@ -394,105 +416,82 @@ function HeaderComponent(props: Props): JSX.Element {
         ]),
     );
 
-    const getButtonClassName = (value: string, highlightable = true): string => {
-        // eslint-disable-next-line security/detect-non-literal-regexp
-        const regex = new RegExp(`${value}$`);
-        const baseClass = `cvat-header-${value}-button cvat-header-button`;
-        return highlightable && location.pathname.match(regex) ?
-            `${baseClass} cvat-active-header-button` : baseClass;
-    };
+    function followWorkspaceLink(event: React.MouseEvent | React.KeyboardEvent, href: string, target?: string): void {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        if (target) {
+            window.open(href, target, 'noopener,noreferrer');
+        } else {
+            history.push(href);
+        }
+    }
+
+    const workspaceLinks: {
+        key: string;
+        label: string;
+        href: string;
+        target?: string;
+        rel?: string;
+    }[] = workspaceLists.map(({ key, label }) => ({ key, label, href: `/${key}` }));
+    if (isAnalyticsPluginActive && user.hasAnalyticsAccess) {
+        workspaceLinks.push({
+            key: 'analytics',
+            label: 'Analytics',
+            href: '/analytics',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+        });
+    }
 
     return (
-        <Layout.Header className='cvat-header'>
+        <Layout.Header className={showWorkspaceLinks ? 'cvat-header cvat-header-workspace' : 'cvat-header'}>
             <GlobalHotKeys keyMap={subKeyMap(componentShortcuts, keyMap)} handlers={handlers} />
-            <div className='cvat-left-header'>
+            <Link to='/tasks' className='cvat-header-brand' aria-label='CVAT home'>
                 <CVATLogo />
-                <Button
-                    className={getButtonClassName('projects')}
-                    type='link'
-                    value='projects'
-                    href='/projects?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/projects');
-                    }}
-                >
-                    Projects
-                </Button>
-                <Button
-                    className={getButtonClassName('tasks')}
-                    type='link'
-                    value='tasks'
-                    href='/tasks?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/tasks');
-                    }}
-                >
-                    Tasks
-                </Button>
-                <Button
-                    className={getButtonClassName('jobs')}
-                    type='link'
-                    value='jobs'
-                    href='/jobs?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/jobs');
-                    }}
-                >
-                    Jobs
-                </Button>
-                <Button
-                    className={getButtonClassName('cloudstorages')}
-                    type='link'
-                    value='cloudstorages'
-                    href='/cloudstorages?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/cloudstorages');
-                    }}
-                >
-                    Cloud Storages
-                </Button>
-                <Button
-                    className={getButtonClassName('requests')}
-                    type='link'
-                    value='requests'
-                    href='/requests?page=1'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/requests');
-                    }}
-                >
-                    Requests
-                </Button>
-                <Button
-                    className={getButtonClassName('models')}
-                    type='link'
-                    value='models'
-                    href='/models'
-                    onClick={(event: React.MouseEvent): void => {
-                        event.preventDefault();
-                        history.push('/models');
-                    }}
-                >
-                    Models
-                </Button>
-                {isAnalyticsPluginActive && user.hasAnalyticsAccess ? (
+            </Link>
+            <nav className='cvat-left-header' aria-label='Main navigation'>
+                {showWorkspaceLinks ? workspaceLinks.map(({
+                    key, label, href, target, rel,
+                }) => (
                     <Button
-                        className={getButtonClassName('analytics', false)}
+                        key={key}
                         type='link'
-                        href='/analytics'
-                        onClick={(event: React.MouseEvent): void => {
-                            event.preventDefault();
-                            window.open('/analytics', '_blank');
+                        className={`cvat-header-${key}-button cvat-header-button`}
+                        aria-current={workspacePath === `/${key}` ? 'page' : undefined}
+                        href={href}
+                        target={target}
+                        rel={rel}
+                        onClick={target ? undefined : (event) => followWorkspaceLink(event, href)}
+                    >
+                        {label}
+                    </Button>
+                )) : (
+                    <Dropdown
+                        trigger={['hover', 'click']}
+                        mouseEnterDelay={0.25}
+                        mouseLeaveDelay={0.15}
+                        menu={{
+                            className: 'cvat-workspace-browse-menu',
+                            items: workspaceLinks.map(({
+                                key, label, href, target, rel,
+                            }) => ({
+                                key,
+                                label: <a href={href} target={target} rel={rel}>{label}</a>,
+                                onClick: ({ domEvent }) => followWorkspaceLink(domEvent, href, target),
+                            })),
                         }}
                     >
-                        Analytics
-                    </Button>
-                ) : null}
-            </div>
+                        <Button
+                            type='text'
+                            size='large'
+                            icon={<CompassOutlined />}
+                            aria-label='Browse'
+                            aria-haspopup='menu'
+                        />
+                    </Dropdown>
+                )}
+            </nav>
+            <div className='cvat-header-location' ref={setBreadcrumbTarget} />
             <div className='cvat-right-header'>
                 {props.whatsNewEnabled && (
                     <WhatsNew
