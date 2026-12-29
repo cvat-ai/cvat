@@ -217,6 +217,7 @@ export class SkeletonTrack extends Track {
             updated: Math.max(this.updated, ...this.elements.map((element) => element.updated)),
             label: this.label,
             pinned: this.pinned,
+            dimLocked: this.dimLocked,
             keyframes: this.deepBoundedKeyframes(frame),
             elements,
             frame,

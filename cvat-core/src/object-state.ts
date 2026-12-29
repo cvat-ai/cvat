@@ -25,6 +25,7 @@ export interface SerializedData {
     lock?: boolean;
     hidden?: boolean;
     pinned?: boolean;
+    dimLocked?: boolean;
     attributes?: Record<number, string>;
     group?: { color: string; id: number; };
     color?: string;
@@ -81,6 +82,7 @@ export default class ObjectState {
     public color: string;
     public hidden: boolean;
     public pinned: boolean;
+    public dimLocked: boolean;
     public points: number[] | null;
     public rotation: number | null;
     public zOrder: number;
@@ -125,6 +127,7 @@ export default class ObjectState {
 
                 delete this.zOrder;
                 delete this.pinned;
+                delete this.dimLocked;
                 delete this.lock;
                 delete this.color;
                 delete this.hidden;
@@ -155,6 +158,7 @@ export default class ObjectState {
             color: '#000000',
             hidden: false,
             pinned: false,
+            dimLocked: serialized.dimLocked || false,
             source: serialized.source || Source.MANUAL,
             keyframes: serialized.keyframes || null,
             group: serialized.group || null,
@@ -396,6 +400,13 @@ export default class ObjectState {
                         data.pinned = pinned;
                     },
                 },
+                dimLocked: {
+                    get: () => data.dimLocked,
+                    set: (dimLocked: boolean) => {
+                        data.updateFlags.dimLocked = true;
+                        data.dimLocked = dimLocked;
+                    },
+                },
                 updated: {
                     get: () => data.updated,
                 },
@@ -503,6 +514,7 @@ export default class ObjectState {
             lock: this.lock,
             hidden: this.hidden,
             pinned: this.pinned,
+            dimLocked: this.dimLocked,
             attributes: this.attributes,
             color: this.color,
             updated: this.updated,

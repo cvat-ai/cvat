@@ -4,8 +4,10 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
+import { LockFilled, UnlockOutlined } from '@ant-design/icons';
 import { Row, Col } from 'antd/lib/grid';
 import Text from 'antd/lib/typography/Text';
+import Button from 'antd/lib/button';
 import Collapse from 'antd/lib/collapse';
 import InputNumber from 'antd/lib/input-number';
 import Tag from 'antd/lib/tag';
@@ -24,6 +26,9 @@ interface Props {
     collapse(): void;
     sizeParams: SizeParams | null;
     changeSize(sizeType: SizeType, value: number): void;
+    dimLocked?: boolean;
+    switchDimLockShortcut?: string;
+    switchDimLock?(): void;
     source: Source;
     score: number | undefined;
     votes: number | undefined;
@@ -92,6 +97,8 @@ function attrAreTheSame(prevProps: Props, nextProps: Props): boolean {
         nextProps.votes === prevProps.votes &&
         nextProps.textContent === prevProps.textContent &&
         nextProps.detailsLabel === prevProps.detailsLabel &&
+        nextProps.dimLocked === prevProps.dimLocked &&
+        nextProps.switchDimLockShortcut === prevProps.switchDimLockShortcut &&
         nextMixed.size === prevMixed.size &&
         [...nextMixed].every((attributeID: number): boolean => prevMixed.has(attributeID)) &&
         attrValuesAreEqual(nextProps.values, prevProps.values)
@@ -102,6 +109,7 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
     const {
         collapsed, attributes, values, readonly, changeAttribute, collapse, mixedAttributeIDs = new Set(),
         sizeParams, changeSize, source, score, votes, detailsLabel = 'DETAILS',
+        dimLocked = false, switchDimLockShortcut, switchDimLock,
     } = props;
 
     const isConsensus = source === Source.CONSENSUS;
@@ -172,9 +180,9 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
                     ),
                     children: [
                         sizeParams && (
-                            <Row key='size' justify='space-around' className='cvat-objects-sidebar-size-params'>
+                            <Row key='size' align='middle' wrap={false} className='cvat-objects-sidebar-size-params'>
                                 {sizeFields.map((field) => (
-                                    <Col key={field.key}>
+                                    <Col key={field.key} className='cvat-objects-sidebar-size-field'>
                                         <CVATTooltip title={field.tooltip}>
                                             <Text type='secondary'>
                                                 {`${field.label}:`}
@@ -188,10 +196,25 @@ function ItemAttributesComponent(props: Props): JSX.Element | null {
                                                     changeSize(field.type, value);
                                                 }
                                             }}
-                                            disabled={readonly}
+                                            disabled={readonly || dimLocked}
                                         />
                                     </Col>
                                 ))}
+                                <Col className='cvat-objects-sidebar-size-lock'>
+                                    <CVATTooltip
+                                        placement='topRight'
+                                        title={`Switch dimensions lock ${switchDimLockShortcut || ''}`}
+                                    >
+                                        <Button
+                                            type='text'
+                                            size='small'
+                                            icon={dimLocked ? <LockFilled /> : <UnlockOutlined />}
+                                            aria-label={dimLocked ? 'Unlock dimensions' : 'Lock dimensions'}
+                                            disabled={readonly}
+                                            onClick={switchDimLock}
+                                        />
+                                    </CVATTooltip>
+                                </Col>
                             </Row>
                         ),
                         ...attributes.map(

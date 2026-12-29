@@ -41,6 +41,7 @@ const SAVE_ACTION_BY_PROPERTY: Readonly<Record<string, HistoryActions>> = {
     zOrder: HistoryActions.CHANGED_ZORDER,
     keyframe: HistoryActions.CHANGED_KEYFRAME,
     lock: HistoryActions.CHANGED_LOCK,
+    dimLocked: HistoryActions.CHANGED_DIMENSIONS_LOCK,
     pinned: HistoryActions.CHANGED_PINNED,
     color: HistoryActions.CHANGED_COLOR,
     hidden: HistoryActions.CHANGED_HIDDEN,

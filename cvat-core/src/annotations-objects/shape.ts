@@ -99,6 +99,7 @@ export class Shape extends ScoredMixin(Drawn) {
             hidden: this.hidden,
             updated: this.updated,
             pinned: this.pinned,
+            dimLocked: this.dimLocked,
             frame,
             source: this.source,
             score: this.score,
@@ -267,6 +268,10 @@ export class Shape extends ScoredMixin(Drawn) {
 
         const fittedPoints = this.validateStateBeforeSave(data, updated, frame);
         const { rotation } = data;
+
+        if (updated.dimLocked) {
+            this.saveDimLocked(data.dimLocked, frame);
+        }
 
         // Now when all fields are validated, we can apply them
         if (updated.label) {

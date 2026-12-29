@@ -129,6 +129,12 @@ const componentShortcuts = {
         sequences: ['l'],
         scope: ShortcutScope.OBJECTS_SIDEBAR,
     },
+    SWITCH_DIMENSIONS_LOCK: {
+        name: 'Lock/unlock object dimensions',
+        description: 'Change dimensions lock for the active object',
+        sequences: ['shift+l'],
+        scope: ShortcutScope['3D_ANNOTATION_WORKSPACE'],
+    },
     SWITCH_ALL_HIDDEN: {
         name: 'Hide/show all objects',
         description: 'Change hidden state for objects in the side bar',
@@ -728,6 +734,15 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
                 const state = activatedState();
                 if (state) {
                     state.lock = !state.lock;
+                    updateAnnotations([state]);
+                }
+            },
+            SWITCH_DIMENSIONS_LOCK: (event?: KeyboardEvent) => {
+                if (workspace !== Workspace.STANDARD3D) return;
+                const state = activatedState();
+                if (state && state.shapeType === ShapeType.CUBOID && !state.lock && !state.isGroundTruth) {
+                    preventDefault(event);
+                    state.dimLocked = !state.dimLocked;
                     updateAnnotations([state]);
                 }
             },

@@ -134,6 +134,7 @@ interface DrawnObjectData {
     hidden: boolean;
     pinned: boolean;
     lock: boolean;
+    dimLocked: boolean;
     updated: number;
 }
 
@@ -191,6 +192,7 @@ function drawnDataFromState(state: ObjectState): DrawnObjectData {
         color: state.color,
         hidden: state.hidden,
         lock: state.lock,
+        dimLocked: state.dimLocked,
         occluded: state.occluded,
         outside: state.outside,
         pinned: state.pinned,
@@ -1425,7 +1427,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
         const { camera, rayCaster, renderer } = this.views[view];
         rayCaster.renderer.setFromCamera(rayCaster.mouseVector, camera);
-        const direction = cuboid.resizeDirection(view, rayCaster.renderer);
+        const direction = data.dimLocked ? null : cuboid.resizeDirection(view, rayCaster.renderer);
         if (direction) {
             const angle = Math.atan2(direction.y, direction.x);
             const cursor = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
@@ -1706,7 +1708,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
 
             if (cuboidEditingEnabled && !data.lock) {
                 for (const view of BOTTOM_VIEWS) {
-                    cuboid.setResizeHelpers(view, true);
+                    cuboid.setResizeHelpers(view, !data.dimLocked);
                     createRotationHelper(cuboid, view);
                 }
                 BOTTOM_VIEWS.forEach((view) => this.updateHelperPointsSize(view));
@@ -1737,7 +1739,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const { outlinedBorders } = this.model.data.configuration;
         states.forEach((state: ObjectState) => {
             const {
-                clientID, points, color, label, group, occluded, outside, hidden,
+                clientID, points, color, label, group, occluded, outside, hidden, dimLocked, lock,
             } = state;
             const { cuboid, data } = this.drawnObjects[clientID];
 
@@ -1770,6 +1772,15 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                 this.deleteObjects([clientID]);
                 this.createObjects([state]);
                 return;
+            }
+
+            if (dimLocked !== data.dimLocked && clientID === this.activatedElementID) {
+                const canResize = this.model.data.configuration.cuboidEditingEnabled &&
+                    !lock && !dimLocked;
+                for (const view of BOTTOM_VIEWS) {
+                    cuboid.setResizeHelpers(view, canResize);
+                    this.updateHelperPointsSize(view);
+                }
             }
 
             this.drawnObjects[clientID].data = drawnDataFromState(state);
@@ -2807,7 +2818,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
         const { cuboid, data } = this.drawnObjects[+clientID] || {};
         if (!data || !cuboid || data.lock) return;
 
-        const resize = cuboid.beginResize(view, viewType.rayCaster.renderer);
+        const resize = data.dimLocked ? null : cuboid.beginResize(view, viewType.rayCaster.renderer);
         if (resize) {
             this.action.detected = true;
             this.views.top.controls.enabled = false;
