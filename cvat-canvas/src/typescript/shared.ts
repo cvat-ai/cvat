@@ -473,7 +473,6 @@ export function RLEToImageData(
 
 export function findIntersection(seg1: Segment, seg2: Segment): [number, number] | null {
     const determinant2D = (a: number, b: number, c: number, d: number): number => a * d - b * c;
-    const numberIsBetween = (a: number, b: number, c: number): boolean => Math.min(a, b) <= c && c <= Math.max(a, b);
     const projectionIntersected = (a: number, b: number, c: number, d: number): boolean => {
         let [p1, p2] = [a, b];
         let [p3, p4] = [c, d];
@@ -513,14 +512,12 @@ export function findIntersection(seg1: Segment, seg2: Segment): [number, number]
         return null;
     }
 
-    const x = -determinant2D(C1, B1, C2, B2) / determinant;
-    const y = -determinant2D(A1, C1, A2, C2) / determinant;
-    if (numberIsBetween(x1, x2, x) &&
-        numberIsBetween(y1, y2, y) &&
-        numberIsBetween(x3, x4, x) &&
-        numberIsBetween(y3, y4, y)
-    ) {
-        return [x, y];
+    // use parameters relative to segment points, because absolute coordinates
+    // may be large (canvas offset) and lose precision
+    const t = determinant2D(x3 - x1, y3 - y1, B2, -A2) / determinant;
+    const u = determinant2D(x3 - x1, y3 - y1, B1, -A1) / determinant;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        return [x1 + t * B1, y1 - t * A1];
     }
 
     return null;
@@ -530,31 +527,19 @@ export function findClosestPointOnSegment(
     segment: [[number, number], [number, number]],
     point: [number, number],
 ): [number, number] {
-    const numberIsBetween = (a: number, b: number, c: number): boolean => Math.min(a, b) <= c && c <= Math.max(a, b);
     const [[x1, y1], [x2, y2]] = segment;
     const [x3, y3] = point;
-
-    const x = (x1 * x1 * x3 - 2 * x1 * x2 * x3 + x2 * x2 * x3 + x2 *
-        (y1 - y2) * (y1 - y3) - x1 * (y1 - y2) * (y2 - y3)) /
-        ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
-    const y = (x2 * x2 * y1 + x1 * x1 * y2 + x2 * x3 * (y2 - y1) - x1 *
-        (x3 * (y2 - y1) + x2 * (y1 + y2)) + (y1 - y2) * (y1 - y2) * y3) /
-        ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
-
-    if (numberIsBetween(x1, x2, x) && numberIsBetween(y1, y2, y)) {
-        return [x, y];
-    }
-
-    // perpendicular point is not on the segment
-    // shortest distance is distance to one of edge points
-    const d1 = Math.sqrt((x - x1) ** 2 + (y - y1) ** 2);
-    const d2 = Math.sqrt((x - x2) ** 2 + (y - y2) ** 2);
-
-    if (d1 < d2) {
+    const [dx, dy] = [x2 - x1, y2 - y1];
+    const squaredLength = dx * dx + dy * dy;
+    if (squaredLength === 0) {
         return [x1, y1];
     }
 
-    return [x2, y2];
+    // project the point onto the segment, using coordinates relative to its start point
+    // to avoid precision loss on large absolute coordinates (canvas offset)
+    // if the projection is not on the segment, the closest point is one of segment ends
+    const t = Math.min(1, Math.max(0, ((x3 - x1) * dx + (y3 - y1) * dy) / squaredLength));
+    return [x1 + t * dx, y1 + t * dy];
 }
 
 export function segmentsFromPoints(points: number[], circuit = false): Segment[] {
