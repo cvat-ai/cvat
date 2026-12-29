@@ -294,11 +294,11 @@ def _count_files(data: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, 
     # Let's keep all items which aren't substrings of the previous item. In
     # the example above only 2.txt and 1.txt files will be in the final list.
     # Also need to correctly handle 'a/b/c0', 'a/b/c' case.
-    without_extra_dirs = [
+    without_extra_dirs = {
         v[1]
         for v in zip([""] + sorted_server_files, sorted_server_files)
         if not os.path.dirname(v[0]).startswith(v[1])
-    ]
+    }
 
     # we need to keep the original sequence of files
     data["server_files"] = [f for f in server_files if f in without_extra_dirs]
@@ -1476,9 +1476,10 @@ def _filter_cloud_storage_files(
 
     if job_file_mapping is not None:
         # We only need to process the files specified in job_file_mapping
+        input_files = set(data["server_files"])
         filtered_files = []
         for f in itertools.chain.from_iterable(job_file_mapping):
-            if f not in data["server_files"]:
+            if f not in input_files:
                 raise ValidationError(f"Job mapping file {f} is not specified in input files")
             filtered_files.append(f)
 
