@@ -602,7 +602,7 @@ class TestProjectVisionDataset:
         assert fresh_samples == cached_samples
 
 
-class TestBoundingBoxTransforms:
+class TestShapeTransforms:
     def _make_shape(
         self, shape_type: str, points: list[float], *, label_id: int = 7, rotation: float = 0
     ) -> models.LabeledShape:
@@ -679,6 +679,25 @@ class TestBoundingBoxTransforms:
 
         torch.testing.assert_close(
             result["boxes"], torch.tensor([[6.0, 17.0, 14.0, 23.0], [1.0, 2.0, 5.0, 7.0]])
+        )
+        torch.testing.assert_close(result["labels"], torch.tensor([5, 2]))
+
+    def test_instance_masks_keep_order_labels_and_filtering(self) -> None:
+        target = self._make_target(
+            self._make_shape("points", [3.0, 4.0]),
+            self._make_shape("mask", [0.0, 6.0, 3.0, 4.0, 5.0, 5.0], label_id=19),
+            self._make_shape("points", [3.0, 4.0]),
+            self._make_shape("polygon", [1.0, 2.0, 5.0, 2.0, 5.0, 7.0, 1.0, 7.0]),
+        )
+
+        result = cvatpt.ExtractInstanceMasks(include_shape_types={"polygon", "mask"})(target)
+
+        expected_masks = torch.zeros((2, 48, 64), dtype=torch.uint8)
+        expected_masks[0, 4:6, 3:6] = 1
+        expected_masks[1, 2:8, 1:6] = 1
+        torch.testing.assert_close(result["masks"], expected_masks)
+        torch.testing.assert_close(
+            result["boxes"], torch.tensor([[3.0, 4.0, 6.0, 6.0], [1.0, 2.0, 5.0, 7.0]])
         )
         torch.testing.assert_close(result["labels"], torch.tensor([5, 2]))
 
