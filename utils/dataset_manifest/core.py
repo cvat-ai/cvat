@@ -832,7 +832,7 @@ class ImageManifestManager(_ManifestManager):
         search_prefix = prefix
         if default_prefix and (len(prefix) < len(default_prefix)):
             if prefix and "/" in default_prefix[len(prefix) :]:
-                next_layer_and_tail = default_prefix[prefix.find("/") + 1 :].split("/", maxsplit=1)
+                next_layer_and_tail = default_prefix[prefix.rfind("/") + 1 :].split("/", maxsplit=1)
                 if 2 == len(next_layer_and_tail):
                     directory = next_layer_and_tail[0]
                     return {

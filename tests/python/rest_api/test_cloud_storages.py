@@ -573,6 +573,17 @@ class TestGetCloudStorageContent:
                 ],
             ),
             (
+                # [v2] list bucket content based on manifest when default bucket prefix
+                # has more nested directories than specified prefix
+                "sub/images_with_manifest/manifest.jsonl",
+                "sub/images_with_manifest/",
+                "sub/images_with_manifest/nested/",
+                None,
+                [
+                    FileInfo(mime_type="DIR", name="nested", type="DIR"),
+                ],
+            ),
+            (
                 # [v2] list real bucket content when default bucket prefix is set to directory
                 None,
                 None,
@@ -634,6 +645,17 @@ class TestGetCloudStorageContent:
                 None,
                 [
                     FileInfo(mime_type="DIR", name="sub", type="DIR"),
+                ],
+            ),
+            (
+                # [v2] list real bucket content when default bucket prefix
+                # has more nested directories than specified prefix
+                None,
+                "sub/images_with_manifest/",
+                "sub/images_with_manifest/nested/",
+                None,
+                [
+                    FileInfo(mime_type="DIR", name="nested", type="DIR"),
                 ],
             ),
         ],
