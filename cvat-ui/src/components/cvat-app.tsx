@@ -198,11 +198,14 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
                 localStorage.removeItem('currentOrganization');
                 window.location.reload();
             } else {
+                // the page may change its URL while the organization is being requested
+                const { href } = window.location;
                 core.organizations.get({
                     filter: `{"and":[{"==":[{"var":"id"},${newOrgId}]}]}`,
                 }).then(([organization]: Organization[]) => {
                     if (organization) {
                         localStorage.setItem('currentOrganization', organization.slug);
+                        window.history.replaceState(window.history.state, '', href);
                         window.location.reload();
                     }
                 });

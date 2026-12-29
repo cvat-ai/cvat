@@ -303,6 +303,13 @@ context('New organization pipeline.', () => {
             cy.get('.cvat-spinner').should('not.exist');
         });
 
+        it('A frame link opens the requested frame when the organization is set automatically.', () => {
+            const frame = 5;
+            cy.visit(`/tasks/${taskId}/jobs/${jobId}?frame=${frame}`);
+            cy.get('.cvat-header-menu-user-dropdown-organization').should('have.text', organizationParams.shortName);
+            cy.checkFrameNum(frame);
+        });
+
         it('The owner of the organization removes the second user from it.', () => {
             cy.headlessLogin(makeLoginUser(firstUser));
             cy.contains(firstUser.username).should('exist').and('be.visible');
