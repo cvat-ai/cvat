@@ -100,6 +100,7 @@ context('Move a task to a project.', { browser: '!firefox' }, () => {
             cy.goToTaskList();
             cy.openTask(task.name);
             cy.movingTask(task.name, project.name, task.label, project.label, true);
+            cy.contains('.cvat-header .cvat-resource-breadcrumb a', project.name).should('be.visible');
             cy.goToTaskList();
             cy.movingTask(task.name3d, project.name, task.label3d, project.label);
             cy.get('.cvat-notification-notice-update-task-failed').should('be.visible');

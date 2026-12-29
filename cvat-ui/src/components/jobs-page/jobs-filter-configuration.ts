@@ -120,6 +120,11 @@ export const config: Partial<Config> = {
     },
 };
 
+export const DEFAULT_JOB_SORT = '-id';
+export const jobSortingFields = [
+    'ID', 'Assignee', 'Updated date', 'Stage', 'State', 'Task ID', 'Project ID', 'Task name', 'Project name',
+];
+
 export const localStorageRecentCapacity = 10;
 export const localStorageRecentKeyword = 'recentlyAppliedJobsFilters';
 export const predefinedFilterValues = {

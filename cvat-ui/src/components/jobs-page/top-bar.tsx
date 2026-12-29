@@ -4,7 +4,6 @@
 
 import React, { useState } from 'react';
 import { Col, Row } from 'antd/lib/grid';
-import Input from 'antd/lib/input';
 
 import { JobsQuery } from 'reducers';
 import dimensions from 'utils/dimensions';
@@ -12,11 +11,13 @@ import {
     SortingComponent,
     ResourceFilterHOC,
     defaultVisibility,
+    ResourceSearch,
     ResourceSelectionInfo,
 } from 'components/resource-sorting-filtering';
 import JobsCSVExportButton from './jobs-csv-export-button';
 import {
-    localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
+    config, DEFAULT_JOB_SORT, jobSortingFields, localStorageRecentCapacity, localStorageRecentKeyword,
+    predefinedFilterValues,
 } from './jobs-filter-configuration';
 
 const FilteringComponent = ResourceFilterHOC(
@@ -47,14 +48,10 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
             <Col {...dimensions}>
                 <div>
                     <div>
-                        <Input.Search
-                            enterButton
-                            onSearch={(phrase: string) => {
-                                onApplySearch(phrase);
-                            }}
-                            defaultValue={query.search ?? ''}
+                        <ResourceSearch
                             className='cvat-jobs-page-search-bar'
-                            placeholder='Search ...'
+                            search={query.search}
+                            onSearch={onApplySearch}
                         />
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </div>
@@ -64,8 +61,8 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
                             onVisibleChange={(visible: boolean) => (
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
-                            defaultFields={query.sort?.split(',') || ['-ID']}
-                            sortingFields={['ID', 'Assignee', 'Updated date', 'Stage', 'State', 'Task ID', 'Project ID', 'Task name', 'Project name']}
+                            defaultFields={(query.sort || DEFAULT_JOB_SORT).split(',')}
+                            sortingFields={jobSortingFields}
                             onApplySorting={onApplySorting}
                         />
                         <FilteringComponent

@@ -18,6 +18,7 @@ import {
     getCore, Task, Job, FramesMetaData, MediaType,
 } from 'cvat-core-wrapper';
 import { TaskNotFoundComponent } from 'components/common/not-found';
+import { BreadcrumbWithFallback } from 'components/common/resource-breadcrumb';
 import JobListComponent from 'components/task-page/job-list';
 import ModelRunnerModal from 'components/model-runner-modal/model-runner-dialog';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
@@ -102,19 +103,22 @@ function TaskPageComponent(): JSX.Element {
     } : undefined), [isAudioTask]);
 
     if (fetchingTask) {
-        return <Spin size='large' className='cvat-spinner' />;
+        return (
+            <>
+                <BreadcrumbWithFallback resource={taskInstance} />
+                <Spin size='large' className='cvat-spinner' />
+            </>
+        );
     }
 
     if (!taskInstance) {
         return <TaskNotFoundComponent />;
     }
 
-    const onUpdateTask = (task: Task, fields: Parameters<Task['save']>[0] = {}): Promise<Task> => {
-        const promise = dispatch(updateTaskAsync(task, fields));
-        promise.then((updatedTask: Task) => {
-            setTaskInstance(updatedTask);
-        });
-        return promise;
+    const onUpdateTask = async (task: Task, fields: Parameters<Task['save']>[0] = {}): Promise<Task> => {
+        const updatedTask: Task = await dispatch(updateTaskAsync(task, fields));
+        setTaskInstance(updatedTask);
+        return updatedTask;
     };
 
     const onUpdateTaskMeta = (meta: FramesMetaData): Promise<void> => (

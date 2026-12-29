@@ -76,6 +76,9 @@ Mousetrap.prototype.stopCallback = function (e: KeyboardEvent, element: Element,
         return true;
     }
 
+    // Let the open dropdown handle its own keys, including Escape and Tab on window.
+    if (element.closest?.('.cvat-workspace-browse-menu')) return true;
+
     // stop when modals are opened
     const anyModalsOpened = Array.from(
         window.document.getElementsByClassName('ant-modal'),

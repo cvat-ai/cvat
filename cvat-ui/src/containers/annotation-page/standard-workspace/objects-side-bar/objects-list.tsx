@@ -45,6 +45,7 @@ import { filterAnnotations } from 'utils/filter-annotations';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { ShortcutScope } from 'utils/enums';
 import { subKeyMap } from 'utils/component-subkeymap';
+import { usePlugins } from 'utils/hooks';
 import {
     type LayerPlacement,
     type LayerMoveSource,
@@ -59,6 +60,11 @@ import {
     prepareSelectionZOrder,
     prepareSelectionToggle,
 } from 'utils/multi-selection';
+
+function ShortcutPlugins(): JSX.Element {
+    const plugins = usePlugins((state: CombinedState) => state.plugins.components.annotationPage.objectsList.shortcuts);
+    return <>{plugins.map(({ component: Component }, index) => <Component key={index} />)}</>;
+}
 
 interface StateToProps {
     jobInstance: any;
@@ -960,6 +966,7 @@ class ObjectsListContainer extends React.PureComponent<Props, State> {
                     keyMap={withDeleteKeyAliases(subKeyMap(componentShortcuts, keyMap))}
                     handlers={handlers}
                 />
+                <ShortcutPlugins />
                 <ObjectsListComponent
                     statesHidden={statesHidden}
                     statesLocked={statesLocked}

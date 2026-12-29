@@ -401,6 +401,11 @@ export interface PluginsState {
                 details: string | null;
             }) => JSX.Element)[];
         };
+        modelsPage: {
+            addAIIntegrationModal: {
+                nativeAIAgentsNotice: (() => JSX.Element | null)[];
+            };
+        };
         annotationPage: {
             header: {
                 saveAnnotationButton: (() => JSX.Element)[];
@@ -480,6 +485,12 @@ export interface PluginsState {
             };
             menuActions: {
                 items: PluginComponent[];
+            };
+            objectMenu: {
+                items: PluginComponent[];
+            };
+            objectsList: {
+                shortcuts: PluginComponent[];
             };
         }
         taskPage: {
@@ -954,6 +965,7 @@ export interface AnnotationState {
         openTime: null | number;
         labels: Label[];
         requestedId: number | null;
+        loadRequest: object | null;
         meta: FramesMetaData | null;
         instance: Job | null | undefined;
         frameNumbers: number[];

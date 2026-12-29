@@ -21,6 +21,7 @@ import LabelSelector from 'components/label-selector/label-selector';
 import { canRemoveAnnotations } from 'utils/annotation';
 import type { OrientationAngle } from 'utils/change-object-orientation';
 import { ObjectType, ShapeType } from 'cvat-core-wrapper';
+import { usePlugins } from 'utils/hooks';
 import ItemMenu from './object-item-menu';
 import ColorPicker from './color-picker';
 
@@ -195,6 +196,9 @@ function ItemTopComponent(props: Props): JSX.Element {
     } = props;
 
     const canRemove = useSelector((state: CombinedState) => canRemoveAnnotations(state.annotation));
+    const menuPlugins = usePlugins(
+        (state: CombinedState) => state.plugins.components.annotationPage.objectMenu.items, props,
+    );
     const [colorPickerVisible, setColorPickerVisible] = useState(false);
     const [layerPopoverVisible, setLayerPopoverVisible] = useState(false);
     const [objectMenuVisible, setObjectMenuVisible] = useState(false);
@@ -281,6 +285,9 @@ function ItemTopComponent(props: Props): JSX.Element {
                         toForeground,
                         toOneLayerBackward,
                         toOneLayerForward,
+                        extraItems: menuPlugins.map(({ component, weight }) => [
+                            component({ targetProps: props }), weight,
+                        ]),
                         resetCuboidPerspective,
                         setColorPickerVisible,
                         edit,

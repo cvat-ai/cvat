@@ -7,6 +7,9 @@ description: 'Use the Audio Editor menu and top bar to manage audio annotations 
 
 The Audio Editor top bar contains job actions, save and undo controls, and audio playback navigation.
 
+To switch jobs or change their order, see
+{{< ilink "/docs/annotation/job-navigation" "Job navigation" >}}.
+
 ![CVAT Audio Menu and Navigation Bar](/images/audio_editor_navbar_01.webp)
 
 ## Menu

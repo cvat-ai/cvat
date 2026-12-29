@@ -190,13 +190,20 @@ async function dispatchFetchAnnotations(dispatch: ThunkDispatch): Promise<void> 
 
 export function loadAudioDataAsync(job: Job, jobMeta: FramesMetaData): ThunkAction {
     return async (dispatch: ThunkDispatch, getState): Promise<void> => {
-        const previousToken = getState().audio.player.audioDataToken;
+        const { annotation, audio } = getState();
+        const jobLoadRequest = annotation.job.loadRequest;
+        const previousToken = audio.player.audioDataToken;
         if (previousToken) {
             removeCachedAudioData(previousToken);
         }
 
         // use request object as request identity to prevent applying stale responses
         const request = {};
+        const isCurrentLoad = (): boolean => {
+            const state = getState();
+            return state.annotation.job.loadRequest === jobLoadRequest &&
+                state.audio.player.audioLoadRequest === request;
+        };
         dispatch(audioActions.loadAudioData(request));
 
         try {
@@ -208,14 +215,14 @@ export function loadAudioDataAsync(job: Job, jobMeta: FramesMetaData): ThunkActi
             const audioDataToken = cacheAudioData(audioData);
 
             // clean up and exit right away if stale
-            if (getState().audio.player.audioLoadRequest !== request) {
+            if (!isCurrentLoad()) {
                 removeCachedAudioData(audioDataToken);
                 return;
             }
 
             dispatch(audioActions.loadAudioDataSuccess(request, audioDataToken));
         } catch (error) {
-            if (getState().audio.player.audioLoadRequest === request) {
+            if (isCurrentLoad()) {
                 dispatch(audioActions.loadAudioDataFailed(
                     request,
                     error instanceof Error ? error.message : String(error),

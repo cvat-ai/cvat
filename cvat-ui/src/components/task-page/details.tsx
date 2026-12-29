@@ -9,7 +9,6 @@ import dayjs from 'dayjs';
 
 import { Row, Col } from 'antd/lib/grid';
 import Text from 'antd/lib/typography/Text';
-import Title from 'antd/lib/typography/Title';
 
 import {
     User, getCore, Project, Task, FramesMetaData, CloudStorage,
@@ -17,6 +16,7 @@ import {
 import AutomaticAnnotationProgress from 'components/tasks-page/automatic-annotation-progress';
 import MdGuideControl from 'components/md-guide/md-guide-control';
 import Preview from 'components/common/preview';
+import EditableResourceName from 'components/common/editable-resource-name';
 import { cancelInferenceAsync } from 'actions/models-actions';
 import { CombinedState, ActiveInference } from 'reducers';
 import { usePlugins } from 'utils/hooks';
@@ -63,7 +63,6 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
 const core = getCore();
 
 interface State {
-    name: string;
     subset: string;
 }
 
@@ -71,7 +70,7 @@ type Props = DispatchToProps & StateToProps & OwnProps;
 
 function DetailsTopBarExtras({ targetProps, targetState }: {
     targetProps: Props;
-    targetState: State;
+    targetState: State & { name: string };
 }): JSX.Element {
     // the component is used as a plugin entrypoint
     // only implemented as a separated functional component in order to use usePlugins inside
@@ -97,48 +96,8 @@ class DetailsComponent extends React.PureComponent<Props, State> {
         super(props);
         const { task: taskInstance } = props;
         this.state = {
-            name: taskInstance.name,
             subset: taskInstance.subset,
         };
-    }
-
-    public componentDidUpdate(prevProps: Props): void {
-        const { task: taskInstance } = this.props;
-
-        if (prevProps !== this.props) {
-            this.setState({
-                name: taskInstance.name,
-            });
-        }
-    }
-
-    private renderTaskName(): JSX.Element {
-        const { name } = this.state;
-        const { task: taskInstance, onUpdateTask } = this.props;
-        const taskName = name;
-
-        return (
-            <Row>
-                <Col>
-                    <Title
-                        level={4}
-                        editable={{
-                            onChange: (value: string): void => {
-                                this.setState({
-                                    name: value,
-                                });
-
-                                taskInstance.name = value;
-                                onUpdateTask(taskInstance);
-                            },
-                        }}
-                        className='cvat-text-color cvat-task-name'
-                    >
-                        {taskName}
-                    </Title>
-                </Col>
-            </Row>
-        );
     }
 
     private renderDescription(): JSX.Element {
@@ -251,9 +210,18 @@ class DetailsComponent extends React.PureComponent<Props, State> {
         return (
             <div className='cvat-task-details'>
                 <Row justify='space-between' align='middle'>
-                    <Col className='cvat-task-details-task-name'>{this.renderTaskName()}</Col>
+                    <Col className='cvat-task-details-task-name'>
+                        <Row>
+                            <Col>
+                                <EditableResourceName resource={taskInstance} onUpdate={onUpdateTask} />
+                            </Col>
+                        </Row>
+                    </Col>
                     <Col>
-                        <DetailsTopBarExtras targetProps={this.props} targetState={this.state} />
+                        <DetailsTopBarExtras
+                            targetProps={this.props}
+                            targetState={{ ...this.state, name: taskInstance.name }}
+                        />
                     </Col>
                 </Row>
                 <Row justify='space-between' align='top'>
