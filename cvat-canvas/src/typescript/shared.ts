@@ -473,7 +473,7 @@ export function RLEToImageData(
 
 export function findIntersection(seg1: Segment, seg2: Segment): [number, number] | null {
     const determinant2D = (a: number, b: number, c: number, d: number): number => a * d - b * c;
-    const numberIsBetween = (a: number, b: number, c: number): boolean => Math.min(a, b) <= c && c <= Math.max(a, b);
+    const isOnSegment = (position: number): boolean => position >= 0 && position <= 1;
     const projectionIntersected = (a: number, b: number, c: number, d: number): boolean => {
         let [p1, p2] = [a, b];
         let [p3, p4] = [c, d];
@@ -491,17 +491,16 @@ export function findIntersection(seg1: Segment, seg2: Segment): [number, number]
 
     const [[x1, y1], [x2, y2]] = seg1;
     const [[x3, y3], [x4, y4]] = seg2;
-    const A1 = y1 - y2;
-    const A2 = y3 - y4;
-    const B1 = x2 - x1;
-    const B2 = x4 - x3;
-    const C1 = -A1 * x1 - B1 * y1;
-    const C2 = -A2 * x3 - B2 * y3;
-    const determinant = determinant2D(A1, B1, A2, B2);
+
+    // canvas coordinates include a large offset, use relative vectors to not lose precision on it
+    const [dx1, dy1] = [x2 - x1, y2 - y1];
+    const [dx2, dy2] = [x4 - x3, y4 - y3];
+    const [dx, dy] = [x3 - x1, y3 - y1];
+    const determinant = determinant2D(dx1, dy1, dx2, dy2);
     if (determinant === 0) {
         if (
-            determinant2D(A1, C1, A2, C2) === 0 &&
-            determinant2D(B1, C1, B2, C2) === 0 &&
+            determinant2D(dx, dy, dx1, dy1) === 0 &&
+            determinant2D(dx, dy, dx2, dy2) === 0 &&
             projectionIntersected(x1, x2, x3, x4) &&
             projectionIntersected(y1, y2, y3, y4)
         ) {
@@ -513,14 +512,11 @@ export function findIntersection(seg1: Segment, seg2: Segment): [number, number]
         return null;
     }
 
-    const x = -determinant2D(C1, B1, C2, B2) / determinant;
-    const y = -determinant2D(A1, C1, A2, C2) / determinant;
-    if (numberIsBetween(x1, x2, x) &&
-        numberIsBetween(y1, y2, y) &&
-        numberIsBetween(x3, x4, x) &&
-        numberIsBetween(y3, y4, y)
-    ) {
-        return [x, y];
+    // relative positions of the intersection, from 0 (segment start) to 1 (segment end)
+    const position1 = determinant2D(dx, dy, dx2, dy2) / determinant;
+    const position2 = determinant2D(dx, dy, dx1, dy1) / determinant;
+    if (isOnSegment(position1) && isOnSegment(position2)) {
+        return [x1 + position1 * dx1, y1 + position1 * dy1];
     }
 
     return null;
@@ -530,31 +526,17 @@ export function findClosestPointOnSegment(
     segment: [[number, number], [number, number]],
     point: [number, number],
 ): [number, number] {
-    const numberIsBetween = (a: number, b: number, c: number): boolean => Math.min(a, b) <= c && c <= Math.max(a, b);
     const [[x1, y1], [x2, y2]] = segment;
     const [x3, y3] = point;
-
-    const x = (x1 * x1 * x3 - 2 * x1 * x2 * x3 + x2 * x2 * x3 + x2 *
-        (y1 - y2) * (y1 - y3) - x1 * (y1 - y2) * (y2 - y3)) /
-        ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
-    const y = (x2 * x2 * y1 + x1 * x1 * y2 + x2 * x3 * (y2 - y1) - x1 *
-        (x3 * (y2 - y1) + x2 * (y1 + y2)) + (y1 - y2) * (y1 - y2) * y3) /
-        ((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2));
-
-    if (numberIsBetween(x1, x2, x) && numberIsBetween(y1, y2, y)) {
-        return [x, y];
-    }
-
-    // perpendicular point is not on the segment
-    // shortest distance is distance to one of edge points
-    const d1 = Math.sqrt((x - x1) ** 2 + (y - y1) ** 2);
-    const d2 = Math.sqrt((x - x2) ** 2 + (y - y2) ** 2);
-
-    if (d1 < d2) {
+    const [dx, dy] = [x2 - x1, y2 - y1];
+    const squaredLength = dx ** 2 + dy ** 2;
+    if (squaredLength === 0) {
         return [x1, y1];
     }
 
-    return [x2, y2];
+    // relative position of the projected point, limited by the segment ends
+    const position = clamp(((x3 - x1) * dx + (y3 - y1) * dy) / squaredLength, 0, 1);
+    return [x1 + position * dx, y1 + position * dy];
 }
 
 export function segmentsFromPoints(points: number[], circuit = false): Segment[] {
