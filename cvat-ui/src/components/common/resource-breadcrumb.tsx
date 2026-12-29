@@ -45,18 +45,6 @@ export function useBreadcrumbExtension(extension: BreadcrumbExtension): void {
     }, [extension, setExtension]);
 }
 
-export function BreadcrumbScope({ active, children }: {
-    active: boolean;
-    children: React.ReactNode;
-}): JSX.Element {
-    const setExtension = useContext(BreadcrumbExtensionContext);
-    return (
-        <BreadcrumbExtensionContext.Provider value={active ? setExtension : null}>
-            {children}
-        </BreadcrumbExtensionContext.Provider>
-    );
-}
-
 interface ResourceBreadcrumbProps {
     resource: BreadcrumbResource;
     section?: string;

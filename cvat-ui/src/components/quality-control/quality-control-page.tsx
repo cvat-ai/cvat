@@ -20,9 +20,7 @@ import {
 } from 'cvat-core-wrapper';
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
-import {
-    BreadcrumbScope, BreadcrumbWithFallback, ResourcePageNavigation,
-} from 'components/common/resource-breadcrumb';
+import { BreadcrumbWithFallback, ResourcePageNavigation } from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
 import { CombinedState, InstanceType } from 'reducers';
 import { updateJobAsync } from 'actions/jobs-actions';
@@ -557,14 +555,7 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
                 defaultActiveKey='requirements'
                 onChange={onTabKeyChange}
                 className='cvat-quality-control-page-tabs'
-                items={tabsItems.map((item) => ({
-                    ...item,
-                    children: (
-                        <BreadcrumbScope active={item.key === resolvedActiveTab}>
-                            {item.children}
-                        </BreadcrumbScope>
-                    ),
-                }))}
+                items={tabsItems}
             />
         );
     }
