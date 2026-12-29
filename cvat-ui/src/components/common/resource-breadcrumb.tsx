@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: MIT
 
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, {
+    createContext, useContext, useLayoutEffect, useRef, useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import Breadcrumb from 'antd/lib/breadcrumb';
 import { Link, useRouteMatch } from 'react-router-dom';
@@ -22,6 +24,25 @@ export interface ResourceBreadcrumbItem {
     href?: string;
     truncate?: boolean;
     details?: string;
+}
+
+interface BreadcrumbExtension {
+    title: string;
+    parentHref: string;
+    items?: ResourceBreadcrumbItem[];
+}
+
+type SetExtension = React.Dispatch<React.SetStateAction<BreadcrumbExtension | null>>;
+const BreadcrumbExtensionContext = createContext<SetExtension | null>(null);
+
+export function useBreadcrumbExtension(extension: BreadcrumbExtension): void {
+    const setExtension = useContext(BreadcrumbExtensionContext);
+
+    useLayoutEffect(() => {
+        if (!setExtension) return undefined;
+        setExtension(extension);
+        return () => setExtension((current) => (current === extension ? null : current));
+    }, [extension, setExtension]);
 }
 
 interface ResourceBreadcrumbProps {
@@ -231,26 +252,36 @@ export function BreadcrumbWithFallback({ resource, ...props }: BreadcrumbContent
 }
 
 export function ResourcePageNavigation({
-    resource, section, sectionParents, actions, loading,
+    resource, section, actions, loading, children,
 }: {
     resource: ProjectOrTaskOrJob | null;
     section: string;
-    sectionParents?: ResourceBreadcrumbItem[];
     actions?: React.ReactNode;
     loading?: boolean;
+    children?: React.ReactNode;
 }): JSX.Element {
+    const [extension, setExtension] = useState<BreadcrumbExtension | null>(null);
+    const title = extension?.title ?? section;
+    const sectionParents = extension ? [
+        { title: section, href: extension.parentHref },
+        ...(extension.items ?? []),
+    ] : [];
+
     return (
-        <div className='cvat-resource-details-heading cvat-resource-page-navigation'>
-            <div className='cvat-resource-details-heading-row'>
-                <div className='cvat-resource-details-breadcrumb'>
-                    {resource && (
-                        <ResourceBreadcrumb resource={resource} section={section} sectionParents={sectionParents} />
-                    )}
-                    {!resource && loading && <BreadcrumbWithFallback section={section} />}
-                    <h1 className='cvat-resource-page-title'>{section}</h1>
+        <BreadcrumbExtensionContext.Provider value={setExtension}>
+            <div className='cvat-resource-details-heading cvat-resource-page-navigation'>
+                <div className='cvat-resource-details-heading-row'>
+                    <div className='cvat-resource-details-breadcrumb'>
+                        {resource && (
+                            <ResourceBreadcrumb resource={resource} section={title} sectionParents={sectionParents} />
+                        )}
+                        {!resource && loading && <BreadcrumbWithFallback section={section} />}
+                        <h1 className='cvat-resource-page-title'>{title}</h1>
+                    </div>
+                    {actions}
                 </div>
-                {actions}
             </div>
-        </div>
+            {children}
+        </BreadcrumbExtensionContext.Provider>
     );
 }
