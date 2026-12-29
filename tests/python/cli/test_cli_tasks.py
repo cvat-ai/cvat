@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from cvat_sdk import models
 from cvat_sdk.api_client import exceptions
 from cvat_sdk.core.proxies.tasks import ResourceType, Task
 from PIL import Image
@@ -331,7 +332,7 @@ class TestCliTasks(TestCliBase):
         )
 
         annotations = fxt_new_task.get_annotations()
-        assert annotations.shapes[0].type.value == "mask"
+        assert annotations.shapes[0].type == models.ShapeType.MASK
 
         self.run_cli(
             "task",
@@ -343,7 +344,7 @@ class TestCliTasks(TestCliBase):
         )
 
         annotations = fxt_new_task.get_annotations()
-        assert annotations.shapes[0].type.value == "polygon"
+        assert annotations.shapes[0].type == models.ShapeType.POLYGON
 
     def test_legacy_alias(self, caplog):
         # All legacy aliases are implemented the same way;

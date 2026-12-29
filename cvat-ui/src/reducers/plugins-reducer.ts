@@ -30,6 +30,11 @@ const defaultState: PluginsState = {
         app: {
             serverUnavailable: [],
         },
+        modelsPage: {
+            addAIIntegrationModal: {
+                nativeAIAgentsNotice: [],
+            },
+        },
         annotationPage: {
             header: {
                 // not used

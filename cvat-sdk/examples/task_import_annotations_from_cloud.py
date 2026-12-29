@@ -82,7 +82,7 @@ def resolve_cloud_storage_id(task, requested_id: int | None) -> int:
         return requested_id
 
     storage = task.source_storage
-    if not storage or storage.location.value != Location.CLOUD_STORAGE.value:
+    if not storage or storage.location != Location.CLOUD_STORAGE:
         sys.exit(f"Task {task.id} has no cloud source storage configured; pass --cloud-storage-id")
     return storage.cloud_storage_id
 

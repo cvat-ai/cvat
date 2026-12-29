@@ -401,6 +401,11 @@ export interface PluginsState {
                 details: string | null;
             }) => JSX.Element)[];
         };
+        modelsPage: {
+            addAIIntegrationModal: {
+                nativeAIAgentsNotice: (() => JSX.Element | null)[];
+            };
+        };
         annotationPage: {
             header: {
                 saveAnnotationButton: (() => JSX.Element)[];
