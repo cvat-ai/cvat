@@ -1469,6 +1469,127 @@ class LambdaTestCases(_LambdaTestCaseBase):
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class LambdaInvocationRetryTestCases(_LambdaTestCaseBase):
+    def setUp(self):
+        super().setUp()
+
+        self.task = self._create_task(
+            tasks["main"], self._generate_task_images(3), owner=self.owner
+        )
+
+        sleep_patcher = mock.patch("cvat.apps.lambda_manager.views.time.sleep")
+        self.addCleanup(sleep_patcher.stop)
+        self.sleep_mock = sleep_patcher.start()
+
+    def _patch_invoke(self, *errors: Exception):
+        """Make the first function calls raise the given errors, and the later ones succeed"""
+
+        remaining_errors = list(errors)
+
+        def invoke(func, payload):
+            if remaining_errors:
+                raise remaining_errors.pop(0)
+            return self._invoke_function(func, payload)
+
+        return mock.patch("cvat.apps.lambda_manager.views.LambdaGateway.invoke", side_effect=invoke)
+
+    @staticmethod
+    def _make_http_error(status_code: int) -> requests.HTTPError:
+        response = requests.Response()
+        response.status_code = status_code
+        return requests.HTTPError(response=response)
+
+    def _run_request(self, function_id: str, *, cleanup: bool = True) -> str:
+        response = self._post_request(
+            LAMBDA_REQUESTS_PATH,
+            self.admin,
+            data={
+                "function": function_id,
+                "task": self.task["id"],
+                "cleanup": cleanup,
+                "mapping": {"car": {"name": "car"}},
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return self._wait_lambda_request(response.data["id"])
+
+    def _get_annotations(self) -> dict:
+        response = self._get_request(f"/api/tasks/{self.task['id']}/annotations", self.admin)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return response.json()
+
+    def test_can_retry_detector_call_after_transient_error(self):
+        for error in [
+            requests.ConnectionError(),
+            requests.Timeout(),
+            requests.exceptions.ChunkedEncodingError(),
+            self._make_http_error(status.HTTP_502_BAD_GATEWAY),
+            self._make_http_error(status.HTTP_503_SERVICE_UNAVAILABLE),
+            self._make_http_error(status.HTTP_504_GATEWAY_TIMEOUT),
+        ]:
+            with self.subTest(error=repr(error)), self._patch_invoke(error) as invoke_mock:
+                self.assertEqual(self._run_request(id_function_detector), "finished")
+
+                self.assertEqual(invoke_mock.call_count, 3 + 1)
+                shapes = self._get_annotations()["shapes"]
+                self.assertEqual({shape["frame"] for shape in shapes}, {0, 1, 2})
+
+    def test_can_retry_reid_call_after_transient_error(self):
+        response = self._get_request(
+            "/api/labels", self.admin, query_params={"task_id": self.task["id"]}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        shape = {
+            "type": "rectangle",
+            "label_id": response.data["results"][0]["id"],
+            "points": [0, 0, 5, 5],
+            "source": "manual",
+        }
+        response = self._put_request(
+            f"/api/tasks/{self.task['id']}/annotations",
+            self.admin,
+            data={"shapes": [{"frame": frame, **shape} for frame in (0, 0, 1, 1)]},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        with self._patch_invoke(requests.ConnectionError()) as invoke_mock:
+            request_status = self._run_request(id_function_reid_with_response_data, cleanup=False)
+
+        self.assertEqual(request_status, "finished")
+        self.assertEqual(invoke_mock.call_count, 1 + 1)
+        self.assertEqual(len(self._get_annotations()["tracks"]), 2)
+
+    def test_can_fail_request_when_all_retries_fail(self):
+        with self._patch_invoke(*[requests.ConnectionError()] * 4) as invoke_mock:
+            request_status = self._run_request(id_function_detector)
+
+        self.assertEqual(request_status, "failed")
+        self.assertEqual(invoke_mock.call_count, 4)
+        self.assertEqual(
+            self.sleep_mock.call_args_list, [mock.call(5), mock.call(15), mock.call(30)]
+        )
+
+    def test_can_fail_request_without_retries_after_permanent_error(self):
+        with self._patch_invoke(
+            self._make_http_error(status.HTTP_500_INTERNAL_SERVER_ERROR)
+        ) as invoke_mock:
+            request_status = self._run_request(id_function_detector)
+
+        self.assertEqual(request_status, "failed")
+        self.assertEqual(invoke_mock.call_count, 1)
+
+    def test_can_report_interactive_call_error_without_retries(self):
+        with self._patch_invoke(requests.ConnectionError()) as invoke_mock:
+            response = self._post_request(
+                f"{LAMBDA_FUNCTIONS_PATH}/{id_function_detector}",
+                self.admin,
+                data={"task": self.task["id"], "frame": 0, "mapping": {"car": {"name": "car"}}},
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(invoke_mock.call_count, 1)
+
+
 class TestComplexFrameSetupCases(_LambdaTestCaseBase):
     def _invoke_function(self, func, payload):
         data = []
