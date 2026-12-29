@@ -3,12 +3,18 @@
 // SPDX-License-Identifier: MIT
 
 import * as THREE from 'three';
-import { CuboidModel } from './cuboid';
+import { CUBOID_RENDER_ORDER, CuboidModel } from './cuboid';
 import { ViewType } from './canvas3dModel';
 import type { OrthographicFocusTarget } from './canvas3dView';
 
-const ISSUE_CUBOID_COLOR = 'red';
-const ISSUE_CUBOID_OPACITY = 20;
+export const ISSUE_PATTERN = {
+    spacing: 14,
+    stripesPerLongestEdge: 9,
+    strokeWidth: 1,
+    opacity: 0.55,
+    color: 'red',
+    highlightColor: 'yellow',
+} as const;
 
 export interface IssueCuboid {
     id: number;
@@ -19,8 +25,46 @@ export interface IssueCuboid {
 }
 
 export function applyIssueCuboidStyle(cuboid: CuboidModel): void {
-    cuboid.setColor(ISSUE_CUBOID_COLOR);
-    cuboid.setOpacity(ISSUE_CUBOID_OPACITY);
+    cuboid.setColor(ISSUE_PATTERN.color);
+    const { perspective, wireframe } = cuboid;
+    const material = perspective.material as THREE.MeshBasicMaterial;
+    material.depthWrite = false;
+    material.opacity = 1;
+    wireframe.visible = false;
+    for (const view of Object.values(ViewType)) {
+        const mesh = cuboid[view];
+        mesh.renderOrder = CUBOID_RENDER_ORDER.issue;
+    }
+    material.onBeforeCompile = (shader) => {
+        const varying = 'varying float hatchPhase;\nvarying vec2 faceUV;\n';
+        // Use the physical face dimensions to keep a 45° hatch on elongated cuboids.
+        const vertexShader = varying + shader.vertexShader.replace('#include <uv_vertex>', `
+            faceUV = uv;
+            vec3 size = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+            vec3 local = position * size;
+            // Keep Z vertical and orient the horizontal axis consistently around the sides.
+            vec2 face = abs(normal.z) > 0.5
+                ? vec2(local.x * normal.z, local.y)
+                : vec2(dot(local.xy, vec2(-normal.y, normal.x)), local.z);
+            float longestEdge = max(size.x, max(size.y, size.z));
+            hatchPhase = (face.x - face.y) * float(${ISSUE_PATTERN.stripesPerLongestEdge}) / longestEdge;
+        `);
+        const fragmentShader = varying + shader.fragmentShader.replace('#include <alphamap_fragment>', `
+            // Fade to average coverage as the stripe period approaches one pixel.
+            const vec2 fadeRange = vec2(0.25, 0.75);
+            const float minDerivative = 1e-6;
+            float width = float(${ISSUE_PATTERN.strokeWidth}) / float(${ISSUE_PATTERN.spacing});
+            float pixel = max(fwidth(hatchPhase), minDerivative);
+            float stripe = abs(fract(hatchPhase) - 0.5);
+            float hatch = clamp(0.5 + (0.5 * width - stripe) / pixel, 0.0, min(1.0, width / pixel));
+            hatch = mix(hatch, width, smoothstep(fadeRange.x, fadeRange.y, pixel));
+            // Draw only the edges of visible faces without writing issue depth over annotations.
+            vec2 edge = min(faceUV, 1.0 - faceUV) / max(fwidth(faceUV), vec2(minDerivative));
+            float border = 1.0 - smoothstep(0.0, 1.0, min(edge.x, edge.y));
+            diffuseColor.a *= mix(hatch * ${ISSUE_PATTERN.opacity}, 1.0, border);
+        `);
+        Object.assign(shader, { vertexShader, fragmentShader });
+    };
     cuboid.setOrientationVisibility({ x: false, y: false, z: false });
 }
 
@@ -74,23 +118,19 @@ export class IssueCuboids {
             if (!isIssueCuboid(region.position)) continue;
             let cuboid = this.cuboids.get(region.id);
             if (!cuboid) {
-                cuboid = new CuboidModel('line', ISSUE_CUBOID_COLOR);
+                cuboid = new CuboidModel('line', ISSUE_PATTERN.color);
                 cuboid.setName(`cvat-issue-cuboid-${region.id}`);
                 applyIssueCuboidStyle(cuboid);
                 for (const view of Object.values(ViewType)) {
-                    if (view !== ViewType.PERSPECTIVE) cuboid[view].add(cuboid.wireframe.clone());
                     this.scenes[view].children[0].add(cuboid[view]);
                 }
-                const material = cuboid.perspective.material as THREE.MeshBasicMaterial;
-                material.depthWrite = false;
-                material.depthTest = false;
                 this.cuboids.set(region.id, cuboid);
             }
             const position = isIssueCuboid(region.previewPosition) ? region.previewPosition : region.position;
             cuboid.setPosition(position[0], position[1], position[2]);
             cuboid.setRotation(position[3], position[4], position[5]);
             cuboid.setScale(position[6], position[7], position[8]);
-            cuboid.setColor(region.highlighted ? 'yellow' : ISSUE_CUBOID_COLOR);
+            cuboid.setColor(region.highlighted ? ISSUE_PATTERN.highlightColor : ISSUE_PATTERN.color);
             for (const view of Object.values(ViewType)) {
                 cuboid[view].updateMatrixWorld(true);
                 if (view !== ViewType.PERSPECTIVE) {

@@ -12,43 +12,30 @@ import {
 } from 'reducers';
 import {
     Canvas3d, CanvasMode, ViewType, IssueCuboidResize, focusTargetFromIssuePosition, isIssueCuboid, isIssuePoint,
+    ISSUE_PATTERN,
 } from 'cvat-canvas3d-wrapper';
 import { Issue, DimensionType } from 'cvat-core-wrapper';
 import {
     commentIssueAsync, moveIssueAsync, reopenIssueAsync, resolveIssueAsync, reviewActions,
 } from 'actions/review-actions';
 import {
-    activateObject, switchNavigationBlocked, updateActiveControl, updateCanvasContextMenu,
+    activateObject, highlightConflict, switchNavigationBlocked, updateActiveControl, updateCanvasContextMenu,
 } from 'actions/annotation-actions';
 import { ThunkDispatch, shallowEqual } from 'utils/redux';
 import { useIsMounted } from 'utils/hooks';
 import { clamp } from 'utils/math';
 import { isReviewableCuboid } from 'utils/review/reviewable-cuboid';
-import { showIssueGeometry, visibleFrameIssues } from 'utils/review/issue-visibility';
+import {
+    DRAFT_ISSUE_ID, isIssueCuboidHighlighted, showIssueGeometry, visibleFrameIssues,
+} from 'utils/review/issue-visibility';
 import CreateIssueDialog from './create-issue-dialog';
 import HiddenIssueLabel from './hidden-issue-label';
 import IssueDialog from './issue-dialog';
+import ConflictLabel from './conflict-label';
+import type { ConflictReview } from './use-conflict-cuboids';
+import useReviewPlacements, { OVERLAY_GAP } from './use-review-placements';
 
-const DRAFT_ISSUE_ID = 0;
 const ISSUE_DRAG_THRESHOLD = 3;
-const OVERLAY_GAP = 15;
-const FALLBACK_INSET_TOP = 24;
-
-interface IssuePane {
-    view: ViewType;
-    canvasRect: DOMRect;
-    expanded: boolean;
-}
-
-interface DialogAnchor extends IssuePane {
-    id: number;
-    x: number;
-    y: number;
-}
-
-interface Placement extends DialogAnchor {
-    cuboid: boolean;
-}
 
 interface MarkerDrag {
     id: number;
@@ -60,13 +47,6 @@ interface MarkerDrag {
     moved: boolean;
     resize: IssueCuboidResize['update'] | null;
     fromCanvas: boolean;
-}
-
-function getPaneSignature({ view, canvasRect, expanded }: IssuePane): string {
-    const {
-        left, top, width, height,
-    } = canvasRect;
-    return `${view}:${expanded}:${left}:${top}:${width}:${height}`;
 }
 
 function ViewOverlay({ canvasRect, children }: {
@@ -90,7 +70,9 @@ function ViewOverlay({ canvasRect, children }: {
     );
 }
 
-function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
+export default function Review3D({
+    canvas, conflicts, highlightedConflict, selectedConflict, showRequirements,
+}: ConflictReview & { canvas: Canvas3d }): JSX.Element {
     const dispatch = useDispatch<ThunkDispatch>();
     const {
         ready, activeControl, issues, newPosition, newSource,
@@ -114,11 +96,6 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         workspace: state.annotation.workspace,
     }), shallowEqual);
     const [dialogContainer, setDialogContainer] = useState<HTMLDivElement | null>(null);
-    const [{ placements, fallbackPane }, setLayout] = useState<{
-        placements: Placement[];
-        fallbackPane: IssuePane | null;
-    }>({ placements: [], fallbackPane: null });
-    const lastDialogPlacement = useRef<DialogAnchor | null>(null);
     const [creating, setCreating] = useState(false);
     const [draftView, setDraftView] = useState(ViewType.PERSPECTIVE);
     const [hoveredResolvedIssueId, setHoveredResolvedIssueId] = useState<number | null>(null);
@@ -153,8 +130,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                 id: issue.id,
                 position: issue.position,
                 previewPosition: preview?.drag.id === issue.id ? preview.position : undefined,
-                highlighted: issue.id === activeIssueId || issue.id === highlightedIssueId ||
-                    preview?.drag.id === issue.id,
+                highlighted: isIssueCuboidHighlighted(issue.id, activeIssueId, highlightedIssueId, workspace),
                 resizable: canDragCuboids,
             })) : [];
         if (ready && isIssueCuboid(newPosition)) {
@@ -169,7 +145,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         canvas.setupIssueCuboids(regions, isIssueCuboid(newPosition) ? DRAFT_ISSUE_ID : activeIssueId);
     }, [
         canvas, ready, visibleIssues, highlightedIssueId, geometryHighlightId,
-        newPosition, preview, activeIssueId, canDragCuboids, newSource,
+        newPosition, preview, activeIssueId, canDragCuboids, newSource, workspace,
     ]);
 
     useEffect(() => () => canvas.setupIssueCuboids([]), [canvas]);
@@ -365,14 +341,17 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             event.preventDefault();
             event.stopImmediatePropagation();
             if (activeControl !== ActiveControl.CURSOR || navigationBlocked) return;
-            const pick = canvas.pick(event.clientX, event.clientY, view);
-            const object = objects.find((candidate) => (
-                candidate.clientID === pick?.clientID && isReviewableCuboid(candidate)
-            ));
-            dispatch(activateObject(object?.clientID ?? null, null, null));
+            const candidates = new Set(objects.filter((object) => (
+                !object.isGroundTruth && isReviewableCuboid(object)
+            )).map((object) => object.clientID));
+            for (const { clientIDs } of conflicts.values()) {
+                clientIDs.forEach((id) => candidates.add(id));
+            }
+            const clientID = canvas.pick(event.clientX, event.clientY, view, candidates)?.clientID ?? null;
+            dispatch(activateObject(clientID, null, null));
             setDraftView(view);
             dispatch(updateCanvasContextMenu(
-                !!object, event.clientX, event.clientY, null, ContextMenuType.CANVAS_SHAPE,
+                clientID !== null, event.clientX, event.clientY, null, ContextMenuType.CANVAS_SHAPE,
             ));
         };
         const listeners = Object.values(ViewType).map((view) => {
@@ -399,6 +378,7 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                     return;
                 }
                 if (dragged) return;
+                if (selectedConflict) dispatch(reviewActions.selectConflict(null));
                 if (isIssueCuboid(newPosition)) {
                     event.stopImmediatePropagation();
                     return;
@@ -429,71 +409,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             window.removeEventListener('mousemove', onPointerMove);
         };
     }, [
-        canvas, ready, activeControl, objects, workspace, navigationBlocked,
-        visibleIssuesById, newPosition, canDragCuboids, activeIssue, startDraft, openIssue,
-    ]);
-
-    useEffect(() => {
-        if (!ready || (!visibleIssues.length && !newPosition)) {
-            setLayout({ placements: [], fallbackPane: null });
-            return undefined;
-        }
-        const pins = [
-            ...visibleIssues.map((issue) => ({
-                id: issue.id,
-                position: preview?.drag.id === issue.id ? preview.position : issue.position,
-            })),
-            ...(newPosition ? [{
-                id: DRAFT_ISSUE_ID,
-                position: preview?.drag.id === DRAFT_ISSUE_ID ? preview.position : newPosition,
-            }] : []),
-        ].map((pin) => ({ ...pin, cuboid: isIssueCuboid(pin.position) }));
-        let animationFrame: number;
-        let previous: string | null = null;
-        const updatePositions = (): void => {
-            const next: Placement[] = [];
-            const views = canvas.html();
-            const expandedItem = views.perspective.closest('.cvat-canvas-grid-root')
-                ?.querySelector('.cvat-canvas-grid-fullscreen-item');
-            let nextFallbackPane: IssuePane | null = null;
-            Object.values(ViewType).forEach((view) => {
-                // Covered panes still have non-zero bounds when another pane is expanded.
-                if (expandedItem && !expandedItem.contains(views[view])) return;
-                const canvasRect = views[view].getBoundingClientRect();
-                if (!canvasRect.width || !canvasRect.height) return;
-                const pane: IssuePane = { view, canvasRect, expanded: !!expandedItem };
-                if (view === ViewType.PERSPECTIVE || expandedItem) nextFallbackPane = pane;
-                pins.forEach((pin) => {
-                    const point = canvas.projectPosition(pin.position, view);
-                    if (point) {
-                        next.push({
-                            ...pane,
-                            id: pin.id,
-                            x: Math.round((canvasRect.left + point[0]) * 100) / 100,
-                            y: Math.round((canvasRect.top + point[1]) * 100) / 100,
-                            cuboid: pin.cuboid,
-                        });
-                    }
-                });
-            });
-            const placementSignature = next.map((placement) => {
-                const {
-                    id, x, y, cuboid,
-                } = placement;
-                return [id, x, y, cuboid, getPaneSignature(placement)].join(':');
-            }).join('|');
-            const fallbackSignature = nextFallbackPane ? getPaneSignature(nextFallbackPane) : '';
-            const signature = `${placementSignature}|${fallbackSignature}`;
-            if (signature !== previous) {
-                previous = signature;
-                setLayout({ placements: next, fallbackPane: nextFallbackPane });
-            }
-            animationFrame = requestAnimationFrame(updatePositions);
-        };
-        updatePositions();
-        return () => cancelAnimationFrame(animationFrame);
-    }, [
-        canvas, ready, visibleIssues, newPosition, preview,
+        canvas, ready, activeControl, objects, workspace, navigationBlocked, conflicts,
+        visibleIssuesById, newPosition, canDragCuboids, activeIssue, selectedConflict, startDraft, openIssue,
     ]);
 
     useEffect(() => {
@@ -501,39 +418,24 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
         dispatch(activateObject(null, null, null));
     }, [activeIssue, activeControl, ready, dispatch]);
 
-    const dialogId = newPosition ? DRAFT_ISSUE_ID : activeIssueId;
-    const preferredView = newPosition ? draftView : ViewType.PERSPECTIVE;
-    const activePlacement = placements.find(({ id, view, expanded }) => (
-        id === dialogId && (view === preferredView || expanded)
-    ));
-    // Park saved discussions below the pane controls while their spatial anchor is off-screen.
-    const visibleAnchor: DialogAnchor | null = activePlacement ?? (!newPosition && activeIssue && fallbackPane ? {
-        ...fallbackPane,
-        id: activeIssue.id,
-        x: fallbackPane.canvasRect.left,
-        y: fallbackPane.canvasRect.top + FALLBACK_INSET_TOP,
-    } : null);
-    useEffect(() => {
-        if (visibleAnchor) lastDialogPlacement.current = visibleAnchor;
-    }, [visibleAnchor]);
-    const previousPlacement = lastDialogPlacement.current;
-    const dialogPlacement = visibleAnchor || (previousPlacement?.id === dialogId ? previousPlacement : null);
-    // The creation form can be taller or wider than a docked orthographic pane.
-    // Allow it to extend over the grid while keeping its anchor in the clicked view.
-    const draftBounds = newPosition && dialogPlacement && !dialogPlacement.expanded &&
-        dialogPlacement.view !== ViewType.PERSPECTIVE ?
-        canvas.html()[dialogPlacement.view].closest('.cvat-canvas-grid-root')?.getBoundingClientRect() : null;
-    const dialogCoordinates: [number, number] | null = dialogPlacement && [
-        dialogPlacement.x + OVERLAY_GAP, dialogPlacement.y + OVERLAY_GAP,
-    ];
-    const dialogPosition = dialogCoordinates && {
+    const { panes, dialogAnchor, dialogVisible } = useReviewPlacements({
+        canvas,
+        ready,
+        issues: visibleIssues,
+        conflicts,
+        activeIssueId: activeIssue?.id ?? null,
+        newPosition,
+        draftView,
+        preview,
+    });
+    const dialogPosition = dialogAnchor && {
         container: dialogContainer,
-        top: dialogCoordinates[1],
-        left: dialogCoordinates[0],
+        top: dialogAnchor.clientCoordinates[1],
+        left: dialogAnchor.clientCoordinates[0],
         angle: 0,
         scale: 1,
-        clientCoordinates: dialogCoordinates,
-        canvasRect: draftBounds || dialogPlacement.canvasRect,
+        clientCoordinates: dialogAnchor.clientCoordinates,
+        canvasRect: dialogAnchor.canvasRect,
     };
     const showRegion = (issue: Issue, show: boolean): void => {
         if (issue.resolved) {
@@ -547,16 +449,39 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
     return (
         <>
             <div className={`cvat-canvas3d-issues ${preview ? 'cvat-canvas3d-issues-dragging' : ''}`}>
-                <div ref={setDialogContainer} hidden={!visibleAnchor} />
-                {ready && Object.values(ViewType).map((view) => {
-                    const viewPlacements = placements.filter((placement) => placement.view === view);
-                    const canvasRect = viewPlacements[0]?.canvasRect;
-                    if (!canvasRect) return null;
+                <div ref={setDialogContainer} hidden={!dialogVisible} />
+                {ready && panes.map(({
+                    view, canvasRect, expanded, placements,
+                }) => {
+                    if (!placements.length) return null;
                     return (
                         <ViewOverlay key={view} canvasRect={canvasRect}>
-                            {(container) => viewPlacements.map(({
-                                id, x, y, expanded, cuboid,
+                            {(container) => placements.map(({
+                                id, x, y, cuboid, conflict,
                             }) => {
+                                if (conflict) {
+                                    const current = highlightedConflict ?? selectedConflict;
+                                    return (
+                                        <ConflictLabel
+                                            key={`conflict-${id}`}
+                                            container={container}
+                                            conflict={conflict}
+                                            text={conflict.description}
+                                            top={y}
+                                            left={x}
+                                            angle={0}
+                                            scale={1}
+                                            severity={conflict.severity}
+                                            darken={current?.id !== id}
+                                            tooltipClassName='cvat-canvas3d-conflict-tooltip'
+                                            tooltipVisible={highlightedConflict?.id === id}
+                                            showRequirements={showRequirements}
+                                            onEnter={() => dispatch(highlightConflict(conflict))}
+                                            onLeave={() => dispatch(highlightConflict(null))}
+                                            onSelect={conflicts.get(id)?.select}
+                                        />
+                                    );
+                                }
                                 const issue = visibleIssuesById.get(id);
                                 const isDraft = id === DRAFT_ISSUE_ID;
                                 if (!issue && !(isDraft && newPosition)) return null;
@@ -565,16 +490,15 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                                     (!isDraft || newSource === NewIssueSource.ISSUE_TOOL);
                                 const clickable = draggable || (view === ViewType.PERSPECTIVE && !!issue &&
                                     activeControl === ActiveControl.CURSOR);
-                                const highlighted = highlightedIssueId === id || preview?.drag.id === id;
                                 const hasDialog = activeIssueId === id && (view === ViewType.PERSPECTIVE || expanded);
                                 const regionProps = {
-                                    className: `cvat-canvas3d-issue-region ${highlighted ?
-                                        'cvat-canvas3d-issue-highlighted' : ''}`,
+                                    className: 'cvat-canvas3d-issue-region',
                                     'data-issue-id': id,
                                     'data-view': view,
                                     style: {
-                                        left: x - canvasRect.left,
-                                        top: y - canvasRect.top,
+                                        color: ISSUE_PATTERN.color,
+                                        left: x,
+                                        top: y,
                                         visibility: !issue ||
                                             showIssueGeometry(issue, activeIssueId, geometryHighlightId) ?
                                             'visible' as const : 'hidden' as const,
@@ -601,8 +525,8 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
                                             <HiddenIssueLabel
                                                 container={container}
                                                 bounds={canvasRect}
-                                                top={y - canvasRect.top + OVERLAY_GAP}
-                                                left={x - canvasRect.left + OVERLAY_GAP}
+                                                top={y + OVERLAY_GAP}
+                                                left={x + OVERLAY_GAP}
                                                 angle={0}
                                                 scale={1}
                                                 idSuffix={`-${view}`}
@@ -649,9 +573,4 @@ function IssueOverlays({ canvas }: { canvas: Canvas3d }): JSX.Element {
             )}
         </>
     );
-}
-
-export default function Review3D(): JSX.Element | null {
-    const canvas = useSelector((state: CombinedState) => state.annotation.canvas.instance);
-    return canvas instanceof Canvas3d ? <IssueOverlays canvas={canvas} /> : null;
 }

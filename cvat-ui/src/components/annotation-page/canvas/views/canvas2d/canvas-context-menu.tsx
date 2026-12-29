@@ -24,6 +24,7 @@ const NO_SELECTABLE_OBJECTS: number[] = [];
 
 interface Props {
     workspace: Workspace;
+    allowCopy: boolean;
     contextMenuParentID: number | null;
     contextMenuClientID: number | null;
     selection: boolean;
@@ -159,7 +160,7 @@ export default function CanvasContextMenu(props: Props): JSX.Element | null {
         return null;
     }
 
-    const copyObject = state?.isGroundTruth ? state : null;
+    const copyObject = state?.isGroundTruth && props.allowCopy ? state : null;
     if (workspace === Workspace.REVIEW) {
         const conflict = frameConflicts
             .find((qualityConflict: QualityConflict) => qualityConflict.annotationConflicts.some(

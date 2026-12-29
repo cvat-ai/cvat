@@ -6,6 +6,7 @@
 import config from 'config';
 import { AnnotationActionTypes } from 'actions/annotation-actions';
 import { ReviewActionTypes } from 'actions/review-actions';
+import { SettingsActionTypes } from 'actions/settings-actions';
 import { AuthActionTypes } from 'actions/auth-actions';
 import { Action } from 'redux';
 import {
@@ -18,6 +19,7 @@ import { NewIssueSource, ReviewState } from '.';
 
 const defaultState: ReviewState = {
     activeIssueId: null,
+    activeConflictId: null,
     highlightedIssueId: null,
     issues: [],
     latestComments: [],
@@ -45,6 +47,7 @@ type ReviewAction = ReviewActions |
     }> |
     ActionWithPayload<AnnotationActionTypes.CHANGE_FRAME_SUCCESS, { number: number }> |
     Action<AnnotationActionTypes.CHANGE_FRAME | AnnotationActionTypes.DELETE_FRAME_SUCCESS |
+    AnnotationActionTypes.CHANGE_WORKSPACE | SettingsActionTypes.CHANGE_SHOW_GROUND_TRUTH |
     AnnotationActionTypes.CLOSE_JOB | AuthActionTypes.LOGOUT_SUCCESS>;
 
 function reviewOnFrame(frame: number, issues: Issue[], conflicts: QualityConflict[]): Pick<
@@ -59,7 +62,12 @@ function reviewOnFrame(frame: number, issues: Issue[], conflicts: QualityConflic
 export default function (state: ReviewState = defaultState, action: ReviewAction): ReviewState {
     switch (action.type) {
         case ReviewActionTypes.SELECT_ISSUE:
-            return { ...state, activeIssueId: action.payload.issueId };
+            return { ...state, activeIssueId: action.payload.issueId, activeConflictId: null };
+        case ReviewActionTypes.SELECT_CONFLICT:
+            return { ...state, activeConflictId: action.payload.conflictId, activeIssueId: null };
+        case SettingsActionTypes.CHANGE_SHOW_GROUND_TRUTH:
+        case AnnotationActionTypes.CHANGE_WORKSPACE:
+            return { ...state, activeConflictId: null };
         case ReviewActionTypes.HIGHLIGHT_ISSUE:
             return { ...state, highlightedIssueId: action.payload.issueId };
         case ReviewActionTypes.MOVE_DRAFT_ISSUE:
@@ -113,6 +121,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
             const { number: frame } = action.payload;
             return {
                 ...state,
+                activeConflictId: null,
                 ...reviewOnFrame(frame, state.issues, state.conflicts),
             };
         }
@@ -121,6 +130,7 @@ export default function (state: ReviewState = defaultState, action: ReviewAction
                 ...state,
                 activeIssueId: null,
                 highlightedIssueId: null,
+                activeConflictId: null,
                 newIssue: action.payload,
             };
         case ReviewActionTypes.FINISH_ISSUE_SUCCESS: {

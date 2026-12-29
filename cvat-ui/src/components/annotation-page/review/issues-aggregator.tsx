@@ -8,29 +8,22 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
 import { visibleFrameIssues } from 'utils/review/issue-visibility';
-import getHiddenZLayers from 'utils/get-hidden-z-layers';
-import { findConflictAnnotation } from 'utils/quality';
 
 import { ActiveControl, CombinedState, NewIssueSource } from 'reducers';
 
 import { commentIssueAsync, resolveIssueAsync, reopenIssueAsync } from 'actions/review-actions';
-import {
-    AnnotationConflict, ConflictSeverity, ObjectType, QualityConflict,
-} from 'cvat-core-wrapper';
+import type { QualityConflict } from 'cvat-core-wrapper';
 import { Canvas, CanvasMode } from 'cvat-canvas-wrapper';
 import { highlightConflict, updateActiveControl } from 'actions/annotation-actions';
 import CreateIssueDialog from './create-issue-dialog';
 import HiddenIssueLabel from './hidden-issue-label';
 import IssueDialog from './issue-dialog';
 import ConflictLabel from './conflict-label';
+import useConflictAnnotations from './use-conflict-annotations';
 
 interface ConflictMappingElement {
-    description: string;
-    severity: ConflictSeverity;
     x: number;
     y: number;
-    serverID: number;
-    objectType: ObjectType;
     conflict: QualityConflict;
 }
 
@@ -43,12 +36,9 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
         issuesResolvedHidden,
         canvasInstance,
         canvasIsReady,
-        hiddenZLayers,
         newIssuePosition,
         newIssueSource,
         issueFetching,
-        qualityConflicts,
-        objectStates,
         showConflicts,
         showConflictRequirements,
         highlightedConflict,
@@ -59,12 +49,9 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
         issuesResolvedHidden: state.review.issuesResolvedHidden,
         canvasInstance: state.annotation.canvas.instance,
         canvasIsReady: state.annotation.canvas.ready,
-        hiddenZLayers: getHiddenZLayers(state),
         newIssuePosition: state.review.newIssue.position,
         newIssueSource: state.review.newIssue.source,
         issueFetching: state.review.fetching.issueId,
-        qualityConflicts: state.review.frameConflicts,
-        objectStates: state.annotation.annotations.states,
         showConflicts: state.settings.shapes.showGroundTruth,
         showConflictRequirements: state.settings.workspace.showConflictRequirements,
         highlightedConflict: state.annotation.annotations.highlightedConflict,
@@ -75,6 +62,7 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
     const [geometry, setGeometry] = useState<Canvas['geometry'] | null>(null);
     const [canvasRect, setCanvasRect] = useState<DOMRect | null>(null);
     const canvasReady = canvasInstance instanceof Canvas && canvasIsReady;
+    const conflictAnnotations = useConflictAnnotations(canvasReady && showConflicts);
 
     const onEnter = useCallback((conflict: QualityConflict) => {
         if (canvasReady && activeControl === ActiveControl.CURSOR) {
@@ -163,34 +151,15 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
     }, [newIssuePosition, frameIssues, issuesResolvedHidden, issuesHidden, canvasReady, showConflicts]);
 
     useEffect(() => {
-        if (canvasReady && showConflicts && qualityConflicts.length) {
-            const updatedConflictMapping = qualityConflicts
-                .map((conflict: QualityConflict) => {
-                    const state = findConflictAnnotation(objectStates, conflict.annotationConflicts[0]);
-
-                    if (state && !hiddenZLayers.has(state.zOrder) && !state.hidden) {
-                        const points = canvasInstance.setupConflictRegions(state.clientID);
-                        if (points) {
-                            return {
-                                description: conflict.description,
-                                severity: conflict.severity,
-                                x: points[0],
-                                y: points[1],
-                                serverID: state.serverID,
-                                objectType: state.objectType,
-                                conflict,
-                            };
-                        }
-                    }
-
-                    return null;
-                }).filter((element) => element) as ConflictMappingElement[];
-
-            setConflictMapping(updatedConflictMapping);
-        } else {
-            setConflictMapping([]);
+        if (!canvasReady) return;
+        const mapping: ConflictMappingElement[] = [];
+        for (const { conflict, annotations: [primary] } of conflictAnnotations) {
+            if (!primary) continue;
+            const points = canvasInstance.setupConflictRegions(primary.clientID);
+            if (points) mapping.push({ conflict, x: points[0], y: points[1] });
         }
-    }, [geometry, objectStates, showConflicts, canvasReady, qualityConflicts, hiddenZLayers]);
+        setConflictMapping(mapping);
+    }, [geometry, canvasInstance, canvasReady, conflictAnnotations]);
 
     if (!canvasReady || !geometry) {
         return null;
@@ -279,24 +248,22 @@ export default function IssueAggregatorComponent(): JSX.Element | null {
         Math.min(...translated.filter((_: number, idx: number): boolean => idx % 2 !== 0)) :
         null;
 
-    for (const conflict of conflictMapping) {
+    for (const { conflict, x, y } of conflictMapping) {
+        const [primary] = conflict.annotationConflicts;
         const isConflictHighlighted = highlightedConflict?.annotationConflicts.some(
-            (annotationConflict: AnnotationConflict) => (
-                annotationConflict.serverID === conflict.serverID &&
-                annotationConflict.type === conflict.objectType
-            ),
+            (reference) => reference.serverID === primary.serverID && reference.type === primary.type,
         ) || false;
         conflictLabels.push(
             <ConflictLabel
-                key={conflict.conflict.id}
+                key={conflict.id}
                 text={conflict.description}
-                top={conflict.y}
-                left={conflict.x}
+                top={y}
+                left={x}
                 angle={-geometry.angle}
                 scale={1 / geometry.scale}
                 severity={conflict.severity}
                 darken={!isConflictHighlighted}
-                conflict={conflict.conflict}
+                conflict={conflict}
                 onEnter={onEnter}
                 onLeave={onLeave}
                 tooltipVisible={isConflictHighlighted}

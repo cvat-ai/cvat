@@ -11,10 +11,12 @@ interface CuboidProjectionProps {
     calibration: CameraCalibration;
     cuboidPoints: number[];
     color: string;
+    fill?: string;
     opacity: number;
     outlined: boolean;
     outlineColor: string;
     occluded: boolean;
+    isGroundTruth?: boolean;
     scale: number;
     imageSize: Size;
 }
@@ -133,10 +135,12 @@ const CuboidProjection = React.memo(({
     calibration,
     cuboidPoints,
     color,
+    fill = color,
     opacity,
     outlined,
     outlineColor,
     occluded,
+    isGroundTruth = false,
     scale,
     imageSize,
 }: CuboidProjectionProps): JSX.Element | null => {
@@ -166,11 +170,12 @@ const CuboidProjection = React.memo(({
 
     return (
         <g
-            fill={color}
+            className={isGroundTruth ? 'cvat_canvas_ground_truth' : undefined}
+            fill={fill}
             fillOpacity={opacity}
-            stroke={outlined ? outlineColor || 'black' : color}
-            strokeDasharray={occluded ? `${4 / scale} ${4 / scale}` : undefined}
-            strokeWidth={1 / scale}
+            stroke={outlined && !isGroundTruth ? outlineColor || 'black' : color}
+            strokeDasharray={occluded && !isGroundTruth ? `${4 / scale} ${4 / scale}` : undefined}
+            strokeWidth={(isGroundTruth ? 1.25 : 1) / scale}
         >
             {boundedProjection.faces.map((face, index) => (
                 <polygon

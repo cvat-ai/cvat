@@ -121,6 +121,7 @@ const defaultState: NotificationsState = {
         annotation: {
             saving: null,
             jobFetching: null,
+            conflictsFetching: null,
             jobUpdating: null,
             frameFetching: null,
             changingLabelColor: null,
@@ -1098,6 +1099,22 @@ export default function (state = defaultState, action: AnyAction): Notifications
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                             className: 'cvat-notification-notice-fetch-job-failed',
+                        },
+                    },
+                },
+            };
+        }
+        case AnnotationActionTypes.GET_QUALITY_CONFLICTS_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    annotation: {
+                        ...state.errors.annotation,
+                        conflictsFetching: {
+                            message: 'Could not load quality conflicts. Reload the job to try again.',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
                         },
                     },
                 },

@@ -34,6 +34,7 @@ export enum ReviewActionTypes {
     SWITCH_ISSUES_HIDDEN_FLAG = 'SWITCH_ISSUES_HIDDEN_FLAG',
     SWITCH_RESOLVED_ISSUES_HIDDEN_FLAG = 'SWITCH_RESOLVED_ISSUES_HIDDEN_FLAG',
     SELECT_ISSUE = 'SELECT_ISSUE',
+    SELECT_CONFLICT = 'SELECT_CONFLICT',
     HIGHLIGHT_ISSUE = 'HIGHLIGHT_ISSUE',
     MOVE_ISSUE = 'MOVE_ISSUE',
     MOVE_ISSUE_SUCCESS = 'MOVE_ISSUE_SUCCESS',
@@ -59,6 +60,7 @@ export const reviewActions = {
         })
     ),
     selectIssue: (issueId: number | null) => createAction(ReviewActionTypes.SELECT_ISSUE, { issueId }),
+    selectConflict: (conflictId: number | null) => createAction(ReviewActionTypes.SELECT_CONFLICT, { conflictId }),
     highlightIssue: (issueId: number | null) => createAction(ReviewActionTypes.HIGHLIGHT_ISSUE, { issueId }),
     moveDraftIssue: (position: number[]) => (
         createAction(ReviewActionTypes.MOVE_DRAFT_ISSUE, { position })

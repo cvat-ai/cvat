@@ -11,6 +11,8 @@ import { ConflictIcon } from 'icons';
 import { ConflictSeverity, QualityConflict } from 'cvat-core-wrapper';
 
 interface Props {
+    container?: HTMLElement;
+    onSelect?: () => void;
     top: number;
     left: number;
     angle: number;
@@ -20,6 +22,7 @@ interface Props {
     severity: ConflictSeverity;
     conflict: QualityConflict;
     tooltipVisible: boolean;
+    tooltipClassName?: string;
     showRequirements: boolean;
     onEnter: (conflict: QualityConflict) => void;
     onLeave: (conflict: QualityConflict) => void;
@@ -30,6 +33,7 @@ const MAX_TOOLTIP_REQUIREMENTS = 3;
 export default function ConflictLabel(props: Props): ReactPortal {
     const {
         top, left, angle, scale, text, severity, darken, conflict, onEnter, onLeave, tooltipVisible, showRequirements,
+        container, onSelect, tooltipClassName,
     } = props;
 
     const conflictColor = severity === ConflictSeverity.ERROR ? 'cvat-conflict-error' : 'cvat-conflict-warning';
@@ -59,9 +63,24 @@ export default function ConflictLabel(props: Props): ReactPortal {
                     )}
                 </>
             )}
+            overlayClassName={tooltipClassName}
             open={tooltipVisible}
         >
             <Tag
+                {...(onSelect ? {
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': text,
+                    onClick: onSelect,
+                    onKeyDown: (event: React.KeyboardEvent) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            onSelect();
+                        }
+                    },
+                } : {})}
+                onMouseEnter={() => onEnter(conflict)}
+                onMouseLeave={() => onLeave(conflict)}
                 style={{
                     top,
                     left,
@@ -69,17 +88,9 @@ export default function ConflictLabel(props: Props): ReactPortal {
                 }}
                 className={`cvat-conflict-label ${conflictColor} ${darkenColor}`}
             >
-                <Icon
-                    onMouseEnter={() => {
-                        onEnter(conflict);
-                    }}
-                    onMouseLeave={() => {
-                        onLeave(conflict);
-                    }}
-                    component={ConflictIcon}
-                />
+                <Icon component={ConflictIcon} />
             </Tag>
         </CVATTooltip>,
-        window.document.getElementById('cvat_canvas_attachment_board') as HTMLElement,
+        container || window.document.getElementById('cvat_canvas_attachment_board') as HTMLElement,
     );
 }

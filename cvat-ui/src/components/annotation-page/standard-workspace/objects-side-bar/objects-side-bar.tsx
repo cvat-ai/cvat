@@ -14,16 +14,15 @@ import Layout from 'antd/lib/layout';
 
 import { CombinedState } from 'reducers';
 import { ThunkDispatch } from 'utils/redux';
-import { DimensionType, Issue } from 'cvat-core-wrapper';
+import { DimensionType } from 'cvat-core-wrapper';
 import LabelsList from 'components/annotation-page/standard-workspace/objects-side-bar/labels-list';
 import { collapseSidebar as collapseSidebarAction } from 'actions/annotation-actions';
 import AppearanceBlock from 'components/annotation-page/appearance-block';
-import IssuesListComponent from 'components/annotation-page/standard-workspace/objects-side-bar/issues-list';
 import { OBJECTS_SIDEBAR_OPEN_EVENT, OBJECTS_SIDEBAR_OPEN_Z_LAYER_EVENT } from 'utils/objects-sidebar';
+import IssuesListComponent, { type IssuesListProps } from './issues-list';
 
-interface OwnProps {
+interface OwnProps extends IssuesListProps {
     objectsList: JSX.Element;
-    onFocusIssue?(issue: Issue): void;
 }
 
 interface StateToProps {
@@ -79,7 +78,7 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
 
 function ObjectsSideBar(props: StateToProps & DispatchToProps & OwnProps): JSX.Element {
     const {
-        sidebarCollapsed, collapseSidebar, openSidebar, objectsList, jobInstance, onFocusIssue,
+        sidebarCollapsed, collapseSidebar, openSidebar, objectsList, jobInstance, onFocusIssue, conflictActions,
     } = props;
     const [activeTab, setActiveTab] = useState('objects');
     const collapse = useCallback((): void => {
@@ -138,7 +137,7 @@ function ObjectsSideBar(props: StateToProps & DispatchToProps & OwnProps): JSX.E
                 }, ...(supportsIssues ? [{
                     key: 'issues',
                     label: 'Issues',
-                    children: <IssuesListComponent onFocusIssue={onFocusIssue} />,
+                    children: <IssuesListComponent onFocusIssue={onFocusIssue} conflictActions={conflictActions} />,
                 }] : [])]}
             />
             {!sidebarCollapsed && <AppearanceBlock />}
