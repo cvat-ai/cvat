@@ -11,6 +11,7 @@ import json
 import os
 import re
 import textwrap
+import time
 from copy import deepcopy
 from datetime import timedelta
 from functools import wraps
@@ -988,6 +989,9 @@ class DetectionResultCollector:
 
 
 class LambdaJob:
+    # Waits between the attempts to call a function, in seconds
+    INVOCATION_RETRY_DELAYS = (5, 15, 30)
+
     def __init__(self, job):
         self.job = job
 
@@ -1058,6 +1062,43 @@ class LambdaJob:
     def delete(self):
         self.job.delete()
 
+    @staticmethod
+    def _is_transient_error(error: requests.RequestException) -> bool:
+        if isinstance(error, requests.HTTPError):
+            return error.response.status_code in {
+                status.HTTP_502_BAD_GATEWAY,
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                status.HTTP_504_GATEWAY_TIMEOUT,
+            }
+
+        return isinstance(
+            error,
+            (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError),
+        )
+
+    @classmethod
+    def _invoke_with_retries(
+        cls, function: LambdaFunction, db_task: Task, data: dict[str, Any], **kwargs: Any
+    ) -> Any:
+        """
+        Call LambdaFunction.invoke(), repeating the call after transient network errors.
+        The error of the last attempt is propagated.
+        """
+
+        for delay in cls.INVOCATION_RETRY_DELAYS:
+            try:
+                return function.invoke(db_task, data, **kwargs)
+            except requests.RequestException as error:
+                if not cls._is_transient_error(error):
+                    raise
+
+                slogger.glob.warning(
+                    f"Failed to call function {function.id}, retrying in {delay} s: {error!r}"
+                )
+                time.sleep(delay)
+
+        return function.invoke(db_task, data, **kwargs)
+
     @classmethod
     def _call_detector(
         cls,
@@ -1081,7 +1122,8 @@ class LambdaJob:
             if frame in db_task.data.deleted_frames:
                 continue
 
-            annotations = function.invoke(
+            annotations = cls._invoke_with_retries(
+                function,
                 db_task,
                 db_job=db_job,
                 data={
@@ -1173,7 +1215,8 @@ class LambdaJob:
 
             boxes1 = boxes_by_frame[frame1]
             if boxes0 and boxes1:
-                matching = function.invoke(
+                matching = cls._invoke_with_retries(
+                    function,
                     db_task,
                     db_job=db_job,
                     data={
