@@ -21,7 +21,7 @@ import {
 import CVATLoadingSpinner from 'components/common/loading-spinner';
 import { ScopedStateProvider } from 'utils/scoped-state';
 import {
-    BreadcrumbWithFallback, ResourceBreadcrumbItem, ResourcePageNavigation,
+    BreadcrumbScope, BreadcrumbWithFallback, ResourcePageNavigation,
 } from 'components/common/resource-breadcrumb';
 import GoBackButton from 'components/common/go-back-button';
 import { CombinedState, InstanceType } from 'reducers';
@@ -224,7 +224,6 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     });
 
     const [activeTab, setActiveTab] = useState(getQualityTabFromHash);
-    const [matrixVisible, setMatrixVisible] = useState(false);
 
     const { instance } = state;
     const pluginTabs = usePlugins((combinedState: CombinedState) => (
@@ -440,17 +439,6 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
     }, []);
 
     const section = 'Quality control';
-    const [hashTab, hashQuery] = window.location.hash.slice(1).split('?');
-    const showMatrix = matrixVisible && hashTab === activeTab && Boolean(hashQuery);
-    const sectionParents: ResourceBreadcrumbItem[] = [];
-    if (showMatrix) {
-        sectionParents.push({ title: section, href: `#${activeTab}` });
-        const params = new URLSearchParams(hashQuery);
-        const jobId = params.get('job');
-        const taskId = params.get('task');
-        if (activeTab === 'jobs' && jobId) sectionParents.push({ title: `Job #${jobId}` });
-        if (activeTab === 'tasks' && taskId) sectionParents.push({ title: `Task #${taskId}` });
-    }
     let tabs: JSX.Element | null = null;
 
     const {
@@ -500,15 +488,9 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
         const sortedPluginTabs = [...pluginTabs].sort((first, second) => first.weight - second.weight);
         for (const [index, { component }] of sortedPluginTabs.entries()) {
             const renderPluginTab = component as (
-                props: {
-                    key: number;
-                    targetProps: State & { onMatrixVisibilityChange(visible: boolean): void };
-                }
+                props: { key: number; targetProps: State }
             ) => QualityControlTabItem | null;
-            const tabItem = renderPluginTab({
-                key: index,
-                targetProps: { ...state, onMatrixVisibilityChange: setMatrixVisible },
-            });
+            const tabItem = renderPluginTab({ key: index, targetProps: state });
 
             if (tabItem) {
                 tabsItems.push(tabItem);
@@ -575,7 +557,14 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
                 defaultActiveKey='requirements'
                 onChange={onTabKeyChange}
                 className='cvat-quality-control-page-tabs'
-                items={tabsItems}
+                items={tabsItems.map((item) => ({
+                    ...item,
+                    children: (
+                        <BreadcrumbScope active={item.key === resolvedActiveTab}>
+                            {item.children}
+                        </BreadcrumbScope>
+                    ),
+                }))}
             />
         );
     }
@@ -585,12 +574,9 @@ function QualityControlPageContent({ requestedInstanceType, requestedInstanceID 
             <Col className='cvat-quality-control-wrapper' span={24}>
                 <Row justify='center' className='cvat-quality-control-inner-wrapper'>
                     <Col span={22} xl={18} xxl={14} className='cvat-quality-control-inner'>
-                        <ResourcePageNavigation
-                            resource={instance}
-                            section={showMatrix ? 'Confusion matrix' : section}
-                            sectionParents={sectionParents}
-                        />
-                        {tabs}
+                        <ResourcePageNavigation resource={instance} section={section}>
+                            {tabs}
+                        </ResourcePageNavigation>
                     </Col>
                 </Row>
             </Col>
