@@ -20,12 +20,21 @@ context('Canvas 3D functionality. Interaction with cuboid via sidebar.', () => {
     const secondLabelAdditionalAttrs = false;
     const secondLabelColorRed = 'ff0000';
 
+    function expandDetails(item) {
+        cy.get(item).find('.cvat-objects-sidebar-state-item-collapse .ant-collapse-item').then(($panel) => {
+            if (!$panel.hasClass('ant-collapse-item-active')) {
+                cy.wrap($panel).find('.ant-collapse-header').click();
+            }
+        });
+        cy.get(item).find('.ant-collapse-content-active').should('be.visible');
+    }
+
     before(() => {
         cy.prepareUserSession();
         cy.openTask(taskName);
         cy.addNewLabel({ name: secondLabel, color: secondLabelColorRed }, secondLabelAdditionalAttrs);
         cy.openJob();
-        // eslint-disable-next-line cypress/no-unnecessary-waiting
+
         cy.wait(1000); // Waiting for the point cloud to display
         cy.customScreenshot('.cvat-canvas3d-perspective', 'canvas3d_perspective_before_all');
         ['topview', 'sideview', 'frontview'].forEach((view) => {
@@ -38,7 +47,7 @@ context('Canvas 3D functionality. Interaction with cuboid via sidebar.', () => {
         it('Activate a cuboid on sidear.', () => {
             cy.get('#cvat-objects-sidebar-state-item-1').trigger('mouseover');
             cy.get('#cvat-objects-sidebar-state-item-1').should('have.class', 'cvat-objects-sidebar-state-active-item');
-            // eslint-disable-next-line cypress/no-unnecessary-waiting
+
             cy.wait(1000); // Waiting for cuboid activation
             cy.customScreenshot('.cvat-canvas3d-perspective', 'canvas3d_perspective_after_activating_cuboid');
             cy.compareImagesAndCheckResult(
@@ -181,6 +190,66 @@ context('Canvas 3D functionality. Interaction with cuboid via sidebar.', () => {
                     `${screenshotsPath}/${viewAfterCuboidUnhide}`,
                 );
             });
+        });
+
+        it('Locks cuboid dimensions with the button and shortcut without locking the object.', () => {
+            const item = '#cvat-objects-sidebar-state-item-1';
+            const sizeInputs = `${item} .cvat-objects-sidebar-size-params input`;
+
+            cy.get(item).trigger('mouseover', { force: true });
+            cy.get(item).should('have.class', 'cvat-objects-sidebar-state-active-item');
+            expandDetails(item);
+            cy.get(sizeInputs).should('have.length', 3).and('not.be.disabled');
+            cy.get(item).find('[aria-label="Lock dimensions"]').click();
+            cy.get(item).find('[aria-label="Unlock dimensions"]').should('be.visible');
+            cy.get(sizeInputs).each(($input) => cy.wrap($input).should('be.disabled'));
+            cy.get(item).find('.cvat-object-item-button-lock-enabled').should('not.exist');
+
+            cy.contains('.cvat-annotation-header-button', 'Undo').click();
+            cy.get(item).find('[aria-label="Lock dimensions"]').should('be.visible');
+            cy.get(sizeInputs).each(($input) => cy.wrap($input).should('not.be.disabled'));
+            cy.contains('.cvat-annotation-header-button', 'Redo').click();
+            cy.get(item).find('[aria-label="Unlock dimensions"]').should('be.visible');
+
+            cy.get(item).trigger('mouseover', { force: true });
+            cy.get('body').type('{shift}l');
+            cy.get(item).find('[aria-label="Lock dimensions"]').should('be.visible');
+            cy.get(sizeInputs).first().clear();
+            cy.get(sizeInputs).first().type('2{enter}');
+            cy.get(sizeInputs).first().should(($input) => expect(Number($input.val())).to.equal(2));
+            cy.get(item).trigger('mouseover', { force: true });
+            cy.get(item).focus();
+            cy.get('body').type('{shift}l');
+            cy.get(item).find('[aria-label="Unlock dimensions"]').should('be.visible');
+            cy.get(sizeInputs).each(($input) => cy.wrap($input).should('be.disabled'));
+
+            cy.get(item).find('.cvat-object-item-button-lock').click({ force: true });
+            cy.get(item).find('[aria-label="Unlock dimensions"]').should('be.disabled');
+            cy.get(item).trigger('mouseover', { force: true });
+            cy.get('body').type('{shift}l');
+            cy.get(item).find('[aria-label="Unlock dimensions"]').should('be.disabled');
+            cy.get(item).find('.cvat-object-item-button-lock-enabled').click({ force: true });
+            cy.get(item).find('[aria-label="Unlock dimensions"]').click();
+            cy.get(sizeInputs).each(($input) => cy.wrap($input).should('not.be.disabled'));
+        });
+
+        it('Keeps a track’s dimensions locked when changing frames.', () => {
+            cy.create3DCuboid({ ...cuboidCreationParams, objectType: 'Track' });
+            const item = '#cvat-objects-sidebar-state-item-2';
+            cy.get(item).should('contain.text', 'CUBOID TRACK');
+            expandDetails(item);
+            cy.get(item).find('[aria-label="Lock dimensions"]').click();
+            cy.goCheckFrameNumber(1);
+            cy.get(item).find('[aria-label="Unlock dimensions"]').should('be.visible');
+            cy.get(item).find('.cvat-objects-sidebar-size-params input')
+                .should('have.length', 3).each(($input) => cy.wrap($input).should('be.disabled'));
+            cy.get(item).trigger('mouseover', { force: true });
+            cy.get(item).should('have.class', 'cvat-objects-sidebar-state-active-item');
+            cy.get(item).focus();
+            cy.get('body').type('{shift}l');
+            cy.get(item).find('[aria-label="Lock dimensions"]').should('be.visible');
+            cy.get(item).find('.cvat-objects-sidebar-size-params input')
+                .each(($input) => cy.wrap($input).should('not.be.disabled'));
         });
     });
 });

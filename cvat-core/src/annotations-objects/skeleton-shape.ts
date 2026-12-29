@@ -162,6 +162,7 @@ export class SkeletonShape extends Shape {
             color: this.color,
             updated: Math.max(this.updated, ...this.elements.map((element) => element.updated)),
             pinned: this.pinned,
+            dimLocked: this.dimLocked,
             outside: elements.every((el) => el.outside),
             occluded: elements.every((el) => el.occluded),
             lock: elements.every((el) => el.lock),

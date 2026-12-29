@@ -73,6 +73,10 @@ export class ImageObject extends AnnotationBase {
             checkObjectType('pinned', data.pinned, 'boolean');
         }
 
+        if (updated.dimLocked) {
+            checkObjectType('dimLocked', data.dimLocked, 'boolean');
+        }
+
         if (updated.color) {
             checkObjectType('color', data.color, 'string');
             if (!/^#[0-9A-F]{6}$/i.test(data.color)) {

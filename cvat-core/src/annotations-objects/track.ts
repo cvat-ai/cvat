@@ -106,6 +106,7 @@ export class Track extends Drawn {
             updated: this.updated,
             label: this.label,
             pinned: this.pinned,
+            dimLocked: this.dimLocked,
             keyframes: {
                 prev,
                 next,
@@ -523,6 +524,10 @@ export class Track extends Drawn {
 
         const fittedPoints = this.validateStateBeforeSave(data, updated, frame);
         const { rotation } = data;
+
+        if (updated.dimLocked) {
+            this.saveDimLocked(data.dimLocked, frame);
+        }
 
         if (updated.label) {
             this.saveLabel(data.label, frame);

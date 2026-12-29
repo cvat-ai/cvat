@@ -19,6 +19,7 @@ interface StateToProps {
     collapsed: boolean;
     workspace: Workspace;
     textContent: string;
+    switchDimLockShortcut: string;
 }
 
 interface DispatchToProps {
@@ -42,6 +43,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
                 textContent,
             },
         },
+        shortcuts: { normalizedKeyMap },
     } = state;
 
     const collapsed = typeof statesCollapsed[clientID as number] === 'undefined' ? collapsedAll : statesCollapsed[clientID];
@@ -50,6 +52,7 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
         collapsed,
         workspace,
         textContent,
+        switchDimLockShortcut: normalizedKeyMap.SWITCH_DIMENSIONS_LOCK,
     };
 }
 
@@ -79,7 +82,7 @@ class ObjectItemDetailsContainer extends React.PureComponent<Props> {
 
     private changeSize = (type: SizeType, value: number): void => {
         const { objectState, readonly, updateState } = this.props;
-        if (!readonly) {
+        if (!readonly && !objectState.dimLocked) {
             if (objectState.shapeType === ShapeType.CUBOID && objectState.points) {
                 const points = objectState.points.slice();
                 switch (type) {
@@ -101,6 +104,13 @@ class ObjectItemDetailsContainer extends React.PureComponent<Props> {
         }
     };
 
+    private switchDimLock = (): void => {
+        const { objectState, readonly, updateState } = this.props;
+        if (readonly) return;
+        objectState.dimLocked = !objectState.dimLocked;
+        updateState(objectState);
+    };
+
     private collapse = (): void => {
         const { objectState, collapseOrExpand, collapsed } = this.props;
         collapseOrExpand(objectState, !collapsed);
@@ -108,7 +118,7 @@ class ObjectItemDetailsContainer extends React.PureComponent<Props> {
 
     public render(): JSX.Element {
         const {
-            readonly, collapsed, objectState, workspace, textContent,
+            readonly, collapsed, objectState, workspace, textContent, switchDimLockShortcut,
         } = this.props;
 
         let sizeParams = null;
@@ -132,6 +142,9 @@ class ObjectItemDetailsContainer extends React.PureComponent<Props> {
                 attributes={[...objectState.label.attributes]}
                 changeSize={this.changeSize}
                 sizeParams={sizeParams}
+                dimLocked={objectState.dimLocked}
+                switchDimLockShortcut={switchDimLockShortcut}
+                switchDimLock={this.switchDimLock}
                 source={objectState.source}
                 score={objectState.score}
                 votes={objectState.votes}

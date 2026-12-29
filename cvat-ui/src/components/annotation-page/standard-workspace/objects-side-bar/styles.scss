@@ -1070,6 +1070,19 @@
 }
 
 .cvat-objects-sidebar-size-params {
+    gap: $grid-unit-size * 0.5;
+
+    .cvat-objects-sidebar-size-field {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        min-width: 0;
+    }
+
+    .cvat-objects-sidebar-size-lock {
+        padding-left: $grid-unit-size * 0.5;
+    }
+
     .ant-typography {
         font-size: 10px;
     }
@@ -1080,7 +1093,9 @@
 
     .ant-input-number {
         margin-left: $grid-unit-size * 0.5;
-        width: $grid-unit-size * 9;
+        flex: 1;
+        min-width: 0;
+        max-width: $grid-unit-size * 9;
     }
 }
 

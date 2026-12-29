@@ -126,6 +126,17 @@ context('Lock/hide features.', () => {
             cy.createPolygon(createPolygonTrack);
             cy.createTag(newLabelName4);
         });
+        it('Does not show the dimensions lock for 2D objects.', () => {
+            [1, 3].forEach((id) => {
+                cy.getObjectSidebarItem(id).find('.cvat-objects-sidebar-state-item-collapse').click();
+                cy.getObjectSidebarItem(id).find('.ant-collapse-content-active').should('exist');
+                cy.getObjectSidebarItem(id).find('[aria-label="Lock dimensions"]').should('not.exist');
+                cy.getObjectSidebarItem(id).trigger('mouseover');
+                cy.get('body').type('{shift}l');
+                cy.getObjectSidebarItem(id).find('.cvat-object-item-button-lock-enabled').should('not.exist');
+                cy.getObjectSidebarItem(id).find('[aria-label="Unlock dimensions"]').should('not.exist');
+            });
+        });
         it('Lock all the objects with a dedicated button (in side bar header). All the objects are locked.', () => {
             cy.get('.cvat-objects-sidebar-states-header').within(() => {
                 cy.get('span[aria-label="unlock"]').click();
