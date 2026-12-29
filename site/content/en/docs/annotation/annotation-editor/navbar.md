@@ -10,38 +10,17 @@ aliases:
 The navigation panel and drop-down **Menu**, allow you to switch
 between frames, change the annotation mode, save your work, and more.
 
+To switch between jobs, see {{< ilink "/docs/annotation/job-navigation" "Job navigation" >}}.
+
 ![CVAT Navbar](/images/cvat_job_menu.png)
 
 See:
 
-- [Job navigation](#job-navigation)
 - [Menu](#menu)
 - [Navigation bar](#navigation-bar)
   - [Save, Undo, Done](#save-undo-done)
   - [Navigation controls](#navigation-controls)
 - [Job information and Annotation Mode switcher](#job-information-and-annotation-mode-switcher)
-
-## Job navigation
-
-The Annotation Editor and Audio Editor share the same job navigation controls.
-The header shows the current job ID and links to its task and project when you have access.
-Hover over a breadcrumb or focus it with the keyboard to see the resource name or job details.
-Hover over or click the compass icon to open the **Browse** menu for Projects, Tasks, Jobs, and other workspace pages.
-
-When you open a job from a list or a direct link, the arrows follow jobs in the current task
-in descending ID order, excluding replicas. List filters and sorting stay on the list.
-
-- Use **First job** and **Last job** to jump to either end of the filtered list in the current sort order.
-- Use **Previous job** and **Next job** to move one job at a time.
-- Hover over an arrow or focus it to see the destination job and its available project and task names.
-- To open a job in a new tab, middle-click the arrow or hold **Ctrl** (**Cmd** on Mac) while clicking.
-  The new tab starts with the destination task’s default queue.
-- Use **Filter jobs** to move through a different set of jobs across tasks or projects.
-- Use **Sort jobs** to choose the order, then select **Apply**. The current job stays open.
-
-If the current job falls outside the filter, the counter shows how many jobs match.
-Select **Next job** to open the first match. With one result, **1 match** means you can jump
-to that job, and **1/1** means you are already there.
 
 ## Menu
 
