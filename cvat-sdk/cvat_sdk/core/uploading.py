@@ -412,7 +412,7 @@ class DataUploader(Uploader):
 
         # sort by size
         for filename in filenames:
-            filename = filename.resolve()
+            filename = filename.absolute()
             file_size = filename.stat().st_size
             if max_request_size < file_size:
                 separate_files[filename] = file_size
