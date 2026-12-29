@@ -25,7 +25,7 @@ import lodash from 'lodash';
 import { AIToolsIcon } from 'icons';
 import { Canvas, convertShapesForInteractor, InteractionResult } from 'cvat-canvas-wrapper';
 import {
-    getCore, Label, MLModel, ObjectState, ObjectType, ShapeType, Job,
+    getCore, Label, LabelType, MLModel, ObjectState, ObjectType, ShapeType, Job,
     MinimalShape, InteractorResults, TrackerResults, DimensionType,
 } from 'cvat-core-wrapper';
 import openCVWrapper from 'utils/opencv-wrapper/opencv-wrapper';
@@ -819,9 +819,20 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         });
     };
 
+    private get isPolygonLabel(): boolean {
+        return this.props.labels.some((label) => (
+            label.id === this.state.activeLabelID && label.type === LabelType.POLYGON
+        ));
+    }
+
+    private get convertMasksToPolygons(): boolean {
+        return this.isPolygonLabel || this.state.convertMasksToPolygons;
+    }
+
     private drawIntermediateShapesOnCanvas(): void {
         const { canvasInstance } = this.props;
-        const { convertMasksToPolygons, thresholdValue } = this.state;
+        const { thresholdValue } = this.state;
+        const { convertMasksToPolygons } = this;
         const shapesToBeDrawn = this.interaction.latestResponse
             .filter(({ confidence }) => typeof confidence !== 'number' || confidence >= thresholdValue)
             .filter(({ approximatedPoints }) => !convertMasksToPolygons || approximatedPoints.length >= 3)
@@ -1103,7 +1114,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
     }
 
     private async constructFromLatestResponse(): Promise<void> {
-        const { convertMasksToPolygons, thresholdValue, activeLabelID } = this.state;
+        const { thresholdValue, activeLabelID } = this.state;
         const {
             frame, labels, currentZOrder, createAnnotations,
         } = this.props;
@@ -1126,7 +1137,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         );
 
         let objects: ObjectState[] = [];
-        if (convertMasksToPolygons) {
+        if (this.convertMasksToPolygons) {
             objects = objectsToConstruct
                 .filter(({ approximatedPoints }) => approximatedPoints.length >= 3)
                 .map(({ approximatedPoints }) => (
@@ -1295,7 +1306,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         const { interactors, interactorExtras, frameData } = this.props;
         const {
             activeInteractor, activeLabelID, fetching, allowROI,
-            startInteractingWithBox, convertMasksToPolygons,
+            startInteractingWithBox,
         } = this.state;
 
         const minNegVertices = activeInteractor?.params?.canvas?.minNegVertices ?? -1;
@@ -1367,7 +1378,8 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
                     {allowROI && this.renderROIControls()}
                     <div>
                         <Switch
-                            checked={convertMasksToPolygons}
+                            checked={this.convertMasksToPolygons}
+                            disabled={this.isPolygonLabel}
                             onChange={(checked: boolean) => {
                                 this.setState({ convertMasksToPolygons: checked });
                             }}
@@ -1566,7 +1578,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
         } = this.props;
         const {
             fetching, approxPolyAccuracy, interactorResponseReceived, thresholdValue,
-            showConfidenceControl, mode, convertMasksToPolygons,
+            showConfidenceControl, mode,
         } = this.state;
 
         const dynamicPopoverProps = isActivated ?
@@ -1594,7 +1606,7 @@ export class ToolsControlComponent extends React.PureComponent<Props, State> {
 
         const interactionContent: JSX.Element | null = showInteractionContent ? (
             <>
-                { convertMasksToPolygons && (
+                { this.convertMasksToPolygons && (
                     <ApproximationAccuracy
                         approxPolyAccuracy={approxPolyAccuracy}
                         onChange={(value: number) => {
