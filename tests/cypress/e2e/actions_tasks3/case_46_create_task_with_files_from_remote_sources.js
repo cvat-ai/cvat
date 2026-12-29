@@ -9,9 +9,9 @@ context('Create a task with files from remote sources.', () => {
     const caseId = '46';
     const labelName = `Case ${caseId}`;
     const taskName = `New annotation task for ${labelName}`;
-    const wrongUrl =
-        'https://raw.githubusercontent.com/cvat-ai/cvat/v1.2.0/cvat/apps/documentation/static/documentation/images/cvatt.jpg';
-    const correctUrl = wrongUrl.replace('cvatt.jpg', 'cvat.jpg');
+    const remoteImagesUrl = `${Cypress.config('motoUrl')}/public/images`;
+    const wrongUrl = `${remoteImagesUrl}/missing.jpg`;
+    const correctUrl = `${remoteImagesUrl}/image_1.jpg`;
 
     before(() => {
         cy.visit('/auth/login');

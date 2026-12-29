@@ -10,6 +10,7 @@ context('Create multi tasks.', () => {
     const taskName = `Case ${caseId}`;
     const labelName = taskName;
     const sharePath = 'mounted_file_share';
+    const remoteFixtureUrl = `${Cypress.config('motoUrl')}/public`;
 
     const imageFiles = {
         images: ['image_1.jpg', 'image_2.jpg', 'image_3.jpg'],
@@ -81,12 +82,11 @@ context('Create multi tasks.', () => {
         });
 
         it('Trying to create a tasks with remote images', () => {
-            const imageUrls =
-                'https://raw.githubusercontent.com/cvat-ai/cvat/v1.2.0/cvat/apps/documentation/static/documentation/images/cvatt.jpg';
+            const imageUrl = `${remoteFixtureUrl}/images/${imageFiles.images[0]}`;
 
             cy.contains('[role="tab"]', 'Remote sources').click();
             cy.get('.cvat-file-selector-remote').clear();
-            cy.get('.cvat-file-selector-remote').type(imageUrls);
+            cy.get('.cvat-file-selector-remote').type(imageUrl);
 
             cy.get('.cvat-create-task-content-alert').should('be.visible');
             cy.get('.cvat-create-task-content-footer [type="submit"]').should('be.disabled');
@@ -111,14 +111,11 @@ context('Create multi tasks.', () => {
         });
 
         it('Trying to create a tasks with remote videos', () => {
-            const baseUrl = 'https://github.com/cvat-ai/cvat';
-            const revision = 'raw/b2a66db76ba8316521bc7de2fbd418008ab3cb5b';
-            const folder = 'tests/mounted_file_share';
             cy.contains('[role="tab"]', 'Remote sources').click();
 
             videoFiles.videos.forEach((video) => {
-                const URL = `${baseUrl}/${revision}/${folder}/videos/${video}`;
-                cy.get('.cvat-file-selector-remote').type(URL);
+                const videoUrl = `${remoteFixtureUrl}/videos/${video}`;
+                cy.get('.cvat-file-selector-remote').type(videoUrl);
                 cy.get('.cvat-file-selector-remote').type('{enter}');
             });
 
