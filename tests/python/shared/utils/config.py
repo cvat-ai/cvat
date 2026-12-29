@@ -25,7 +25,8 @@ DEFAULT_INTERVAL = 0.1
 # Short HTTP request timeout (connect, read) for SDK/CLI clients in tests. Keeps
 # a request blocked on a dead/stale connection from hanging: it fails fast with
 # a clear error, well before the pytest-timeout kills the test with an opaque
-# "Timeout >Ns". Read timeout stays comfortably above any legitimate single
+# "Timeout >Ns". This does not work for GET and DELETE requests of the SDK:
+# they are retried, and the timeout applies to each attempt. Read timeout stays comfortably above any legitimate single
 # response (test traffic is sub-second) yet below the pytest-timeout.
 TEST_REQUEST_TIMEOUT = (5.0, 10.0)
 

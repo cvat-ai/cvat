@@ -6,6 +6,7 @@ import logging
 import re
 import ssl
 import typing
+from time import monotonic
 from urllib.parse import urlencode
 from urllib.parse import urlparse
 from urllib.request import proxy_bypass_environment
@@ -16,6 +17,9 @@ from {{packageName}}.exceptions import ApiException, UnauthorizedException, Forb
 
 
 logger = logging.getLogger(__name__)
+
+_MAX_IDLE_TIME = 30
+"""In seconds. Connections that were not used for a longer time are replaced"""
 
 
 def _make_timeout(
@@ -36,6 +40,44 @@ def _make_timeout(
 
     connect, read = value
     return urllib3.Timeout(connect=connect, read=read)
+
+
+class _ExpiringConnectionMixin:
+    """Makes urllib3 reconnect if the connection was idle for a long time.
+
+    Such a connection could be dropped, e.g. by a load balancer or NAT.
+    Not all requests are retried in this case, so don't use it.
+    """
+
+    _last_used: typing.Optional[float] = None
+
+    def getresponse(self):
+        response = super().getresponse()
+        self._last_used = monotonic()
+        return response
+
+    @property
+    def is_connected(self) -> bool:
+        if self._last_used is not None and monotonic() - self._last_used > _MAX_IDLE_TIME:
+            return False
+
+        return super().is_connected
+
+
+class _HTTPConnection(_ExpiringConnectionMixin, urllib3.connection.HTTPConnection):
+    pass
+
+
+class _HTTPSConnection(_ExpiringConnectionMixin, urllib3.connection.HTTPSConnection):
+    pass
+
+
+class _HTTPConnectionPool(urllib3.HTTPConnectionPool):
+    ConnectionCls = _HTTPConnection
+
+
+class _HTTPSConnectionPool(urllib3.HTTPSConnectionPool):
+    ConnectionCls = _HTTPSConnection
 
 
 class _RewindBodyMixin:
@@ -79,11 +121,12 @@ class RESTClientObject(object):
         if configuration.assert_hostname is not None:
             addition_pool_args['assert_hostname'] = configuration.assert_hostname  # noqa: E501
 
-        if configuration.retries is not None:
-            addition_pool_args['retries'] = configuration.retries
-
         if configuration.socket_options is not None:
             addition_pool_args['socket_options'] = configuration.socket_options
+
+        # Pass this value with each request and not to the pool manager,
+        # because urllib3 < 2.5.0 ignores the latter after a redirect
+        self.retries = configuration.retries
 
         self.default_timeout = _make_timeout(configuration.timeout)
 
@@ -117,6 +160,11 @@ class RESTClientObject(object):
                 key_file=configuration.key_file,
                 **addition_pool_args
             )
+
+        self.pool_manager.pool_classes_by_scheme = {
+            "http": _HTTPConnectionPool,
+            "https": _HTTPSConnectionPool,
+        }
 
     def request(
         self,
@@ -228,6 +276,7 @@ class RESTClientObject(object):
                     method, url,
                     body=request_body,
                     preload_content=_parse_response,
+                    retries=self.retries,
                     timeout=timeout,
                     headers=headers)
             # For `GET`, `HEAD`
@@ -235,6 +284,7 @@ class RESTClientObject(object):
                 r = self.pool_manager.request(method, url,
                                               fields=query_params,
                                               preload_content=_parse_response,
+                                              retries=self.retries,
                                               timeout=timeout,
                                               headers=headers)
         except urllib3.exceptions.SSLError as e:

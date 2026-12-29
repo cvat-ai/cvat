@@ -13,6 +13,7 @@ from unittest import mock
 import pytest
 import urllib3
 from cvat_sdk import Client, Config
+from cvat_sdk.api_client import ApiException
 from cvat_sdk.core.downloading import Downloader
 from cvat_sdk.core.uploading import DataUploader
 
@@ -226,3 +227,108 @@ def test_can_redirect_request_with_body(
 
     assert response.status == HTTPStatus.OK
     assert received_requests == [("POST", "/old", b'{"key": "value"}'), redirected_request]
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH"])
+def test_modifying_request_is_not_repeated_on_gateway_timeout(
+    fxt_server: _LocalServer, fxt_local_client: Client, method: str
+):
+    received_methods = []
+
+    def handle(request: _RequestHandler) -> None:
+        received_methods.append(request.command)
+        request.reply(HTTPStatus.GATEWAY_TIMEOUT)
+
+    fxt_server.handle = handle
+
+    with pytest.raises(ApiException) as exc_info:
+        fxt_local_client.api_client.rest_client.request(method, fxt_server.url)
+
+    assert exc_info.value.status == HTTPStatus.GATEWAY_TIMEOUT
+    assert received_methods == [method]
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize("is_connection_lost", [False, True])
+def test_can_retry_request_when_server_is_unavailable(
+    fxt_server: _LocalServer, fxt_local_client: Client, method: str, is_connection_lost: bool
+):
+    received_methods = []
+
+    def handle(request: _RequestHandler) -> None:
+        received_methods.append(request.command)
+        if len(received_methods) > 1:
+            request.reply()
+        elif is_connection_lost:
+            request.close_connection = True
+        else:
+            request.reply(HTTPStatus.SERVICE_UNAVAILABLE)
+
+    fxt_server.handle = handle
+
+    response = fxt_local_client.api_client.rest_client.request(method, fxt_server.url)
+
+    assert response.status == HTTPStatus.OK
+    assert received_methods == [method] * 2
+
+
+@pytest.fixture
+def fxt_used_connections(fxt_server: _LocalServer) -> list[tuple[str, int]]:
+    """Client addresses of the received requests"""
+    connections = []
+
+    def handle(request: _RequestHandler) -> None:
+        connections.append(request.client_address)
+        request.reply()
+
+    fxt_server.handle = handle
+    return connections
+
+
+@pytest.mark.parametrize("idle_time, is_connection_reused", [(10, True), (60, False)])
+def test_idle_connection_is_replaced(
+    monkeypatch: pytest.MonkeyPatch,
+    fxt_server: _LocalServer,
+    fxt_local_client: Client,
+    fxt_used_connections: list[tuple[str, int]],
+    idle_time: int,
+    is_connection_reused: bool,
+):
+    clock = mock.Mock(return_value=0)
+    monkeypatch.setattr("cvat_sdk.api_client.rest.monotonic", clock)
+    rest_client = fxt_local_client.api_client.rest_client
+    rest_client.GET(fxt_server.url)
+    clock.return_value += idle_time
+
+    rest_client.PUT(fxt_server.url)
+
+    first, second = fxt_used_connections
+    assert (first == second) == is_connection_reused
+
+
+def test_idle_time_is_tracked_per_connection(
+    monkeypatch: pytest.MonkeyPatch,
+    fxt_server: _LocalServer,
+    fxt_local_client: Client,
+    fxt_used_connections: list[tuple[str, int]],
+):
+    clock = mock.Mock(return_value=0)
+    monkeypatch.setattr("cvat_sdk.api_client.rest.monotonic", clock)
+    rest_client = fxt_local_client.api_client.rest_client
+    # The unread response occupies its connection, so the next request opens another one
+    unread_response = rest_client.GET(fxt_server.url, _parse_response=False)
+    rest_client.GET(fxt_server.url)
+    unread_response.read()
+
+    for _ in range(3):
+        clock.return_value += 20
+        rest_client.GET(fxt_server.url)
+
+    unread_response = rest_client.GET(fxt_server.url, _parse_response=False)
+    rest_client.PUT(fxt_server.url)
+    unread_response.read()
+
+    active, idle, *polling, last_get, last_put = fxt_used_connections
+    assert active != idle
+    assert {*polling, last_get} == {active}
+    assert last_put not in (active, idle)

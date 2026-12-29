@@ -335,9 +335,17 @@ class Configuration:
         """Safe chars for path_param"""
 
         self.retries = urllib3.util.Retry(
-            total=3, status_forcelist=(502, 503, 504), backoff_factor=0.5
+            total=3,
+            status_forcelist=(502, 503, 504),
+            backoff_factor=0.5,
+            allowed_methods=("GET", "HEAD", "OPTIONS", "DELETE"),
         )
-        """Adding retries to override urllib3 default value 3"""
+        """Adding retries to override urllib3 default value 3.
+           PUT is excluded, unlike in urllib3 defaults. After a timeout, the server can still
+           be processing the request, and it is not always safe to run the same request
+           concurrently (e.g. it can duplicate annotations).
+           Any request is retried if a TCP connection to the server could not be established.
+        """
 
         self.timeout = timeout
         """Default timeout for HTTP requests, in seconds. It is either a pair
