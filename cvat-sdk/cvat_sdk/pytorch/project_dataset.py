@@ -62,6 +62,8 @@ class ProjectVisionDataset(torchvision.datasets.VisionDataset):
         * If `include_subsets` is set to a container, then tasks whose subset is
           not a member of this container will be excluded.
 
+        If the project has no tasks, or all of them are excluded, the dataset will be empty.
+
         `update_policy` determines when and if the local cache will be updated.
         """
 
@@ -88,17 +90,18 @@ class ProjectVisionDataset(torchvision.datasets.VisionDataset):
 
         tasks.sort(key=lambda t: t.id)  # ensure consistent order between executions
 
-        self._underlying = torch.utils.data.ConcatDataset(
-            [
-                TaskVisionDataset(
-                    client,
-                    task.id,
-                    label_name_to_index=label_name_to_index,
-                    update_policy=update_policy,
-                )
-                for task in tasks
-            ]
-        )
+        task_datasets = [
+            TaskVisionDataset(
+                client,
+                task.id,
+                label_name_to_index=label_name_to_index,
+                update_policy=update_policy,
+            )
+            for task in tasks
+        ]
+
+        # ConcatDataset doesn't accept an empty list of datasets
+        self._underlying = torch.utils.data.ConcatDataset(task_datasets) if task_datasets else []
 
     def __getitem__(self, sample_index: int):
         """
