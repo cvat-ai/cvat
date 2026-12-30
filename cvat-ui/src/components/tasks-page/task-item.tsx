@@ -16,6 +16,7 @@ import Preview from 'components/common/preview';
 import { ActiveInference } from 'reducers';
 import StatusMessage from 'components/requests-page/request-status';
 import { useContextMenuClick, useIsMounted } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import AutomaticAnnotationProgress from './automatic-annotation-progress';
 import TaskActionsComponent from './actions-menu';
 
@@ -101,7 +102,7 @@ function TaskItemComponent(props: TaskItemProps): JSX.Element {
     }
 
     const { id } = taskInstance;
-    const owner = taskInstance.owner ? taskInstance.owner.username : null;
+    const owner = taskInstance.owner ? formatUsername(taskInstance.owner) : null;
     const updated = dayjs(taskInstance.updatedDate).fromNow();
     const created = dayjs(taskInstance.createdDate).format('MMMM Do YYYY');
 

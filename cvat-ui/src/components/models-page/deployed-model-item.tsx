@@ -18,6 +18,7 @@ import CVATMarkdown from 'components/common/cvat-markdown';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import { MLModel, ModelProviders } from 'cvat-core-wrapper';
 import ModelActionsComponent from './actions-menu';
 
@@ -138,10 +139,10 @@ function DeployedModelItem(props: Readonly<Props>): JSX.Element {
                                 {model.owner && (
                                     <Text
                                         type='secondary'
-                                        ellipsis={{ tooltip: `Created by ${model.owner}` }}
+                                        ellipsis={{ tooltip: `Created by ${formatUsername(model.owner)}` }}
                                         className='cvat-model-info-owner'
                                     >
-                                        {`Created by ${model.owner}`}
+                                        {`Created by ${formatUsername(model.owner)}`}
                                     </Text>
                                 )}
                                 {model.owner && <span />}

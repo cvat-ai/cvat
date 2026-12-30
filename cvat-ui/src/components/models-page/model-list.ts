@@ -31,7 +31,7 @@ function modelData(model: MLModel): ModelData {
         name: model.name,
         provider: model.provider,
         kind: model.displayKind,
-        owner: model.owner,
+        owner: model.owner?.username ?? '',
         description: model.description ?? '',
         created_date: model.createdDate ?? '',
         updated_date: model.updatedDate ?? '',

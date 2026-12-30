@@ -38,6 +38,7 @@ class RQJobMetaField:
         FIRST_NAME = "first_name"
         LAST_NAME = "last_name"
         URL = "url"
+        IS_ACTIVE = "is_active"
 
     class RequestField:
         UUID = "uuid"
@@ -117,6 +118,7 @@ class UserMeta:
     first_name: str = ImmutableRQMetaAttribute(RQJobMetaField.UserField.FIRST_NAME)
     last_name: str = ImmutableRQMetaAttribute(RQJobMetaField.UserField.LAST_NAME)
     url: str = ImmutableRQMetaAttribute(RQJobMetaField.UserField.URL)
+    is_active: bool = ImmutableRQMetaAttribute(RQJobMetaField.UserField.IS_ACTIVE)
 
     def __init__(self, meta: dict[str, Any]) -> None:
         self._meta = meta
@@ -295,6 +297,7 @@ class BaseRQMeta(RQMetaWithFailureInfo):
                 RQJobMetaField.UserField.FIRST_NAME: user_data["first_name"],
                 RQJobMetaField.UserField.LAST_NAME: user_data["last_name"],
                 RQJobMetaField.UserField.URL: user_data["url"],
+                RQJobMetaField.UserField.IS_ACTIVE: user_data["is_active"],
             },
             RQJobMetaField.REQUEST: {
                 RQJobMetaField.RequestField.UUID: request.uuid,

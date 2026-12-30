@@ -1622,7 +1622,7 @@ class TestPatchJob:
 
     @pytest.fixture(scope="class")
     def expected_data(self, jobs, users):
-        keys = ["url", "id", "username", "first_name", "last_name"]
+        keys = ["url", "id", "username", "first_name", "last_name", "is_active"]
 
         def find(job_id, assignee_id):
             data = deepcopy(jobs[job_id])

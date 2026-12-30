@@ -90,7 +90,7 @@ class TestGetUsers:
 
     def test_all_members_can_see_list_of_members(self, find_users, users):
         org_members = [user["username"] for user in find_users(org=1)]
-        available_fields = ["url", "id", "username", "first_name", "last_name"]
+        available_fields = ["url", "id", "username", "first_name", "last_name", "is_active"]
 
         data = [
             dict(filter(lambda row: row[0] in available_fields, user.items()))

@@ -10,12 +10,15 @@ import {
 import {
     SerializedModel, ModelParams, MLModelTip, MLModelLabel,
 } from './core-types';
+import User from './user';
 
 export default class MLModel {
     private serialized: SerializedModel;
+    public readonly owner: User | null;
 
     constructor(serialized: SerializedModel) {
         this.serialized = { ...serialized };
+        this.owner = serialized.owner ? new User(serialized.owner) : null;
     }
 
     public get id(): string | number {
@@ -71,10 +74,6 @@ export default class MLModel {
             message: this.serialized.help_message,
             gif: this.serialized.animated_gif,
         };
-    }
-
-    public get owner(): string {
-        return this.serialized?.owner?.username || '';
     }
 
     public get provider(): string {

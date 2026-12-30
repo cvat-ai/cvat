@@ -507,7 +507,8 @@ class TestPatchIssues:
                 assignee = next(u for u in users if u["username"] == username)
                 request_data["assignee"] = assignee["id"]
                 response_data["assignee"] = {
-                    k: assignee[k] for k in ["id", "username", "url", "first_name", "last_name"]
+                    k: assignee[k]
+                    for k in ["id", "username", "url", "first_name", "last_name", "is_active"]
                 }
             return request_data, response_data
 

@@ -20,6 +20,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -60,6 +61,7 @@
       "owner": {
         "first_name": "User",
         "id": 3,
+        "is_active": true,
         "last_name": "Second",
         "url": "http://localhost:8080/api/users/3",
         "username": "user2"
@@ -79,6 +81,7 @@
       "assignee": {
         "first_name": "User",
         "id": 10,
+        "is_active": true,
         "last_name": "Seventh",
         "url": "http://localhost:8080/api/users/10",
         "username": "user7"
@@ -98,6 +101,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -125,6 +129,7 @@
       "assignee": {
         "first_name": "User",
         "id": 5,
+        "is_active": true,
         "last_name": "Fourth",
         "url": "http://localhost:8080/api/users/5",
         "username": "user4"
@@ -144,6 +149,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -184,6 +190,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -227,6 +234,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -267,6 +275,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -307,6 +316,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -334,6 +344,7 @@
       "assignee": {
         "first_name": "Worker",
         "id": 8,
+        "is_active": true,
         "last_name": "Third",
         "url": "http://localhost:8080/api/users/8",
         "username": "worker3"
@@ -353,6 +364,7 @@
       "owner": {
         "first_name": "User",
         "id": 4,
+        "is_active": true,
         "last_name": "Third",
         "url": "http://localhost:8080/api/users/4",
         "username": "user3"
@@ -393,6 +405,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -420,6 +433,7 @@
       "assignee": {
         "first_name": "Worker",
         "id": 9,
+        "is_active": true,
         "last_name": "Fourth",
         "url": "http://localhost:8080/api/users/9",
         "username": "worker4"
@@ -439,6 +453,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -466,6 +481,7 @@
       "assignee": {
         "first_name": "User",
         "id": 13,
+        "is_active": true,
         "last_name": "Tenth",
         "url": "http://localhost:8080/api/users/13",
         "username": "user10"
@@ -485,6 +501,7 @@
       "owner": {
         "first_name": "User",
         "id": 2,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/2",
         "username": "user1"
@@ -525,6 +542,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -565,6 +583,7 @@
       "owner": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -584,6 +603,7 @@
       "assignee": {
         "first_name": "User",
         "id": 19,
+        "is_active": true,
         "last_name": "Fifth",
         "url": "http://localhost:8080/api/users/19",
         "username": "user5"
@@ -603,6 +623,7 @@
       "owner": {
         "first_name": "User",
         "id": 3,
+        "is_active": true,
         "last_name": "Second",
         "url": "http://localhost:8080/api/users/3",
         "username": "user2"
@@ -622,6 +643,7 @@
       "assignee": {
         "first_name": "User",
         "id": 3,
+        "is_active": true,
         "last_name": "Second",
         "url": "http://localhost:8080/api/users/3",
         "username": "user2"
@@ -641,6 +663,7 @@
       "owner": {
         "first_name": "User",
         "id": 10,
+        "is_active": true,
         "last_name": "Seventh",
         "url": "http://localhost:8080/api/users/10",
         "username": "user7"
@@ -670,6 +693,7 @@
       "assignee": {
         "first_name": "User",
         "id": 20,
+        "is_active": true,
         "last_name": "Sixth",
         "url": "http://localhost:8080/api/users/20",
         "username": "user6"
@@ -689,6 +713,7 @@
       "owner": {
         "first_name": "User",
         "id": 10,
+        "is_active": true,
         "last_name": "Seventh",
         "url": "http://localhost:8080/api/users/10",
         "username": "user7"

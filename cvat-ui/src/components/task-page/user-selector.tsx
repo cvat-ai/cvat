@@ -13,6 +13,7 @@ import { User, getCore, ServerError } from 'cvat-core-wrapper';
 import { getCVATStore } from 'cvat-store';
 import { handleDropdownKeyDown } from 'utils/dropdown-utils';
 import { useUpdateEffect } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 
 const core = getCore();
 
@@ -81,6 +82,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
         value, className, username, onSelect,
     } = props;
     const [searchPhrase, setSearchPhrase] = useState(username || '');
+    const [focused, setFocused] = useState(false);
     const [initialUsers, setInitialUsers] = useState<User[]>([]);
     const [users, setUsers] = useState<User[]>([]);
     const autocompleteRef = useRef<RefSelectProps | null>(null);
@@ -109,6 +111,11 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
     }, [searchPhrase]);
 
     const onBlur = (): void => {
+        setFocused(false);
+        if (searchPhrase === value?.username) {
+            return;
+        }
+
         if (!searchPhrase && value) {
             onSelect(null);
         } else if (searchPhrase) {
@@ -156,13 +163,16 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
     }, [value]);
 
     const combinedClassName = className ? `${className} cvat-user-search-field` : 'cvat-user-search-field';
+    // the text of the input is also the search phrase, so the label is shown only when the field is not being edited
+    const isReadMode = !focused && value && searchPhrase === value.username;
     return (
         <Autocomplete
             ref={autocompleteRef}
-            value={searchPhrase}
+            value={isReadMode ? formatUsername(value) : searchPhrase}
             placeholder='Select a user'
             onSearch={setSearchPhrase}
             onSelect={handleSelect}
+            onFocus={() => setFocused(true)}
             onBlur={onBlur}
             onKeyDown={handleDropdownKeyDown}
             className={combinedClassName}
@@ -172,7 +182,7 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
                     value: 'RESET_ASSIGNEE',
                     label: 'Reset assignee',
                 }] : []),
-                ...users.map((user) => ({
+                ...users.filter((user) => user.isActive !== false).map((user) => ({
                     value: user.id.toString(),
                     label: user.username,
                 })),

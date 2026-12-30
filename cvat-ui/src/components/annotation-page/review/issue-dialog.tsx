@@ -19,6 +19,7 @@ import Input from 'antd/lib/input';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { Issue, Comment as CommentModel } from 'cvat-core-wrapper';
 import { deleteIssueAsync } from 'actions/review-actions';
+import { formatUsername } from 'utils/username';
 import { useDialogPositioning } from './use-dialog-positioning';
 import IssueViewControls from './issue-view-controls';
 
@@ -130,7 +131,7 @@ export default function IssueDialog(props: Props): JSX.Element {
                 <Comment
                     avatar={null}
                     key={_comment.id}
-                    author={<Text strong>{_comment.owner ? _comment.owner.username : 'Unknown'}</Text>}
+                    author={<Text strong>{_comment.owner ? formatUsername(_comment.owner) : 'Unknown'}</Text>}
                     content={<p>{_comment.message}</p>}
                     datetime={(
                         <CVATTooltip title={created.format('MMMM Do YYYY')}>

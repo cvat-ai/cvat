@@ -16,6 +16,7 @@ import UserSelector from 'components/task-page/user-selector';
 import MdGuideControl from 'components/md-guide/md-guide-control';
 import { CombinedState } from 'reducers';
 import { usePlugins } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 
 const core = getCore();
 
@@ -62,7 +63,7 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
                 <Col>
                     <Text type='secondary'>
                         {`Project #${project.id} created`}
-                        {project.owner ? ` by ${project.owner.username}` : null}
+                        {project.owner ? ` by ${formatUsername(project.owner)}` : null}
                         {` on ${dayjs(project.createdDate).format('MMMM Do YYYY')}`}
                     </Text>
                     <MdGuideControl instanceType='project' id={project.id} />
