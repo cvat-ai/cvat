@@ -8515,6 +8515,12 @@ components:
         last_name:
           type: string
           maxLength: 150
+        is_active:
+          type: boolean
+          readOnly: true
+          title: Active
+          description: Designates whether this user should be treated as active. Unselect
+            this instead of deleting accounts.
       required:
       - username
     BasicUserRequest:
