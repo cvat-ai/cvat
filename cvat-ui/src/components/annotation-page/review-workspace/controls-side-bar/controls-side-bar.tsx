@@ -45,6 +45,7 @@ export default function ControlsSideBarComponent(props: Props): JSX.Element {
             <RotateControl
                 anticlockwiseShortcut={normalizedKeyMap.ANTICLOCKWISE_ROTATION}
                 clockwiseShortcut={normalizedKeyMap.CLOCKWISE_ROTATION}
+                disabled={controlsDisabled}
                 rotateFrame={rotateFrame}
             />
 

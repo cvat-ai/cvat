@@ -12,7 +12,7 @@ context('Requests page', () => {
         displayName: 'Demo bucket',
         resource: 'public',
         manifest: 'images_with_manifest/manifest.jsonl',
-        endpointUrl: Cypress.config('minioUrl'),
+        endpointUrl: Cypress.config('motoUrl'),
     };
 
     const rectanglePayload = {
@@ -63,7 +63,7 @@ context('Requests page', () => {
             checkResourceLink, resourceLink,
         } = { checkResourceLink: true, resourceLink: `/tasks/${data.taskId}` },
     ) {
-        cy.contains('.cvat-header-button', 'Requests').click();
+        cy.browseWorkspace('Requests');
         cy.get(selector ? `.cvat-requests-card:contains("${selector}")` : '.cvat-requests-card')
             .first()
             .within(() => {
@@ -85,7 +85,7 @@ context('Requests page', () => {
     }
 
     function openTask() {
-        cy.contains('.cvat-header-button', 'Tasks').should('be.visible').click();
+        cy.browseWorkspace('Tasks');
         cy.url().should('include', '/tasks');
         cy.openTask(taskName);
     }
@@ -163,7 +163,7 @@ context('Requests page', () => {
     });
 
     after(() => {
-        cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+        cy.browseWorkspace('Cloud Storages');
         cy.url().should('include', '/cloudstorages');
         cy.deleteCloudStorage(cloudStorageData.displayName);
 
@@ -172,7 +172,7 @@ context('Requests page', () => {
 
     describe('Requests page. Create a task.', () => {
         beforeEach(() => {
-            cy.contains('.cvat-header-button', 'Requests').should('be.visible').click();
+            cy.browseWorkspace('Requests');
             cy.url().should('include', '/requests');
         });
 
@@ -275,7 +275,7 @@ context('Requests page', () => {
 
     describe('Requests page. Project backup.', () => {
         beforeEach(() => {
-            cy.contains('.cvat-header-button', 'Projects').should('be.visible').click();
+            cy.browseWorkspace('Projects');
             cy.url().should('include', '/projects');
         });
 
@@ -295,20 +295,22 @@ context('Requests page', () => {
             });
         });
 
-        it('Import backup creates a request. Project can not be opened.', () => {
-            cy.restoreProject(
-                `${backupArchiveName}.zip`,
-            );
+        it('Import backup creates a successful request without a project link.', () => {
+            cy.restoreProject(`${backupArchiveName}.zip`).then((restoredProjectId) => {
+                expect(restoredProjectId).not.to.equal(data.projectId);
+                checkRequestStatus('', () => {
+                    cy.contains('Import Backup').should('exist');
+                    cy.get('.cvat-request-item-progress-success').should('exist');
+                    cy.get('.cvat-requests-name').should('not.exist');
+                }, { checkResourceLink: false });
 
-            checkRequestStatus('', () => {
-                cy.contains('Import Backup').should('exist');
-                cy.get('.cvat-request-item-progress-success').should('exist');
-                cy.get('.cvat-requests-name').should('not.exist');
-            }, { checkResourceLink: false });
-
-            cy.goToProjectsList();
-            cy.openProject(projectName);
-            cy.deleteProjectViaActions(projectName);
+                cy.openProjectById(restoredProjectId);
+                cy.location('pathname').should('equal', `/projects/${restoredProjectId}`);
+                cy.deleteProjectViaActions(projectName);
+                cy.get(`.cvat-resource-card-id[title="ID: ${data.projectId}"]`)
+                    .parents('.cvat-projects-project-item-card')
+                    .should('contain.text', projectName);
+            });
         });
     });
 
@@ -349,7 +351,7 @@ context('Requests page', () => {
                 closeExportNotification();
                 closeExportNotification();
 
-                cy.contains('.cvat-header-button', 'Requests').should('be.visible').click();
+                cy.browseWorkspace('Requests');
                 cy.url().should('include', '/requests');
 
                 cy.get(`.cvat-requests-card:contains("Job #${jobId}")`)
@@ -377,7 +379,7 @@ context('Requests page', () => {
             cy.contains('Could not export dataset').should('be.visible');
             cy.closeNotification('.ant-notification-notice-error');
 
-            cy.contains('.cvat-header-button', 'Requests').should('be.visible').click();
+            cy.browseWorkspace('Requests');
             cy.get('.cvat-requests-page').should('be.visible');
         });
     });

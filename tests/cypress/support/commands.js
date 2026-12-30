@@ -8,10 +8,13 @@
 /* eslint-disable security/detect-non-literal-regexp */
 
 import { keyCodeN } from './const';
-import { decomposeMatrix, convertClasses, toSnakeCase } from './utils';
+import {
+    decomposeMatrix, convertClasses, fullMatch, toSnakeCase,
+} from './utils';
 import {
     checkAutoborderPointsCount,
     drawPolyshape,
+    getBulkActionsMenu,
     toggleAutoSimplify,
 } from './utils.cy';
 
@@ -24,6 +27,11 @@ require('../plugins/unpackZipArchive/unpackZipArchiveCommand');
 require('cy-verify-downloads').addCustomCommand();
 
 let selectedValueGlobal = '';
+
+Cypress.Commands.add('pressWithPlatformModifier', (key) => {
+    const modifier = Cypress.platform === 'darwin' ? 'meta' : 'ctrl';
+    cy.get('body').type(`{${modifier}}${key}`);
+});
 
 Cypress.Commands.add('activateCanvasShape', (selector) => {
     cy.get(selector).then(([shapeWrapper]) => {
@@ -134,7 +142,7 @@ Cypress.Commands.add('userRegistration', (firstName, lastName, userName, emailAd
 
 Cypress.Commands.add('deleteUsers', (authHeaders, accountsToDelete) => {
     cy.request({
-        url: '/api/users?page_size=all',
+        url: '/api/users?page_size=500',
         headers: authHeaders,
     }).then((_response) => {
         const responseResult = _response.body.results;
@@ -190,7 +198,7 @@ Cypress.Commands.add('headlessGetUserId', (username) => cy.window().its('cvat')
 
 Cypress.Commands.add('deleteTasks', (authHeaders, tasksToDelete) => {
     cy.request({
-        url: '/api/tasks?page_size=all',
+        url: '/api/tasks?page_size=500',
         headers: authHeaders,
     }).then((_response) => {
         const responseResult = _response.body.results;
@@ -393,6 +401,7 @@ Cypress.Commands.add('headlessCreateObjects', (objects, jobId) => {
             shapes: objects.filter((object) => object.objectType === 'shape').map(convertShape(job)),
             tracks: objects.filter((object) => object.objectType === 'track').map(convertTrack(job)),
             tags: objects.filter((object) => object.objectType === 'tag').map(convertTag(job)),
+            intervals: [],
         }, $win);
 
         await job.annotations.import(data);
@@ -459,9 +468,9 @@ Cypress.Commands.add('headlessCreateUser', (userSpec) => {
             delete response.headers['set-cookie'];
             expect(response.statusCode).to.eq(201, response.body.username);
             expect(response.body.username).to.eq(userSpecSnake.username);
-            expect(response.body.email).to.eq(userSpecSnake.email);
-            expect(response.body.first_name).to.eq(userSpecSnake.first_name);
-            expect(response.body.last_name).to.eq(userSpecSnake.last_name);
+            expect(response.body.email).to.eq(userSpecSnake.email.toLowerCase());
+            expect(response.body.first_name).to.eq(userSpecSnake.first_name || '');
+            expect(response.body.last_name).to.eq(userSpecSnake.last_name || '');
         });
     }).as('registerRequest');
 
@@ -533,7 +542,13 @@ Cypress.Commands.add('openTaskById', (taskId) => {
 Cypress.Commands.add('saveJob', (method = 'PATCH', status = 200, as = 'saveJob') => {
     cy.intercept(method, '/api/jobs/**').as(as);
     cy.clickSaveAnnotationView();
+    cy.hideTooltips(); // own the side-effects
     cy.wait(`@${as}`).its('response.statusCode').should('equal', status);
+});
+
+Cypress.Commands.add('clearAnnotationsAndSave', (method = 'PUT', status = 200, as = 'saveRemoveAnnotations') => {
+    cy.removeAnnotations();
+    cy.saveJob(method, status, as);
 });
 
 Cypress.Commands.add('getJobIdFromIdx', (jobIdx) => {
@@ -549,7 +564,7 @@ Cypress.Commands.add('getJobIdFromIdx', (jobIdx) => {
 });
 
 Cypress.Commands.add('openJobFromJobsPage', (jobId) => {
-    cy.get('.cvat-header-jobs-button').click();
+    cy.browseWorkspace('Jobs');
     cy.get('.cvat-jobs-page').should('exist').and('be.visible');
     cy.get('.cvat-job-page-list-item-id').contains(`ID: ${jobId}`)
         .prev()
@@ -617,12 +632,12 @@ Cypress.Commands.add('createRectangle', (createRectangleParams) => {
         cy.get('.ant-select-selection-item').then(($labelValue) => {
             selectedValueGlobal = $labelValue.text();
         });
-        cy.contains('.ant-radio-wrapper', createRectangleParams.points).click();
+        cy.contains('.ant-radio-button-wrapper', createRectangleParams.points).click();
         cy.contains('button', createRectangleParams.type).click();
     });
     cy.get('.cvat-canvas-container').click(createRectangleParams.firstX, createRectangleParams.firstY);
     cy.get('.cvat-canvas-container').click(createRectangleParams.secondX, createRectangleParams.secondY);
-    if (createRectangleParams.points === 'By 4 Points') {
+    if (createRectangleParams.points === '4 Points') {
         cy.get('.cvat-canvas-container')
             .click(createRectangleParams.thirdX, createRectangleParams.thirdY);
         cy.get('.cvat-canvas-container')
@@ -636,12 +651,73 @@ Cypress.Commands.add('switchLabel', (labelName, objectType) => {
     cy.get(`.cvat-${objectType}-popover`).find('.ant-select-selection-item').click();
     cy.get('.ant-select-dropdown')
         .not('.ant-select-dropdown-hidden')
-        .find(`.ant-select-item-option[title="${labelName}"]`)
+        .find(`.ant-select-item-option[data-label="${labelName}"]`)
         .click();
 });
 
 Cypress.Commands.add('checkPopoverHidden', (objectType) => {
     cy.get(`.cvat-${objectType}-popover`).should('be.hidden');
+});
+
+Cypress.Commands.add('getObjectSidebarItem', (id) => {
+    const selector = `#cvat-objects-sidebar-state-item-${id}`;
+    const holderSelector = '.cvat-objects-sidebar-virtual-list [data-virtual-list-viewport]';
+
+    const findItem = (attempt) => cy.get(holderSelector).then(($holder) => {
+        const holder = $holder[0];
+        if (attempt >= 200) {
+            throw new Error(`Could not find object ${id} in the virtualized sidebar`);
+        }
+
+        const item = holder.querySelector(selector);
+        if (item) {
+            const holderBounds = holder.getBoundingClientRect();
+            const itemBounds = item.getBoundingClientRect();
+            const viewportTop = holderBounds.top + holder.clientTop;
+            const viewportBottom = viewportTop + holder.clientHeight;
+            const visibleHeight = Math.min(itemBounds.height, holder.clientHeight);
+
+            // Overscan rows exist in the DOM even when they are clipped behind Appearance.
+            // Align the row before returning it so its controls can be clicked normally.
+            if (itemBounds.top < viewportTop - 1 || itemBounds.top + visibleHeight > viewportBottom + 1) {
+                const nextScroll = Math.max(0, Math.min(
+                    holder.scrollHeight - holder.clientHeight,
+                    holder.scrollTop + itemBounds.top - viewportTop,
+                ));
+                cy.wrap($holder).scrollTo(0, nextScroll, { duration: 0, ensureScrollable: false });
+                return cy.wait(50).then(() => findItem(attempt + 1));
+            }
+
+            return cy.wrap(item);
+        }
+
+        // Scan in rendered order: layer, label, and update-time sorting are not monotonic by ID.
+        // Keep successive viewports overlapping so variable-height rows are not skipped.
+        const step = Math.max(1, Math.floor(holder.clientHeight * 0.75));
+        const maxScroll = holder.scrollHeight - holder.clientHeight;
+        const ordering = holder.ownerDocument.querySelector(
+            '.cvat-objects-sidebar-ordering-selector .ant-select-selection-item',
+        )?.textContent;
+        let nextScroll = attempt === 0 && holder.scrollTop > 0 ? 0 :
+            Math.max(0, Math.min(maxScroll, holder.scrollTop + step));
+        if (ordering === 'ID - ascent' || ordering === 'ID - descent') {
+            const visibleIds = Array.from(holder.querySelectorAll('.cvat-objects-sidebar-state-item'))
+                .map((element) => Number(element.id.replace('cvat-objects-sidebar-state-item-', '')));
+            const firstId = visibleIds[0];
+            const before = ordering === 'ID - ascent' ? id < firstId : id > firstId;
+            nextScroll = Math.max(0, Math.min(maxScroll, holder.scrollTop + (before ? -step : step)));
+        } else if (nextScroll === holder.scrollTop) {
+            nextScroll = 0;
+        }
+
+        cy.wrap($holder).scrollTo(0, nextScroll, { duration: 0, ensureScrollable: false });
+        // Let the virtual list mount rows at the new scroll position.
+        return cy.wait(50).then(() => findItem(attempt + 1));
+    });
+
+    return cy.get('.cvat-objects-sidebar-states-list').then(($list) => (
+        $list.find(holderSelector).length ? findItem(0) : cy.get(selector)
+    ));
 });
 
 Cypress.Commands.add('checkObjectParameters', (objectParameters, objectType) => {
@@ -652,8 +728,27 @@ Cypress.Commands.add('checkObjectParameters', (objectParameters, objectType) => 
             listCanvasShapeId.push(listCanvasShape[i].id.match(/\d+$/));
         }
         const maxId = Math.max(...listCanvasShapeId);
-        cy.get(`#cvat_canvas_shape_${maxId}`).should('be.visible');
-        cy.get(`#cvat-objects-sidebar-state-item-${maxId}`)
+        cy.get(`#cvat_canvas_shape_${maxId}`).should('exist').then(($shape) => {
+            const shape = $shape[0];
+
+            // A horizontal/vertical polyline can have a zero-area SVG bounding box.
+            // Cypress treats those elements as hidden starting v14
+            // even when the shape is rendered with a stroke.
+            if (shape.tagName.toLowerCase() === 'polyline') {
+                const {
+                    width, height,
+                } = shape.getBoundingClientRect();
+                const isHorizontalOrVerticalPolyline = (width === 0 && height !== 0) ||
+                    (width !== 0 && height === 0);
+
+                if (isHorizontalOrVerticalPolyline) {
+                    return;
+                }
+            }
+
+            cy.wrap($shape).should('be.visible');
+        });
+        cy.getObjectSidebarItem(maxId)
             .should('contain', maxId)
             .and('contain', `${objectType} ${objectParameters.type.toUpperCase()}`)
             .within(() => {
@@ -830,7 +925,7 @@ Cypress.Commands.add('changeLabelAAM', (labelName) => {
                 .not('.ant-select-dropdown-hidden')
                 .first()
                 .within(() => {
-                    cy.get(`.ant-select-item-option[title="${labelName}"]`).click();
+                    cy.get(`.ant-select-item-option[data-label="${labelName}"]`).click();
                 });
         }
     });
@@ -1006,8 +1101,8 @@ Cypress.Commands.add('advancedConfiguration', (advancedConfigurationParams) => {
     if (advancedConfigurationParams.chunkSize) {
         cy.get('#dataChunkSize').type(advancedConfigurationParams.chunkSize);
     }
-    if (advancedConfigurationParams.consensusReplicas) {
-        cy.get('#consensusReplicas').type(advancedConfigurationParams.consensusReplicas);
+    if (advancedConfigurationParams.initialReplicas) {
+        cy.get('#initialReplicas').type(advancedConfigurationParams.initialReplicas);
     }
     if (advancedConfigurationParams.overlapSize) {
         cy.get('#overlapSize').type(advancedConfigurationParams.overlapSize);
@@ -1050,10 +1145,10 @@ Cypress.Commands.add('advancedConfiguration', (advancedConfigurationParams) => {
 });
 
 Cypress.Commands.add('configureTaskQualityMode', (qualityConfigurationParams) => {
-    cy.contains('Quality').click();
+    cy.contains('.ant-collapse-header', /^Quality$/).click();
     if (qualityConfigurationParams.validationMode) {
-        cy.get('#validationMode').within(() => {
-            cy.contains(qualityConfigurationParams.validationMode).click();
+        cy.contains('.ant-form-item', 'Validation mode').within(() => {
+            cy.contains('.ant-radio-button-wrapper', qualityConfigurationParams.validationMode).click();
         });
     }
     if (qualityConfigurationParams.validationFramesPercent) {
@@ -1113,7 +1208,9 @@ Cypress.Commands.add(
                 .find('.cvat-modal-import-filename-input')
                 .type(filePath);
         } else {
-            cy.get('input[type="file"]').attachFile(filePath, { subjectType: 'drag-n-drop' });
+            cy.get('input[type="file"]').selectFile(`cypress/fixtures/${filePath}`, {
+                action: 'drag-drop', force: true,
+            });
             cy.get(`[title="${filePath.split('/').pop()}"]`).should('be.visible');
         }
         cy.contains('button', 'OK').click();
@@ -1127,14 +1224,28 @@ Cypress.Commands.add(
             cy.contains('Annotations have been loaded').should('be.visible');
             cy.closeNotification('.ant-notification-notice-info');
         } else if (expectedResult === 'fail') {
-            cy.contains('Could not upload annotation').should('be.visible');
+            cy.contains('Could not upload annotation', { timeout: 120000 }).should('be.visible');
             cy.closeNotification('.ant-notification-notice-error');
         }
     },
 );
 
+Cypress.Commands.add('browseWorkspace', (destination) => {
+    const navigation = '.cvat-header nav[aria-label="Main navigation"]';
+    const browseButton = 'button[aria-label="Browse"]';
+
+    cy.get(navigation).then(($navigation) => {
+        if ($navigation.find(browseButton).length) {
+            cy.get(navigation).find(browseButton).click();
+            cy.contains('.cvat-workspace-browse-menu a', fullMatch(destination)).click();
+        } else {
+            cy.contains(`${navigation} a`, fullMatch(destination)).click();
+        }
+    });
+});
+
 Cypress.Commands.add('goToTaskList', () => {
-    cy.get('a[value="tasks"]').click();
+    cy.browseWorkspace('Tasks');
     cy.url().should('include', '/tasks');
 });
 
@@ -1313,14 +1424,15 @@ Cypress.Commands.add('goCheckFrameNumber', (frameNum) => {
     cy.get('.cvat-player-frame-selector').within(() => {
         cy.get('input[role="spinbutton"]').clear({ force: true });
         cy.get('input[role="spinbutton"]').type(`${frameNum}{Enter}`, { force: true });
-        cy.get('input[role="spinbutton"]').should('have.value', frameNum);
     });
+    cy.checkFrameNum(frameNum);
 });
 
 Cypress.Commands.add('checkFrameNum', (frameNum) => {
     cy.get('.cvat-player-frame-selector').within(() => {
         cy.get('input[role="spinbutton"]').should('have.value', frameNum);
     });
+    cy.get('.cvat-canvas-container > [data-frame-number]').should('have.attr', 'data-frame-number', String(frameNum));
 });
 
 Cypress.Commands.add('goToNextFrame', (expectedFrameNum) => {
@@ -1503,7 +1615,7 @@ Cypress.Commands.add('downloadExport', ({ expectNotification = true } = {}) => {
     if (expectNotification) {
         cy.verifyNotification();
     }
-    cy.get('.cvat-header-requests-button').click();
+    cy.browseWorkspace('Requests');
     cy.get('.cvat-spinner').should('not.exist');
     cy.get('.cvat-requests-list').should('be.visible');
     cy.get('.cvat-requests-card').first().within(() => {
@@ -1529,12 +1641,12 @@ Cypress.Commands.add('goBack', () => {
 });
 
 Cypress.Commands.add('renameTask', (oldName, newName) => {
-    cy.get('.cvat-task-details-task-name').within(() => {
-        cy.get('[aria-label="edit"]').click();
-    });
-    cy.contains('.cvat-text-color', oldName).type(`{selectall}{backspace}${newName}{Enter}`);
+    cy.get('.cvat-task-details-task-name [aria-label="edit"]').click();
+    cy.get('.cvat-task-details-task-name textarea')
+        .should('have.value', oldName)
+        .type(`{selectall}{backspace}${newName}{Enter}`);
     cy.get('.cvat-spinner').should('not.exist');
-    cy.contains('.cvat-task-details-task-name', newName).should('exist');
+    cy.get('.cvat-task-details-task-name h4').should('have.text', newName);
 });
 
 Cypress.Commands.add('shapeRotate', (shape, expectedRotateDeg, pressShift = false) => {
@@ -1585,7 +1697,8 @@ Cypress.Commands.add('verifyNotification', () => {
 
 Cypress.Commands.add('goToCloudStoragesPage', () => {
     cy.intercept('GET', '/api/cloudstorages?**').as('getCloudStorages');
-    cy.get('a[value="cloudstorages"]').click();
+    cy.hideTooltips();
+    cy.browseWorkspace('Cloud Storages');
     cy.url().should('include', '/cloudstorages');
     cy.wait('@getCloudStorages');
 });
@@ -1681,6 +1794,71 @@ Cypress.Commands.add('deleteJob', (jobId) => {
         .should('have.css', 'opacity', '0.5');
 });
 
+Cypress.Commands.add('addReplicas', (count, jobIds) => {
+    // with several job ids, the caller must have selected exactly these jobs
+    const isBulk = jobIds.length > 1;
+    const requestsCount = count * jobIds.length;
+
+    // Hold the creation requests until the progress has been checked
+    let releaseRequests = null;
+    const requestsReleased = new Promise((resolve) => { releaseRequests = resolve; });
+    cy.intercept({ method: 'POST', pathname: '/api/jobs' }, () => requestsReleased).as('createReplica');
+
+    if (isBulk) {
+        getBulkActionsMenu().within(() => {
+            cy.contains('[role="menuitem"]', `Add replicas (${jobIds.length})`).click();
+        });
+    } else {
+        cy.get(`.cvat-job-item[data-row-id="${jobIds[0]}"] .cvat-job-item-more-button`).click();
+        cy.get('.ant-dropdown')
+            .not('.ant-dropdown-hidden')
+            .within(() => {
+                cy.contains('[role="menuitem"]', 'Add replicas').click();
+            });
+    }
+
+    cy.get('.cvat-modal-add-replicas').within(() => {
+        cy.get('.ant-modal-title').should('have.text', isBulk ?
+            `Add replicas to ${jobIds.length} selected jobs` : `Add replicas to job #${jobIds[0]}`);
+        cy.get('.cvat-add-replicas-count-input input')
+            .should('have.value', '1')
+            .and('have.attr', 'aria-valuemin', '1')
+            .and('have.attr', 'aria-valuemax', '100');
+        cy.get('.cvat-add-replicas-count-input input').clear();
+        cy.contains('button', 'Add').should('be.disabled');
+        cy.get('.cvat-add-replicas-count-input input').type(`${count}`);
+        cy.contains('button', 'Add').click();
+    });
+
+    // A single request is made without the progress
+    if (requestsCount > 1) {
+        cy.get('.cvat-bulk-progress-wrapper').should('be.visible')
+            .and('contain', `(1/${requestsCount})`);
+    }
+    cy.then(() => releaseRequests()); // on every path, or the waits below time out
+
+    const parentJobIds = [];
+    for (let i = 0; i < requestsCount; i++) {
+        cy.wait('@createReplica').then(({ response }) => {
+            expect(response.statusCode).to.equal(201);
+            expect(response.body.type).to.equal('replica');
+            parentJobIds.push(response.body.parent_job_id);
+        });
+    }
+    cy.then(() => {
+        const byValue = (a, b) => a - b;
+        const expectedParentJobIds = jobIds.flatMap((id) => Array(count).fill(+id));
+        expect(parentJobIds.sort(byValue)).to.deep.equal(expectedParentJobIds.sort(byValue));
+    });
+    if (requestsCount > 1) {
+        cy.get('.cvat-bulk-progress-wrapper').should('not.exist');
+    }
+});
+
+Cypress.Commands.add('pasteText', { prevSubject: 'element' }, (subject, text) => {
+    cy.wrap(subject).trigger('paste', { clipboardData: { getData: () => text } });
+});
+
 Cypress.Commands.add('drawMask', (instructions) => {
     for (const instruction of instructions) {
         const { method } = instruction;
@@ -1691,6 +1869,21 @@ Cypress.Commands.add('drawMask', (instructions) => {
                 cy.get('input').clear();
                 cy.get('input').type(`${value}`);
             });
+        } else if (method === 'underlying-pixels') {
+            const { value } = instruction;
+            cy.get('.cvat-brush-tools-underlying-pixels').then(($btn) => {
+                const isActive = $btn.hasClass('cvat-brush-tools-active-tool');
+                if (Boolean(value) !== isActive) {
+                    cy.wrap($btn).click();
+                }
+            });
+            if (value) {
+                cy.get('.cvat-brush-tools-underlying-pixels')
+                    .should('have.class', 'cvat-brush-tools-active-tool');
+            } else {
+                cy.get('.cvat-brush-tools-underlying-pixels')
+                    .should('not.have.class', 'cvat-brush-tools-active-tool');
+            }
         } else {
             const { coordinates } = instruction;
             if (['brush', 'eraser'].includes(method)) {
@@ -1761,13 +1954,13 @@ Cypress.Commands.add('sliceShape', (
     }
 
     cy.get('.cvat-canvas-hints-container').within(() => {
-        cy.contains('Click a mask or polygon shape you would like to slice').should('exist');
+        cy.contains('Click the shape you want to slice.').should('exist');
     });
 
     const [initialX, initialY] = coordinates.shift();
     cy.get(object).click(initialX, initialY);
     cy.get('.cvat-canvas-hints-container').within(() => {
-        cy.contains('Set initial point on the shape contour').should('exist');
+        cy.contains('Click the shape outline to start cutting.').should('exist');
     });
 
     cy.get('.cvat-canvas-container').then(($canvas) => {
@@ -1808,7 +2001,7 @@ Cypress.Commands.add('joinShapes', (
     interactWithTool();
 
     cy.get('.cvat-canvas-hints-container').within(() => {
-        cy.contains(/Click .* you would like to join/).should('exist');
+        cy.contains('h3', 'Join shapes').should('exist');
     });
 
     for (const [index, object] of objects.entries()) {
@@ -1818,13 +2011,19 @@ Cypress.Commands.add('joinShapes', (
 });
 
 Cypress.Commands.add('interactAnnotationObjectMenu', (parentSelector, button) => {
-    cy.get(parentSelector).within(() => {
+    const sidebarItemId = parentSelector.match(/^#cvat-objects-sidebar-state-item-(\d+)$/)?.[1];
+    const parent = sidebarItemId ? cy.getObjectSidebarItem(Number(sidebarItemId)) : cy.get(parentSelector);
+    parent.within(() => {
         cy.get('[aria-label="more"]').click();
     });
 
-    cy.document().find('.cvat-object-item-menu').within(() => {
-        cy.contains('button', button).click();
-    });
+    // AntD renders the menu outside the row, even when the caller is inside .within().
+    const getMenuButton = () => cy.get('.cvat-object-item-menu:visible button', { withinSubject: null })
+        .filter((index, element) => element.textContent.includes(button));
+    getMenuButton().should('have.length', 1);
+    // A passed assertion locks in its subject. Start a fresh query so click can
+    // reacquire the action if the menu is replaced during a sidebar update.
+    getMenuButton().click();
 });
 
 Cypress.Commands.add('hideTooltips', () => {
@@ -1859,14 +2058,15 @@ Cypress.Commands.add('checkCsvFileContent', (expectedFileName, header, rowsCount
     });
 });
 
-Cypress.Commands.overwrite('visit', (orig, url, options) => {
-    orig(url, options);
-    cy.closeModalUnsupportedPlatform();
-});
+['visit', 'reload'].forEach((command) => {
+    Cypress.Commands.overwrite(command, (orig, ...args) => {
+        const options = args.find((arg) => arg !== null && typeof arg === 'object') || {};
+        const timeout = options.timeout ?? Cypress.config('pageLoadTimeout');
 
-Cypress.Commands.overwrite('reload', (orig, options) => {
-    orig(options);
-    cy.closeModalUnsupportedPlatform();
+        return cy.then({ timeout }, () => orig(...args)).then((win) => (
+            cy.closeModalUnsupportedPlatform().then(() => win)
+        ));
+    });
 });
 
 Cypress.Commands.add('clickDeleteFrameAnnotationView', () => {
@@ -1874,10 +2074,12 @@ Cypress.Commands.add('clickDeleteFrameAnnotationView', () => {
     cy.get('.cvat-modal-delete-frame').within(() => {
         cy.contains('button', 'Delete').click();
     });
+    cy.get('.cvat-modal-delete-frame').should('not.exist');
 });
 
 Cypress.Commands.add('clickSaveAnnotationView', () => {
     cy.get('.cvat-annotation-header-save-button').should('exist').and('be.visible').click();
+    cy.hideTooltips();
 });
 
 Cypress.Commands.add('makeCustomImage', (directory, fileName,

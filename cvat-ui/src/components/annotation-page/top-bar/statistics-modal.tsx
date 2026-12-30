@@ -16,6 +16,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { CombinedState } from 'reducers';
 import { DimensionType } from 'cvat-core-wrapper';
 import { showStatistics } from 'actions/annotation-actions';
+import patterns from 'utils/validation-patterns';
 
 interface StateToProps {
     visible: boolean;
@@ -82,7 +83,6 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
     } = props;
 
     const is2D = dimension === DimensionType.DIMENSION_2D;
-
     const baseProps = {
         cancelButtonProps: { style: { display: 'none' } },
         okButtonProps: { style: { width: 100 } },
@@ -293,7 +293,7 @@ function StatisticsModalComponent(props: StateToProps & DispatchToProps): JSX.El
                         <Text className='cvat-text'>{stopFrame - startFrame + 1}</Text>
                     </Col>
                 </Row>
-                {!!bugTracker && (
+                {!!bugTracker && patterns.validateURL.pattern.test(bugTracker) && (
                     <Row justify='start' className='cvat-job-info-bug-tracker'>
                         <Col>
                             <Text strong className='cvat-text'>

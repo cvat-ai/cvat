@@ -9,13 +9,12 @@ from abc import ABC
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
-
-from typing_extensions import Self
+from typing import TYPE_CHECKING, Any, Generic, Literal, Self, TypeVar, overload
 
 from cvat_sdk.api_client import exceptions
 from cvat_sdk.api_client.model_utils import IModelData, ModelNormal, to_json
 from cvat_sdk.core.downloading import Downloader
+from cvat_sdk.core.filters import build_filter_param, pop_lookup_conditions
 from cvat_sdk.core.helpers import get_paginated_collection
 from cvat_sdk.core.progress import ProgressReporter
 from cvat_sdk.core.proxies.types import Location
@@ -136,17 +135,42 @@ class ModelRetrieveMixin(Generic[_EntityT]):
 
 class ModelListMixin(Generic[_EntityT]):
     @overload
-    def list(self: Repo, *, return_json: Literal[False] = False) -> list[_EntityT]: ...
+    def list(
+        self: Repo,
+        *,
+        return_json: Literal[False] = False,
+        **kwargs: Any,
+    ) -> list[_EntityT]: ...
 
     @overload
-    def list(self: Repo, *, return_json: Literal[True] = False) -> list[Any]: ...
+    def list(
+        self: Repo,
+        *,
+        return_json: Literal[True] = False,
+        **kwargs: Any,
+    ) -> list[Any]: ...
 
-    def list(self: Repo, *, return_json: bool = False) -> list[_EntityT | Any]:
+    def list(
+        self: Repo,
+        *,
+        return_json: bool = False,
+        **kwargs: Any,
+    ) -> list[_EntityT | Any]:
         """
-        Retrieves all objects from the server and returns them in basic or JSON format.
+        Retrieves objects from the server and returns them in basic or JSON format.
+
+        Keyword arguments are forwarded as endpoint query parameters, and can be
+        used to specify filters, search, ordering, pagination, or other options
+        supported by the corresponding list endpoint.
         """
 
-        results = get_paginated_collection(endpoint=self.api.list_endpoint, return_json=return_json)
+        filter_param = build_filter_param(kwargs.pop("filter", None), pop_lookup_conditions(kwargs))
+        if filter_param is not None:
+            kwargs["filter"] = filter_param
+
+        results = get_paginated_collection(
+            endpoint=self.api.list_endpoint, return_json=return_json, **kwargs
+        )
 
         if return_json:
             return json.dumps(results)
@@ -256,7 +280,7 @@ class _ExportMixin(Generic[_EntityT]):
         local_downloading = (
             location == Location.LOCAL
             or not location
-            and (not self.target_storage or self.target_storage.location.value == Location.LOCAL)
+            and (not self.target_storage or self.target_storage.location == Location.LOCAL)
         )
 
         if not local_downloading:
@@ -280,11 +304,11 @@ class _ExportMixin(Generic[_EntityT]):
         ):
             raise exceptions.ServiceException(500, "Server handled export parameters incorrectly")
         elif not location and (
-            (not self.target_storage or self.target_storage.location.value == Location.LOCAL)
+            (not self.target_storage or self.target_storage.location == Location.LOCAL)
             and not result_url
             or (
                 self.target_storage
-                and self.target_storage.location.value == Location.CLOUD_STORAGE
+                and self.target_storage.location == Location.CLOUD_STORAGE
                 and result_url
             )
         ):

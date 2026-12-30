@@ -10,7 +10,7 @@ import pytest
 from cvat_sdk.api_client.api_client import ApiClient, Endpoint
 from deepdiff import DeepDiff
 
-from shared.utils.config import get_method, make_api_client, post_method
+from shared.utils.config import get_paginated_collection, make_api_client, post_method
 
 from .utils import CollectionSimpleFilterTestBase
 
@@ -128,20 +128,17 @@ class TestInvitationsListFilters(CollectionSimpleFilterTestBase):
 @pytest.mark.usefixtures("restore_db_per_class")
 class TestListInvitations:
     def _test_can_see_invitations(self, user, data, **kwargs):
-        response = get_method(user, "invitations", **kwargs)
+        results = get_paginated_collection(user, "invitations", **kwargs)
 
-        assert response.status_code == HTTPStatus.OK
-        assert DeepDiff(data, response.json()["results"]) == {}
+        assert DeepDiff(data, results) == {}
 
     def test_admin_can_see_all_invitations(self, invitations):
-        self._test_can_see_invitations("admin2", invitations.raw, page_size="all")
+        self._test_can_see_invitations("admin2", invitations.raw)
 
     @pytest.mark.parametrize("field_value, query_value", [(1, 1), (None, "")])
     def test_can_filter_by_org_id(self, field_value, query_value, invitations):
         invitations = filter(lambda i: i["organization"] == field_value, invitations)
-        self._test_can_see_invitations(
-            "admin2", list(invitations), page_size="all", org_id=query_value
-        )
+        self._test_can_see_invitations("admin2", list(invitations), org_id=query_value)
 
 
 @pytest.mark.usefixtures("restore_db_per_class")
@@ -162,3 +159,19 @@ class TestGetInvitations:
 
         source_inv["owner"] = None
         assert DeepDiff(source_inv, fetched_inv, ignore_order=True) == {}
+
+
+@pytest.mark.usefixtures("restore_db_per_function")
+class TestDeclineInvitations:
+    def test_invitee_cannot_decline_accepted_invitation(self, memberships):
+        membership = next(
+            m for m in memberships if m["is_active"] and m["invitation"] and m["user"]
+        )
+        invitee = membership["user"]["username"]
+
+        response = post_method(invitee, f"invitations/{membership['invitation']}/decline", None)
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.content
+        with make_api_client("admin1") as api_client:
+            fetched_membership, _ = api_client.memberships_api.retrieve(membership["id"])
+        assert fetched_membership.is_active

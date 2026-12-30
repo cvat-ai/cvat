@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 import React from 'react';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector, useDispatch, shallowEqual } from 'react-redux';
 import { Row, Col } from 'antd/lib/grid';
 import Icon from '@ant-design/icons';
 import Button from 'antd/lib/button';
@@ -18,13 +18,23 @@ import withVisibilityHandling from './handle-popover-visibility';
 
 const CustomPopover = withVisibilityHandling(Popover, 'snap-tools-control');
 
-function SnapToolsControlComponent(): JSX.Element {
+interface Props {
+    disabled: boolean;
+}
+
+function SnapToolsControlComponent({ disabled }: Props): JSX.Element {
     const dispatch = useDispatch();
     const { automaticBordering, snapToPoint, normalizedKeyMap } = useSelector((state: CombinedState) => ({
         automaticBordering: state.settings.workspace.automaticBordering,
         snapToPoint: state.settings.workspace.snapToPoint,
         normalizedKeyMap: state.shortcuts.normalizedKeyMap,
-    }));
+    }), shallowEqual);
+
+    if (disabled) {
+        return (
+            <Icon className='cvat-snap-tools-control cvat-disabled-canvas-control' component={SnapToolsIcon} aria-disabled />
+        );
+    }
 
     const isAnySnapEnabled = automaticBordering || snapToPoint;
 

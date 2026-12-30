@@ -101,6 +101,14 @@ is_task_staff if {
     is_task_assignee
 }
 
+is_task_or_project_owner if {
+    is_task_owner
+}
+
+is_task_or_project_owner if {
+    is_project_owner
+}
+
 default allow := false
 
 allow if {
@@ -108,38 +116,35 @@ allow if {
 }
 
 allow if {
-    input.scope in {utils.CREATE, utils.IMPORT_BACKUP}
-    utils.is_sandbox
+    input.scope in {
+        utils.DELETE, utils.DELETE_ANNOTATIONS, utils.EXPORT_ANNOTATIONS, utils.EXPORT_BACKUP,
+        utils.EXPORT_DATASET, utils.IMPORT_ANNOTATIONS, utils.UPDATE_ANNOTATIONS,
+        utils.UPDATE_ASSIGNEE, utils.UPDATE_ASSOCIATED_STORAGE, utils.UPDATE_DESC,
+        utils.UPDATE_METADATA, utils.UPDATE_OWNER, utils.UPDATE_PROJECT,
+        utils.UPDATE_VALIDATION_LAYOUT, utils.UPLOAD_DATA, utils.VIEW, utils.VIEW_ANNOTATIONS,
+        utils.VIEW_DATA, utils.VIEW_METADATA, utils.VIEW_VALIDATION_LAYOUT
+    }
+    organizations.is_same_org_as_resource_with_perm(organizations.MAINTAINER)
     utils.has_perm(utils.USER)
 }
 
 allow if {
     input.scope in {utils.CREATE, utils.IMPORT_BACKUP}
-    input.auth.organization.id == input.resource.organization.id
+    organizations.is_same_context_as_resource_with_perm(organizations.SUPERVISOR)
     utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.SUPERVISOR)
 }
 
 allow if {
     input.scope == utils.CREATE_IN_PROJECT
-    utils.is_sandbox
+    organizations.is_same_context_as_resource
     utils.has_perm(utils.USER)
     is_project_staff
 }
 
 allow if {
     input.scope == utils.CREATE_IN_PROJECT
-    input.auth.organization.id == input.resource.organization.id
+    organizations.is_same_org_as_resource_with_perm(organizations.SUPERVISOR)
     utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.SUPERVISOR)
-}
-
-allow if {
-    input.scope == utils.CREATE_IN_PROJECT
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.WORKER)
-    is_project_staff
 }
 
 allow if {
@@ -150,6 +155,70 @@ allow if {
 allow if {
     input.scope == utils.LIST
     organizations.is_member
+}
+
+allow if {
+    input.scope in {
+        utils.VIEW, utils.VIEW_ANNOTATIONS, utils.VIEW_METADATA, utils.VIEW_DATA,
+        utils.VIEW_VALIDATION_LAYOUT
+    }
+    organizations.is_same_context_as_resource
+    is_task_staff
+}
+
+allow if {
+    input.scope in {utils.EXPORT_DATASET, utils.EXPORT_ANNOTATIONS, utils.EXPORT_BACKUP}
+    organizations.is_same_context_as_resource_with_perm(organizations.SUPERVISOR)
+    is_task_staff
+}
+
+allow if {
+    input.scope in {utils.EXPORT_DATASET, utils.EXPORT_ANNOTATIONS, utils.EXPORT_BACKUP}
+    organizations.is_same_context_as_resource
+    is_task_or_project_owner
+}
+
+allow if {
+    input.scope in {
+        utils.UPDATE_DESC, utils.UPDATE_ANNOTATIONS, utils.DELETE_ANNOTATIONS,
+        utils.UPLOAD_DATA, utils.UPDATE_METADATA, utils.IMPORT_ANNOTATIONS,
+        utils.UPDATE_VALIDATION_LAYOUT
+    }
+    organizations.is_same_context_as_resource
+    is_task_staff
+    utils.has_perm(utils.WORKER)
+}
+
+allow if {
+    input.scope in {
+        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
+        utils.DELETE
+    }
+    organizations.is_same_context_as_resource
+    is_project_staff
+    utils.has_perm(utils.WORKER)
+}
+
+allow if {
+    input.scope == utils.UPDATE_ASSOCIATED_STORAGE
+    organizations.is_same_context_as_resource
+    is_project_owner
+    utils.has_perm(utils.WORKER)
+}
+
+allow if {
+    input.scope in {
+        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
+        utils.DELETE, utils.UPDATE_ASSOCIATED_STORAGE
+    }
+    organizations.is_same_context_as_resource
+    is_task_owner
+    utils.has_perm(utils.WORKER)
+}
+
+allow if {
+    input.scope == utils.DOWNLOAD_EXPORTED_FILE
+    input.auth.user.id == input.resource.rq_job.owner.id
 }
 
 base_filter := {} if { # Django Q object to filter list of entries
@@ -178,140 +247,3 @@ base_filter := {} if { # Django Q object to filter list of entries
 }
 
 filter := utils.add_organization_filter(base_filter, ["organization", "project__organization"])
-
-allow if {
-    input.scope in {
-        utils.VIEW, utils.VIEW_ANNOTATIONS, utils.EXPORT_DATASET, utils.VIEW_METADATA,
-        utils.VIEW_DATA, utils.EXPORT_ANNOTATIONS, utils.EXPORT_BACKUP,
-        utils.VIEW_VALIDATION_LAYOUT
-    }
-    utils.is_sandbox
-    is_task_staff
-}
-
-allow if {
-    input.scope in {
-        utils.VIEW, utils.VIEW_ANNOTATIONS, utils.EXPORT_DATASET, utils.VIEW_METADATA,
-        utils.VIEW_DATA, utils.EXPORT_ANNOTATIONS, utils.EXPORT_BACKUP,
-        utils.VIEW_VALIDATION_LAYOUT
-    }
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-}
-
-allow if {
-    input.scope in {
-        utils.VIEW, utils.VIEW_ANNOTATIONS, utils.EXPORT_DATASET, utils.VIEW_METADATA,
-        utils.VIEW_DATA, utils.EXPORT_ANNOTATIONS, utils.EXPORT_BACKUP,
-        utils.VIEW_VALIDATION_LAYOUT
-    }
-    input.auth.organization.id == input.resource.organization.id
-    organizations.has_perm(organizations.WORKER)
-    is_task_staff
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_DESC, utils.UPDATE_ANNOTATIONS, utils.DELETE_ANNOTATIONS,
-        utils.UPLOAD_DATA, utils.UPDATE_METADATA, utils.IMPORT_ANNOTATIONS,
-        utils.UPDATE_VALIDATION_LAYOUT
-    }
-    utils.is_sandbox
-    is_task_staff
-    utils.has_perm(utils.WORKER)
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_DESC, utils.UPDATE_ANNOTATIONS, utils.DELETE_ANNOTATIONS,
-        utils.UPLOAD_DATA, utils.UPDATE_METADATA, utils.IMPORT_ANNOTATIONS,
-        utils.UPDATE_VALIDATION_LAYOUT
-    }
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_DESC, utils.UPDATE_ANNOTATIONS, utils.DELETE_ANNOTATIONS,
-        utils.UPLOAD_DATA, utils.UPDATE_METADATA, utils.IMPORT_ANNOTATIONS,
-        utils.UPDATE_VALIDATION_LAYOUT
-    }
-    is_task_staff
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.WORKER)
-    organizations.has_perm(organizations.WORKER)
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
-        utils.DELETE
-    }
-    utils.is_sandbox
-    is_project_staff
-    utils.has_perm(utils.WORKER)
-}
-
-allow if {
-    input.scope == utils.UPDATE_ASSOCIATED_STORAGE
-    utils.is_sandbox
-    is_project_owner
-    utils.has_perm(utils.WORKER)
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
-        utils.DELETE, utils.UPDATE_ASSOCIATED_STORAGE
-    }
-    utils.is_sandbox
-    is_task_owner
-    utils.has_perm(utils.WORKER)
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
-        utils.DELETE, utils.UPDATE_ASSOCIATED_STORAGE
-    }
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.USER)
-    organizations.has_perm(organizations.MAINTAINER)
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
-        utils.DELETE, utils.UPDATE_ASSOCIATED_STORAGE
-    }
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.WORKER)
-    organizations.has_perm(organizations.WORKER)
-    is_task_owner
-}
-allow if {
-    input.scope == utils.UPDATE_ASSOCIATED_STORAGE
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.WORKER)
-    organizations.has_perm(organizations.WORKER)
-    is_project_owner
-}
-
-allow if {
-    input.scope in {
-        utils.UPDATE_OWNER, utils.UPDATE_ASSIGNEE, utils.UPDATE_PROJECT,
-        utils.DELETE
-    }
-    input.auth.organization.id == input.resource.organization.id
-    utils.has_perm(utils.WORKER)
-    organizations.has_perm(organizations.WORKER)
-    is_project_staff
-}
-
-allow if {
-    input.scope == utils.DOWNLOAD_EXPORTED_FILE
-    input.auth.user.id == input.resource.rq_job.owner.id
-}

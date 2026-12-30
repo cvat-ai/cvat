@@ -37,6 +37,12 @@ x-clickhouse-env: &clickhouse-env
   CLICKHOUSE_USER: user
   CLICKHOUSE_PASSWORD: user
 
+x-updates-env: &updates-env
+  CVAT_NEWS_SOURCE_URL:
+  CVAT_NEWS_ENABLED:
+  CVAT_NEWS_CACHE_TTL:
+  CVAT_NEWS_EDITION:
+
 services:
   cvat_db:
     container_name: cvat_db
@@ -53,7 +59,7 @@ services:
 
   cvat_redis_inmem:
     container_name: cvat_redis_inmem
-    image: redis:7.2.11-alpine
+    image: redis:7.2.17-alpine
     restart: always
     command: [
       "redis-server",
@@ -67,7 +73,7 @@ services:
 
   cvat_redis_ondisk:
     container_name: cvat_redis_ondisk
-    image: apache/kvrocks:2.15.0
+    image: apache/kvrocks:2.17.0
     restart: always
     # The kvrocks image a) has a healthcheck command, and b) has a root process
     # that doesn't reap children, so it's susceptible to the problem described here:
@@ -93,7 +99,7 @@ services:
         condition:
           service_started
     environment:
-      <<: [*backend-env, *clickhouse-env]
+      <<: [*backend-env, *clickhouse-env, *updates-env]
       DJANGO_MODWSGI_EXTRA_ARGS: ''
       ALLOWED_HOSTS: '*'
       ADAPTIVE_AUTO_ANNOTATION: 'false'
@@ -144,7 +150,7 @@ services:
     environment:
       <<: *backend-env
       NUMPROCS: 2
-    command: run worker import
+    command: run worker import --with-scheduler
     volumes:
       - cvat_data:/home/django/data
       - cvat_keys:/home/django/keys
@@ -160,7 +166,7 @@ services:
     environment:
       <<: [*backend-env, *clickhouse-env]
       NUMPROCS: 2
-    command: run worker export
+    command: run worker export --with-scheduler
     volumes:
       - cvat_data:/home/django/data
       - cvat_keys:/home/django/keys
@@ -263,7 +269,7 @@ services:
       - cvat
 
   traefik:
-    image: traefik:v3.6
+    image: traefik:v3.8
     container_name: traefik
     restart: always
     ports:
@@ -314,7 +320,7 @@ services:
 
   cvat_opa:
     container_name: cvat_opa
-    image: openpolicyagent/opa:1.12.2
+    image: openpolicyagent/opa:1.23.3
     restart: always
     networks:
       cvat:
@@ -346,27 +352,28 @@ services:
 
   cvat_vector:
     container_name: cvat_vector
-    image: timberio/vector:0.26.0-alpine
+    image: timberio/vector:0.64.0-alpine
     user: "1000:1000" # Workaround for <https://github.com/vectordotdev/vector/issues/1599>.
     restart: always
     depends_on:
       - cvat_clickhouse
     environment:
       <<: *clickhouse-env
+      VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: true
     networks:
       cvat:
         aliases:
           - vector
     volumes:
       - type: bind
-        source: ./components/analytics/vector/vector.toml
-        target: /etc/vector/vector.toml
+        source: ./components/analytics/vector/vector.yaml
+        target: /etc/vector/vector.yaml
         read_only: true
       - type: tmpfs
         target: /vector-data-dir
 
   cvat_grafana:
-    image: grafana/grafana-oss:10.1.2
+    image: grafana/grafana:13.4.0
     restart: always
     container_name: cvat_grafana
     environment:
@@ -377,7 +384,7 @@ services:
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: true
       GF_SERVER_ROOT_URL: http://${CVAT_HOST:-localhost}/analytics
-      GF_INSTALL_PLUGINS: 'grafana-clickhouse-datasource 4.8.2'
+      GF_PLUGINS_PREINSTALL_SYNC: grafana-clickhouse-datasource@4.26.0
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/all_events.json
     volumes:
       - ./components/analytics/grafana/dashboards/:/var/lib/grafana/dashboards/:ro

@@ -3,18 +3,12 @@
 # SPDX-License-Identifier: MIT
 
 
-import contextlib
-import http.server
 import io
-import ssl
-import threading
 import unittest
-from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
-import requests
 from cvat_sdk import make_client
 
 from shared.utils.config import BASE_URL, DEFAULT_INTERVAL, USER_PASS, make_sdk_client_config
@@ -46,53 +40,6 @@ def generate_images(dst_dir: Path, count: int) -> list[Path]:
     return filenames
 
 
-@contextlib.contextmanager
-def https_reverse_proxy() -> Generator[str, None, None]:
-    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
-    cert_dir = Path(__file__).parent
-    ssl_context.load_cert_chain(cert_dir / "self-signed.crt", cert_dir / "self-signed.key")
-
-    with http.server.HTTPServer(("localhost", 0), _ProxyHttpRequestHandler) as proxy_server:
-        proxy_server.socket = ssl_context.wrap_socket(
-            proxy_server.socket,
-            server_side=True,
-        )
-        server_thread = threading.Thread(target=proxy_server.serve_forever)
-        server_thread.start()
-        try:
-            yield f"https://localhost:{proxy_server.server_port}"
-        finally:
-            proxy_server.shutdown()
-            server_thread.join()
-
-
-class _ProxyHttpRequestHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        response = requests.get(**self._shared_request_args())
-        self._translate_response(response)
-
-    def do_POST(self):
-        body_length = int(self.headers["Content-Length"])
-
-        response = requests.post(data=self.rfile.read(body_length), **self._shared_request_args())
-        self._translate_response(response)
-
-    def _shared_request_args(self) -> dict[str, Any]:
-        headers = {k.lower(): v for k, v in self.headers.items()}
-        del headers["host"]
-
-        return {"url": BASE_URL + self.path, "headers": headers, "timeout": 60, "stream": True}
-
-    def _translate_response(self, response: requests.Response) -> None:
-        self.send_response(response.status_code)
-        for key, value in response.headers.items():
-            self.send_header(key, value)
-        self.end_headers()
-        # Need to use raw here to prevent requests from handling Content-Encoding.
-        self.wfile.write(response.raw.read())
-
-
 class TestCliBase:
     @pytest.fixture(autouse=True)
     def setup(
@@ -111,11 +58,11 @@ class TestCliBase:
         self.user = admin_user
         self.password = USER_PASS
 
-        # The CLI builds its own Client (inside build_client), so inject a short
+        # The CLI builds its own Client (inside make_client_from_cli), so inject a short
         # HTTP request timeout via the Config it constructs. This makes a request
         # blocked on a dead connection fail fast instead of stalling until the
         # pytest-timeout fires with an opaque error.
-        monkeypatch.setattr("cvat_cli._internal.common.Config", make_sdk_client_config)
+        monkeypatch.setattr("cvat_sdk.core.auth.Config", make_sdk_client_config)
 
         self.client = make_client(
             host=self.host,

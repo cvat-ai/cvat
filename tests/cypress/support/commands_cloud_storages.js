@@ -7,7 +7,7 @@
 
 Cypress.Commands.add('attachS3Bucket', (data) => {
     let createdCloudStorageId;
-    cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+    cy.browseWorkspace('Cloud Storages');
     cy.get('.cvat-attach-cloud-storage-button').should('be.visible').click();
     cy.get('#display_name').type(data.displayName);
     cy.get('#display_name').should('have.attr', 'value', data.displayName);

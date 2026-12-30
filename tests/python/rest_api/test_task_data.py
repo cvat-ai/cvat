@@ -10,28 +10,34 @@ import os
 import os.path as osp
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from copy import deepcopy
 from functools import partial
 from http import HTTPStatus
-from itertools import chain, groupby, product
+from itertools import chain, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+import allure
 import numpy as np
 import pytest
-from attrs.converters import to_bool
 from cvat_sdk import exceptions
-from cvat_sdk.api_client import models
+from cvat_sdk.api_client import ApiClient, models
 from cvat_sdk.core.helpers import get_paginated_collection
 from deepdiff import DeepDiff
 from PIL import Image
-from pytest_cases import parametrize
+from pytest_cases import fixture, fixture_ref, parametrize
+from urllib3 import HTTPResponse
 
 import shared.utils.s3 as s3
-from rest_api._test_base import TestTasksBase
-from rest_api.utils import create_task, get_cloud_storage_content, wait_until_task_is_created
+from rest_api._test_base import TestTasksBase, create_validation_task
+from rest_api.utils import (
+    create_task,
+    get_cloud_storage_content,
+    wait_until_task_is_created,
+)
+from shared.fixtures.params import CACHE, FILE_SYSTEM, STORAGE_METHODS
 from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import ImagesTaskSpec
@@ -148,7 +154,8 @@ class TestPostTaskData:
 
             assert [(j.start_frame, j.stop_frame) for j in jobs] == expected_segments
 
-    def test_can_create_task_with_exif_rotated_images(self):
+    @pytest.mark.parametrize("use_cache", CACHE)
+    def test_can_create_task_with_exif_rotated_images(self, use_cache: bool):
         task_spec = {
             "name": f"test {self._USERNAME} to create a task with exif rotated images",
         }
@@ -158,7 +165,7 @@ class TestPostTaskData:
             "server_files": image_files,
             "image_quality": 70,
             "segment_size": 500,
-            "use_cache": True,
+            "use_cache": use_cache,
             "sorting_method": "natural",
         }
 
@@ -181,7 +188,12 @@ class TestPostTaskData:
                             assert im.height == 640 and im.width == 480
                             assert im.getexif().get(274, 1) == 1
 
-    def test_can_create_task_with_big_images(self):
+    @allure.issue(
+        "https://github.com/cvat-ai/cvat/issues/6878",
+        "Image upload inconsistent between SDK and web",
+    )
+    @parametrize("use_cache", STORAGE_METHODS)
+    def test_can_create_task_with_big_images(self, use_cache: bool):
         # Checks for regressions about the issue
         # https://github.com/cvat-ai/cvat/issues/6878
         # In the case of big files (>2.5 MB by default),
@@ -201,7 +213,7 @@ class TestPostTaskData:
         task_data = {
             "client_files": [image_file],
             "image_quality": 70,
-            "use_cache": False,
+            "use_cache": use_cache,
             "use_zip_chunks": True,
         }
 
@@ -223,7 +235,8 @@ class TestPostTaskData:
             chunk_image = chunk_zip.read(infos[0])
             assert chunk_image == image_bytes
 
-    def test_can_create_task_with_exif_rotated_tif_image(self):
+    @parametrize("use_cache", STORAGE_METHODS)
+    def test_can_create_task_with_exif_rotated_tif_image(self, use_cache):
         task_spec = {
             "name": f"test {self._USERNAME} to create a task with exif rotated tif image",
         }
@@ -233,7 +246,7 @@ class TestPostTaskData:
             "server_files": image_files,
             "image_quality": 70,
             "segment_size": 500,
-            "use_cache": False,
+            "use_cache": use_cache,
             "sorting_method": "natural",
         }
 
@@ -486,17 +499,19 @@ class TestPostTaskData:
         assert response.status_code == HTTPStatus.OK
 
     @pytest.mark.with_external_services
+    @pytest.mark.timeout(20)
+    @pytest.mark.parametrize("use_cache", STORAGE_METHODS)
     @pytest.mark.parametrize(
-        "use_cache, cloud_storage_id, manifest, use_bucket_content",
+        "cloud_storage_id, manifest, use_bucket_content",
         [
-            (True, 1, "images_with_manifest/manifest.jsonl", False),  # public bucket
-            (True, 2, "sub/images_with_manifest/manifest.jsonl", True),  # private bucket
-            (False, 1, "images_with_manifest/manifest.jsonl", False),  # public bucket
-            (False, 2, "sub/images_with_manifest/manifest.jsonl", True),  # private bucket
-            (True, 1, None, False),
-            (True, 2, None, True),
-            (False, 1, None, False),
-            (False, 2, None, True),
+            pytest.param(
+                1, "images_with_manifest/manifest.jsonl", False, id="public-with-manifest"
+            ),
+            pytest.param(
+                2, "sub/images_with_manifest/manifest.jsonl", True, id="private-with-manifest"
+            ),
+            pytest.param(1, None, False, id="public-without-manifest"),
+            pytest.param(2, None, True, id="private-without-manifest"),
         ],
     )
     def test_create_task_with_cloud_storage_files(
@@ -548,10 +563,6 @@ class TestPostTaskData:
 
     @pytest.mark.with_external_services
     @pytest.mark.timeout(60)
-    @pytest.mark.skipif(
-        to_bool(os.getenv("CVAT_ALLOW_STATIC_CACHE", False)) is False,
-        reason="requires CVAT_ALLOW_STATIC_CACHE=true on the worker",
-    )
     def test_cannot_create_task_with_cloud_storage_without_cache_when_server_file_is_missing(
         self, cloud_storages
     ):
@@ -573,9 +584,10 @@ class TestPostTaskData:
         assert f"The file '{missing_key}' not found" in message, message
 
     @pytest.mark.with_external_services
+    @pytest.mark.parametrize("use_cache", CACHE)
     @pytest.mark.timeout(60)
     def test_can_create_task_with_cloud_storage_and_manifest_when_manifest_references_missing_file(
-        self, request, cloud_storages
+        self, request, cloud_storages, use_cache
     ):
         cloud_storage = cloud_storages[1]
         s3_client = s3.make_client(bucket=cloud_storage["resource"])
@@ -600,7 +612,7 @@ class TestPostTaskData:
         task_spec = {"name": "manifest lies", "labels": [{"name": "car"}]}
         data_spec = {
             "image_quality": 75,
-            "use_cache": True,
+            "use_cache": use_cache,
             "cloud_storage_id": cloud_storage["id"],
             "chunk_size": 1,
             "server_files": [
@@ -618,9 +630,10 @@ class TestPostTaskData:
         assert task.size == 2, task.size
 
     @pytest.mark.with_external_services
+    @pytest.mark.parametrize("use_cache", CACHE)
     @pytest.mark.timeout(60)
     def test_cannot_create_task_with_cloud_storage_without_manifest_when_server_file_is_missing(
-        self, cloud_storages
+        self, cloud_storages, use_cache
     ):
         cloud_storage = cloud_storages[1]
         missing_key = "this_file_does_not_exist_for_header_download.png"
@@ -628,7 +641,7 @@ class TestPostTaskData:
         task_spec = {"name": "missing key, cache, no manifest", "labels": [{"name": "car"}]}
         data_spec = {
             "image_quality": 75,
-            "use_cache": True,
+            "use_cache": use_cache,
             "cloud_storage_id": cloud_storage["id"],
             "server_files": [missing_key],
         }
@@ -741,17 +754,49 @@ class TestPostTaskData:
     @pytest.mark.with_external_services
     @pytest.mark.parametrize("cloud_storage_id", [2])
     @pytest.mark.parametrize(
-        "use_cache, use_manifest, server_files, server_files_exclude, task_size",
+        # three valid cache/manifest combinations
+        "use_cache, use_manifest",
         [
-            (True, False, ["test/"], None, 6),
-            (True, False, ["test/sub_0/", "test/sub_1/"], None, 6),
-            (True, False, ["test/"], ["test/sub_0/", "test/sub_1/img_1.jpeg"], 2),
-            (True, True, ["test/"], None, 6),
-            (True, True, ["test/sub_0/", "test/sub_1/"], None, 6),
-            (True, True, ["test/"], ["test/sub_0/", "test/sub_1/img_1.jpeg"], 2),
-            (False, False, ["test/"], None, 6),
-            (False, False, ["test/sub_0/", "test/sub_1/"], None, 6),
-            (False, False, ["test/"], ["test/sub_0/", "test/sub_1/img_1.jpeg"], 2),
+            pytest.param(
+                True,
+                False,
+                marks=pytest.mark.cache,
+                id="dynamic_cache-without_manifest",
+            ),
+            pytest.param(
+                True,
+                True,
+                marks=pytest.mark.cache,
+                id="dynamic_cache-with_manifest",
+            ),
+            pytest.param(
+                False,
+                False,
+                id="static_cache-without_manifest",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "server_files, server_files_exclude, task_size",
+        [
+            pytest.param(
+                ["test/"],
+                None,
+                6,
+                id="root",
+            ),
+            pytest.param(
+                ["test/sub_0/", "test/sub_1/"],
+                None,
+                6,
+                id="subdirs",
+            ),
+            pytest.param(
+                ["test/"],
+                ["test/sub_0/", "test/sub_1/img_1.jpeg"],
+                2,
+                id="with_exclusions",
+            ),
         ],
     )
     @pytest.mark.parametrize("org", [""])
@@ -842,8 +887,9 @@ class TestPostTaskData:
             ("data", "cloud_storage_id"),
         ],
     )
+    @pytest.mark.parametrize("use_cache", CACHE)
     def test_user_cannot_create_task_with_cloud_storage_without_access(
-        self, storage_id, spec, field, manifest, regular_lonely_user
+        self, storage_id, spec, field, manifest, regular_lonely_user, use_cache
     ):
         user = regular_lonely_user
 
@@ -853,7 +899,7 @@ class TestPostTaskData:
 
         data_spec = {
             "image_quality": 75,
-            "use_cache": True,
+            "use_cache": use_cache,
         }
 
         if spec == "spec":
@@ -906,6 +952,7 @@ class TestPostTaskData:
             (None, "[e-z]*.jpeg", False, 0, "No media data found"),
         ],
     )
+    @pytest.mark.parametrize("use_cache", CACHE)
     def test_create_task_with_file_pattern(
         self,
         cloud_storage_id,
@@ -916,6 +963,7 @@ class TestPostTaskData:
         expected_error,
         cloud_storages,
         request,
+        use_cache,
     ):
         # prepare dataset on the bucket
         prefixes = ("test_image_",) * 3 if sub_dir else ("a_", "b_", "d_")
@@ -966,7 +1014,7 @@ class TestPostTaskData:
 
         data_spec = {
             "image_quality": 75,
-            "use_cache": True,
+            "use_cache": use_cache,
             "cloud_storage_id": cloud_storage_id,
             "filename_pattern": filename_pattern,
         }
@@ -985,8 +1033,57 @@ class TestPostTaskData:
             assert expected_error and expected_error in rq_job_details.message
 
     @pytest.mark.with_external_services
+    @pytest.mark.parametrize("cloud_storage_id", [1])
+    @pytest.mark.parametrize(
+        "server_files, filename_pattern",
+        [
+            # a directory can be selected explicitly or sent by the UI
+            # when all the files inside it are selected
+            (["videos/", "videos/manifest.jsonl"], None),
+            (["videos/manifest.jsonl"], "videos/*"),
+            (["videos/manifest.jsonl"], "*"),
+            # only a manifest is specified, filename_pattern is set to "*" implicitly
+            (["videos/manifest.jsonl"], None),
+        ],
+    )
+    @pytest.mark.parametrize("use_cache", CACHE)
+    def test_create_task_with_video_and_manifest_in_cloud_storage_directory(
+        self,
+        cloud_storage_id: int,
+        server_files: list[str],
+        filename_pattern: str | None,
+        use_cache: bool,
+    ):
+        # videos/manifest.jsonl is a video manifest describing videos/video_1.mp4;
+        # it must not be parsed as an image manifest when the directory or the
+        # filename pattern is resolved into files
+        expected_frame_count = 3
+
+        task_spec = {
+            "name": "Task with a video and a manifest in a cloud storage directory",
+            "labels": [{"name": "car"}],
+        }
+
+        data_spec = {
+            "image_quality": 75,
+            "use_cache": use_cache,
+            "cloud_storage_id": cloud_storage_id,
+            "server_files": server_files,
+        }
+        if filename_pattern:
+            data_spec["filename_pattern"] = filename_pattern
+
+        task_id, _ = create_task(self._USERNAME, task_spec, data_spec)
+
+        with make_api_client(self._USERNAME) as api_client:
+            task, response = api_client.tasks_api.retrieve(task_id)
+            assert response.status == HTTPStatus.OK
+            assert task.size == expected_frame_count
+            assert task.mode == "interpolation"
+
+    @pytest.mark.with_external_services
+    @pytest.mark.timeout(20)
     @pytest.mark.parametrize("use_manifest", [True, False])
-    @pytest.mark.parametrize("use_cache", [True, False])
     @pytest.mark.parametrize(
         "sorting_method", ["natural", "predefined", "lexicographical", "random"]
     )
@@ -996,10 +1093,11 @@ class TestPostTaskData:
             (1, ""),
         ],
     )
+    @pytest.mark.parametrize("use_cache", STORAGE_METHODS)
     def test_create_task_with_cloud_storage_and_retrieve_data(
         self,
-        use_manifest: bool,
         use_cache: bool,
+        use_manifest: bool,
         sorting_method: str,
         cloud_storage_id: int,
         org: str,
@@ -1039,6 +1137,7 @@ class TestPostTaskData:
             (1, ""),
         ],
     )
+    @pytest.mark.parametrize("use_cache", CACHE)
     def test_create_task_with_cloud_storage_and_check_data_sorting(
         self,
         filenames: list[str],
@@ -1047,6 +1146,7 @@ class TestPostTaskData:
         org: str,
         cloud_storages,
         request,
+        use_cache: bool,
     ):
         cloud_storage = cloud_storages[cloud_storage_id]
 
@@ -1054,7 +1154,7 @@ class TestPostTaskData:
             request=request,
             cloud_storage=cloud_storage,
             use_manifest=False,
-            use_cache=True,
+            use_cache=use_cache,
             server_files=["test/sub_0/" + f for f in filenames],
             org=org,
             sorting_method=sorting_method,
@@ -1074,12 +1174,14 @@ class TestPostTaskData:
             (1, ""),
         ],
     )
+    @pytest.mark.parametrize("use_cache", STORAGE_METHODS)
     def test_create_task_with_cloud_storage_and_check_retrieve_data_meta(
         self,
         cloud_storage_id: int,
         org: str,
         cloud_storages,
         request,
+        use_cache,
     ):
         cloud_storage = cloud_storages[cloud_storage_id]
 
@@ -1093,7 +1195,7 @@ class TestPostTaskData:
             request=request,
             cloud_storage=cloud_storage,
             use_manifest=False,
-            use_cache=False,
+            use_cache=use_cache,
             server_files=["test/video/video.mkv"],
             org=org,
             data_spec_kwargs=data_spec,
@@ -1745,6 +1847,40 @@ class TestPostTaskData:
                     for img, img_meta in zip(chunk_images.values(), job_meta.frames):
                         assert (img.shape[0], img.shape[1]) == (img_meta.height, img_meta.width)
 
+    def test_can_create_task_with_deprecated_consensus_replicas_task_param(
+        self, request: pytest.FixtureRequest
+    ):
+        # Clients created before the rename send the replica count as consensus_replicas
+        segment_size = 2
+        regular_job_count = 2
+        consensus_replicas = 2
+
+        task_params = {
+            "name": request.node.name,
+            "labels": [{"name": "car"}],
+            "segment_size": segment_size,
+            "consensus_replicas": consensus_replicas,
+        }
+        data_params = {
+            "image_quality": 70,
+            "client_files": generate_image_files(count=segment_size * regular_job_count),
+        }
+
+        task_id, _ = create_task(username=self._USERNAME, spec=task_params, data=data_params)
+
+        with make_api_client(user=self._USERNAME) as api_client:
+            jobs = get_paginated_collection(
+                endpoint=api_client.jobs_api.list_endpoint, task_id=task_id
+            )
+
+        annotation_jobs = [j for j in jobs if j.type == "annotation"]
+        replica_jobs = [j for j in jobs if j.type == "replica"]
+        assert len(annotation_jobs) == regular_job_count
+        assert len(replica_jobs) == regular_job_count * consensus_replicas
+        for annotation_job in annotation_jobs:
+            replicas = [j for j in replica_jobs if j.parent_job_id == annotation_job.id]
+            assert len(replicas) == consensus_replicas
+
     def test_can_create_task_with_consensus(self, request: pytest.FixtureRequest):
         segment_size = 2
         regular_job_count = 2
@@ -1755,7 +1891,7 @@ class TestPostTaskData:
         task_params = {
             "name": request.node.name,
             "segment_size": segment_size,
-            "consensus_replicas": replication,
+            "initial_replicas": replication,
         }
 
         data_params = {
@@ -1778,7 +1914,7 @@ class TestPostTaskData:
             consensus_job_metas = {
                 job.id: json.loads(api_client.jobs_api.retrieve_data_meta(job.id)[1].data)
                 for job in jobs
-                if job.type == "consensus_replica"
+                if job.type == "replica"
             }
 
         assert task.segment_size == segment_size
@@ -1824,9 +1960,9 @@ class TestPostTaskData:
 
 @pytest.mark.usefixtures("restore_db_per_class")
 @pytest.mark.usefixtures("restore_cvat_data_per_class")
-@pytest.mark.usefixtures("restore_redis_ondisk_per_function")
+@pytest.mark.usefixtures("restore_redis_ondisk_per_class")
 @pytest.mark.usefixtures("restore_redis_ondisk_after_class")
-@pytest.mark.usefixtures("restore_redis_inmem_per_function")
+@pytest.mark.usefixtures("restore_redis_inmem_per_class")
 class TestTaskData(TestTasksBase):
     @staticmethod
     def _retrieve_data_with_range(
@@ -1856,6 +1992,7 @@ class TestTaskData(TestTasksBase):
         assert partial_response.headers["Accept-Ranges"] == "bytes"
         assert partial_response.headers["Content-Range"] == f"bytes 0-99/{len(full_chunk)}"
         assert partial_response.headers["Content-Length"] == "100"
+        assert partial_response.headers["X-Chunk-Size"] == str(len(full_chunk))
         assert "X-Checksum" in partial_response.headers
         assert "X-Updated-Date" in partial_response.headers
 
@@ -1869,6 +2006,7 @@ class TestTaskData(TestTasksBase):
         assert open_ended_response.headers["Content-Range"] == (
             f"bytes {range_start}-{len(full_chunk) - 1}/{len(full_chunk)}"
         )
+        assert open_ended_response.headers["X-Chunk-Size"] == str(len(full_chunk))
 
         invalid_range_response = self._retrieve_data_with_range(
             api_client, resource, resource_id, range_header=f"bytes={len(full_chunk)}-", **params
@@ -1878,6 +2016,7 @@ class TestTaskData(TestTasksBase):
         assert invalid_range_response.data == b""
         assert invalid_range_response.headers["Accept-Ranges"] == "bytes"
         assert invalid_range_response.headers["Content-Range"] == f"bytes */{len(full_chunk)}"
+        assert invalid_range_response.headers["X-Chunk-Size"] == str(len(full_chunk))
 
         unsupported_unit_response = self._retrieve_data_with_range(
             api_client, resource, resource_id, range_header="items=0-99", **params
@@ -1886,6 +2025,7 @@ class TestTaskData(TestTasksBase):
         assert unsupported_unit_response.status == HTTPStatus.OK
         assert unsupported_unit_response.data == full_chunk
         assert unsupported_unit_response.headers["Accept-Ranges"] == "bytes"
+        assert unsupported_unit_response.headers["X-Chunk-Size"] == str(len(full_chunk))
         assert "Content-Range" not in unsupported_unit_response.headers
 
         malformed_range_response = self._retrieve_data_with_range(
@@ -1912,19 +2052,20 @@ class TestTaskData(TestTasksBase):
         assert gzip_range_response.status == HTTPStatus.PARTIAL_CONTENT
         assert response_data == full_chunk
         assert gzip_range_response.headers["Accept-Ranges"] == "bytes"
+        assert gzip_range_response.headers["X-Chunk-Size"] == str(len(full_chunk))
         assert gzip_range_response.headers["Content-Range"] == (
             f"bytes 0-{len(full_chunk) - 1}/{len(full_chunk)}"
         )
 
-    def test_can_get_data_chunk_byte_ranges(self, fxt_uploaded_images_task: tuple[ITaskSpec, int]):
-        _, task_id = fxt_uploaded_images_task
-
+    @parametrize("task_spec, task_id", [fixture_ref("fxt_uploaded_images_task")])
+    def test_can_get_data_chunk_byte_ranges(self, task_spec: ITaskSpec, task_id: int):
         with make_api_client(self._USERNAME) as api_client:
             _, task_chunk_response = api_client.tasks_api.retrieve_data(
                 task_id, type="chunk", quality="compressed", number=0, _parse_response=False
             )
             assert task_chunk_response.status == HTTPStatus.OK
             assert task_chunk_response.headers["Accept-Ranges"] == "bytes"
+            assert task_chunk_response.headers["X-Chunk-Size"] == str(len(task_chunk_response.data))
 
             self._check_chunk_ranges(
                 api_client,
@@ -1944,6 +2085,7 @@ class TestTaskData(TestTasksBase):
             )
             assert job_chunk_response.status == HTTPStatus.OK
             assert job_chunk_response.headers["Accept-Ranges"] == "bytes"
+            assert job_chunk_response.headers["X-Chunk-Size"] == str(len(job_chunk_response.data))
 
             self._check_chunk_ranges(
                 api_client,
@@ -1954,6 +2096,210 @@ class TestTaskData(TestTasksBase):
                 quality="compressed",
                 index=0,
             )
+
+    def _ensure_task_has_mixed_job_chunk_counts(self, task_id: int) -> None:
+        "Check the task has both jobs with both 1 and multiple chunks"
+
+        with make_api_client(self._USERNAME) as api_client:
+            annotation_jobs = [
+                job
+                for job in get_paginated_collection(
+                    api_client.jobs_api.list_endpoint, task_id=task_id
+                )
+                if job.type == "annotation"
+            ]
+            assert annotation_jobs
+
+            chunk_counts = set()
+            for job in annotation_jobs:
+                job_meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
+                chunk_counts.add(math.ceil(job_meta.size / job_meta.chunk_size))
+
+            assert min(chunk_counts) == 1 and max(chunk_counts) > 1, (
+                "The task must have both single-chunk and multi-chunk jobs, "
+                f"got job chunk counts {sorted(chunk_counts)}"
+            )
+
+    @allure.issue(
+        "https://github.com/cvat-ai/cvat/issues/11006", "Persistent HTTP 429 on honeypot updates"
+    )
+    def _image_task_with_honeypots_and_mixed_job_chunk_counts_base(
+        self, request: pytest.FixtureRequest, **kwargs
+    ) -> tuple[ITaskSpec, int]:
+        "The task to check for regressions on https://github.com/cvat-ai/cvat/issues/11006"
+
+        # The chunk size is picked so that the task has both single-chunk and multi-chunk jobs:
+        # the regular jobs have 4 + 2 honeypot frames, and the last one has 2 + 2.
+        # Honeypots are placed randomly inside a job, so both the first and the last chunk
+        # of a job can contain them.
+        task_spec, task_id = self._image_task_with_honeypots_and_segments_base(
+            request, chunk_size=4, **kwargs
+        )
+        self._ensure_task_has_mixed_job_chunk_counts(task_id)
+        return task_spec, task_id
+
+    @fixture(scope="class")
+    @parametrize("use_cache", FILE_SYSTEM)
+    def fxt_uploaded_images_task_with_honeypots_mixed_job_chunk_counts_and_changed_honeypots(
+        self, request: pytest.FixtureRequest, *, use_cache: bool
+    ) -> tuple[ITaskSpec, int]:
+        "The task to check for regressions on https://github.com/cvat-ai/cvat/issues/11006"
+
+        assert not use_cache, "fixture must exercise static FILE_SYSTEM storage"
+        task_spec, task_id = self._image_task_with_honeypots_and_mixed_job_chunk_counts_base(
+            request, use_cache=False
+        )
+        self._rotate_all_task_honeypots(task_id, task_spec=task_spec)
+        return task_spec, task_id
+
+    @staticmethod
+    def _read_chunk_frames(
+        data: bytes, chunk_type: str, *, is_point_cloud: bool
+    ) -> Iterator[Image.Image | bytes]:
+        chunk_file = io.BytesIO(data)
+        if chunk_type == "video":
+            yield from read_video_file(chunk_file)
+            return
+
+        assert chunk_type == "imageset"
+        with zipfile.ZipFile(chunk_file) as archive:
+            # The client assigns frame indices in archive order.
+            for offset, name in enumerate(archive.namelist()):
+                stem, extension = osp.splitext(name)
+                assert stem == f"{offset:06d}"
+                if is_point_cloud:
+                    assert extension == ".pcd"
+                    yield archive.read(name)
+                else:
+                    yield Image.open(io.BytesIO(archive.read(name)))
+
+    @staticmethod
+    def _iter_chunks(
+        frame_ids: Sequence[int], chunk_size: int
+    ) -> Iterator[tuple[int, Sequence[int]]]:
+        for chunk_id, start in enumerate(range(0, len(frame_ids), chunk_size)):
+            yield chunk_id, frame_ids[start : start + chunk_size]
+
+    def _check_chunk(
+        self,
+        task_spec: ITaskSpec,
+        resource: models.TaskRead | models.JobRead,
+        response: HTTPResponse,
+        *,
+        quality: str,
+        expected_frame_ids: Sequence[int],
+        included_frames: Sequence[int] | None = None,
+    ) -> None:
+        # GT jobs return image sets even when the task contains video.
+        is_gt = isinstance(resource, models.JobRead) and resource.type == "ground_truth"
+        is_video = task_spec.source_data_type == SourceDataType.video and not is_gt
+        if quality == "original":
+            chunk_type = resource.data_original_chunk_type
+            assert chunk_type == ("video" if is_video else "imageset")
+        else:
+            chunk_type = resource.data_compressed_chunk_type
+            compressed_video = is_video and not getattr(task_spec, "use_zip_chunks", False)
+            assert chunk_type == ("video" if compressed_video else "imageset")
+
+        assert response.status == HTTPStatus.OK
+        expected_mime_type = "video/mp4" if chunk_type == "video" else "application/zip"
+        assert response.headers["Content-Type"] == expected_mime_type
+
+        is_point_cloud = resource.media_type == "point_cloud"
+        frames = self._read_chunk_frames(response.data, chunk_type, is_point_cloud=is_point_cloud)
+        for frame, frame_id in zip(frames, expected_frame_ids, strict=True):
+            is_placeholder = bool(included_frames and frame_id not in included_frames)
+            if is_point_cloud:
+                if is_placeholder:
+                    assert b"POINTS 0\n" in frame
+                else:
+                    assert isinstance(task_spec, ImagesTaskSpec)
+                    assert frame == task_spec.read_frame_bytes(frame_id)
+            else:
+                expected = (
+                    Image.new("RGB", (1, 1)) if is_placeholder else task_spec.read_frame(frame_id)
+                )
+                self._compare_images(
+                    expected,
+                    frame,
+                    must_be_identical=(
+                        task_spec.source_data_type == SourceDataType.images
+                        and quality == "original"
+                    ),
+                )
+
+    def _check_honeypot_media(
+        self, api_client: ApiClient, task: dict[str, Any], layout: dict[str, Any]
+    ) -> None:
+        def get_job_data(job_id: int, **params: Any) -> bytes:
+            _, response = api_client.jobs_api.retrieve_data(job_id, **params, _parse_response=False)
+            assert response.status == HTTPStatus.OK, (job_id, params)
+            return response.data
+
+        meta, _ = api_client.tasks_api.retrieve_data_meta(task["id"])
+        is_point_cloud = task["jobs"][0]["media_type"] == "point_cloud"
+        qualities = ("original", "compressed")
+        chunks = {}
+        for job in task["jobs"]:
+            chunk_ids = range(math.ceil(job["frame_count"] / meta.chunk_size))
+            for index, quality in product(chunk_ids, qualities):
+                data = get_job_data(job["id"], type="chunk", index=index, quality=quality)
+                chunks[job["id"], index, quality] = list(
+                    self._read_chunk_frames(data, "imageset", is_point_cloud=is_point_cloud)
+                )
+
+        for frame, source in zip(
+            layout["honeypot_frames"], layout["honeypot_real_frames"], strict=True
+        ):
+            job = next(j for j in task["jobs"] if j["start_frame"] <= frame <= j["stop_frame"])
+            assert meta.frames[frame].name == meta.frames[source].name
+            assert meta.frames[frame].related_files == meta.frames[source].related_files
+            index, offset = divmod(frame - job["start_frame"], meta.chunk_size)
+            for quality in qualities:
+                expected = get_job_data(task["gt_id"], type="frame", number=source, quality=quality)
+                actual = get_job_data(job["id"], type="frame", number=frame, quality=quality)
+                chunk_frame = chunks[job["id"], index, quality][offset]
+                if is_point_cloud:
+                    assert b"FIELDS x y z" in expected.splitlines()
+                    assert actual == chunk_frame == expected
+                else:
+                    image = Image.open(io.BytesIO(expected))
+                    self._compare_images(image, Image.open(io.BytesIO(actual)))
+                    self._compare_images(image, chunk_frame)
+
+            if is_point_cloud:
+                assert meta.frames[source].related_files == 1
+            if meta.frames[source].related_files:
+                context_images = []
+                for job_id, number in ((task["gt_id"], source), (job["id"], frame)):
+                    data = get_job_data(job_id, type="context_image", number=number)
+                    with zipfile.ZipFile(io.BytesIO(data)) as images:
+                        [name] = images.namelist()
+                        context_images.append(images.read(name))
+                assert context_images[0] == context_images[1]
+
+    @allure.issue(
+        "https://github.com/cvat-ai/cvat/issues/11006", "Persistent HTTP 429 on honeypot updates"
+    )
+    @pytest.mark.timeout(300)
+    @pytest.mark.parametrize("use_cache", CACHE)
+    @pytest.mark.parametrize("annotation_type", ["rectangle", "cuboid"])
+    def test_all_job_chunks_available_after_honeypot_frame_change(
+        self, use_cache: bool, annotation_type: str
+    ) -> None:
+        task = create_validation_task(
+            self._USERNAME, "gt_pool", annotation_type=annotation_type, use_cache=use_cache
+        )
+        self._ensure_task_has_mixed_job_chunk_counts(task["id"])
+        with make_api_client(self._USERNAME) as api_client:
+            # Populate the cache before changing the source frames.
+            self._check_honeypot_media(api_client, task, task["layout"])
+
+            self._rotate_all_task_honeypots(task["id"])
+
+            layout, _ = api_client.tasks_api.retrieve_validation_layout(task["id"])
+            assert layout.honeypot_real_frames != task["layout"]["honeypot_real_frames"]
+            self._check_honeypot_media(api_client, task, layout.to_dict())
 
     @parametrize("task_spec, task_id", TestTasksBase._all_task_cases)
     def test_can_get_task_meta(self, task_spec: ITaskSpec, task_id: int):
@@ -2038,69 +2384,23 @@ class TestTaskData(TestTasksBase):
         # This test has to check all the task chunks availability, it can make many requests
         timeout=300
     )
-    @parametrize("task_spec, task_id", TestTasksBase._2d_task_cases)
-    def test_can_get_task_chunks(self, task_spec: ITaskSpec, task_id: int):
+    @parametrize("task_spec, task_id", TestTasksBase._chunk_task_cases)
+    def test_can_get_task_chunks(self, task_spec: ITaskSpec, task_id: int) -> None:
         with make_api_client(self._USERNAME) as api_client:
             task, _ = api_client.tasks_api.retrieve(task_id)
-            task_meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
+            meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
+            frame_ids = range(meta.start_frame, meta.stop_frame + 1, task_spec.frame_step)
+            assert len(frame_ids) == meta.size
 
-            if task_spec.source_data_type == SourceDataType.images:
-                assert task.data_original_chunk_type == "imageset"
-                assert task.data_compressed_chunk_type == "imageset"
-            elif task_spec.source_data_type == SourceDataType.video:
-                assert task.data_original_chunk_type == "video"
-
-                if getattr(task_spec, "use_zip_chunks", False):
-                    assert task.data_compressed_chunk_type == "imageset"
-                else:
-                    assert task.data_compressed_chunk_type == "video"
-            else:
-                assert False
-
-            task_abs_frames = range(
-                task_meta.start_frame, task_meta.stop_frame + 1, task_spec.frame_step
-            )
-            task_chunk_frames = [
-                (chunk_number, list(chunk_frames))
-                for chunk_number, chunk_frames in groupby(
-                    task_abs_frames,
-                    key=lambda abs_frame: (
-                        (abs_frame - task_meta.start_frame) // task_spec.frame_step
-                    )
-                    // task_meta.chunk_size,
-                )
-            ]
-            for quality, (chunk_id, expected_chunk_frame_ids) in product(
-                ["original", "compressed"], task_chunk_frames
+            for quality, (chunk_id, expected) in product(
+                ("original", "compressed"), self._iter_chunks(frame_ids, meta.chunk_size)
             ):
                 _, response = api_client.tasks_api.retrieve_data(
                     task_id, type="chunk", quality=quality, number=chunk_id, _parse_response=False
                 )
-
-                chunk_file = io.BytesIO(response.data)
-                if zipfile.is_zipfile(chunk_file):
-                    with zipfile.ZipFile(chunk_file, "r") as chunk_archive:
-                        chunk_images = {
-                            int(os.path.splitext(name)[0]): np.array(
-                                Image.open(io.BytesIO(chunk_archive.read(name)))
-                            )
-                            for name in chunk_archive.namelist()
-                        }
-                        chunk_images = dict(sorted(chunk_images.items(), key=lambda e: e[0]))
-                else:
-                    chunk_images = dict(enumerate(read_video_file(chunk_file)))
-
-                assert sorted(chunk_images.keys()) == list(range(len(expected_chunk_frame_ids)))
-
-                for chunk_frame, abs_frame_id in zip(chunk_images, expected_chunk_frame_ids):
-                    self._compare_images(
-                        task_spec.read_frame(abs_frame_id),
-                        chunk_images[chunk_frame],
-                        must_be_identical=(
-                            task_spec.source_data_type == SourceDataType.images
-                            and quality == "original"
-                        ),
-                    )
+                self._check_chunk(
+                    task_spec, task, response, quality=quality, expected_frame_ids=expected
+                )
 
     def test_can_get_cloud_bin_pointcloud_task_chunks(
         self, fxt_cloud_bin_pointcloud_task: tuple[ITaskSpec, int]
@@ -2220,7 +2520,7 @@ class TestTaskData(TestTasksBase):
                     assert len(job_meta.frames) == job_meta.size
 
     @parametrize("task_spec, task_id", TestTasksBase._tasks_with_simple_gt_job_cases)
-    def test_can_get_simple_gt_job_meta(self, task_spec: ITaskSpec, task_id: int):
+    def test_can_get_simple_gt_job_meta(self, task_spec: ITaskSpec, task_id: int) -> None:
         with make_api_client(self._USERNAME) as api_client:
             jobs = sorted(
                 get_paginated_collection(
@@ -2240,19 +2540,23 @@ class TestTaskData(TestTasksBase):
             )
             assert job_meta.frame_filter == getattr(task_spec, "frame_filter", "")
 
-            frame_selection_method = task_spec.validation_params.frame_selection_method.value
-            if frame_selection_method == "random_uniform":
-                validation_frames_count = task_spec.validation_params.frame_count
-            elif frame_selection_method == "random_per_job":
-                frames_per_job_count = task_spec.validation_params.frames_per_job_count
-                validation_frames_count = (
-                    task_spec.size // task_spec.segment_size * frames_per_job_count
-                    + min(task_spec.size % task_spec.segment_size, frames_per_job_count)
-                )
-            elif frame_selection_method == "manual":
-                validation_frames_count = len(task_spec.validation_params.frames)
+            if task_spec.manual_gt_frames is not None:
+                assert job_meta.included_frames == task_spec.manual_gt_frames
+                validation_frames_count = len(task_spec.manual_gt_frames)
             else:
-                raise NotImplementedError(frame_selection_method)
+                frame_selection_method = task_spec.validation_params.frame_selection_method.value
+                if frame_selection_method == "random_uniform":
+                    validation_frames_count = task_spec.validation_params.frame_count
+                elif frame_selection_method == "random_per_job":
+                    frames_per_job_count = task_spec.validation_params.frames_per_job_count
+                    validation_frames_count = (
+                        task_spec.size // task_spec.segment_size * frames_per_job_count
+                        + min(task_spec.size % task_spec.segment_size, frames_per_job_count)
+                    )
+                elif frame_selection_method == "manual":
+                    validation_frames_count = len(task_spec.validation_params.frames)
+                else:
+                    raise NotImplementedError(frame_selection_method)
 
             assert job_meta.size == validation_frames_count
 
@@ -2323,8 +2627,8 @@ class TestTaskData(TestTasksBase):
             # Only annotation jobs can have replicas
             annotation_jobs = [j for j in jobs if j.type == "annotation"]
             assert (
-                len([j for j in jobs if j.type == "consensus_replica"])
-                == len(annotation_jobs) * task_spec.consensus_replicas
+                len([j for j in jobs if j.type == "replica"])
+                == len(annotation_jobs) * task_spec.initial_replicas
             )
 
             for job in annotation_jobs:
@@ -2332,10 +2636,8 @@ class TestTaskData(TestTasksBase):
                     api_client.jobs_api.retrieve_data_meta(job.id)[1].data
                 )
 
-                replicas = [
-                    j for j in jobs if j.type == "consensus_replica" if j.parent_job_id == job.id
-                ]
-                assert len(replicas) == task_spec.consensus_replicas
+                replicas = [j for j in jobs if j.type == "replica" if j.parent_job_id == job.id]
+                assert len(replicas) == task_spec.initial_replicas
 
                 for replica_job in replicas:
                     replica_job_meta = json.loads(
@@ -2347,7 +2649,15 @@ class TestTaskData(TestTasksBase):
         # This test has to check all the job frames availability, it can make many requests
         timeout=300
     )
-    @parametrize("task_spec, task_id", TestTasksBase._2d_task_cases)
+    @parametrize(
+        "task_spec, task_id",
+        TestTasksBase._2d_task_cases
+        + [
+            fixture_ref(
+                fxt_uploaded_images_task_with_honeypots_mixed_job_chunk_counts_and_changed_honeypots
+            )
+        ],
+    )
     def test_can_get_job_frames(self, task_spec: ITaskSpec, task_id: int):
         with make_api_client(self._USERNAME) as api_client:
             jobs = sorted(
@@ -2397,129 +2707,52 @@ class TestTaskData(TestTasksBase):
         # This test has to check all the job chunks availability, it can make many requests
         timeout=300
     )
-    @parametrize("task_spec, task_id", TestTasksBase._2d_task_cases)
+    @parametrize("task_spec, task_id", TestTasksBase._chunk_task_cases)
     @parametrize("indexing", ["absolute", "relative"])
-    def test_can_get_job_chunks(self, task_spec: ITaskSpec, task_id: int, indexing: str):
-        _placeholder_image = Image.fromarray(np.zeros((1, 1, 3), dtype=np.uint8))
-
+    def test_can_get_job_chunks(self, task_spec: ITaskSpec, task_id: int, indexing: str) -> None:
         with make_api_client(self._USERNAME) as api_client:
-            jobs = sorted(
-                get_paginated_collection(api_client.jobs_api.list_endpoint, task_id=task_id),
-                key=lambda j: j.start_frame,
-            )
-
+            jobs = get_paginated_collection(api_client.jobs_api.list_endpoint, task_id=task_id)
             task_meta, _ = api_client.tasks_api.retrieve_data_meta(task_id)
-
+            task_frames = range(
+                task_meta.start_frame, task_meta.stop_frame + 1, task_spec.frame_step
+            )
             for job in jobs:
                 job_meta, _ = api_client.jobs_api.retrieve_data_meta(job.id)
-
                 if job_meta.included_frames:
                     assert len(job_meta.included_frames) == job_meta.size
 
-                if task_spec.source_data_type == SourceDataType.images:
-                    assert job.data_original_chunk_type == "imageset"
-                    assert job.data_compressed_chunk_type == "imageset"
-                elif task_spec.source_data_type == SourceDataType.video:
-                    assert job.data_original_chunk_type == "video"
-
-                    if getattr(task_spec, "use_zip_chunks", False):
-                        assert job.data_compressed_chunk_type == "imageset"
-                    else:
-                        assert job.data_compressed_chunk_type == "video"
-                else:
-                    assert False
-
                 if indexing == "absolute":
-                    chunk_count = math.ceil(task_meta.size / task_meta.chunk_size)
-
-                    def get_task_chunk_abs_frame_ids(chunk_id: int) -> Sequence[int]:
-                        return range(
-                            task_meta.start_frame
-                            + chunk_id * task_meta.chunk_size * task_spec.frame_step,
-                            task_meta.start_frame
-                            + min((chunk_id + 1) * task_meta.chunk_size, task_meta.size)
-                            * task_spec.frame_step,
-                            task_spec.frame_step,
-                        )
-
-                    def get_job_frame_ids() -> Sequence[int]:
-                        return range(
-                            job_meta.start_frame, job_meta.stop_frame + 1, task_spec.frame_step
-                        )
-
-                    def get_expected_chunk_abs_frame_ids(chunk_id: int):
-                        return sorted(
-                            set(get_task_chunk_abs_frame_ids(chunk_id)) & set(get_job_frame_ids())
-                        )
-
-                    job_chunk_ids = (
-                        task_chunk_id
-                        for task_chunk_id in range(chunk_count)
-                        if get_expected_chunk_abs_frame_ids(task_chunk_id)
+                    # Task chunks are clipped to the job range and keep placeholders for GT gaps.
+                    chunks = self._iter_chunks(task_frames, task_meta.chunk_size)
+                    job_range = range(
+                        job_meta.start_frame, job_meta.stop_frame + 1, task_spec.frame_step
                     )
                 else:
-                    chunk_count = math.ceil(job_meta.size / job_meta.chunk_size)
-                    job_chunk_ids = range(chunk_count)
+                    assert indexing == "relative"
+                    # Job-relative chunks only contain frames assigned to the job.
+                    chunks = self._iter_chunks(
+                        self._get_job_abs_frame_set(job_meta), job_meta.chunk_size
+                    )
 
-                    def get_expected_chunk_abs_frame_ids(chunk_id: int):
-                        job_abs_frames = self._get_job_abs_frame_set(job_meta)
-                        return job_abs_frames[
-                            chunk_id * job_meta.chunk_size : (chunk_id + 1) * job_meta.chunk_size
-                        ]
-
-                for quality, chunk_id in product(["original", "compressed"], job_chunk_ids):
-                    expected_chunk_abs_frame_ids = get_expected_chunk_abs_frame_ids(chunk_id)
-
-                    kwargs = {}
+                for quality, (chunk_id, frame_ids) in product(("original", "compressed"), chunks):
                     if indexing == "absolute":
-                        kwargs["number"] = chunk_id
-                    elif indexing == "relative":
-                        kwargs["index"] = chunk_id
+                        frame_ids = [frame_id for frame_id in frame_ids if frame_id in job_range]
+                        if not frame_ids:
+                            continue
+                        params = {"number": chunk_id}
                     else:
-                        assert False
+                        params = {"index": chunk_id}
 
                     _, response = api_client.jobs_api.retrieve_data(
-                        job.id,
-                        type="chunk",
+                        job.id, type="chunk", quality=quality, **params, _parse_response=False
+                    )
+                    self._check_chunk(
+                        task_spec,
+                        job,
+                        response,
                         quality=quality,
-                        **kwargs,
-                        _parse_response=False,
+                        expected_frame_ids=frame_ids,
+                        included_frames=(
+                            job_meta.included_frames if indexing == "absolute" else None
+                        ),
                     )
-
-                    chunk_file = io.BytesIO(response.data)
-                    if zipfile.is_zipfile(chunk_file):
-                        with zipfile.ZipFile(chunk_file, "r") as chunk_archive:
-                            chunk_images = {
-                                int(os.path.splitext(name)[0]): np.array(
-                                    Image.open(io.BytesIO(chunk_archive.read(name)))
-                                )
-                                for name in chunk_archive.namelist()
-                            }
-                            chunk_images = dict(sorted(chunk_images.items(), key=lambda e: e[0]))
-                    else:
-                        chunk_images = dict(enumerate(read_video_file(chunk_file)))
-
-                    assert sorted(chunk_images.keys()) == list(
-                        range(len(expected_chunk_abs_frame_ids))
-                    )
-
-                    for chunk_frame, abs_frame_id in zip(
-                        chunk_images, expected_chunk_abs_frame_ids
-                    ):
-                        if (
-                            indexing == "absolute"
-                            and job_meta.included_frames
-                            and abs_frame_id not in job_meta.included_frames
-                        ):
-                            expected_image = _placeholder_image
-                        else:
-                            expected_image = task_spec.read_frame(abs_frame_id)
-
-                        self._compare_images(
-                            expected_image,
-                            chunk_images[chunk_frame],
-                            must_be_identical=(
-                                task_spec.source_data_type == SourceDataType.images
-                                and quality == "original"
-                            ),
-                        )

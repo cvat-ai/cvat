@@ -6,6 +6,9 @@ weight: 1
 description: 'Instructions for deploying CVAT on a Kubernetes cluster.'
 aliases:
 - /docs/administration/advanced/k8s_deployment_with_helm/
+products:
+  - community
+  - enterprise
 ---
 
 ---
@@ -34,8 +37,9 @@ helm dependency update
      ```yaml
      traefik:
        service:
-         externalIPs:
-           - "your minikube IP (can be obtained with `minikube ip` command)"
+         spec:
+           externalIPs:
+             - "your minikube IP (can be obtained with `minikube ip` command)"
      ```
    - Also ensure that your CVAT ingress appears on your hosts file (/etc/hosts).
      You can do this by running this command:
@@ -153,7 +157,54 @@ Before starting, ensure that the following prerequisites are met:
      ```
 
 ### Analytics
-Analytics is enabled by default, to disable set `analytics.enabled: false` in your `values.override.yaml`
+
+Analytics is enabled by default. To disable it, set `analytics.enabled` and
+`clickhouse.enabled` to `false` in `values.override.yaml`.
+
+By default, the chart creates `cvat-analytics-secret` from the ClickHouse
+settings under `analytics`. The Secret name is currently fixed. The backend,
+Vector, Grafana and the bundled ClickHouse all use `cvat-analytics-secret`.
+
+To supply this Secret externally, add the following to `values.override.yaml`.
+
+```yaml
+analytics:
+  secret:
+    create: false
+```
+
+Provide the Secret in the release namespace with the keys `CLICKHOUSE_HOST`,
+`CLICKHOUSE_PORT`, `CLICKHOUSE_DB`, `CLICKHOUSE_USER` and `CLICKHOUSE_PASSWORD`.
+If you use an external ClickHouse instance, also set `clickhouse.enabled` to
+`false`.
+
+If Helm currently manages the Secret, switching `analytics.secret.create` to
+`false` removes it during the upgrade. Prepare your external secret provider
+to recreate it under the same name.
+
+### Connecting to private cloud storage endpoints
+
+CVAT uses [Smokescreen](https://github.com/stripe/smokescreen) as an
+outbound request proxy for backend requests.
+If you attach an S3-compatible cloud storage, such as MinIO, and its endpoint
+resolves to a private or otherwise restricted IP address, CVAT can fail to
+connect with an error similar to:
+
+```text
+Failed to connect to proxy URL: "http://localhost:4750"
+```
+
+Allow the specific trusted storage IP address in `values.override.yaml`:
+
+```yaml
+smokescreen:
+  opts: '--allow-address=<storage_endpoint_ip>'
+```
+
+This value is applied to CVAT backend pods through the shared backend
+environment. If you use custom manifests, make sure the same Smokescreen
+option is set for every backend pod that can create, validate, import from,
+export to, or read data from cloud storage.
 
 ## Deployment
 
@@ -349,6 +400,10 @@ kubectl delete deployments --namespace=foo -l app=cvat-app
 It is assumed that you have created a PersistentVolumeClaim named `my-claim-name`
 and a PersistentVolume that backing the claim.
 Claims must exist in the same namespace as the Pod using the claim.
+The same claim can be mounted concurrently by several CVAT backend Pods. If these
+Pods can be scheduled on different nodes, the backing volume must support the
+`ReadWriteMany` (RWX) access mode. `ReadWriteOnce` (RWO) can be used only when all
+Pods using the claim are scheduled on the same node.
 For details [see](https://kubernetes.io/docs/concepts/storage/persistent-volumes).
 Add these values in the `values.override.yaml`:
 ```yaml

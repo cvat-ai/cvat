@@ -32,7 +32,7 @@ context('Export, import an annotation task.', { browser: '!firefox' }, () => {
     let ctmBeforeExport;
 
     const createRectangleShape2Points = {
-        points: 'By 2 Points',
+        points: '2 Points',
         type: 'Shape',
         labelName,
         firstX: 250,
@@ -105,6 +105,7 @@ context('Export, import an annotation task.', { browser: '!firefox' }, () => {
         it('Import the task. Check id, labels, shape.', () => {
             cy.intercept({ method: /PATCH|POST/, url: /\/api\/tasks\/backup.*/ }).as('importTask');
             cy.intercept({ method: /GET/, url: /\/api\/requests.*/ }).as('requestStatus');
+            cy.intercept({ method: 'GET', pathname: '/api/tasks' }).as('refreshTasks');
             cy.get('.cvat-create-task-dropdown').click();
             cy.get('.cvat-import-task-button').click();
             cy.get('input[type=file]').attachFile(taskBackupArchiveFullName, { subjectType: 'drag-n-drop' });
@@ -120,6 +121,7 @@ context('Export, import an annotation task.', { browser: '!firefox' }, () => {
 
             cy.contains('The task has been restored successfully. Click here to open').should('exist').and('be.visible');
             cy.closeNotification('.ant-notification-notice-info');
+            cy.wait('@refreshTasks').its('response.statusCode').should('equal', 200);
             cy.openTask(taskName);
             cy.url().then((url) => {
                 const [link] = url.split('?');

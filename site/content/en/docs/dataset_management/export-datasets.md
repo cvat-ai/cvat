@@ -17,7 +17,7 @@ To export the dataset from the task, follow these steps:
    wish to include images in the export.
 
    {{% alert title="Note" color="primary" %}}
-   The **Save images** option is a **paid feature**.
+   The **Save images** option is a **paid feature**. {{< product-badge "online" >}}
    {{% /alert %}}
 
    ![Save images option](/images/export_job_as_dataset_dialog.png)
@@ -40,7 +40,7 @@ To export a dataset from Job follow these steps:
    if you wish to include images in the export.
 
    {{% alert title="Note" color="primary" %}}
-   The **Save images** option is a **paid feature**.
+   The **Save images** option is a **paid feature**. {{< product-badge "online" >}}
    {{% /alert %}}
 
    ![Save images option](/images/export_job_as_dataset_dialog.png)
@@ -48,6 +48,16 @@ To export a dataset from Job follow these steps:
 4. Input a name for the resulting `.zip` archive.
 
 5. Click **OK** to initiate the export.
+
+## Where can I download the exported dataset?
+
+Exports run in the background. In the top menu, select
+{{< ilink "/docs/workspace/requests-page#statuses-for-requests-list" "Requests" >}} and find your export.
+
+- **Queued** means the export is waiting to start. **In Progress** means it is running.
+- **Finished** means the export is complete. For a local export, download the archive from the
+  request menu before the date shown next to **Expires on**.
+- **Failed** means the export could not finish. Check the error message on the card.
 
 ## Data export video tutorial
 

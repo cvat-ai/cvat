@@ -9,7 +9,6 @@ import { useDispatch } from 'react-redux';
 import { Row, Col } from 'antd/lib/grid';
 import Button from 'antd/lib/button';
 import Popover from 'antd/lib/popover';
-import Input from 'antd/lib/input';
 import { LoadingOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { importActions } from 'actions/import-actions';
 import { usePrevious } from 'utils/hooks';
@@ -18,6 +17,7 @@ import {
     SortingComponent,
     ResourceFilterHOC,
     defaultVisibility,
+    ResourceSearch,
     ResourceSelectionInfo,
 } from 'components/resource-sorting-filtering';
 
@@ -58,18 +58,18 @@ function TopBarComponent(props: Readonly<Props>): JSX.Element {
     const history = useHistory();
 
     return (
-        <Row className='cvat-projects-page-top-bar cvat-resource-top-bar-wrapper' justify='center' align='middle'>
+        <Row
+            className='cvat-projects-page-top-bar cvat-resource-top-bar-wrapper cvat-resource-card-top-bar'
+            justify='center'
+            align='middle'
+        >
             <Col {...dimensions}>
                 <div className='cvat-projects-page-filters-wrapper'>
                     <div>
-                        <Input.Search
-                            enterButton
-                            onSearch={(phrase: string) => {
-                                onApplySearch(phrase);
-                            }}
-                            defaultValue={query.search ?? ''}
+                        <ResourceSearch
                             className='cvat-projects-page-search-bar'
-                            placeholder='Search ...'
+                            search={query.search}
+                            onSearch={onApplySearch}
                         />
                         <ResourceSelectionInfo selectedCount={selectedCount} onSelectAll={onSelectAll} />
                     </div>

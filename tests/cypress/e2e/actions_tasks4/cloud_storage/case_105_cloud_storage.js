@@ -28,7 +28,7 @@ context('Cloud storage.', () => {
     const cloudStorageDataWithoutManifest = {
         displayName: 'Without manifest file',
         resource: 'public',
-        endpointUrl: Cypress.config('minioUrl'),
+        endpointUrl: Cypress.config('motoUrl'),
     };
 
     before(() => {
@@ -42,7 +42,7 @@ context('Cloud storage.', () => {
 
     describe(`Testing case "${caseId}"`, () => {
         it('Check "Cloud Storage" page.', () => {
-            cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+            cy.browseWorkspace('Cloud Storages');
             cy.get('.cvat-empty-cloud-storages-list').should('exist');
             cy.get('.cvat-attach-cloud-storage-button').should('be.visible').click();
             cy.get('.cvat-cloud-storage-form').should('be.visible').within(() => {
@@ -173,12 +173,12 @@ context('Cloud storage.', () => {
             cy.get('.cvat-cloud-storage-form').should('not.exist');
         });
 
-        it('Check select files from "Cloud Storage" when creating a task.', () => {
-            cy.contains('.cvat-header-button', 'Tasks').click();
+        it('Check select files from "Cloud storage" when creating a task.', () => {
+            cy.browseWorkspace('Tasks');
             cy.get('.cvat-create-task-dropdown').click();
             cy.get('.cvat-create-task-button').should('be.visible').click();
             cy.get('.cvat-create-task-content').should('be.visible').within(() => {
-                cy.contains('[role="tab"]', 'Cloud Storage').click();
+                cy.contains('[role="tab"]', 'Cloud storage').click();
                 cy.get('#cloudStorageSelect').should('exist');
             });
         });

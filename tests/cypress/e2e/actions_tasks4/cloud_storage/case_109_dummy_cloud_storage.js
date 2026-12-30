@@ -17,7 +17,7 @@ context('Dummy cloud storages.', { browser: '!firefox' }, () => {
 
     function testListDummyCloudStorages(dummyCS) {
         cy.intercept('GET', 'api/cloudstorages?**', dummyCS).as('listCS');
-        cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+        cy.browseWorkspace('Cloud Storages');
         cy.wait('@listCS').its('response.statusCode').should('eq', 200);
         cy.get('.cvat-cloud-storage-item-empty-preview').should('have.length', 1);
     }
@@ -33,28 +33,44 @@ context('Dummy cloud storages.', { browser: '!firefox' }, () => {
     function testCSValues({
         status, id, displayName, provider, description,
     }) {
-        cy.get('.cvat-cloud-storage-item').then((csItem) => {
-            cy.get(csItem)
+        cy.get('.cvat-cloud-storage-item').should('have.length', 1).as('cloudStorageItem');
+        cy.get('@cloudStorageItem')
+            .find('.cvat-cloud-storage-status-indicator')
+            .trigger('mouseover');
+        cy.get('[role="tooltip"]')
+            .filter(':visible')
+            .should('be.visible')
+            .and('have.text', `Status: ${status}`);
+        cy.get('@cloudStorageItem')
+            .find('.cvat-cloud-storage-status-indicator')
+            .trigger('mouseout');
+
+        if (description) {
+            cy.get('@cloudStorageItem')
+                .find('.cvat-cloud-storage-description-icon')
                 .should('have.length', 1)
-                .should('contain', `Status: ${status}`);
-            if (description) {
-                cy.get('.cvat-cloud-storage-description-icon')
-                    .should('have.length', 1)
-                    .trigger('mouseover');
-                cy.get('[role="tooltip"]')
-                    .should('be.visible')
-                    .and('have.text', description);
-            }
-            if (displayName) {
-                cy.get(csItem).should('contain', `#${id}: ${displayName}`);
-            }
-            if (provider) {
-                cy.get(csItem).should('contain', `Provider: ${provider}`);
-            }
-            if (status !== 'Error') {
-                cy.get(csItem).should('exist');
-            }
-        });
+                .trigger('mouseover');
+            cy.get('[role="tooltip"]')
+                .filter(':visible')
+                .should('be.visible')
+                .and('have.text', description);
+            cy.get('@cloudStorageItem')
+                .find('.cvat-cloud-storage-description-icon')
+                .trigger('mouseout');
+        }
+        if (displayName) {
+            cy.get('@cloudStorageItem')
+                .find('.cvat-resource-card-id')
+                .should('have.text', `ID: ${id}`);
+            cy.get('@cloudStorageItem')
+                .find('.cvat-resource-card-title')
+                .should('contain.text', displayName);
+        }
+        if (provider) {
+            cy.get('@cloudStorageItem')
+                .find('.cvat-resource-card-tags')
+                .should('contain.text', provider);
+        }
     }
 
     function testCSSetStatusPreview(id, status, image) {
@@ -66,8 +82,8 @@ context('Dummy cloud storages.', { browser: '!firefox' }, () => {
             // i.e. relative to cypress/fixtures
         ).as('csPreview');
 
-        cy.contains('.cvat-header-button', 'Models').should('be.visible').click();
-        cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+        cy.browseWorkspace('Models');
+        cy.browseWorkspace('Cloud Storages');
 
         cy.wait('@csStatus').its('response.statusCode').should('eq', 200);
         cy.wait('@csPreview').its('response.statusCode').should('eq', 200);

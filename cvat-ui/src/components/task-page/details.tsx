@@ -9,7 +9,6 @@ import dayjs from 'dayjs';
 
 import { Row, Col } from 'antd/lib/grid';
 import Text from 'antd/lib/typography/Text';
-import Title from 'antd/lib/typography/Title';
 
 import {
     User, getCore, Project, Task, FramesMetaData, CloudStorage,
@@ -17,9 +16,10 @@ import {
 import AutomaticAnnotationProgress from 'components/tasks-page/automatic-annotation-progress';
 import MdGuideControl from 'components/md-guide/md-guide-control';
 import Preview from 'components/common/preview';
+import EditableResourceName from 'components/common/editable-resource-name';
 import { cancelInferenceAsync } from 'actions/models-actions';
 import { CombinedState, ActiveInference } from 'reducers';
-import CVATTag, { TagType } from 'components/common/cvat-tag';
+import { usePlugins } from 'utils/hooks';
 import UserSelector from './user-selector';
 import BugTrackerEditor from './bug-tracker-editor';
 import CloudStorageEditor from './cloud-storage-editor';
@@ -32,6 +32,7 @@ interface OwnProps {
     taskMeta: FramesMetaData;
     cloudStorageInstance: CloudStorage | null;
     onUpdateTaskMeta: (meta: FramesMetaData) => Promise<void>;
+    labelsEditorProps?: Record<string, unknown>;
 }
 
 interface StateToProps {
@@ -62,61 +63,41 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
 const core = getCore();
 
 interface State {
-    name: string;
     subset: string;
-    consensusEnabled: boolean;
 }
 
 type Props = DispatchToProps & StateToProps & OwnProps;
+
+function DetailsTopBarExtras({ targetProps, targetState }: {
+    targetProps: Props;
+    targetState: State & { name: string };
+}): JSX.Element {
+    // the component is used as a plugin entrypoint
+    // only implemented as a separated functional component in order to use usePlugins inside
+    const extras = usePlugins(
+        (state: CombinedState) => state.plugins.components.taskPage.details.topBar.extras,
+        targetProps,
+        targetState,
+    );
+
+    return (
+        <>
+            {extras.sort((left, right) => left.weight - right.weight).map(({
+                component: Component,
+            }, index) => (
+                <Component key={index} targetProps={targetProps} targetState={targetState} />
+            ))}
+        </>
+    );
+}
 
 class DetailsComponent extends React.PureComponent<Props, State> {
     constructor(props: Props) {
         super(props);
         const { task: taskInstance } = props;
         this.state = {
-            name: taskInstance.name,
             subset: taskInstance.subset,
-            consensusEnabled: taskInstance.consensusEnabled,
         };
-    }
-
-    public componentDidUpdate(prevProps: Props): void {
-        const { task: taskInstance } = this.props;
-
-        if (prevProps !== this.props) {
-            this.setState({
-                name: taskInstance.name,
-            });
-        }
-    }
-
-    private renderTaskName(): JSX.Element {
-        const { name } = this.state;
-        const { task: taskInstance, onUpdateTask } = this.props;
-        const taskName = name;
-
-        return (
-            <Row>
-                <Col>
-                    <Title
-                        level={4}
-                        editable={{
-                            onChange: (value: string): void => {
-                                this.setState({
-                                    name: value,
-                                });
-
-                                taskInstance.name = value;
-                                onUpdateTask(taskInstance);
-                            },
-                        }}
-                        className='cvat-text-color cvat-task-name'
-                    >
-                        {taskName}
-                    </Title>
-                </Col>
-            </Row>
-        );
     }
 
     private renderDescription(): JSX.Element {
@@ -127,7 +108,7 @@ class DetailsComponent extends React.PureComponent<Props, State> {
             cloudStorageInstance,
             onUpdateTaskMeta,
         } = this.props;
-        const { consensusEnabled } = this.state;
+
         const owner = taskInstance.owner ? taskInstance.owner.username : null;
         const assignee = taskInstance.assignee ? taskInstance.assignee : null;
         const created = dayjs(taskInstance.createdDate).format('MMMM Do YYYY');
@@ -153,7 +134,6 @@ class DetailsComponent extends React.PureComponent<Props, State> {
                                 </Text>
                             </div>
                         )}
-                        {consensusEnabled && <CVATTag type={TagType.CONSENSUS} />}
                     </Col>
                     <Col>
                         <Text type='secondary'>Assigned to</Text>
@@ -172,18 +152,19 @@ class DetailsComponent extends React.PureComponent<Props, State> {
     }
 
     private renderLabelsEditor(): JSX.Element {
-        const { task: taskInstance, onUpdateTask } = this.props;
+        const { task: taskInstance, onUpdateTask, labelsEditorProps } = this.props;
 
         return (
             <Row>
                 <Col span={24}>
                     <LabelsEditorComponent
+                        {...labelsEditorProps}
                         labels={taskInstance.labels.map((label) => label.toJSON())}
-                        onSubmit={(labels: any[]): void => {
+                        onSubmit={(labels: any[]): Promise<Task> => (
                             onUpdateTask(taskInstance, {
                                 labels: labels.map((labelData): any => new core.classes.Label(labelData)),
-                            });
-                        }}
+                            })
+                        )}
                     />
                 </Col>
             </Row>
@@ -228,8 +209,20 @@ class DetailsComponent extends React.PureComponent<Props, State> {
 
         return (
             <div className='cvat-task-details'>
-                <Row justify='start' align='middle'>
-                    <Col className='cvat-task-details-task-name'>{this.renderTaskName()}</Col>
+                <Row justify='space-between' align='middle'>
+                    <Col className='cvat-task-details-task-name'>
+                        <Row>
+                            <Col>
+                                <EditableResourceName resource={taskInstance} onUpdate={onUpdateTask} />
+                            </Col>
+                        </Row>
+                    </Col>
+                    <Col>
+                        <DetailsTopBarExtras
+                            targetProps={this.props}
+                            targetState={{ ...this.state, name: taskInstance.name }}
+                        />
+                    </Col>
                 </Row>
                 <Row justify='space-between' align='top'>
                     <Col md={8} lg={7} xl={7} xxl={6}>

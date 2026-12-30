@@ -7,6 +7,7 @@ import { AuthActions, AuthActionTypes } from 'actions/auth-actions';
 import { ShortcutsActions, ShortcutsActionsTypes } from 'actions/shortcuts-actions';
 import { KeyMap, KeyMapItem } from 'utils/mousetrap-react';
 import { conflictDetector } from 'utils/conflict-detector';
+import { isMacOS } from 'utils/platform-checker';
 import { ShortcutsState } from '.';
 
 const capitalize = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1);
@@ -28,6 +29,8 @@ const prettify = (key: string): string => {
             return 'Arrow Left';
         case 'arrowright':
             return 'Arrow Right';
+        case 'command':
+            return 'Cmd';
         default:
             return capitalize(key);
     }
@@ -35,10 +38,15 @@ const prettify = (key: string): string => {
 
 function formatShortcuts(shortcuts: KeyMapItem): string {
     const list: string[] = shortcuts.displayedSequences || (shortcuts.sequences as string[]);
-    if (!list?.length) {
+    const displayedSequences = isMacOS() ? list : list.filter((shortcut) => (
+        !shortcut.toLowerCase().split(/[+\s]/).includes('command')
+    ));
+
+    if (!displayedSequences.length) {
         return '';
     }
-    return `[${list
+
+    return `[${displayedSequences
         .map((shortcut: string): string => {
             let keys = shortcut.toLowerCase().split('+');
             keys = keys.map((key: string): string => prettify(key));
@@ -62,24 +70,35 @@ const defaultState: ShortcutsState = {
     defaultState: { ...defaultKeyMap },
 };
 
+function registerActiveShortcuts(state: ShortcutsState, shortcuts: KeyMap): ShortcutsState {
+    const keys = Object.keys(shortcuts);
+    if (!keys.length) return state;
+
+    conflictDetector(shortcuts, state.keyMap);
+    return {
+        ...state,
+        keyMap: { ...state.keyMap, ...shortcuts },
+        normalizedKeyMap: keys.reduce((acc: Record<string, string>, key: string) => {
+            const normalized = formatShortcuts(shortcuts[key]);
+            acc[key] = normalized;
+            return acc;
+        }, { ...state.normalizedKeyMap }),
+    };
+}
+
 export default (state = defaultState, action: ShortcutsActions | BoundariesActions | AuthActions): ShortcutsState => {
     switch (action.type) {
         case ShortcutsActionsTypes.REGISTER_SHORTCUTS: {
+            return registerActiveShortcuts(state, action.payload.shortcuts);
+        }
+        case ShortcutsActionsTypes.REGISTER_DEFAULT_SHORTCUTS: {
             const { shortcuts } = action.payload;
-            const keys = Object.keys(shortcuts);
-            if (!keys.length) {
-                return state;
-            }
-            conflictDetector(shortcuts, state.keyMap);
-            return {
+            if (!Object.keys(shortcuts).length) return state;
+
+            return registerActiveShortcuts({
                 ...state,
-                keyMap: { ...state.keyMap, ...shortcuts },
-                normalizedKeyMap: keys.reduce((acc: Record<string, string>, key: string) => {
-                    const normalized = formatShortcuts(shortcuts[key]);
-                    acc[key] = normalized;
-                    return acc;
-                }, { ...state.normalizedKeyMap }),
-            };
+                defaultState: { ...state.defaultState, ...structuredClone(shortcuts) },
+            }, shortcuts);
         }
 
         case ShortcutsActionsTypes.SWITCH_SHORTCUT_DIALOG: {
@@ -106,15 +125,10 @@ export default (state = defaultState, action: ShortcutsActions | BoundariesActio
                 normalizedKeyMap: { ...state.normalizedKeyMap, [shortcutID]: normalized },
             };
         }
-        case ShortcutsActionsTypes.SET_DEFAULT_SHORTCUTS: {
-            const { shortcuts } = action.payload;
-            return {
-                ...state,
-                defaultState: { ...shortcuts },
-            };
-        }
-        case BoundariesActionTypes.RESET_AFTER_ERROR:
         case AuthActionTypes.LOGOUT_SUCCESS: {
+            return { ...state, visibleShortcutsHelp: false };
+        }
+        case BoundariesActionTypes.RESET_AFTER_ERROR: {
             return { ...defaultState };
         }
         default: {

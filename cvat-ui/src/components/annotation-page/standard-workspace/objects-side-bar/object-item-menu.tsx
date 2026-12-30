@@ -13,10 +13,11 @@ import Icon, {
 
 import {
     BackgroundIcon, ForegroundIcon, ResetPerspectiveIcon, ColorizeIcon, SliceIcon,
-    OneLayerBackwardIcon, OneLayerForwardIcon, SimplifyIcon,
+    OneLayerBackwardIcon, OneLayerForwardIcon, SimplifyIcon, RotateIcon,
 } from 'icons';
 import CVATTooltip from 'components/common/cvat-tooltip';
 import { ColorBy } from 'reducers';
+import type { OrientationAngle } from 'utils/change-object-orientation';
 import {
     DimensionType, Job, ObjectType, ShapeType,
 } from 'cvat-core-wrapper';
@@ -40,13 +41,15 @@ interface Props {
     toOneLayerForwardShortcut: string;
     removeShortcut: string;
     runAnnotationsActionShortcut: string;
+    extraItems: [NonNullable<MenuProps['items']>[number], number][];
     closeMenu(): void;
     changeColor(value: string): void;
     copy(): void;
-    remove(): void;
+    remove?(): void;
     propagate(): void;
     createURL(): void;
     switchOrientation(): void;
+    changeOrientation(degrees: OrientationAngle): void;
     toBackground(): void;
     toForeground(): void;
     toOneLayerBackward(): void;
@@ -64,6 +67,21 @@ interface Props {
 interface ItemProps {
     toolProps: Props;
 }
+
+const ORIENTATION_OPTIONS: Record<OrientationAngle, { icon: JSX.Element; label: string }> = {
+    90: {
+        icon: <Icon component={RotateIcon} className='cvat-object-item-menu-orientation-icon clockwise' />,
+        label: '90°',
+    },
+    '-90': {
+        icon: <Icon component={RotateIcon} className='cvat-object-item-menu-orientation-icon' />,
+        label: '90°',
+    },
+    180: {
+        icon: <RetweetOutlined className='cvat-object-item-menu-orientation-icon' />,
+        label: '180°',
+    },
+};
 
 function CreateURLItem(props: ItemProps): JSX.Element {
     const { toolProps } = props;
@@ -177,6 +195,34 @@ function SwitchOrientationItem(props: ItemProps): JSX.Element {
             className='cvat-object-item-menu-switch-orientation'
         >
             Switch orientation
+        </Button>
+    );
+}
+
+function ChangeOrientationItem(props: ItemProps & { degrees: OrientationAngle }): JSX.Element {
+    const { toolProps, degrees } = props;
+    const { changeOrientation } = toolProps;
+    const { icon, label } = ORIENTATION_OPTIONS[degrees];
+    return (
+        <Button
+            type='link'
+            icon={icon}
+            onClick={(): void => changeOrientation(degrees)}
+            className={`cvat-object-item-menu-orientation-${degrees}`}
+        >
+            {label}
+        </Button>
+    );
+}
+
+function OrientationItem(): JSX.Element {
+    return (
+        <Button
+            type='link'
+            icon={<RetweetOutlined />}
+            className='cvat-object-item-menu-orientation'
+        >
+            Orientation
         </Button>
     );
 }
@@ -341,6 +387,7 @@ export default function ItemMenu(props: Props): MenuProps {
         COPY = 'copy',
         PROPAGATE = 'propagate',
         SWITCH_ORIENTATION = 'switch_orientation',
+        ORIENTATION = 'orientation',
         RESET_PERSPECTIVE = 'reset_perspective',
         TO_BACKGROUND = 'to_background',
         TO_FOREGROUND = 'to_foreground',
@@ -357,110 +404,126 @@ export default function ItemMenu(props: Props): MenuProps {
 
     const is2D = jobInstance.dimension === DimensionType.DIMENSION_2D;
 
-    const items: MenuProps['items'] = [{
+    const items: [NonNullable<MenuProps['items']>[number], number][] = [[{
         key: MenuKeys.CREATE_URL,
         label: <CreateURLItem toolProps={props} />,
-    }];
+    }, 10]];
 
     if (objectType !== ObjectType.TAG) {
-        items.push({
+        items.push([{
             key: MenuKeys.COPY,
             label: <MakeCopyItem toolProps={props} />,
-        });
+        }, 20]);
     }
 
     if (!locked && shapeType === ShapeType.MASK) {
-        items.push({
+        items.push([{
             key: MenuKeys.EDIT_MASK,
             label: <EditMaskItem toolProps={props} />,
-        });
+        }, 30]);
     }
 
     if (
         !locked && objectType === ObjectType.SHAPE &&
         [ShapeType.MASK, ShapeType.POLYGON].includes(shapeType)
     ) {
-        items.push({
+        items.push([{
             key: MenuKeys.SLICE_ITEM,
             label: <SliceItem key={MenuKeys.SLICE_ITEM} toolProps={props} />,
-        });
+        }, 40]);
     }
 
     if (
         !locked && objectType === ObjectType.SHAPE &&
         [ShapeType.POLYGON, ShapeType.POLYLINE].includes(shapeType)
     ) {
-        items.push({
+        items.push([{
             key: MenuKeys.SIMPLIFY_ITEM,
             label: <SimplifyItem key={MenuKeys.SIMPLIFY_ITEM} toolProps={props} />,
-        });
+        }, 50]);
     }
 
-    items.push({
+    items.push([{
         key: MenuKeys.PROPAGATE,
         label: <PropagateItem toolProps={props} />,
-    });
+    }, 60]);
 
     if (is2D && !locked && [ShapeType.POLYGON, ShapeType.POLYLINE, ShapeType.CUBOID].includes(shapeType)) {
-        items.push({
+        items.push([{
             key: MenuKeys.SWITCH_ORIENTATION,
             label: <SwitchOrientationItem toolProps={props} />,
-        });
+        }, 70]);
+    }
+
+    if (is2D && !locked && [ShapeType.RECTANGLE, ShapeType.ELLIPSE].includes(shapeType)) {
+        items.push([{
+            key: MenuKeys.ORIENTATION,
+            label: <OrientationItem />,
+            popupClassName: 'cvat-object-item-menu',
+            children: ([90, -90, 180] as const).map((degrees: OrientationAngle) => ({
+                key: `${MenuKeys.ORIENTATION}_${degrees}`,
+                label: <ChangeOrientationItem toolProps={props} degrees={degrees} />,
+            })),
+        }, 80]);
     }
 
     if (is2D && !locked && shapeType === ShapeType.CUBOID) {
-        items.push({
+        items.push([{
             key: MenuKeys.RESET_PERSPECTIVE,
             label: <ResetPerspectiveItem toolProps={props} />,
-        });
+        }, 90]);
     }
 
     if (is2D && !locked && objectType !== ObjectType.TAG) {
-        items.push({
+        items.push([{
             key: MenuKeys.TO_BACKGROUND,
             label: <ToBackgroundItem toolProps={props} />,
-        });
+        }, 100]);
 
-        items.push({
+        items.push([{
             key: MenuKeys.TO_FOREGROUND,
             label: <ToForegroundItem toolProps={props} />,
-        });
+        }, 110]);
 
-        items.push({
+        items.push([{
             key: MenuKeys.TO_ONE_LAYER_BACKWARD,
             label: <ToOneLayerBackwardItem toolProps={props} />,
-        });
+        }, 120]);
 
-        items.push({
+        items.push([{
             key: MenuKeys.TO_ONE_LAYER_FORWARD,
             label: <ToOneLayerForwardItem toolProps={props} />,
-        });
+        }, 130]);
 
-        items.push({
+        items.push([{
             key: MenuKeys.MOVE_TO_LAYER,
             label: <ToLayerItem toolProps={props} />,
-        });
+        }, 140]);
     }
 
     if (!locked && [ColorBy.INSTANCE, ColorBy.GROUP].includes(colorBy)) {
-        items.push({
+        items.push([{
             key: MenuKeys.SWITCH_COLOR,
             label: <SwitchColorItem toolProps={props} />,
-        });
+        }, 150]);
     }
 
-    items.push({
-        key: MenuKeys.REMOVE_ITEM,
-        label: <RemoveItem toolProps={props} />,
-    });
+    if (props.remove) {
+        items.push([{
+            key: MenuKeys.REMOVE_ITEM,
+            label: <RemoveItem toolProps={props} />,
+        }, 160]);
+    }
 
-    items.push({
+    items.push([{
         key: MenuKeys.RUN_ANNOTATION_ACTION,
         label: <RunAnnotationActionItem toolProps={props} />,
-    });
+    }, 170]);
+
+    items.push(...props.extraItems);
 
     return {
-        items,
+        items: items.sort((first, second) => first[1] - second[1]).map(([item]) => item),
         onClick: (event): void => {
             event.domEvent.stopPropagation();
         },

@@ -15,6 +15,7 @@ export const config: Partial<Config> = {
             valueSources: ['value'],
             fieldSettings: {
                 listValues: [
+                    { value: '1d', title: '1D' },
                     { value: '2d', title: '2D' },
                     { value: '3d', title: '3D' },
                 ],
@@ -72,6 +73,11 @@ export const config: Partial<Config> = {
                 asyncFetch: asyncFetchUsers,
             },
         },
+        created_date: {
+            label: 'Created at',
+            type: 'datetime',
+            operators: ['between', 'greater', 'greater_or_equal', 'less', 'less_or_equal'],
+        },
         updated_date: {
             label: 'Last updated',
             type: 'datetime',
@@ -107,7 +113,7 @@ export const config: Partial<Config> = {
 };
 
 export const localStorageRecentCapacity = 10;
-export const localStorageRecentKeyword = 'recentlyAppliedTasksFilters';
+export const localStorageRecentKeyword = ['recentlyAppliedTasksFilters', 'recentlyAppliedProjectTasksFilters'];
 export const predefinedFilterValues = {
     'Assigned to me': '{"and":[{"==":[{"var":"assignee"},"<username>"]}]}',
     'Owned by me': '{"and":[{"==":[{"var":"owner"},"<username>"]}]}',

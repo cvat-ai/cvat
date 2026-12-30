@@ -6,12 +6,12 @@
 from attr.converters import to_bool
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User
-from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from rest_framework import serializers
 
 from cvat.apps.engine.serializers import BasicUserSerializer
+from cvat.apps.iam.email_validation import run_email_validators
+from cvat.apps.iam.models import UserCreationMethod
 from cvat.apps.iam.utils import get_dummy_or_regular_user
 
 from .models import Invitation, Membership, Organization
@@ -43,18 +43,74 @@ class BasicOrganizationSerializer(serializers.ModelSerializer):
 
 
 class OrganizationWriteSerializer(serializers.ModelSerializer):
+    owner_id = serializers.IntegerField(write_only=True, required=False)
+
     def to_representation(self, instance):
         serializer = OrganizationReadSerializer(instance, context=self.context)
         return serializer.data
 
     class Meta:
         model = Organization
-        fields = ["slug", "name", "description", "contact", "owner"]
+        fields = ["slug", "name", "description", "contact", "owner_id"]
+        update_only_fields = ("owner_id",)
 
-        # TODO: at the moment isn't possible to change the owner. It should
-        # be a separate feature. Need to change it together with corresponding
-        # Membership. Also such operation should be well protected.
-        read_only_fields = ["owner"]
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if not self.partial:
+            for field in self.Meta.update_only_fields:
+                self.fields.pop(field)
+
+    @transaction.atomic
+    def update(self, instance: Organization, validated_data: dict) -> Organization:
+        owner_id = validated_data.pop("owner_id", None)
+        update_fields = list(validated_data)
+
+        if owner_id is not None and owner_id != instance.owner_id:
+            self._transfer_ownership(instance, new_owner_id=owner_id)
+            update_fields.append("owner")
+
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+
+        if update_fields:
+            instance.save(update_fields=list(set(update_fields) | {"updated_date"}))
+
+        return instance
+
+    def _transfer_ownership(self, instance: Organization, new_owner_id: int) -> None:
+        current_owner_id = (
+            Organization.objects.select_for_update()
+            .values_list("owner_id", flat=True)
+            .get(pk=instance.pk)
+        )
+        if current_owner_id != instance.owner_id:
+            raise serializers.ValidationError(
+                {"owner_id": "The organization owner has been changed. Please try again"}
+            )
+
+        new_owner_membership = Membership.objects.filter(
+            organization=instance,
+            user_id=new_owner_id,
+            user__is_active=True,
+            is_active=True,
+            role=Membership.MAINTAINER,
+        ).first()
+        if not new_owner_membership:
+            raise serializers.ValidationError(
+                {"owner_id": "The new owner must be an active maintainer of the organization"}
+            )
+
+        previous_owner_membership = Membership.objects.get(
+            organization=instance, user_id=instance.owner_id
+        )
+        previous_owner_membership.role = Membership.MAINTAINER
+        previous_owner_membership.save(update_fields=["role"])
+
+        new_owner_membership.role = Membership.OWNER
+        new_owner_membership.save(update_fields=["role"])
+
+        instance.owner = new_owner_membership.user
 
     def create(self, validated_data):
         organization = super().create(validated_data)
@@ -115,32 +171,46 @@ class InvitationWriteSerializer(serializers.ModelSerializer):
         fields = ["key", "created_date", "owner", "role", "organization", "email"]
         read_only_fields = ["key", "created_date", "owner", "organization"]
 
-    @transaction.atomic
     def create(self, validated_data):
         membership_data = validated_data.pop("membership")
         organization = validated_data.pop("organization")
-        try:
-            user = get_user_model().objects.get(email__iexact=membership_data["user"]["email"])
-            del membership_data["user"]
-        except ObjectDoesNotExist:
-            user_email = membership_data["user"]["email"]
-            user = User.objects.create_user(username=user_email, email=user_email)
-            user.set_unusable_password()
-            user.save()
-            del membership_data["user"]
-        membership, created = Membership.objects.get_or_create(
-            defaults=membership_data, user=user, organization=organization
-        )
-        if not created:
-            raise serializers.ValidationError(
-                "The user is a member of " "the organization already."
+        user_email = membership_data["user"]["email"].lower()
+
+        user = get_user_model().objects.filter(email__iexact=user_email).first()
+
+        if user is None:
+            run_email_validators(user_email)
+
+        del membership_data["user"]
+
+        with transaction.atomic():
+            if user is None:
+                user, user_created = get_user_model().objects.get_or_create(
+                    email__iexact=user_email,
+                    defaults={
+                        "username": user_email,
+                        "email": user_email,
+                        "created_via": UserCreationMethod.INVITATION,
+                    },
+                )
+                if user_created:
+                    user.set_unusable_password()
+                    user.save()
+
+            membership, membership_created = Membership.objects.get_or_create(
+                defaults=membership_data,
+                user=user,
+                organization=organization,
             )
-        invitation = Invitation.objects.create(**validated_data, membership=membership)
 
-        return invitation
+            if not membership_created:
+                raise serializers.ValidationError(
+                    "The user is a member of " "the organization already."
+                )
 
-    def update(self, instance, validated_data):
-        return super().update(instance, {})
+            invitation = Invitation.objects.create(**validated_data, membership=membership)
+
+            return invitation
 
     def save(self, request, **kwargs):
         invitation = super().save(**kwargs)
@@ -162,7 +232,8 @@ class MembershipReadSerializer(serializers.ModelSerializer):
         read_only_fields = fields
         extra_kwargs = {
             "invitation": {
-                "allow_null": True,  # owner of an organization does not have an invitation
+                # the user who created the organization joined it without an invitation
+                "allow_null": True,
             }
         }
 

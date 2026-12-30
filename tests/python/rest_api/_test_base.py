@@ -1,32 +1,69 @@
 import io
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
-from typing import IO
+from http import HTTPStatus
+from typing import IO, Any
 
 import numpy as np
 import pytest
-from attrs.converters import to_bool
 from cvat_sdk.api_client import models
 from PIL import Image
 from pytest_cases import fixture, fixture_ref, parametrize
 
 import shared.utils.s3 as s3
-from rest_api.utils import calc_end_frame, create_task, iter_exclude, unique
+from rest_api.utils import (
+    calc_end_frame,
+    create_annotation_task,
+    create_task,
+    iter_exclude,
+    unique,
+)
 from shared.fixtures.init import container_exec_cvat
+from shared.fixtures.params import CACHE, STORAGE_METHODS
 from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import ImagesTaskSpec, VideoTaskSpec
 from shared.tasks.utils import parse_frame_step
-from shared.utils.config import SHARE_DIR, make_api_client
-from shared.utils.helpers import generate_image_files, generate_video_file
+from shared.utils.config import SHARE_DIR, get_method, make_api_client
+from shared.utils.helpers import (
+    generate_image_files,
+    generate_point_cloud_files,
+    generate_video_file,
+)
 
 
 def read_share_file(path: str) -> io.BytesIO:
     data = io.BytesIO((SHARE_DIR / path).read_bytes())
     data.name = path
     return data
+
+
+def create_validation_task(
+    user: str, validation_mode: str, *, annotation_type: str, use_cache: bool = True
+) -> dict[str, Any]:
+    """Create a task with validation frames and return its jobs, label and validation layout."""
+    task_id = create_annotation_task(
+        user, annotation_type, validation_mode=validation_mode, use_cache=use_cache
+    )
+
+    response = get_method(user, "jobs", task_id=task_id)
+    assert response.status_code == HTTPStatus.OK
+    jobs = response.json()["results"]
+    response = get_method(user, f"tasks/{task_id}/validation_layout")
+    assert response.status_code == HTTPStatus.OK
+    labels = get_method(user, "labels", task_id=task_id).json()["results"]
+    return {
+        "id": task_id,
+        "label_id": next(label["id"] for label in labels if label["name"] == "car"),
+        "gt_id": next(j["id"] for j in jobs if j["type"] == "ground_truth"),
+        "jobs": sorted(
+            (j for j in jobs if j["type"] == "annotation"),
+            key=lambda j: j["start_frame"],
+        ),
+        "layout": response.json(),
+    }
 
 
 class TestTasksBase:
@@ -45,14 +82,14 @@ class TestTasksBase:
         segment_size: int | None = None,
         server_files: Sequence[str] | None = None,
         cloud_storage_id: int | None = None,
-        job_replication: int | None = None,
+        initial_replicas: int | None = None,
         **data_kwargs,
     ) -> tuple[ImagesTaskSpec, int]:
         task_params = {
             "name": f"{request.node.name}[{request.fixturename}]",
             "labels": [{"name": "a"}],
             **({"segment_size": segment_size} if segment_size else {}),
-            **({"consensus_replicas": job_replication} if job_replication else {}),
+            **({"initial_replicas": initial_replicas} if initial_replicas else {}),
         }
 
         if server_files is not None:
@@ -122,11 +159,14 @@ class TestTasksBase:
             task_id,
         )
 
-    @pytest.fixture(scope="class")
-    def fxt_uploaded_images_task(self, request: pytest.FixtureRequest) -> tuple[ITaskSpec, int]:
-        return self._image_task_fxt_base(request=request)
+    @fixture(scope="class")
+    @parametrize("use_cache", STORAGE_METHODS)
+    def fxt_uploaded_images_task(
+        self, request: pytest.FixtureRequest, use_cache: bool
+    ) -> tuple[ITaskSpec, int]:
+        return self._image_task_fxt_base(request, use_cache=use_cache)
 
-    @pytest.fixture(scope="class")
+    @fixture(scope="class")
     def fxt_uploaded_images_task_with_segments(
         self, request: pytest.FixtureRequest
     ) -> tuple[ITaskSpec, int]:
@@ -148,11 +188,11 @@ class TestTasksBase:
             step=step,
         )
 
-    @pytest.fixture(scope="class")
+    @fixture(scope="class")
     def fxt_uploaded_images_task_with_segments_and_consensus(
         self, request: pytest.FixtureRequest
     ) -> tuple[ITaskSpec, int]:
-        return self._image_task_fxt_base(request=request, segment_size=4, job_replication=2)
+        return self._image_task_fxt_base(request=request, segment_size=4, initial_replicas=2)
 
     def _image_task_with_honeypots_and_segments_base(
         self,
@@ -162,6 +202,7 @@ class TestTasksBase:
         step: int | None = None,
         random_seed: int = 42,
         image_files: Sequence[io.BytesIO] | None = None,
+        generate_files: Callable[[int], list[io.BytesIO]] = generate_image_files,
         server_files: Sequence[str] | None = None,
         cloud_storage_id: int | None = None,
         **kwargs,
@@ -192,7 +233,7 @@ class TestTasksBase:
                     f"If provided, image_files must contain {total_frame_count} images"
                 )
         else:
-            image_files = generate_image_files(total_frame_count)
+            image_files = generate_files(total_frame_count)
 
         task_spec, task_id = self._image_task_fxt_base(
             request=request,
@@ -238,6 +279,15 @@ class TestTasksBase:
         return self._image_task_with_honeypots_and_segments_base(request)
 
     @fixture(scope="class")
+    @parametrize("use_cache", STORAGE_METHODS)
+    def fxt_uploaded_pointcloud_task_with_honeypots_and_segments(
+        self, request: pytest.FixtureRequest, use_cache: bool
+    ) -> tuple[ITaskSpec, int]:
+        return self._image_task_with_honeypots_and_segments_base(
+            request, generate_files=generate_point_cloud_files, use_cache=use_cache
+        )
+
+    @fixture(scope="class")
     @parametrize("start_frame, step", [(2, 3)])
     def fxt_uploaded_images_task_with_honeypots_and_segments_start_step(
         self, request: pytest.FixtureRequest, start_frame: int | None, step: int | None
@@ -246,12 +296,10 @@ class TestTasksBase:
             request, start_frame=start_frame, step=step
         )
 
-    def _images_task_with_honeypots_and_changed_real_frames_base(
-        self, request: pytest.FixtureRequest, **kwargs
-    ):
-        task_spec, task_id = self._image_task_with_honeypots_and_segments_base(
-            request, start_frame=2, step=3, **kwargs
-        )
+    def _rotate_all_task_honeypots(
+        self, task_id: int, *, task_spec: ITaskSpec | None = None
+    ) -> None:
+        """Rotate the task's honeypots and update the task spec if supplied."""
 
         with make_api_client(self._USERNAME) as api_client:
             validation_layout, _ = api_client.tasks_api.retrieve_validation_layout(task_id)
@@ -271,13 +319,22 @@ class TestTasksBase:
                 ),
             )
 
-            # Get the new frame order
+        if task_spec is not None:
             frame_map = dict(zip(validation_layout.honeypot_frames, new_honeypot_real_frames))
 
             _get_frame = task_spec._get_frame
             task_spec._get_frame = lambda i: _get_frame(frame_map.get(i, i))
 
-            return task_spec, task_id
+    def _images_task_with_honeypots_and_changed_real_frames_base(
+        self, request: pytest.FixtureRequest, **kwargs
+    ):
+        task_spec, task_id = self._image_task_with_honeypots_and_segments_base(
+            request, start_frame=2, step=3, **kwargs
+        )
+
+        self._rotate_all_task_honeypots(task_spec=task_spec, task_id=task_id)
+
+        return task_spec, task_id
 
     @fixture(scope="class")
     @parametrize("random_seed", [1, 2, 5])
@@ -324,6 +381,17 @@ class TestTasksBase:
             use_cache=True,
         )
 
+    @staticmethod
+    def _simple_gt_validation_params() -> dict:
+        return {
+            "validation_params": {
+                "mode": "gt",
+                "frame_selection_method": "random_uniform",
+                "frame_count": 2,
+                "random_seed": 42,
+            }
+        }
+
     def _uploaded_images_task_with_gt_and_segments_base(
         self,
         request: pytest.FixtureRequest,
@@ -331,7 +399,7 @@ class TestTasksBase:
         start_frame: int | None = None,
         step: int | None = None,
         frame_selection_method: str = "random_uniform",
-        job_replication: int | None = None,
+        initial_replicas: int | None = None,
     ) -> tuple[ITaskSpec, int]:
         used_frames_count = 16
         total_frame_count = (start_frame or 0) + used_frames_count * (step or 1)
@@ -381,18 +449,32 @@ class TestTasksBase:
             start_frame=start_frame,
             step=step,
             validation_params=validation_params,
-            job_replication=job_replication,
+            initial_replicas=initial_replicas,
         )
 
-    @pytest.fixture(scope="class")
+    @fixture(scope="class")
     def fxt_uploaded_images_task_with_gt_and_segments_and_consensus(
         self, request: pytest.FixtureRequest
     ) -> tuple[ITaskSpec, int]:
         return self._uploaded_images_task_with_gt_and_segments_base(
-            request=request, job_replication=2
+            request=request, initial_replicas=2
         )
 
     @fixture(scope="class")
+    @parametrize(
+        "use_cache",
+        [
+            *CACHE,
+            pytest.param(
+                False,
+                id="file_system",
+                marks=pytest.mark.xfail(
+                    reason="Creating a task from a cloud .bin file with static cache "
+                    "doesn't work at the moment"
+                ),
+            ),
+        ],
+    )
     @parametrize(
         "cloud_storage_id",
         [
@@ -401,16 +483,16 @@ class TestTasksBase:
                 marks=[
                     pytest.mark.with_external_services,
                     pytest.mark.timeout(60),
-                    pytest.mark.xfail(
-                        to_bool(os.getenv("CVAT_ALLOW_STATIC_CACHE", False)),
-                        reason="Creating a task from a cloud .bin file with static cache doesn't work at the moment",
-                    ),
                 ],
             )
         ],
     )
     def fxt_cloud_bin_pointcloud_task(
-        self, request: pytest.FixtureRequest, cloud_storages, cloud_storage_id: int
+        self,
+        request: pytest.FixtureRequest,
+        cloud_storages,
+        cloud_storage_id: int,
+        use_cache: bool,
     ) -> tuple[ITaskSpec, int]:
         cloud_storage = cloud_storages[cloud_storage_id]
         s3_client = s3.make_client(bucket=cloud_storage["resource"])
@@ -428,6 +510,7 @@ class TestTasksBase:
             image_files=bin_files,
             server_files=server_files,
             cloud_storage_id=cloud_storage_id,
+            use_cache=use_cache,
         )
 
     @fixture(scope="class")
@@ -588,13 +671,17 @@ class TestTasksBase:
         "cloud_storage_id",
         [pytest.param(5, marks=[pytest.mark.with_external_services])],
     )
+    @parametrize("use_cache", CACHE)
     def fxt_backing_cs_images_task_with_related_images(
-        self, request: pytest.FixtureRequest, cloud_storage_id: int
+        self,
+        request: pytest.FixtureRequest,
+        cloud_storage_id: int,
+        use_cache: bool,
     ) -> tuple[ITaskSpec, int]:
         # The simplest way to get a task with local storage and subdirectories is to use the share
         # with copy_data.
         task_spec, task_id = self._share_images_task_with_related_images(
-            request, copy_data=True, use_cache=True
+            request, copy_data=True, use_cache=use_cache
         )
         container_exec_cvat(
             request, ["./manage.py", "movetasktobackingcs", str(task_id), str(cloud_storage_id)]
@@ -668,8 +755,10 @@ class TestTasksBase:
         start_frame: int | None = None,
         stop_frame: int | None = None,
         step: int | None = None,
+        use_cache: bool | None = None,
         video_file: IO[bytes] | None = None,
         chapters: Sequence[dict] | None = None,
+        **data_kwargs,
     ) -> tuple[VideoTaskSpec, int]:
         task_params = {
             "name": f"{request.node.name}[{request.fixturename}]",
@@ -693,7 +782,7 @@ class TestTasksBase:
             chapters = [
                 {
                     "start": 0,
-                    "stop": 5,
+                    "stop": min(5, frame_count - 1),
                     "metadata": {"title": "Intro"},
                 }
             ]
@@ -705,6 +794,7 @@ class TestTasksBase:
             "image_quality": 70,
             "client_files": [video_file],
             "chunk_size": max(1, (segment_size or resulting_task_size) // 2),
+            **data_kwargs,
         }
 
         if start_frame is not None:
@@ -715,6 +805,9 @@ class TestTasksBase:
 
         if step is not None:
             data_params["frame_filter"] = f"step={step}"
+
+        if use_cache is not None:
+            data_params["use_cache"] = use_cache
 
         def get_video_file() -> io.BytesIO:
             return io.BytesIO(video_data)
@@ -731,14 +824,53 @@ class TestTasksBase:
             task_id,
         )
 
-    @pytest.fixture(scope="class")
+    def _create_manual_gt_job(self, task_id: int) -> list[int]:
+        frames = [1, 3]
+        with make_api_client(self._USERNAME) as api_client:
+            api_client.jobs_api.create(
+                {
+                    "task_id": task_id,
+                    "type": "ground_truth",
+                    "frame_selection_method": "manual",
+                    "frames": frames,
+                }
+            )
+        return frames
+
+    @fixture(scope="class")
+    @parametrize("source_data_type", [SourceDataType.images, SourceDataType.video])
+    @parametrize("use_cache", STORAGE_METHODS)
+    @parametrize("create_gt_during_upload", [True, False], ids=["during_upload", "after_upload"])
+    def fxt_uploaded_task_with_gt(
+        self,
+        request: pytest.FixtureRequest,
+        source_data_type: SourceDataType,
+        use_cache: bool,
+        create_gt_during_upload: bool,
+    ) -> tuple[ITaskSpec, int]:
+        # Regression test for https://github.com/cvat-ai/cvat/pull/11636
+        make_task = {
+            SourceDataType.images: self._image_task_fxt_base,
+            SourceDataType.video: self._uploaded_video_task_fxt_base,
+        }[source_data_type]
+        validation = self._simple_gt_validation_params() if create_gt_during_upload else {}
+        task_spec, task_id = make_task(
+            request, frame_count=4, use_cache=use_cache, chunk_size=4, **validation
+        )
+        if not create_gt_during_upload:
+            task_spec.manual_gt_frames = self._create_manual_gt_job(task_id)
+        return task_spec, task_id
+
+    @fixture(scope="class")
+    @parametrize("use_cache", STORAGE_METHODS)
     def fxt_uploaded_video_task(
         self,
         request: pytest.FixtureRequest,
+        use_cache: bool,
     ) -> tuple[ITaskSpec, int]:
-        return self._uploaded_video_task_fxt_base(request=request)
+        return self._uploaded_video_task_fxt_base(request=request, use_cache=use_cache)
 
-    @pytest.fixture(scope="class")
+    @fixture(scope="class")
     def fxt_uploaded_video_task_without_manifest(
         self,
         request: pytest.FixtureRequest,
@@ -748,7 +880,7 @@ class TestTasksBase:
             request=request, video_file=video_file, chapters=[]
         )
 
-    @pytest.fixture(scope="class")
+    @fixture(scope="class")
     def fxt_uploaded_video_task_with_segments(
         self, request: pytest.FixtureRequest
     ) -> tuple[ITaskSpec, int]:
@@ -769,6 +901,26 @@ class TestTasksBase:
             stop_frame=stop_frame,
             step=step,
         )
+
+    @fixture(scope="class")
+    @parametrize(
+        "cloud_storage_id",
+        [pytest.param(5, marks=[pytest.mark.with_external_services])],
+    )
+    @parametrize("use_cache", CACHE)
+    def fxt_backing_cs_video_task(
+        self,
+        request: pytest.FixtureRequest,
+        cloud_storage_id: int,
+        use_cache: bool,
+    ) -> tuple[ITaskSpec, int]:
+        spec, task_id = self._uploaded_video_task_fxt_base(request=request, use_cache=use_cache)
+
+        container_exec_cvat(
+            request, ["./manage.py", "movetasktobackingcs", str(task_id), str(cloud_storage_id)]
+        )
+
+        return spec, task_id
 
     def _compute_annotation_segment_params(self, task_spec: ITaskSpec) -> list[tuple[int, int]]:
         segment_params = []
@@ -832,16 +984,37 @@ class TestTasksBase:
                 parse_frame_step(job_meta.frame_filter),
             )
 
+    @fixture(scope="class")
+    @parametrize("create_gt_during_upload", [True, False], ids=["during_upload", "after_upload"])
+    def fxt_uploaded_pointcloud_task_with_gt(
+        self, request: pytest.FixtureRequest, create_gt_during_upload: bool
+    ) -> tuple[ImagesTaskSpec, int]:
+        validation = self._simple_gt_validation_params() if create_gt_during_upload else {}
+        task_spec, task_id = self._image_task_fxt_base(
+            request,
+            frame_count=None,
+            image_files=generate_point_cloud_files(4),
+            use_cache=False,
+            chunk_size=4,
+            **validation,
+        )
+        if not create_gt_during_upload:
+            task_spec.manual_gt_frames = self._create_manual_gt_job(task_id)
+        return task_spec, task_id
+
     _tasks_with_honeypots_cases = [
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments"),
+        fixture_ref("fxt_uploaded_pointcloud_task_with_honeypots_and_segments"),
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_segments_start_step"),
         fixture_ref("fxt_uploaded_images_task_with_honeypots_and_changed_real_frames"),
         fixture_ref("fxt_cloud_images_task_with_honeypots_and_changed_real_frames"),
     ]
 
     _tasks_with_simple_gt_job_cases = [
+        fixture_ref("fxt_uploaded_task_with_gt"),
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_start_step"),
         fixture_ref("fxt_uploaded_images_task_with_gt_and_segments_and_consensus"),
+        fixture_ref("fxt_uploaded_pointcloud_task_with_gt"),
     ]
 
     _tasks_with_consensus_cases = [
@@ -868,7 +1041,12 @@ class TestTasksBase:
         fixture_ref("fxt_backing_cs_images_task_with_related_images"),
     ]
 
-    _3d_task_cases = [
+    _uploaded_3d_task_cases = [
+        fixture_ref("fxt_uploaded_pointcloud_task_with_gt"),
+        fixture_ref("fxt_uploaded_pointcloud_task_with_honeypots_and_segments"),
+    ]
+
+    _3d_task_cases = _uploaded_3d_task_cases + [
         fixture_ref("fxt_cloud_bin_pointcloud_task"),
         fixture_ref("fxt_cloud_pcd_task_with_related_images"),
         fixture_ref("fxt_share_pcd_task_with_related_images"),
@@ -886,6 +1064,7 @@ class TestTasksBase:
             fixture_ref("fxt_uploaded_video_task_without_manifest"),
             fixture_ref("fxt_uploaded_video_task_with_segments"),
             fixture_ref("fxt_uploaded_video_task_with_segments_start_stop_step"),
+            fixture_ref("fxt_backing_cs_video_task"),
         ]
         + _tasks_with_honeypots_cases
         + _tasks_with_simple_gt_job_cases
@@ -903,3 +1082,5 @@ class TestTasksBase:
             key=lambda v: v.fixture,
         )
     )
+
+    _chunk_task_cases = _2d_task_cases + _uploaded_3d_task_cases

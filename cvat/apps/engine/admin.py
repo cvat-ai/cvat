@@ -233,6 +233,7 @@ class CloudStorageAdmin(admin.ModelAdmin):
     }
 
     readonly_fields = ("created_date", "updated_date", "provider_type")
+    exclude = ("credentials", "credentials_type")
     autocomplete_fields = ("owner", "organization")
 
     def has_add_permission(self, request):
@@ -240,7 +241,7 @@ class CloudStorageAdmin(admin.ModelAdmin):
 
 
 class AnnotationGuideAdmin(admin.ModelAdmin):
-    list_display = ("__str__", "task", "project", "is_public")
+    list_display = ("__str__", "task", "project")
     search_fields = ("task__name", "project__name")
 
     autocomplete_fields = ("task", "project")

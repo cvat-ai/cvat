@@ -10,18 +10,24 @@ import {
     CombinedState, ContextMenuType, NewIssueSource, Workspace,
 } from 'reducers';
 
-import CanvasContextMenuComponent from 'components/annotation-page/canvas/views/canvas2d/canvas-context-menu';
+import CanvasContextMenuComponent, {
+    REVIEW_CONTEXT_SUBMENU_CLASS,
+} from 'components/annotation-page/canvas/views/canvas2d/canvas-context-menu';
 import { copyShape, pasteShapeAsync, updateCanvasContextMenu } from 'actions/annotation-actions';
 import { reviewActions, finishIssueAsync } from 'actions/review-actions';
 import { ThunkDispatch } from 'utils/redux';
+import { getQuickIssuePresets, QuickIssueMenuItem } from 'utils/review/quick-issues';
 import { Canvas } from 'cvat-canvas-wrapper';
-import { ObjectState, ShapeType, QualityConflict } from 'cvat-core-wrapper';
+import {
+    ObjectState, ShapeType, QualityConflict,
+} from 'cvat-core-wrapper';
 
 interface StateToProps {
     contextMenuParentID: number | null;
     contextMenuClientID: number | null;
     canvasInstance: Canvas | null;
     objectStates: ObjectState[];
+    objectState: ObjectState | undefined;
     frameConflicts: QualityConflict[];
     visible: boolean;
     top: number;
@@ -30,6 +36,7 @@ interface StateToProps {
     collapsed: boolean | undefined;
     workspace: Workspace;
     latestComments: string[];
+    quickIssuePresets: QuickIssueMenuItem[];
     activatedStateID: number | null;
 }
 
@@ -46,7 +53,9 @@ interface DispatchToProps {
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
         annotation: {
-            annotations: { collapsed, states: objectStates, activatedStateID },
+            annotations: {
+                collapsed, states: objectStates, activatedStateID,
+            },
             canvas: {
                 instance,
                 contextMenu: {
@@ -55,6 +64,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 ready,
             },
             workspace,
+            job: { instance: job },
         },
         review: { latestComments, frameConflicts },
     } = state;
@@ -73,22 +83,33 @@ function mapStateToProps(state: CombinedState): StateToProps {
         collapsed: clientID !== null ? collapsed[clientID] : undefined,
         activatedStateID,
         objectStates,
+        objectState,
         canvasInstance: instance instanceof Canvas ? instance : null,
-        visible:
-            clientID !== null &&
-            visible &&
-            ready &&
-            !!objectState,
+        visible: visible && ready && (
+            type === ContextMenuType.CANVAS_SELECTION || (clientID !== null && !!objectState)
+        ),
         left,
         top,
         type,
         workspace,
         latestComments,
+        quickIssuePresets: getQuickIssuePresets(job?.dimension, objectState),
         frameConflicts,
     };
 }
 
 function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
+    function startContextIssue(position: number[], message?: string): void {
+        dispatch((innerDispatch, getState) => {
+            const { annotation } = getState();
+            const { dimension } = annotation.job.instance;
+            const source = message === undefined ? NewIssueSource.ISSUE_TOOL : NewIssueSource.QUICK_ISSUE;
+            innerDispatch(reviewActions.startIssue(position, source, dimension));
+            if (message !== undefined) innerDispatch(finishIssueAsync(message));
+            innerDispatch(updateCanvasContextMenu(false, 0, 0));
+        });
+    }
+
     return {
         onUpdateContextMenu(
             visible: boolean, left: number, top: number,
@@ -96,15 +117,8 @@ function mapDispatchToProps(dispatch: ThunkDispatch): DispatchToProps {
         ): void {
             dispatch(updateCanvasContextMenu(visible, left, top, pointID, type));
         },
-        onStartIssue(position: number[]): void {
-            dispatch(reviewActions.startIssue(position));
-            dispatch(updateCanvasContextMenu(false, 0, 0));
-        },
-        openIssue(position: number[], message: string): void {
-            dispatch(reviewActions.startIssue(position, NewIssueSource.QUICK_ISSUE));
-            dispatch(finishIssueAsync(message));
-            dispatch(updateCanvasContextMenu(false, 0, 0));
-        },
+        onStartIssue: startContextIssue,
+        openIssue: startContextIssue,
         onCopyObject(objectState: ObjectState): void {
             dispatch(copyShape(objectState));
             dispatch(pasteShapeAsync());
@@ -123,6 +137,7 @@ interface State {
 
 class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
     private initialized: HTMLDivElement | null;
+    private resizeObserver: ResizeObserver;
     private dragging: boolean;
     private dragInitPosX: number;
     private dragInitPosY: number;
@@ -134,6 +149,7 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         this.dragging = false;
         this.dragInitPosX = 0;
         this.dragInitPosY = 0;
+        this.resizeObserver = new ResizeObserver(() => this.updatePositionIfOutOfScreen());
         this.state = {
             latestLeft: 0,
             latestTop: 0,
@@ -159,12 +175,20 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
     public componentDidMount(): void {
         const { canvasInstance } = this.props;
         this.updatePositionIfOutOfScreen();
+        const [element] = window.document.getElementsByClassName('cvat-canvas-context-menu');
+        if (element) this.resizeObserver.observe(element);
 
         window.addEventListener('mousemove', this.moveContextMenu);
+        window.addEventListener('pointerdown', this.onOutsidePointerDown, true);
+        window.addEventListener('keydown', this.onMenuKeyDown, true);
         if (canvasInstance) {
+            canvasInstance.html().addEventListener('mousedown', this.onMouseDownCanvas);
             canvasInstance.html().addEventListener('canvas.clicked', this.onClickCanvas);
             canvasInstance.html().addEventListener('contextmenu', this.onOpenCanvasContextMenu);
             canvasInstance.html().addEventListener('canvas.contextmenu', this.onCanvasPointContextMenu);
+            canvasInstance.html().addEventListener(
+                'canvas.selectionmenu', this.onCanvasSelectionMenu as EventListener,
+            );
         }
     }
 
@@ -185,7 +209,9 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         }
 
         if (element && (!this.initialized || this.initialized !== element)) {
+            this.resizeObserver.disconnect();
             this.initialized = element as HTMLDivElement;
+            this.resizeObserver.observe(this.initialized);
 
             this.initialized.addEventListener('mousedown', (e: MouseEvent): any => {
                 this.dragging = true;
@@ -196,16 +222,26 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
             this.initialized.addEventListener('mouseup', () => {
                 this.dragging = false;
             });
+        } else if (!element) {
+            this.resizeObserver.disconnect();
+            this.initialized = null;
         }
     }
 
     public componentWillUnmount(): void {
         const { canvasInstance } = this.props;
+        this.resizeObserver.disconnect();
         window.removeEventListener('mousemove', this.moveContextMenu);
+        window.removeEventListener('pointerdown', this.onOutsidePointerDown, true);
+        window.removeEventListener('keydown', this.onMenuKeyDown, true);
         if (canvasInstance) {
+            canvasInstance.html().removeEventListener('mousedown', this.onMouseDownCanvas);
             canvasInstance.html().removeEventListener('canvas.clicked', this.onClickCanvas);
             canvasInstance.html().removeEventListener('contextmenu', this.onOpenCanvasContextMenu);
             canvasInstance.html().removeEventListener('canvas.contextmenu', this.onCanvasPointContextMenu);
+            canvasInstance.html().removeEventListener(
+                'canvas.selectionmenu', this.onCanvasSelectionMenu as EventListener,
+            );
         }
     }
 
@@ -214,6 +250,34 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
         if (visible) {
             onUpdateContextMenu(false, 0, 0, null, ContextMenuType.CANVAS_SHAPE);
         }
+    };
+
+    private onMouseDownCanvas = (event: MouseEvent): void => {
+        if (event.button === 0) {
+            this.onClickCanvas();
+        }
+    };
+
+    private get review3DMenuOpen(): boolean {
+        const {
+            canvasInstance, visible, workspace, type,
+        } = this.props;
+        return !canvasInstance && visible && workspace === Workspace.REVIEW && type === ContextMenuType.CANVAS_SHAPE;
+    }
+
+    private onOutsidePointerDown = (event: PointerEvent): void => {
+        if (!this.review3DMenuOpen || event.button !== 0 || !(event.target instanceof Element)) return;
+
+        if (!event.target.closest(`.cvat-canvas-context-menu, .${REVIEW_CONTEXT_SUBMENU_CLASS}`)) {
+            this.onClickCanvas();
+        }
+    };
+
+    private onMenuKeyDown = (event: KeyboardEvent): void => {
+        if (event.key !== 'Escape' || !this.review3DMenuOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.onClickCanvas();
     };
 
     private onOpenCanvasContextMenu = (e: MouseEvent): void => {
@@ -236,6 +300,17 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
                 e.detail.mouseEvent.clientY,
                 e.detail.pointID,
                 ContextMenuType.CANVAS_SHAPE_POINT,
+            );
+        }
+    };
+
+    private onCanvasSelectionMenu = (event: CustomEvent): void => {
+        const { onUpdateContextMenu } = this.props;
+        if (event.detail.close) {
+            onUpdateContextMenu(false, 0, 0, null, ContextMenuType.CANVAS_SELECTION);
+        } else {
+            onUpdateContextMenu(
+                true, event.detail.left, event.detail.top, null, ContextMenuType.CANVAS_SELECTION,
             );
         }
     };
@@ -282,28 +357,31 @@ class CanvasContextMenuContainer extends React.PureComponent<Props, State> {
             visible,
             contextMenuClientID,
             contextMenuParentID,
-            objectStates,
+            objectState,
             frameConflicts,
             type,
             workspace,
             latestComments,
+            quickIssuePresets,
             onStartIssue,
             openIssue,
             onCopyObject,
         } = this.props;
 
         return (
-            type === ContextMenuType.CANVAS_SHAPE ? (
+            [ContextMenuType.CANVAS_SHAPE, ContextMenuType.CANVAS_SELECTION].includes(type) ? (
                 <CanvasContextMenuComponent
                     contextMenuClientID={contextMenuClientID}
                     contextMenuParentID={contextMenuParentID}
+                    selection={type === ContextMenuType.CANVAS_SELECTION}
                     left={left}
                     top={top}
                     visible={visible}
-                    objectStates={objectStates}
+                    objectState={objectState}
                     frameConflicts={frameConflicts}
                     workspace={workspace}
                     latestComments={latestComments}
+                    quickIssuePresets={quickIssuePresets}
                     onStartIssue={onStartIssue}
                     openIssue={openIssue}
                     onCopyObject={onCopyObject}

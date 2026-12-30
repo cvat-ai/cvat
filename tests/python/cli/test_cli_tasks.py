@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from cvat_sdk import models
 from cvat_sdk.api_client import exceptions
 from cvat_sdk.core.proxies.tasks import ResourceType, Task
 from PIL import Image
@@ -84,6 +85,7 @@ class TestCliTasks(TestCliBase):
         files = generate_images(self.tmp_path, 7)
         files.sort(reverse=True)
         frame_step = 3
+        subset = "Validation"
 
         stdout = self.run_cli(
             "task",
@@ -101,6 +103,8 @@ class TestCliTasks(TestCliBase):
             str(frame_step),
             "--bug_tracker",
             "http://localhost/bug",
+            "--subset",
+            subset,
         )
 
         task_id = int(stdout.rstrip("\n"))
@@ -111,6 +115,7 @@ class TestCliTasks(TestCliBase):
         ]
         assert task.get_meta().frame_filter == f"step={frame_step}"
         assert task.bug_tracker == "http://localhost/bug"
+        assert task.subset == subset
 
     def test_can_list_tasks_in_simple_format(self, fxt_new_task: Task):
         output = self.run_cli("task", "ls")
@@ -327,7 +332,7 @@ class TestCliTasks(TestCliBase):
         )
 
         annotations = fxt_new_task.get_annotations()
-        assert annotations.shapes[0].type.value == "mask"
+        assert annotations.shapes[0].type == models.ShapeType.MASK
 
         self.run_cli(
             "task",
@@ -339,7 +344,7 @@ class TestCliTasks(TestCliBase):
         )
 
         annotations = fxt_new_task.get_annotations()
-        assert annotations.shapes[0].type.value == "polygon"
+        assert annotations.shapes[0].type == models.ShapeType.POLYGON
 
     def test_legacy_alias(self, caplog):
         # All legacy aliases are implemented the same way;

@@ -29,6 +29,9 @@ const defaultState: SettingsState = {
         },
     },
     workspace: {
+        roi: {
+            enabled: false, radius: 50, color: '#ffff00', thickness: 2,
+        },
         autoSave: false,
         autoSaveInterval: 15 * 60 * 1000,
         focusedObjectPadding: 50,
@@ -41,12 +44,10 @@ const defaultState: SettingsState = {
         defaultApproxPolyAccuracy: 9,
         textFontSize: 14,
         controlPointsSize: 5,
+        pointCloudSizeScale: 1,
         textPosition: 'auto',
         textContent: 'id,source,label,attributes,descriptions,dimensions',
-        toolsBlockerState: {
-            algorithmsLocked: false,
-            buttonVisible: false,
-        },
+        showConflictRequirements: false,
         showTagsOnFrame: true,
     },
     player: {
@@ -246,6 +247,15 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                 },
             };
         }
+        case SettingsActionTypes.CHANGE_POINT_CLOUD_SIZE_SCALE: {
+            return {
+                ...state,
+                workspace: {
+                    ...state.workspace,
+                    pointCloudSizeScale: action.payload.pointCloudSizeScale,
+                },
+            };
+        }
         case SettingsActionTypes.SWITCH_TEXT_POSITION: {
             return {
                 ...state,
@@ -262,6 +272,15 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                 workspace: {
                     ...state.workspace,
                     textContent,
+                },
+            };
+        }
+        case SettingsActionTypes.SWITCH_SHOWING_CONFLICT_REQUIREMENTS: {
+            return {
+                ...state,
+                workspace: {
+                    ...state.workspace,
+                    showConflictRequirements: action.payload.showConflictRequirements,
                 },
             };
         }
@@ -291,6 +310,9 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                     saturationLevel: action.payload.level,
                 },
             };
+        }
+        case SettingsActionTypes.CHANGE_ROI: {
+            return { ...state, workspace: { ...state.workspace, roi: action.payload.roi } };
         }
         case SettingsActionTypes.SWITCH_AUTO_SAVE: {
             return {
@@ -391,15 +413,6 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                 },
             };
         }
-        case SettingsActionTypes.SWITCH_TOOLS_BLOCKER_STATE: {
-            return {
-                ...state,
-                workspace: {
-                    ...state.workspace,
-                    toolsBlockerState: { ...state.workspace.toolsBlockerState, ...action.payload.toolsBlockerState },
-                },
-            };
-        }
         case SettingsActionTypes.SWITCH_SETTINGS_DIALOG: {
             return {
                 ...state,
@@ -487,18 +500,6 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
                 shapes: {
                     ...state.shapes,
                     showGroundTruth: false,
-                },
-            };
-        }
-        case AnnotationActionTypes.INTERACT_WITH_CANVAS: {
-            return {
-                ...state,
-                workspace: {
-                    ...state.workspace,
-                    toolsBlockerState: {
-                        buttonVisible: true,
-                        algorithmsLocked: false,
-                    },
                 },
             };
         }

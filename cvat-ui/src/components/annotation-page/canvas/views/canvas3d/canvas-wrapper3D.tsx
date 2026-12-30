@@ -6,8 +6,9 @@
 import './styles.scss';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { connect, useDispatch, useSelector } from 'react-redux';
-import {
+import Icon, {
     ArrowDownOutlined, ArrowLeftOutlined, ArrowRightOutlined, ArrowUpOutlined,
+    ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import Button from 'antd/lib/button';
 import Spin from 'antd/lib/spin';
@@ -26,17 +27,22 @@ import {
     getDataFailed,
     canvasErrorOccurred,
     collapseObjectItems,
+    clearCurrentFrameCameraRays,
 } from 'actions/annotation-actions';
 import {
-    ActiveControl,
-    ColorBy, CombinedState, ContextMenuType, Workspace,
+    ActiveControl, ColorBy, CombinedState, ContextMenuType,
+    Workspace, CameraRayPoint,
 } from 'reducers';
+import getHiddenZLayers from 'utils/get-hidden-z-layers';
 import { shallowEqual } from 'utils/redux';
 import {
+    cameraRayFromImagePoint,
     OrientationVisibility, CameraAction, Canvas3d, ViewsDOM,
+    CameraRayData, RoiSettings,
 } from 'cvat-canvas3d-wrapper';
 
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { CameraRotateRightIcon } from 'icons';
 import { EventScope } from 'cvat-logger';
 import {
     getCore, ObjectState, ObjectType, Job,
@@ -46,31 +52,32 @@ import { ShortcutScope } from 'utils/enums';
 import { registerComponentShortcuts } from 'actions/shortcuts-actions';
 import { subKeyMap } from 'utils/component-subkeymap';
 import { scrollAndExpandState } from 'utils/objects-sidebar';
+import { getRelatedImageMetadata } from 'utils/related-image-calibrations';
 
 const cvat = getCore();
 
 const componentShortcuts = {
     TILT_UP: {
-        name: 'Camera Roll Angle Up',
-        description: 'Increases camera roll angle',
+        name: 'Rotate camera up',
+        description: 'Rotate the camera upward around the target',
         sequences: ['shift+up'],
         scope: ShortcutScope['3D_ANNOTATION_WORKSPACE'],
     },
     TILT_DOWN: {
-        name: 'Camera Roll Angle Down',
-        description: 'Decreases camera roll angle',
+        name: 'Rotate camera down',
+        description: 'Rotate the camera downward around the target',
         sequences: ['shift+down'],
         scope: ShortcutScope['3D_ANNOTATION_WORKSPACE'],
     },
     ROTATE_LEFT: {
-        name: 'Camera Pitch Angle Left',
-        description: 'Decreases camera pitch angle',
+        name: 'Rotate camera left',
+        description: 'Rotate the camera left around the target',
         sequences: ['shift+left'],
         scope: ShortcutScope['3D_ANNOTATION_WORKSPACE'],
     },
     ROTATE_RIGHT: {
-        name: 'Camera Pitch Angle Right',
-        description: 'Increases camera pitch angle',
+        name: 'Rotate camera right',
+        description: 'Rotate the camera right around the target',
         sequences: ['shift+right'],
         scope: ShortcutScope['3D_ANNOTATION_WORKSPACE'],
     },
@@ -127,6 +134,7 @@ const componentShortcuts = {
 registerComponentShortcuts(componentShortcuts);
 
 interface StateToProps {
+    roi: RoiSettings;
     opacity: number;
     selectedOpacity: number;
     outlined: boolean;
@@ -134,18 +142,21 @@ interface StateToProps {
     colorBy: ColorBy;
     orientationVisibility: OrientationVisibility;
     controlPointsSize: number;
+    pointCloudSizeScale: number;
     focusedObjectPadding: number;
     frameFetching: boolean;
     canvasInstance: Canvas3d;
     jobInstance: Job;
     frameData: any;
     annotations: ObjectState[];
+    hiddenZLayers: Set<number>;
     contextMenuVisibility: boolean;
     activeLabelID: number | null;
     activatedStateID: number | null;
     activeObjectType: ObjectType;
     workspace: Workspace;
     frame: number;
+    cameraRayPoints: CameraRayPoint[];
     resetZoom: boolean;
 }
 
@@ -165,12 +176,15 @@ interface DispatchToProps {
     onCanvasErrorOccurred(error: Error): void;
 }
 
+const EMPTY_CAMERA_RAY_POINTS: CameraRayPoint[] = [];
+
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
         annotation: {
             canvas: {
                 instance: canvasInstance,
                 contextMenu: { visible: contextMenuVisibility },
+                cameraRays,
             },
             drawing: { activeLabelID, activeObjectType },
             job: { instance: jobInstance },
@@ -188,7 +202,9 @@ function mapStateToProps(state: CombinedState): StateToProps {
                 resetZoom,
             },
             workspace: {
+                roi,
                 controlPointsSize,
+                pointCloudSizeScale,
                 focusedObjectPadding,
             },
             shapes: {
@@ -203,15 +219,19 @@ function mapStateToProps(state: CombinedState): StateToProps {
         frameData,
         contextMenuVisibility,
         annotations,
+        hiddenZLayers: getHiddenZLayers(state),
         frameFetching,
         frame,
+        cameraRayPoints: cameraRays[frame]?.length ? cameraRays[frame] : EMPTY_CAMERA_RAY_POINTS,
         opacity,
         colorBy,
         selectedOpacity,
         outlined,
         outlineColor,
         orientationVisibility,
+        roi,
         controlPointsSize,
+        pointCloudSizeScale,
         focusedObjectPadding,
         activeLabelID,
         activatedStateID,
@@ -294,7 +314,8 @@ export const PerspectiveViewComponent = React.memo(
             normalizedKeyMap,
             annotations,
             activatedStateID,
-            curZLayer,
+            hiddenZLayers,
+            cameraRayCount,
         } = useSelector((state: CombinedState) => ({
             canvas: state.annotation.canvas.instance as Canvas3d,
             canvasIsReady: state.annotation.canvas.ready,
@@ -302,16 +323,18 @@ export const PerspectiveViewComponent = React.memo(
             normalizedKeyMap: state.shortcuts.normalizedKeyMap,
             annotations: state.annotation.annotations.states as ObjectState[],
             activatedStateID: state.annotation.annotations.activatedStateID,
-            curZLayer: state.annotation.annotations.zLayer.cur,
+            hiddenZLayers: getHiddenZLayers(state),
+            cameraRayCount: state.annotation.canvas.cameraRays[state.annotation.player.frame.number]?.length || 0,
+            frame: state.annotation.player.frame.number,
         }), shallowEqual);
 
-        const screenKeyControl = (code: CameraAction, altKey: boolean, shiftKey: boolean): void => {
-            canvas.keyControls(new KeyboardEvent('keydown', { code, altKey, shiftKey }));
+        const cameraControl = (action: CameraAction): void => {
+            canvas.cameraControl(action);
         };
 
         const navigateObject = (step: number): void => {
             const filteredStates = annotations.filter(
-                (state) => !state.outside && !state.hidden && state.zOrder <= curZLayer,
+                (state) => !state.outside && !state.hidden && !hiddenZLayers.has(state.zOrder),
             );
 
             if (!filteredStates.length) {
@@ -345,16 +368,16 @@ export const PerspectiveViewComponent = React.memo(
         };
 
         const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
-            TILT_UP: () => { }, // Handled by CVAT 3D Independently
-            TILT_DOWN: () => { },
-            ROTATE_LEFT: () => { },
-            ROTATE_RIGHT: () => { },
-            MOVE_UP: () => { },
-            MOVE_DOWN: () => { },
-            MOVE_LEFT: () => { },
-            MOVE_RIGHT: () => { },
-            ZOOM_IN: () => { },
-            ZOOM_OUT: () => { },
+            TILT_UP: () => cameraControl(CameraAction.ROTATE_UP),
+            TILT_DOWN: () => cameraControl(CameraAction.ROTATE_DOWN),
+            ROTATE_LEFT: () => cameraControl(CameraAction.ROTATE_LEFT),
+            ROTATE_RIGHT: () => cameraControl(CameraAction.ROTATE_RIGHT),
+            MOVE_UP: () => cameraControl(CameraAction.MOVE_UP),
+            MOVE_DOWN: () => cameraControl(CameraAction.MOVE_DOWN),
+            MOVE_LEFT: () => cameraControl(CameraAction.MOVE_LEFT),
+            MOVE_RIGHT: () => cameraControl(CameraAction.MOVE_RIGHT),
+            ZOOM_IN: () => cameraControl(CameraAction.ZOOM_IN),
+            ZOOM_OUT: () => cameraControl(CameraAction.ZOOM_OUT),
             NEXT_OBJECT: (event?: KeyboardEvent) => {
                 if (event) {
                     event.preventDefault();
@@ -373,42 +396,66 @@ export const PerspectiveViewComponent = React.memo(
             return (
                 <div className='cvat-canvas3d-perspective-arrow-directions'>
                     <div>
-                        <CVATTooltip title={normalizedKeyMap.TILT_UP} placement='topRight'>
+                        <CVATTooltip
+                            title={`Rotate camera up ${normalizedKeyMap.TILT_UP}`}
+                            placement='topRight'
+                        >
                             <Button
                                 size='small'
-                                onClick={() => screenKeyControl(CameraAction.TILT_UP, false, true)}
+                                onClick={() => cameraControl(CameraAction.ROTATE_UP)}
                                 className='cvat-canvas3d-perspective-arrow-directions-icons-up'
                             >
-                                <ArrowUpOutlined className='cvat-canvas3d-perspective-arrow-directions-icons-color' />
+                                <Icon
+                                    component={CameraRotateRightIcon}
+                                    className='cvat-canvas3d-rotation-icon cvat-canvas3d-rotation-icon-vertical-up'
+                                />
                             </Button>
                         </CVATTooltip>
                     </div>
                     <div>
-                        <CVATTooltip title={normalizedKeyMap.ROTATE_LEFT} placement='topRight'>
+                        <CVATTooltip
+                            title={`Rotate camera left ${normalizedKeyMap.ROTATE_LEFT}`}
+                            placement='topRight'
+                        >
                             <Button
                                 size='small'
-                                onClick={() => screenKeyControl(CameraAction.ROTATE_LEFT, false, true)}
+                                onClick={() => cameraControl(CameraAction.ROTATE_LEFT)}
                                 className='cvat-canvas3d-perspective-arrow-directions-icons-left'
                             >
-                                <ArrowLeftOutlined className='cvat-canvas3d-perspective-arrow-directions-icons-color' />
+                                <Icon
+                                    component={CameraRotateRightIcon}
+                                    className='cvat-canvas3d-rotation-icon cvat-canvas3d-rotation-icon-horizontal-left'
+                                />
                             </Button>
                         </CVATTooltip>
-                        <CVATTooltip title={normalizedKeyMap.TILT_DOWN} placement='topRight'>
+                        <CVATTooltip
+                            title={`Rotate camera down ${normalizedKeyMap.TILT_DOWN}`}
+                            placement='topRight'
+                        >
                             <Button
                                 size='small'
-                                onClick={() => screenKeyControl(CameraAction.TILT_DOWN, false, true)}
+                                onClick={() => cameraControl(CameraAction.ROTATE_DOWN)}
                                 className='cvat-canvas3d-perspective-arrow-directions-icons-bottom'
                             >
-                                <ArrowDownOutlined className='cvat-canvas3d-perspective-arrow-directions-icons-color' />
+                                <Icon
+                                    component={CameraRotateRightIcon}
+                                    className='cvat-canvas3d-rotation-icon cvat-canvas3d-rotation-icon-vertical-down'
+                                />
                             </Button>
                         </CVATTooltip>
-                        <CVATTooltip title={normalizedKeyMap.ROTATE_RIGHT} placement='topRight'>
+                        <CVATTooltip
+                            title={`Rotate camera right ${normalizedKeyMap.ROTATE_RIGHT}`}
+                            placement='topRight'
+                        >
                             <Button
                                 size='small'
-                                onClick={() => screenKeyControl(CameraAction.ROTATE_RIGHT, false, true)}
+                                onClick={() => cameraControl(CameraAction.ROTATE_RIGHT)}
                                 className='cvat-canvas3d-perspective-arrow-directions-icons-right'
                             >
-                                <ArrowRightOutlined className='cvat-canvas3d-perspective-arrow-directions-icons-color' />
+                                <Icon
+                                    component={CameraRotateRightIcon}
+                                    className='cvat-canvas3d-rotation-icon cvat-canvas3d-rotation-icon-horizontal-right'
+                                />
                             </Button>
                         </CVATTooltip>
                     </div>
@@ -419,62 +466,81 @@ export const PerspectiveViewComponent = React.memo(
         function ControlGroup(): JSX.Element {
             return (
                 <span className='cvat-canvas3d-perspective-directions'>
-                    <CVATTooltip title={normalizedKeyMap.MOVE_UP} placement='topLeft'>
+                    <CVATTooltip title={`Move camera up ${normalizedKeyMap.MOVE_UP}`} placement='topLeft'>
                         <Button
                             size='small'
-                            onClick={() => screenKeyControl(CameraAction.MOVE_UP, true, false)}
-                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-shift-down'
+                            onClick={() => cameraControl(CameraAction.MOVE_UP)}
+                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-move-up'
                         >
-                            U
+                            <ArrowUpOutlined />
                         </Button>
                     </CVATTooltip>
-                    <CVATTooltip title={normalizedKeyMap.ZOOM_IN} placement='topLeft'>
+                    <CVATTooltip title={`Zoom camera in ${normalizedKeyMap.ZOOM_IN}`} placement='topLeft'>
                         <Button
                             size='small'
-                            onClick={() => screenKeyControl(CameraAction.ZOOM_IN, true, false)}
+                            onClick={() => cameraControl(CameraAction.ZOOM_IN)}
                             className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-zoom-in'
                         >
-                            I
+                            <ZoomInOutlined />
                         </Button>
                     </CVATTooltip>
-                    <CVATTooltip title={normalizedKeyMap.MOVE_DOWN} placement='topLeft'>
+                    <CVATTooltip title={`Move camera down ${normalizedKeyMap.MOVE_DOWN}`} placement='topLeft'>
                         <Button
                             size='small'
-                            onClick={() => screenKeyControl(CameraAction.MOVE_DOWN, true, false)}
-                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-shift-up'
+                            onClick={() => cameraControl(CameraAction.MOVE_DOWN)}
+                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-move-down'
                         >
-                            O
+                            <ArrowDownOutlined />
                         </Button>
                     </CVATTooltip>
                     <br />
-                    <CVATTooltip title={normalizedKeyMap.MOVE_LEFT} placement='topLeft'>
+                    <CVATTooltip title={`Move camera left ${normalizedKeyMap.MOVE_LEFT}`} placement='topLeft'>
                         <Button
                             size='small'
-                            onClick={() => screenKeyControl(CameraAction.MOVE_LEFT, true, false)}
-                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-shift-left'
+                            onClick={() => cameraControl(CameraAction.MOVE_LEFT)}
+                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-move-left'
                         >
-                            J
+                            <ArrowLeftOutlined />
                         </Button>
                     </CVATTooltip>
-                    <CVATTooltip title={normalizedKeyMap.ZOOM_OUT} placement='topLeft'>
+                    <CVATTooltip title={`Zoom camera out ${normalizedKeyMap.ZOOM_OUT}`} placement='topLeft'>
                         <Button
                             size='small'
-                            onClick={() => screenKeyControl(CameraAction.ZOOM_OUT, true, false)}
+                            onClick={() => cameraControl(CameraAction.ZOOM_OUT)}
                             className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-zoom-out'
                         >
-                            K
+                            <ZoomOutOutlined />
                         </Button>
                     </CVATTooltip>
-                    <CVATTooltip title={normalizedKeyMap.MOVE_RIGHT} placement='topLeft'>
+                    <CVATTooltip title={`Move camera right ${normalizedKeyMap.MOVE_RIGHT}`} placement='topLeft'>
                         <Button
                             size='small'
-                            onClick={() => screenKeyControl(CameraAction.MOVE_RIGHT, true, false)}
-                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-shift-right'
+                            onClick={() => cameraControl(CameraAction.MOVE_RIGHT)}
+                            className='cvat-canvas3d-perspective-directions-icon cvat-canvas3d-perspective-move-right'
                         >
-                            L
+                            <ArrowRightOutlined />
                         </Button>
                     </CVATTooltip>
                 </span>
+            );
+        }
+
+        function ToolsGroup(): JSX.Element | null {
+            if (!cameraRayCount) {
+                return null;
+            }
+
+            return (
+                <div className='cvat-canvas3d-perspective-tools-group'>
+                    <CVATTooltip title='Remove all camera rays for the current frame.'>
+                        <Button
+                            size='small'
+                            onClick={() => dispatch(clearCurrentFrameCameraRays())}
+                        >
+                            Remove all rays
+                        </Button>
+                    </CVATTooltip>
+                </div>
             );
         }
 
@@ -492,6 +558,7 @@ export const PerspectiveViewComponent = React.memo(
                     ref={ref}
                 />
                 <GlobalHotKeys handlers={handlers} keyMap={subKeyMap(componentShortcuts, keyMap)} />
+                <ToolsGroup />
                 <ArrowGroup />
                 <ControlGroup />
             </div>
@@ -588,19 +655,24 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
         outlined,
         outlineColor,
         orientationVisibility,
+        roi,
         controlPointsSize,
+        pointCloudSizeScale,
         focusedObjectPadding,
         selectedOpacity,
         colorBy,
         contextMenuVisibility,
         frameData,
         annotations,
+        hiddenZLayers,
         frame,
+        cameraRayPoints,
         jobInstance,
         activeLabelID,
         activatedStateID,
         resetZoom,
         activeObjectType,
+        workspace,
         onResetCanvas,
         onSetupCanvas,
         updateActiveControl,
@@ -615,6 +687,7 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     } = props;
 
     const { canvasInstance } = props as { canvasInstance: Canvas3d };
+    const calibratedRelatedImagesMetadata = frameData?.calibratedRelatedImagesMetadata;
 
     const onCanvasSetup = (): void => {
         onSetupCanvas();
@@ -646,7 +719,9 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
         if (frameData !== null) {
             canvasInstance.setup(
                 frameData,
-                annotations.filter((e) => e.objectType !== ObjectType.TAG),
+                annotations.filter((state) => (
+                    state.objectType !== ObjectType.TAG && !hiddenZLayers.has(state.zOrder)
+                )),
             );
         }
     };
@@ -694,16 +769,6 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
         canvasInstanceDOM.perspective.addEventListener('canvas.dragstop', onCanvasDragDone);
     };
 
-    const keyControlsKeyDown = (key: KeyboardEvent): void => {
-        canvasInstance.keyControls(key);
-    };
-
-    const keyControlsKeyUp = (key: KeyboardEvent): void => {
-        if (key.code === 'ControlLeft') {
-            canvasInstance.keyControls(key);
-        }
-    };
-
     const onCanvasShapeSelected = (event: any): void => {
         const { clientID } = event.detail;
         onActivateObject(clientID);
@@ -737,9 +802,6 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     useEffect(() => {
         const canvasInstanceDOM = canvasInstance.html();
 
-        document.addEventListener('keydown', keyControlsKeyDown);
-        document.addEventListener('keyup', keyControlsKeyUp);
-
         initialSetup();
         updateCanvas();
         animateCanvas();
@@ -749,8 +811,6 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
             canvasInstanceDOM.perspective.removeEventListener('canvas.canceled', onCanvasCancel);
             canvasInstanceDOM.perspective.removeEventListener('canvas.dragstart', onCanvasDragStart);
             canvasInstanceDOM.perspective.removeEventListener('canvas.dragstop', onCanvasDragDone);
-            document.removeEventListener('keydown', keyControlsKeyDown);
-            document.removeEventListener('keyup', keyControlsKeyUp);
             cancelAnimationFrame(animateId.current);
         };
     }, []);
@@ -826,18 +886,20 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
     useEffect(() => {
         canvasInstance.configure({
             colorBy,
+            roi,
             shapeOpacity: opacity,
             selectedShapeOpacity: selectedOpacity,
             orientationVisibility,
             outlinedBorders: outlined ? outlineColor : false,
             controlPointsSize,
+            pointCloudSizeScale,
             focusedObjectPadding,
+            cuboidEditingEnabled: workspace !== Workspace.REVIEW,
         });
     }, [
         opacity, outlined, outlineColor,
         selectedOpacity, colorBy, focusedObjectPadding,
-        orientationVisibility, controlPointsSize,
-
+        orientationVisibility, controlPointsSize, pointCloudSizeScale, workspace, roi,
     ]);
 
     useEffect(() => {
@@ -866,7 +928,39 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
             canvasInstanceDOM.perspective.removeEventListener('canvas.splitted', onCanvasTrackSplitted as EventListener);
             canvasInstanceDOM.perspective.removeEventListener('canvas.doubleclicked', onCanvasDoubleClicked as EventListener);
         };
-    }, [frameData, annotations, activeLabelID, contextMenuVisibility, activeObjectType]);
+    }, [
+        frameData,
+        annotations,
+        hiddenZLayers,
+        activeLabelID,
+        contextMenuVisibility,
+        activeObjectType,
+    ]);
+
+    useEffect(() => {
+        if (!calibratedRelatedImagesMetadata) {
+            canvasInstance.setCameraRays([]);
+            return;
+        }
+
+        const cameraRays = cameraRayPoints.reduce<CameraRayData[]>((rays, cameraRayPoint) => {
+            const metadata = getRelatedImageMetadata(
+                calibratedRelatedImagesMetadata,
+                cameraRayPoint.relatedImageName,
+            );
+            if (!metadata) {
+                return rays;
+            }
+
+            const ray = cameraRayFromImagePoint(metadata, cameraRayPoint.pixel);
+            if (ray) {
+                rays.push({ ray, color: cameraRayPoint.color });
+            }
+
+            return rays;
+        }, []);
+        canvasInstance.setCameraRays(cameraRays);
+    }, [cameraRayPoints, calibratedRelatedImagesMetadata]);
 
     return null;
 });

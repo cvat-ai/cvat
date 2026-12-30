@@ -92,17 +92,20 @@ export default function Preview(props: Readonly<Props>): JSX.Element {
 
     if (!preview || preview?.fetching) {
         return (
-            <div ref={ref} className={loadingClassName || ''} aria-hidden>
+            <div ref={ref} className={loadingClassName || ''} onClick={onClick} aria-hidden>
                 <Spin size='default' />
             </div>
         );
     }
 
     const imgSrc = preview.preview;
-
     if (preview.initialized && !imgSrc) {
         return (
-            <div className={emptyPreviewClassName || ''} onClick={onClick} aria-hidden>
+            <div
+                className={`cvat-empty-preview ${emptyPreviewClassName || ''}`.trim()}
+                onClick={onClick}
+                aria-hidden
+            >
                 <PictureOutlined />
             </div>
         );
@@ -116,6 +119,7 @@ export default function Preview(props: Readonly<Props>): JSX.Element {
                 onClick={onClick}
                 alt='Preview image'
                 aria-hidden
+                draggable={false}
             />
         </div>
     );

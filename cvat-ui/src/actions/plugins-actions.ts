@@ -34,13 +34,13 @@ export const pluginActions = {
     ),
     addUIComponent: (
         path: string,
-        component: React.Component,
+        component: React.ComponentType<any>,
         data: {
             weight?: number;
             shouldBeRendered?: (props?: object, state?: object) => boolean;
         } = {},
     ) => createAction(PluginsActionTypes.ADD_UI_COMPONENT, { path, component, data }),
-    removeUIComponent: (path: string, component: React.Component) => createAction(
+    removeUIComponent: (path: string, component: React.ComponentType<any>) => createAction(
         PluginsActionTypes.REMOVE_UI_COMPONENT, { path, component },
     ),
     addUICallback: (
@@ -69,6 +69,7 @@ export const getPluginsAsync = (): ThunkAction => async (dispatch): Promise<void
         const installedApps = await core.server.installedApps();
         dispatch(pluginActions.checkPluginsSuccess({
             [SupportedPlugins.ANALYTICS]: installedApps[SupportedPlugins.ANALYTICS] ?? false,
+            [SupportedPlugins.WHATS_NEW]: installedApps[SupportedPlugins.WHATS_NEW] ?? false,
         }));
     } catch (error) {
         dispatch(pluginActions.checkPluginsFailed(error));

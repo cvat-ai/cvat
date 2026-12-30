@@ -6,6 +6,7 @@ import pickle
 from copy import deepcopy
 
 from cvat_sdk import models
+from cvat_sdk.core.proxies.types import Location
 from deepdiff import DeepDiff
 
 
@@ -122,3 +123,7 @@ def test_models_are_pickleable():
 
     assert unpickled_model.id == model.id
     assert unpickled_model.name == model.name
+
+
+def test_location_has_same_values_as_api_enum():
+    assert set(Location) == set(models.LocationEnum)

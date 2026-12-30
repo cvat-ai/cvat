@@ -5,7 +5,7 @@
 /// <reference types="cypress" />
 
 Cypress.Commands.add('goToModelsList', () => {
-    cy.get('a[value="models"]').click();
+    cy.browseWorkspace('Models');
     cy.url().should('include', '/models');
     cy.get('.cvat-models-page').should('exist');
 });

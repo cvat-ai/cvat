@@ -6,6 +6,7 @@
 
 import copy
 import itertools
+import json
 import os.path as osp
 import tempfile
 import xml.etree.ElementTree as ET
@@ -14,7 +15,7 @@ from collections import defaultdict
 from glob import glob
 from shutil import copyfile
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group
 from rest_framework import status
 
 from cvat.apps.dataset_manager.task import TaskAnnotation
@@ -27,6 +28,7 @@ from cvat.apps.engine.tests.utils import (
     ImportApiTestBase,
     get_paginated_collection,
 )
+from cvat.apps.iam.models import User
 
 from .utils import check_annotation_response
 
@@ -55,20 +57,20 @@ class _DbTestBase(ExportApiTestBase, ImportApiTestBase):
 
     def _put_api_v2_task_id_annotations(self, tid, data):
         with ForceLogin(self.admin, self.client):
-            response = self.client.put("/api/tasks/%s/annotations" % tid, data=data, format="json")
+            response = self.client.put(f"/api/tasks/{tid}/annotations", data=data, format="json")
 
         return response
 
     def _put_api_v2_job_id_annotations(self, jid, data):
         with ForceLogin(self.admin, self.client):
-            response = self.client.put("/api/jobs/%s/annotations" % jid, data=data, format="json")
+            response = self.client.put(f"/api/jobs/{jid}/annotations", data=data, format="json")
 
         return response
 
     def _patch_api_v2_task_id_annotations(self, tid, data, action, user):
         with ForceLogin(user, self.client):
             response = self.client.patch(
-                "/api/tasks/{}/annotations".format(tid),
+                f"/api/tasks/{tid}/annotations",
                 query_params={"action": action},
                 data=data,
                 format="json",
@@ -79,7 +81,7 @@ class _DbTestBase(ExportApiTestBase, ImportApiTestBase):
     def _patch_api_v2_job_id_annotations(self, jid, data, action, user):
         with ForceLogin(user, self.client):
             response = self.client.patch(
-                "/api/jobs/{}/annotations".format(jid),
+                f"/api/jobs/{jid}/annotations",
                 query_params={"action": action},
                 data=data,
                 format="json",
@@ -93,7 +95,7 @@ class _DbTestBase(ExportApiTestBase, ImportApiTestBase):
             assert response.status_code == status.HTTP_201_CREATED, response.status_code
             tid = response.data["id"]
 
-            response = self.client.post("/api/tasks/%s/data" % tid, data=image_data)
+            response = self.client.post(f"/api/tasks/{tid}/data", data=image_data)
             assert response.status_code == status.HTTP_202_ACCEPTED, response.status_code
             rq_id = response.json()["rq_id"]
 
@@ -101,7 +103,7 @@ class _DbTestBase(ExportApiTestBase, ImportApiTestBase):
             assert response.status_code == status.HTTP_200_OK, response.status_code
             assert response.json()["status"] == "finished", response.json().get("status")
 
-            response = self.client.get("/api/tasks/%s" % tid)
+            response = self.client.get(f"/api/tasks/{tid}")
 
             if 200 <= response.status_code < 400:
                 labels_response = list(
@@ -166,11 +168,18 @@ class _DbTestBase(ExportApiTestBase, ImportApiTestBase):
         return response
 
     def _delete_task(self, tid):
-        response = self._delete_request("/api/tasks/{}".format(tid), self.admin)
+        response = self._delete_request(f"/api/tasks/{tid}", self.admin)
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         return response
 
-    def _check_dump_content(self, content, task_data, format_name, related_files=True):
+    def _check_dump_content(
+        self,
+        content,
+        task_data,
+        format_name,
+        related_files=True,
+        expected_related_image_calibrations=None,
+    ):
         def etree_to_dict(t):
             d = {t.tag: {} if t.attrib else None}
             children = list(t)
@@ -240,6 +249,13 @@ class _DbTestBase(ExportApiTestBase, ImportApiTestBase):
                 jsons = glob(osp.join(tmp_dir, "**", "*.json"), recursive=True)
                 self.assertTrue(jsons)
                 self.assertTrue(set(checking_files).issubset(set(jsons)))
+
+                if expected_related_image_calibrations:
+                    for path, calibration in expected_related_image_calibrations.items():
+                        with open(osp.join(tmp_dir, path)) as sidecar_file:
+                            sensors_data = json.load(sidecar_file)["meta"]["sensorsData"]
+
+                        self.assertEqual(sensors_data, calibration)
 
 
 class Task3DTest(_DbTestBase):
@@ -745,6 +761,13 @@ class Task3DTest(_DbTestBase):
 
     def test_api_v2_export_dataset(self):
         with TestDir() as test_dir:
+            calibration = {
+                "intrinsicMatrix": [721.5, 0, 609.6, 0, 721.5, 172.9, 0, 0, 1],
+                "extrinsicMatrix": [1, 0, 0, 0.2, 0, 1, 0, 0, 0, 0, 1, 1.7],
+            }
+            expected_sly_related_image_calibrations = {
+                "ds0/related_images/000001_pcd/000001.png.json": calibration,
+            }
             task_data = self.copy_pcd_file_and_get_task_data(test_dir)
             task = self._create_task(self.task, task_data)
             task_id = task["id"]
@@ -773,6 +796,10 @@ class Task3DTest(_DbTestBase):
                         if bool(user):
                             with open(file_name, "rb") as f:
                                 self._check_dump_content(
-                                    f, task_ann_prev.data, format_name, related_files=False
+                                    f,
+                                    task_ann_prev.data,
+                                    format_name,
+                                    related_files=False,
+                                    expected_related_image_calibrations=expected_sly_related_image_calibrations,
                                 )
                         self.assertEqual(osp.exists(file_name), edata["file_exists"])

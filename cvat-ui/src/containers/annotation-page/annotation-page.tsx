@@ -14,6 +14,7 @@ import {
 } from 'actions/annotation-actions';
 
 import { CombinedState, Workspace } from 'reducers';
+import { ThunkDispatch } from 'utils/redux';
 
 type OwnProps = RouteComponentProps<{
     tid: string;
@@ -21,9 +22,8 @@ type OwnProps = RouteComponentProps<{
 }>;
 
 interface StateToProps {
-    job: any | null | undefined;
+    jobState: CombinedState['annotation']['job'] | null;
     frameNumber: number;
-    fetching: boolean;
     annotationsInitialized: boolean;
     workspace: Workspace;
 }
@@ -40,29 +40,29 @@ function mapStateToProps(state: CombinedState, own: OwnProps): StateToProps {
     const jobID = +params.jid;
     const {
         annotation: {
-            job: { requestedId, instance: job, fetching },
+            job,
             workspace,
             player: {
                 frame: {
                     number: frameNumber,
                 },
             },
-            annotations: {
-                initialized: annotationsInitialized,
-            },
         },
     } = state;
 
+    const annotationsInitialized = workspace === Workspace.AUDIO ?
+        true : state.annotation.annotations.initialized;
+
+    const isRequestedJob = jobID === job.requestedId || (Number.isNaN(jobID) && Number.isNaN(job.requestedId));
     return {
-        job: jobID === requestedId || (Number.isNaN(jobID) && Number.isNaN(requestedId)) ? job : null,
-        fetching,
+        jobState: isRequestedJob ? job : null,
         workspace,
         frameNumber,
         annotationsInitialized,
     };
 }
 
-function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
+function mapDispatchToProps(dispatch: ThunkDispatch, own: OwnProps): DispatchToProps {
     const { params } = own.match;
     const taskID = +params.tid;
     const jobID = +params.jid;
@@ -73,6 +73,7 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
     const parsedPointsCount = +(searchParams.get('defaultPointsCount') || 'NaN');
     const defaultLabel = searchParams.get('defaultLabel') || null;
     const defaultPointsCount = Number.isInteger(parsedPointsCount) && parsedPointsCount >= 1 ? parsedPointsCount : null;
+    const defaultRotated = searchParams.get('rotated') === 'true';
     const defaultWorkspace = searchParams.get('defaultWorkspace')?.toUpperCase();
     const initialWorkspace = Object.entries(Workspace).find(([key]) => (key === defaultWorkspace)) ?? null;
 
@@ -110,6 +111,7 @@ function mapDispatchToProps(dispatch: any, own: OwnProps): DispatchToProps {
                     initialOpenGuide,
                     defaultLabel,
                     defaultPointsCount,
+                    defaultRotated,
                     ...(initialWorkspace ? { initialWorkspace: initialWorkspace[1] } : { initialWorkspace: null }),
                 },
             }));

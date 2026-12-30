@@ -4,8 +4,6 @@
 
 import enum
 
-from cvat_sdk.models import LocationEnum as RawLocationEnum
-
 
 class Location(str, enum.Enum):
     LOCAL = "local"
@@ -13,8 +11,3 @@ class Location(str, enum.Enum):
 
     def __str__(self) -> str:
         return self.value
-
-
-assert all(
-    [getattr(Location, k) == v for k, v in RawLocationEnum.allowed_values[("value",)].items()]
-), 'SDK "Location" enum should be updated'

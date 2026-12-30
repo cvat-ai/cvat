@@ -46,6 +46,22 @@ allow if {
     organizations.is_member
 }
 
+allow if {
+    input.scope == utils.VIEW
+    input.resource.id == input.auth.user.id
+}
+
+allow if {
+    input.scope == utils.VIEW
+    organizations.is_member
+    input.resource.membership.role != null
+}
+
+allow if {
+    input.scope in {utils.UPDATE_PERSONAL_DATA, utils.DELETE}
+    input.auth.user.id == input.resource.id
+}
+
 base_filter := {} if { # Django Q object to filter list of entries
     utils.is_admin
 } else := qobject if {
@@ -56,18 +72,3 @@ base_filter := {} if { # Django Q object to filter list of entries
 }
 
 filter := utils.add_organization_filter(base_filter, ["memberships__organization"])
-
-allow if {
-    input.scope == utils.VIEW
-    input.resource.id == input.auth.user.id
-}
-
-allow if {
-    input.scope == utils.VIEW
-    input.resource.membership.role != null
-}
-
-allow if {
-    input.scope in {utils.UPDATE_PERSONAL_DATA, utils.DELETE}
-    input.auth.user.id == input.resource.id
-}
