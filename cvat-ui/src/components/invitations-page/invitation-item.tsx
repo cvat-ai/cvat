@@ -13,6 +13,7 @@ import Modal from 'antd/lib/modal';
 import Badge from 'antd/lib/badge';
 
 import { Invitation } from 'cvat-core/src/organization';
+import { formatUsername } from 'utils/username';
 
 interface Props {
     invitation: Invitation;
@@ -27,8 +28,8 @@ function InvitationItem(props: Props): JSX.Element {
     const [declined, setDeclined] = useState(false);
 
     const { slug } = invitation.organizationInfo;
-    const owner = invitation.owner?.username;
-    const clampOwner = !!owner && owner?.length > 50 && { tooltip: owner };
+    const owner = invitation.owner ? formatUsername(invitation.owner) : null;
+    const clampOwner = !!owner && owner.length > 50 && { tooltip: owner };
     const text = (
         <>
             <Text

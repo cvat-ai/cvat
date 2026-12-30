@@ -13,6 +13,7 @@ import Text from 'antd/lib/typography/Text';
 import { CombinedState, Workspace } from 'reducers';
 import { showStatistics } from 'actions/annotation-actions';
 import { formatMilliseconds } from 'audio/utils/format-audio-time';
+import { formatUsername } from 'utils/username';
 import patterns from 'utils/validation-patterns';
 
 interface StateToProps {
@@ -51,7 +52,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         data,
         workspace,
         bugTracker: instance?.bugTracker ?? null,
-        assignee: instance?.assignee?.username || 'Nobody',
+        assignee: instance?.assignee ? formatUsername(instance.assignee) : 'Nobody',
         duration,
     };
 }

@@ -12,6 +12,7 @@ import { MoreOutlined } from '@ant-design/icons';
 
 import { Job, JobType } from 'cvat-core-wrapper';
 import { useCardHeightHOC, useContextMenuClick } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import { CombinedState } from 'reducers';
@@ -45,7 +46,7 @@ function JobCardComponent(props: Readonly<Props>): JSX.Element {
     const height = useCardHeight();
     const { itemRef, handleContextMenuClick, handleContextMenuCapture } = useContextMenuClick<HTMLDivElement>();
     const jobURL = `/tasks/${job.taskId}/jobs/${job.id}`;
-    const assigneeName = job.assignee?.username;
+    const assigneeName = job.assignee ? formatUsername(job.assignee) : null;
     const handleCardClick = useCallback((event: React.MouseEvent): void => {
         event.stopPropagation();
         const cancel = onClick(event);

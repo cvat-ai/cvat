@@ -20,6 +20,7 @@ import Preview from 'components/common/preview';
 import { cancelInferenceAsync } from 'actions/models-actions';
 import { CombinedState, ActiveInference } from 'reducers';
 import { usePlugins } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import UserSelector from './user-selector';
 import BugTrackerEditor from './bug-tracker-editor';
 import CloudStorageEditor from './cloud-storage-editor';
@@ -150,7 +151,7 @@ class DetailsComponent extends React.PureComponent<Props, State> {
             onUpdateTaskMeta,
         } = this.props;
 
-        const owner = taskInstance.owner ? taskInstance.owner.username : null;
+        const owner = taskInstance.owner ? formatUsername(taskInstance.owner) : null;
         const assignee = taskInstance.assignee ? taskInstance.assignee : null;
         const created = dayjs(taskInstance.createdDate).format('MMMM Do YYYY');
         const assigneeSelect = (

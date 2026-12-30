@@ -17,6 +17,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { useSelector } from 'react-redux';
 import { CombinedState } from 'reducers';
 import { useContextMenuClick } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import WebhookActionsMenu from './actions-menu';
 
 export interface WebhookItemProps {
@@ -61,7 +62,7 @@ function WebhookItem(props: Readonly<WebhookItemProps>): JSX.Element | null {
 
     const updated = dayjs(updatedDate).fromNow();
     const created = dayjs(createdDate).format('MMMM Do YYYY');
-    const username = owner ? owner.username : null;
+    const username = owner ? formatUsername(owner) : null;
 
     const { lastStatus } = webhookInstance;
     const [webhookStatus, setWebhookStatus] = useState<WebhookStatus>(setUpWebhookStatus(lastStatus));

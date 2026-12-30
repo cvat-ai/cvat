@@ -21,6 +21,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import Preview from 'components/common/preview';
 import ResourceCard from 'components/common/resource-card';
 import { useContextMenuClick } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import CloudStorageActionsMenu from './cloud-storage-actions-menu';
 import Status from './cloud-storage-status';
 
@@ -44,7 +45,7 @@ export default function CloudStorageItemComponent(props: Readonly<Props>): JSX.E
         updatedDate,
         description,
     } = cloudStorage;
-    const ownerName = owner?.username;
+    const ownerName = owner ? formatUsername(owner) : null;
 
     const {
         deletes,

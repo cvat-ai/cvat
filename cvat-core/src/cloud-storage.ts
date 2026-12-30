@@ -69,6 +69,8 @@ export default class CloudStorage {
             }
         }
 
+        if (data.owner) data.owner = new User(data.owner);
+
         Object.defineProperties(
             this,
             Object.freeze({

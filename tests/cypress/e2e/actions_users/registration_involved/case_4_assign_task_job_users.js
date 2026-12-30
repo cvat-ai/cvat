@@ -183,11 +183,17 @@ context('Multiple users. Assign task, job. Deactivating users.', () => {
 
         it('Deactivate the second user (task assigned). Trying to open the task. Should be successful.', () => {
             deactivateUserOpenTask(secondUserName);
+            cy.get('.cvat-task-details-user-block .cvat-user-search-field input')
+                .should('have.value', `${secondUserName} (deactivated)`);
             cy.goToTaskList();
+            cy.contains('.cvat-tasks-list-item', secondTaskName)
+                .should('contain.text', `Created by ${secondUserName} (deactivated)`);
         });
 
         it('Deactivate the third user (job assigned). Trying to open the task. Should be successful.', () => {
             deactivateUserOpenTask(thirdUserName);
+            cy.get('.cvat-job-assignee-selector input')
+                .should('have.value', `${thirdUserName} (deactivated)`);
         });
     });
 });

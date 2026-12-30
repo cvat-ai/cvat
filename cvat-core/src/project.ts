@@ -77,6 +77,9 @@ export default class Project {
             }
         }
 
+        if (data.assignee) data.assignee = new User(data.assignee);
+        if (data.owner) data.owner = new User(data.owner);
+
         data.labels = [];
 
         if (Array.isArray(initialData.labels)) {
