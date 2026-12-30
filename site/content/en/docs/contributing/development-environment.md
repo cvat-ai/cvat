@@ -16,8 +16,8 @@ description: 'Installing a development environment for different operating syste
   ```
 
   ```bash
-  # Install Node.js 20
-  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo bash -
+  # Install Node.js 26
+  curl -fsSL https://deb.nodesource.com/setup_26.x | sudo bash -
   sudo apt-get install -y nodejs
   sudo npm -g install corepack # ensure corepack is installed
   ```
@@ -48,7 +48,7 @@ description: 'Installing a development environment for different operating syste
 
   ```bash
   # Install Node.js and npm
-  sudo pacman -S nodejs-lts-gallium npm
+  sudo pacman -S nodejs-lts npm
   sudo npm -g install corepack # ensure corepack is installed
   ```
 

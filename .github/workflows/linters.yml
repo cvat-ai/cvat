@@ -178,7 +178,6 @@ jobs:
 
       - uses: $/.github/actions/setup-yarn
         with:
-          node-version: 22.x
           node-modules-path: |
             node_modules
             tests/node_modules
@@ -200,8 +199,6 @@ jobs:
           persist-credentials: false
 
       - uses: $/.github/actions/setup-yarn
-        with:
-          node-version: 22.x
 
       - name: Run TypeScript checks for cvat frontend code
         run: yarn run type-check
@@ -215,8 +212,6 @@ jobs:
           persist-credentials: false
 
       - uses: $/.github/actions/setup-yarn
-        with:
-          node-version: 22.x
 
       - name: Run checks
         run: |
@@ -232,8 +227,6 @@ jobs:
           persist-credentials: false
 
       - uses: $/.github/actions/setup-yarn
-        with:
-          node-version: 22.x
 
       - name: Run checks
         run: |

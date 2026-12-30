@@ -5,7 +5,7 @@ inputs:
   node-version:
     description: Node.js version to install
     required: false
-    default: 22.x
+    default: 26
   node-modules-path:
     description: Paths to cache for node_modules
     required: false
@@ -22,9 +22,7 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
 
-    - name: Enable corepack
-      shell: bash
-      run: corepack enable yarn
+    - uses: yarnpkg/setup-action@c9778d0717d1b46cf29f06ae5ae5ad41c1bb1c1a
 
     - name: Get yarn cache directory path
       id: yarn-cache-dir-path
