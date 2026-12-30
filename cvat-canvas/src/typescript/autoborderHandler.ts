@@ -159,6 +159,7 @@ export class AutoborderHandlerImpl implements AutoborderHandler {
     private currentShape: SVG.Shape | null;
     private excludedClientId?: number;
     private container: SVGSVGElement;
+    private editPoints: SVGGElement | null = null;
     private pointGroups: SVGGElement[];
     private enabled: boolean;
     private scale: number;
@@ -200,6 +201,7 @@ export class AutoborderHandlerImpl implements AutoborderHandler {
         });
 
         this.pointGroups = [];
+        this.editPoints = null;
         this.currentClick = null;
         this.listeners.clear();
     }
@@ -224,15 +226,13 @@ export class AutoborderHandlerImpl implements AutoborderHandler {
             el.attr('stroke-width', 1 / this.scale).attr('r', 2.5 / this.scale);
             el.attr('r', `${this.controlPointsSize / this.scale}`);
         });
+        this.raiseEditPoints();
     }
 
-    private raiseMarkers(): void {
-        for (let i = 0; i < this.pointGroups.length; i++) {
-            this.container.appendChild(this.pointGroups[i]);
-        }
-
-        if (this.currentClick !== null) {
-            this.container.appendChild(this.pointGroups[this.currentClick.groupIdx]);
+    private raiseEditPoints(): void {
+        // A shared vertex must remain clickable above both contour markers and preview circles.
+        if (this.editPoints) {
+            this.container.appendChild(this.editPoints);
         }
     }
 
@@ -295,8 +295,9 @@ export class AutoborderHandlerImpl implements AutoborderHandler {
             },
         );
 
+        this.editPoints = this.container.querySelector(':scope > .cvat_canvas_edit_points');
         this.container.append(...this.pointGroups);
-        this.raiseMarkers();
+        this.raiseEditPoints();
     }
 
     private findClosestPointInClickedGroup(e: MouseEvent): number {
@@ -352,6 +353,10 @@ export class AutoborderHandlerImpl implements AutoborderHandler {
         }
 
         const curvePoints = collectSegmentPoints(points, this.currentClick.pointIdx, closestPointIdx, direction);
+        if (this.editPoints?.contains(e.target as Node)) {
+            // The edit line already supplies the endpoint under the cursor.
+            curvePoints.pop();
+        }
         this.pointsToRevertPreview = this.readCurrentShapePoints().slice(0, -1);
         this.currentPreview = {
             pointIdx: closestPointIdx,
