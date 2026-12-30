@@ -2,7 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
+import argparse
 import os
+import socket
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +18,7 @@ from cvat_cli._internal.agent import (
     _parse_event_stream,
     _TaskCacheLimiter,
 )
+from cvat_cli._internal.parsers import parse_request_timeout
 from cvat_sdk import Client
 from cvat_sdk.api_client import models
 from cvat_sdk.core.proxies.tasks import ResourceType
@@ -208,6 +211,45 @@ class TestCliMisc(TestCliBase):
 def test_parse_event_stream(lines, messages):
     stream = BytesIO(b"".join(line.encode() + b"\n" for line in lines))
     assert list(_parse_event_stream(stream)) == messages
+
+
+@pytest.mark.parametrize("value", ["0.3", "5,0.3"])
+def test_can_set_request_timeout(value: str, caplog: pytest.LogCaptureFixture):
+    with socket.create_server(("localhost", 0)) as silent_server:
+        _, port = silent_server.getsockname()
+
+        run_cli(
+            None,
+            "--auth=user:password",
+            f"--server-host=http://localhost:{port}",
+            f"--request-timeout={value}",
+            "task",
+            "ls",
+            expected_code=1,
+        )
+
+    assert "Read timed out. (read timeout=0.3)" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "value, timeouts",
+    [
+        ("600", (600, 600)),
+        ("0.5", (0.5, 0.5)),
+        ("0", (None, None)),
+        ("60,600", (60, 600)),
+        ("60,0", (60, None)),
+        ("0,600", (None, 600)),
+    ],
+)
+def test_can_parse_request_timeout(value: str, timeouts: tuple[float | None, float | None]):
+    assert parse_request_timeout(value) == timeouts
+
+
+@pytest.mark.parametrize("value", ["", "abc", "-1", "nan", "inf", "60,", ",60", "60,-1", "1,2,3"])
+def test_can_reject_invalid_request_timeout(value: str):
+    with pytest.raises(argparse.ArgumentTypeError):
+        parse_request_timeout(value)
 
 
 def test_task_cache_limiter_keeps_last_10_tasks(

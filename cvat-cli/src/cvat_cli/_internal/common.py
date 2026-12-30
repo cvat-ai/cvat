@@ -14,16 +14,17 @@ from typing import Any
 
 import attrs
 import cvat_sdk.auto_annotation as cvataa
+from cvat_sdk.api_client import Configuration
 from cvat_sdk.core.auth import (
     ClientAuthParameters,
     configure_client_auth_arguments,
     make_client_from_cli,
 )
-from cvat_sdk.core.client import Client
+from cvat_sdk.core.client import Client, Config
 from cvat_sdk.core.exceptions import AuthStoreError
 
 from ..version import VERSION
-from .parsers import BuildDictAction, parse_function_parameter
+from .parsers import BuildDictAction, parse_function_parameter, parse_request_timeout
 from .utils import popattr
 
 
@@ -34,6 +35,15 @@ class CriticalError(Exception):
 def configure_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--version", action="version", version=VERSION)
     configure_client_auth_arguments(parser)
+    parser.add_argument(
+        "--request-timeout",
+        metavar="CONNECT[,READ]",
+        type=parse_request_timeout,
+        default=Configuration.DEFAULT_TIMEOUT,
+        help="how many seconds to wait for a connection and for a response to each HTTP request; "
+        "a single number sets both timeouts, 0 means no timeout (default: %g,%g)"
+        % Configuration.DEFAULT_TIMEOUT,
+    )
     parser.add_argument(
         "--debug",
         action="store_const",
@@ -63,8 +73,10 @@ def build_client(parsed_args: argparse.Namespace, logger: logging.Logger) -> Cli
     for field in attrs.fields(ClientAuthParameters):
         popattr(parsed_args, field.name)
 
+    config = Config(request_timeout=popattr(parsed_args, "request_timeout"))
+
     try:
-        client = make_client_from_cli(auth_args, logger=logger)
+        client = make_client_from_cli(auth_args, logger=logger, config=config)
     except AuthStoreError as e:
         raise CriticalError(str(e)) from e
 

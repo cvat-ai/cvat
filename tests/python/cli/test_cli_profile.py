@@ -4,6 +4,7 @@
 
 
 import json
+import socket
 from pathlib import Path
 
 import pytest
@@ -274,6 +275,22 @@ class TestProfileCreate:
         monkeypatch.setattr("cvat_cli._internal.commands_profile.Client", _FakeClient)
         run_cli(self, "--server-host", "https://app.cvat.ai", "profile", "create")
         assert AuthStore(path=store_path).get_profile("server-side-name").token == "tok-xyz"
+
+    def test_can_set_request_timeout_when_resolving_name(self, store_path, caplog):
+        with socket.create_server(("localhost", 0)) as silent_server:
+            _, port = silent_server.getsockname()
+
+            run_cli(
+                self,
+                f"--server-host=http://localhost:{port}",
+                "--request-timeout=0.1",
+                "profile",
+                "create",
+                "pat-token",
+                expected_code=1,
+            )
+
+        assert "Read timed out. (read timeout=0.1)" in caplog.text
 
     def test_create_rejects_empty_token(self, store_path, monkeypatch):
         monkeypatch.setattr("getpass.getpass", lambda *a, **k: "")

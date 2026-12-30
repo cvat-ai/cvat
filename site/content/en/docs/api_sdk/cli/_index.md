@@ -90,6 +90,29 @@ for example, `cvat-cli ls` works the same way as `cvat-cli task ls`. These
 aliases are provided for backwards compatibility and are deprecated.
 Use the `task <action>` form instead.
 
+### Request timeout
+
+By default, the CLI waits up to 60 seconds for a connection to the server, and up to 120 seconds
+for a response to each request. Some requests are retried up to 3 times before the command fails.
+Use the common option `--request-timeout` to change these limits, in seconds.
+For example, a longer response timeout can be needed if the server takes a long time to save
+the annotations of a big task:
+
+```bash
+cvat-cli --request-timeout 60,600 task auto-annotate <task id> --function-file <path>
+```
+
+The first number is the connection timeout, and the second one is the response timeout.
+A single number sets both timeouts, and `0` means no timeout.
+
+A longer response timeout does not help if a proxy in front of the server stops waiting earlier.
+For example, nginx in the CVAT server container responds with an error after 60 seconds,
+unless `proxy_read_timeout` is changed in its configuration.
+
+The `function run-agent` command uses a different response timeout for two of its requests.
+It waits at least 120 seconds for new events from the server, and it waits for the server
+to save the results without a time limit.
+
 ### Authentication
 
 CLI supports 2 authentication options:

@@ -13,6 +13,10 @@
   status requests
   (<https://github.com/cvat-ai/cvat/pull/10701>)
 
+- \[CLI\] A new `--request-timeout` option to set or disable the HTTP request timeout.
+  By default, it is 60 seconds for connection and 120 seconds for reading
+  (<https://github.com/cvat-ai/cvat/pull/10701>)
+
 ### Changed
 
 - \[SDK\] A single number in the `_request_timeout` argument now sets both the connection

@@ -27,6 +27,7 @@ import cvat_sdk.auto_annotation as cvataa
 import cvat_sdk.datasets as cvatds
 import urllib3.exceptions
 from cvat_sdk import Client
+from cvat_sdk.api_client import Configuration
 from cvat_sdk.datasets.caching import make_cache_manager
 from cvat_sdk.exceptions import ApiException
 
@@ -289,6 +290,16 @@ class _Agent:
         self._rng = random.Random()  # nosec
 
         self._client = client
+
+        connect_timeout, read_timeout = client.config.request_timeout
+        if read_timeout is not None:
+            # The event stream can be silent for a long time, so a short timeout must not apply to it.
+            read_timeout = max(read_timeout, Configuration.DEFAULT_TIMEOUT[1])
+        self._watch_timeout = (connect_timeout, read_timeout)
+        # The server can take a long time to save the result. Don't stop waiting,
+        # because the result would be submitted again.
+        self._complete_timeout = (connect_timeout, None)
+
         self._function_id = function_id
         function_spec = executor.result(executor.submit(_worker_job_get_function_spec))
         self._function_driver = get_function_driver_class(function_spec)(
@@ -416,6 +427,7 @@ class _Agent:
                         "GET",
                         path_params={"queue_id": f"function:{self._function_id}"},
                         _parse_response=False,
+                        _request_timeout=self._watch_timeout,
                     )
                 except Exception:
                     self._client.logger.error(
@@ -711,6 +723,7 @@ class _Agent:
                     "POST",
                     path_params={"queue_id": f"function:{self._function_id}", "request_id": ar_id},
                     body={"agent_id": self._agent_id, **result},
+                    _request_timeout=self._complete_timeout,
                 )
                 break
             except (urllib3.exceptions.HTTPError, ApiException) as ex:

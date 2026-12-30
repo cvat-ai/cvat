@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 from cvat_sdk import make_client
 
-from shared.utils.config import BASE_URL, DEFAULT_INTERVAL, USER_PASS, make_sdk_client_config
+from shared.utils.config import (
+    BASE_URL,
+    DEFAULT_INTERVAL,
+    TEST_REQUEST_TIMEOUT,
+    USER_PASS,
+    make_sdk_client_config,
+)
 from shared.utils.helpers import generate_image_file
 
 
@@ -50,20 +56,12 @@ class TestCliBase:
         fxt_stdout: io.StringIO,
         tmp_path: Path,
         admin_user: str,
-        monkeypatch: pytest.MonkeyPatch,
     ):
         self.tmp_path = tmp_path
         self.stdout = fxt_stdout
         self.host, self.port = BASE_URL.rsplit(":", maxsplit=1)
         self.user = admin_user
         self.password = USER_PASS
-
-        # The CLI builds its own Client (inside make_client_from_cli), so inject a short
-        # HTTP request timeout via the Config it constructs. This makes a request
-        # blocked on a dead connection fail fast instead of stalling until the
-        # pytest-timeout fires with an opaque error.
-        monkeypatch.setattr("cvat_sdk.core.auth.Config", make_sdk_client_config)
-
         self.client = make_client(
             host=self.host,
             port=self.port,
@@ -81,9 +79,11 @@ class TestCliBase:
         organization: str | None = None,
         authenticate: bool = True,
     ) -> str:
+        connect_timeout, read_timeout = TEST_REQUEST_TIMEOUT
         common_args = [
             f"--server-host={self.host}",
             f"--server-port={self.port}",
+            f"--request-timeout={connect_timeout},{read_timeout}",
         ]
 
         if authenticate:

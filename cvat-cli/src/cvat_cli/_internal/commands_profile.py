@@ -156,7 +156,9 @@ class ProfileCreate:
         name = args.name or envelope_name
         if name is None:
             with Client(
-                url=server, config=Config(verify_ssl=not args.insecure), check_server_version=False
+                url=server,
+                config=Config(verify_ssl=not args.insecure, request_timeout=args.request_timeout),
+                check_server_version=False,
             ) as client:
                 client.login(AccessTokenCredentials(token))
                 name = fetch_current_access_token_name(client)

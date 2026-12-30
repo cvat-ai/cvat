@@ -5,6 +5,7 @@
 
 import argparse
 import json
+import math
 import os.path
 from typing import Any
 
@@ -62,6 +63,22 @@ def parse_threshold(s: str) -> float:
     if not 0 <= value <= 1:
         raise argparse.ArgumentTypeError("must be between 0 and 1")
     return value
+
+
+def parse_request_timeout(s: str) -> tuple[float | None, float | None]:
+    """Returns the (connect, read) timeouts in seconds. None means no timeout."""
+    connect, sep, read = s.partition(",")
+
+    try:
+        timeouts = (float(connect), float(read if sep else connect))
+    except ValueError as e:
+        raise argparse.ArgumentTypeError("must be a number or two comma-separated numbers") from e
+
+    if not all(0 <= timeout < math.inf for timeout in timeouts):
+        raise argparse.ArgumentTypeError("timeouts must be non-negative and finite")
+
+    connect_timeout, read_timeout = timeouts
+    return connect_timeout or None, read_timeout or None
 
 
 class BuildDictAction(argparse.Action):
