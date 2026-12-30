@@ -147,24 +147,20 @@ class AnnotationIR:
             scoped_shapes = filter_track_shapes(interpolated_shapes)
 
             if scoped_shapes:
-                last_key = max(shape["frame"] for shape in track["shapes"])
-                if not scoped_shapes[0]["keyframe"]:
-                    segment_shapes.insert(0, scoped_shapes[0])
-                if last_key >= stop and scoped_shapes[-1]["points"] != segment_shapes[-1]["points"]:
-                    segment_shapes.append(scoped_shapes[-1])
-                elif (
-                    scoped_shapes[-1]["keyframe"]
-                    and scoped_shapes[-1]["outside"]
-                    and (
-                        len(segment_shapes) == 0
-                        or scoped_shapes[-1]["frame"] > segment_shapes[-1]["frame"]
-                    )
+                # Take the keyframes after the interpolation, because it fills in
+                # the mutable attributes set only in the keyframes before the segment
+                segment_shapes = [s for s in scoped_shapes if s["keyframe"]]
+
+                first_shape = scoped_shapes[0]
+                if not first_shape["keyframe"]:
+                    segment_shapes.insert(0, first_shape)
+
+                last_shape = scoped_shapes[-1]
+                last_keyframe = segment_shapes[-1]
+                if last_shape["points"] != last_keyframe["points"] or not math.isclose(
+                    last_shape["rotation"], last_keyframe["rotation"]
                 ):
-                    segment_shapes.append(scoped_shapes[-1])
-                elif (
-                    stop + 1 < len(interpolated_shapes) and interpolated_shapes[stop + 1]["outside"]
-                ):
-                    segment_shapes.append(interpolated_shapes[stop + 1])
+                    segment_shapes.append(last_shape)
 
             for shape in segment_shapes:
                 shape.pop("keyframe", None)

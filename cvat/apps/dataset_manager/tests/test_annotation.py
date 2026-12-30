@@ -466,6 +466,47 @@ class AnnotationIRTest(TestCase):
                 sliced_annotation = annotation.slice(0, 1)
                 self.assertEqual(sliced_annotation.data["tracks"][0]["shapes"], shapes[0:2])
 
+    def test_slice_track_keeps_outside_keyframe_after_interpolated_start(self) -> None:
+        annotation = AnnotationIR(DimensionType.DIM_2D)
+        outside = make_shape(8, base=8, outside=True)
+        visible_again = make_shape(10, base=20)
+        annotation.add_track(make_track([make_shape(0), outside, visible_again]))
+
+        (track,) = annotation.slice(4, 11).tracks
+
+        self.assertEqual(track["shapes"], [make_shape(4, base=4), outside, visible_again])
+
+    def test_slice_track_keeps_rotation_change(self) -> None:
+        annotation = AnnotationIR(DimensionType.DIM_2D)
+        start = make_shape(0, rotation=0)
+        end = make_shape(8, rotation=80)
+        annotation.add_track(make_track([start, end]))
+
+        (first_track,) = annotation.slice(0, 4).tracks
+        (second_track,) = annotation.slice(4, 8).tracks
+
+        middle = make_shape(4, rotation=40)
+        self.assertEqual(first_track["shapes"], [start, middle])
+        self.assertEqual(second_track["shapes"], [middle, end])
+
+    def test_slice_track_does_not_add_keyframe_for_constant_rotation(self) -> None:
+        annotation = AnnotationIR(DimensionType.DIM_2D)
+        start = make_shape(0, rotation=10.1)
+        annotation.add_track(make_track([start, make_shape(8, rotation=10.1)]))
+
+        (track,) = annotation.slice(0, 4).tracks
+
+        self.assertEqual(track["shapes"], [start])
+
+    def test_slice_track_keeps_mutable_attributes_from_previous_segment(self) -> None:
+        annotation = AnnotationIR(DimensionType.DIM_2D)
+        attributes = [{"spec_id": 1, "value": "parked"}]
+        annotation.add_track(make_track([make_shape(0, attributes=attributes), make_shape(4)]))
+
+        (track,) = annotation.slice(4, 8).tracks
+
+        self.assertEqual(track["shapes"], [make_shape(4, attributes=attributes)])
+
 
 class TestTaskAnnotation(TestCase):
     def test_reads_ordered_jobs(self):
