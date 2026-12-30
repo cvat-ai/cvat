@@ -2111,6 +2111,7 @@
       "assignee": {
         "first_name": "Worker",
         "id": 7,
+        "is_active": true,
         "last_name": "Second",
         "url": "http://localhost:8080/api/users/7",
         "username": "worker2"
@@ -2281,6 +2282,7 @@
       "assignee": {
         "first_name": "Worker",
         "id": 9,
+        "is_active": true,
         "last_name": "Fourth",
         "url": "http://localhost:8080/api/users/9",
         "username": "worker4"
@@ -2326,6 +2328,7 @@
       "assignee": {
         "first_name": "Admin",
         "id": 1,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/1",
         "username": "admin1"
@@ -2449,6 +2452,7 @@
       "assignee": {
         "first_name": "Worker",
         "id": 9,
+        "is_active": true,
         "last_name": "Fourth",
         "url": "http://localhost:8080/api/users/9",
         "username": "worker4"
@@ -2494,6 +2498,7 @@
       "assignee": {
         "first_name": "Worker",
         "id": 6,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/6",
         "username": "worker1"

@@ -14,6 +14,7 @@
       "owner": {
         "first_name": "User",
         "id": 2,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/2",
         "username": "user1"
@@ -32,6 +33,7 @@
       "owner": {
         "first_name": "User",
         "id": 10,
+        "is_active": true,
         "last_name": "Seventh",
         "url": "http://localhost:8080/api/users/10",
         "username": "user7"
@@ -50,6 +52,7 @@
       "owner": {
         "first_name": "User",
         "id": 2,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/2",
         "username": "user1"

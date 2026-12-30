@@ -16,6 +16,7 @@
       "owner": {
         "first_name": "User",
         "id": 20,
+        "is_active": true,
         "last_name": "Sixth",
         "url": "http://localhost:8080/api/users/20",
         "username": "user6"
@@ -34,6 +35,7 @@
       "assignee": {
         "first_name": "User",
         "id": 2,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/2",
         "username": "user1"
@@ -49,6 +51,7 @@
       "owner": {
         "first_name": "User",
         "id": 2,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/2",
         "username": "user1"
@@ -76,6 +79,7 @@
       "owner": {
         "first_name": "User",
         "id": 11,
+        "is_active": true,
         "last_name": "Eighth",
         "url": "http://localhost:8080/api/users/11",
         "username": "user8"
@@ -103,6 +107,7 @@
       "owner": {
         "first_name": "User",
         "id": 11,
+        "is_active": true,
         "last_name": "Eighth",
         "url": "http://localhost:8080/api/users/11",
         "username": "user8"
@@ -130,6 +135,7 @@
       "owner": {
         "first_name": "User",
         "id": 2,
+        "is_active": true,
         "last_name": "First",
         "url": "http://localhost:8080/api/users/2",
         "username": "user1"
