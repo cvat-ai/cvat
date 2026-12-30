@@ -99,6 +99,7 @@ DUMPDATA_EXCLUDES = (
 # data.json so that re-dumping an unchanged DB produces no diff.
 VOLATILE_FIELDS: dict[str, frozenset[str]] = {
     "iam.user": frozenset({"last_login"}),
+    "iam.userdeletiontimer": frozenset({"last_notification_sent_date"}),
     "engine.profile": frozenset({"last_activity_date"}),
     "quality_control.qualityreport": frozenset(
         {"assignee_last_updated", "gt_last_updated", "target_last_updated"}
