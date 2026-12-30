@@ -15,6 +15,7 @@ import { MoreOutlined } from '@ant-design/icons';
 import { makeBulkOperationAsync } from 'actions/bulk-actions';
 import { updateOrganizationMemberAsync } from 'actions/organization-actions';
 import { useContextMenuClick } from 'utils/hooks';
+import { formatUsername } from 'utils/username';
 import MemberActionsMenu from './actions-menu';
 import MemberRoleSelector from './member-role-selector';
 
@@ -32,7 +33,7 @@ function MemberItem(props: Readonly<Props>): JSX.Element {
     const {
         user, joinedDate, role, invitation,
     } = membershipInstance;
-    const { username, firstName, lastName } = user;
+    const { firstName, lastName } = user;
 
     const dispatch = useDispatch();
     const {
@@ -84,7 +85,7 @@ function MemberItem(props: Readonly<Props>): JSX.Element {
             onContextMenuCapture={handleContextMenuCapture}
         >
             <Col span={5} className='cvat-organization-member-item-username'>
-                <Text strong>{username}</Text>
+                <Text strong>{formatUsername(user)}</Text>
             </Col>
             <Col span={6} className='cvat-organization-member-item-name'>
                 <Text strong>{`${firstName || ''} ${lastName || ''}`}</Text>
@@ -93,7 +94,7 @@ function MemberItem(props: Readonly<Props>): JSX.Element {
                 {invitation ? (
                     <Text type='secondary'>
                         {`Invited ${dayjs(invitation.createdDate).fromNow()}`}
-                        {invitation.owner && ` by ${invitation.owner.username}`}
+                        {invitation.owner && ` by ${formatUsername(invitation.owner)}`}
                     </Text>
                 ) : null}
                 {joinedDate ? <Text type='secondary'>{`Joined ${dayjs(joinedDate).fromNow()}`}</Text> : <Text type='secondary'>Invitation pending</Text>}

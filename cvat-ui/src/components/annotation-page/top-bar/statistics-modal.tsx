@@ -16,6 +16,7 @@ import CVATTooltip from 'components/common/cvat-tooltip';
 import { CombinedState } from 'reducers';
 import { DimensionType } from 'cvat-core-wrapper';
 import { showStatistics } from 'actions/annotation-actions';
+import { formatUsername } from 'utils/username';
 import patterns from 'utils/validation-patterns';
 
 interface StateToProps {
@@ -57,7 +58,7 @@ function mapStateToProps(state: CombinedState): StateToProps {
         startFrame,
         stopFrame,
         dimension,
-        assignee: assignee?.username || 'Nobody',
+        assignee: assignee ? formatUsername(assignee) : 'Nobody',
     };
 }
 

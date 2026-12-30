@@ -26,6 +26,7 @@ import {
 } from 'cvat-core-wrapper';
 import { changeShowGroundTruth } from 'actions/settings-actions';
 import { ShowGroundTruthIcon } from 'icons';
+import { formatUsername } from 'utils/username';
 import ConflictRequirements from '../../review/conflict-requirements';
 
 interface Props {
@@ -254,7 +255,7 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
                                 <Row>
                                     <Paragraph ellipsis={{ rows: 2 }}>
                                         {!!firstComment?.owner?.username && (
-                                            <Text strong>{`${firstComment.owner.username}: `}</Text>
+                                            <Text strong>{`${formatUsername(firstComment.owner)}: `}</Text>
                                         )}
                                         <Text>{firstComment?.message || ''}</Text>
                                     </Paragraph>
@@ -269,7 +270,7 @@ export default function IssuesListComponent({ onFocusIssue }: Props): JSX.Elemen
                                         <Row>
                                             <Paragraph ellipsis={{ rows: 2 }}>
                                                 {!!lastComment?.owner?.username && (
-                                                    <Text strong>{`${lastComment.owner.username}: `}</Text>
+                                                    <Text strong>{`${formatUsername(lastComment.owner)}: `}</Text>
                                                 )}
                                                 <Text>{lastComment?.message || ''}</Text>
                                             </Paragraph>
