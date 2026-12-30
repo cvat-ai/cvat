@@ -19,6 +19,7 @@ from drf_spectacular.utils import (
     extend_schema_view,
 )
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import WatchError
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -241,6 +242,35 @@ class RequestViewSet(viewsets.GenericViewSet):
 
         return can_stop_started_jobs != "0"
 
+    @staticmethod
+    def _detach_not_started_job(rq_job: CustomRQJob) -> bool:
+        """
+        Atomically makes a queued or deferred job unreachable for workers.
+        Returns False if the job has already been taken by a worker or is no longer waiting.
+        """
+        queue: DjangoRQ = django_rq.get_queue(rq_job.origin)
+
+        with rq_job.connection.pipeline() as pipe:
+            while True:
+                try:
+                    # enqueuing a deferred job or starting it changes the job hash
+                    pipe.watch(rq_job.key)
+                    rq_job_status = rq_job.get_status(refresh=True)
+                    if rq_job_status not in {RQJobStatus.QUEUED, RQJobStatus.DEFERRED}:
+                        return False
+
+                    pipe.multi()
+                    pipe.lrem(queue.key, 0, rq_job.id)
+                    for dependency_id in rq_job.dependency_ids:
+                        pipe.srem(RQJob.dependents_key_for(dependency_id), rq_job.id)
+                    removed_from_queue = pipe.execute()[0]
+                    break
+                except WatchError:
+                    continue
+
+        # a queued job that is not in the queue list anymore has been dequeued by a worker
+        return rq_job_status == RQJobStatus.DEFERRED or removed_from_queue > 0
+
     def _handle_redis_exceptions(func):
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
@@ -319,10 +349,15 @@ class RequestViewSet(viewsets.GenericViewSet):
         # Jobs that have not started yet are safe to cancel directly. RQ will also enqueue
         # dependents when ONE_RUNNING_JOB_IN_QUEUE_PER_USER is enabled.
         if rq_job_status in {RQJobStatus.QUEUED, RQJobStatus.DEFERRED}:
-            # FUTURE-TODO: race condition is possible here
-            rq_job.cancel(enqueue_dependents=settings.ONE_RUNNING_JOB_IN_QUEUE_PER_USER)
-            rq_job.delete()
-            return Response(status=status.HTTP_200_OK)
+            if self._detach_not_started_job(rq_job):
+                rq_job.cancel(enqueue_dependents=settings.ONE_RUNNING_JOB_IN_QUEUE_PER_USER)
+                rq_job.delete()
+                return Response(status=status.HTTP_200_OK)
+
+            # The job was picked up by a worker or changed its state concurrently
+            rq_job_status = rq_job.get_status(refresh=True)
+            if rq_job_status in {RQJobStatus.CANCELED, RQJobStatus.STOPPED}:
+                return HttpResponseNotFound("There is no request with specified id")
 
         # Finished, failed, scheduled, and other non-started states cannot be interrupted.
         if rq_job_status != RQJobStatus.STARTED:
