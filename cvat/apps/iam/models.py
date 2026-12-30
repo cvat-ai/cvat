@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
@@ -42,15 +42,36 @@ def validate_notifications_schedule(value):
         raise ValidationError("Elements of 'notifications_schedule' must be ascending order.")
 
 
+class UserDeletionReason(models.TextChoices):
+    INACTIVITY = "inactivity"
+    USER_REQUEST = "user_request"
+
+
 class UserDeletionTimer(models.Model):
     id = models.BigAutoField(primary_key=True)
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    base_timestamp = models.DateTimeField()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    reason = models.CharField(max_length=32, choices=UserDeletionReason.choices)
+    base_timestamp = models.DateTimeField(null=True, blank=True)
     last_notification_sent_date = models.DateTimeField(null=True, blank=True)
     extra_notification_days = models.JSONField(
         default=list, validators=[validate_notifications_schedule]
     )
     retention_days = models.PositiveIntegerField()
+    refusal_notification_sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "reason"], name="unique_user_deletion_timer_reason"
+            ),
+        ]
+
+    @property
+    def deletion_date(self) -> datetime | None:
+        if self.base_timestamp is None:
+            return None
+
+        return self.base_timestamp + timedelta(days=self.retention_days)
 
     @property
     def is_eligible_for_deletion(self) -> bool:
@@ -63,7 +84,7 @@ class UserDeletionTimer(models.Model):
     def stringify_user(self) -> str:
         return f"user #{self.user.id} '{self.user.username}'"
 
-    def should_send_email(self) -> bool:
+    def should_notify_about_upcoming_deletion(self) -> bool:
         if not self.last_notification_sent_date:
             return True
 

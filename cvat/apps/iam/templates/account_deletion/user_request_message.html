@@ -1,0 +1,21 @@
+{% extends "account_deletion/base_message.html" %}
+{% block title %}Your CVAT account is scheduled for deletion{% endblock %}
+{% block content %}
+<p>You have requested the deletion of your <a href="{{ site_url }}">CVAT</a> account <strong>{{ user.username }}</strong>.</p>
+<div class="important">
+    Your account will be deleted in {{ retention_period }}, after {{ deletion_date|date:"j F Y" }}.
+    Until then it is deactivated: you, your API tokens and your scripts cannot use it.
+</div>
+<p>We will delete:</p>
+<ul style="padding-left: 20px; color: #555555;">
+    <li>your account and personal data;</li>
+    <li>projects, tasks and cloud storages in your personal workspace;</li>
+    <li>organizations where you are the only member, with their data.</li>
+</ul>
+<p>Work you created in organizations shared with other people stays in those organizations.</p>
+<p><strong>Changed your mind?</strong> Sign in and select "Cancel deletion".</p>
+<div style="text-align: center; margin: 24px;">
+    <a class="button" href="{{ site_url }}">Sign in to cancel</a>
+</div>
+<p>If you did not request this, sign in, cancel the deletion and change your password.</p>
+{% endblock %}

@@ -465,6 +465,12 @@ PERIODIC_RQ_JOBS = [
         "func": "cvat.apps.access_tokens.cron.clear_unusable_access_tokens",
         "cron_string": "0 0 * * 0",
     },
+    {
+        "queue": CVAT_QUEUES.CLEANING.value,
+        "id": "handle_user_deletion_timers",
+        "func": "cvat.apps.iam.account_deletion.handle_user_deletion_timers",
+        "cron_string": "0 * * * *",
+    },
 ]
 
 # Password validation

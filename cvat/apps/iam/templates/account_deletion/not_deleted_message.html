@@ -1,0 +1,40 @@
+{% extends "account_deletion/base_message.html" %}
+{% block title %}Your CVAT account was not deleted{% endblock %}
+{% block content %}
+<p>
+    Your <a href="{{ site_url }}">CVAT</a> account <strong>{{ user.username }}</strong> was scheduled for deletion.
+    We could not delete it yet, because your account still owns what is listed below.
+</p>
+{% if blockers.org_has_members %}
+<p><strong>Organizations you own with other members ({{ blockers.org_has_members|length }})</strong></p>
+<p>
+    Transfer each one to a maintainer, or remove its other members and pending invitations, so it is deleted with your account.
+    <a href="https://docs.cvat.ai/docs/account_management/organization/#transfer-organization-ownership">How to transfer ownership</a>
+</p>
+<ul style="padding-left: 20px; color: #555555;">
+    {% for org in blockers.org_has_members %}
+    <li>{{ org.organization_slug }}: {{ org.members_count }} other member{{ org.members_count|pluralize }}</li>
+    {% endfor %}
+</ul>
+{% endif %}
+{% if blockers.org_paid_plan or blockers.user_paid_plan %}
+<p><strong>Paid subscriptions</strong></p>
+<p>
+    Cancel each plan and wait until its paid period ends. If you have already cancelled, you only need to wait.
+    <a href="https://docs.cvat.ai/docs/account_management/subscription-management/#cancel-plan">How to cancel a plan</a>
+</p>
+<ul style="padding-left: 20px; color: #555555;">
+    {% for plan in blockers.org_paid_plan %}
+    <li>{{ plan.organization_slug }}{% if plan.paid_until %}: paid until {{ plan.paid_until|date:"j F Y" }}{% endif %}</li>
+    {% endfor %}
+    {% for plan in blockers.user_paid_plan %}
+    <li>Personal workspace{% if plan.paid_until %}: paid until {{ plan.paid_until|date:"j F Y" }}{% endif %}</li>
+    {% endfor %}
+</ul>
+{% endif %}
+<p><strong>If you do nothing, we will delete the account when nothing on this list applies any more.</strong></p>
+<p>
+    To change something on this list, <a href="{{ site_url }}">sign in</a>. If your account is deactivated, select "Cancel deletion" first.
+    If you still want to delete the account after that, open your profile and select "Delete account".
+</p>
+{% endblock %}
