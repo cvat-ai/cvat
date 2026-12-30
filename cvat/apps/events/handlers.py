@@ -46,7 +46,8 @@ from cvat.apps.engine.serializers import (
 )
 from cvat.apps.events import utils
 from cvat.apps.iam.account_deletion import AccountPendingDeletion
-from cvat.apps.iam.models import User
+from cvat.apps.iam.models import User, UserDeletionTimer
+from cvat.apps.iam.serializers import UserDeletionTimerReadSerializer
 from cvat.apps.organizations.models import Invitation, Membership, Organization
 from cvat.apps.organizations.serializers import (
     InvitationReadSerializer,
@@ -293,6 +294,7 @@ SERIALIZERS: list[tuple[type[Model], type[BaseSerializer]]] = [
     (Task, TaskReadSerializer),
     (Job, JobReadSerializer),
     (User, BasicUserSerializer),
+    (UserDeletionTimer, UserDeletionTimerReadSerializer),
     (CloudStorage, CloudStorageReadSerializer),
     (Issue, IssueReadSerializer),
     (Comment, CommentReadSerializer),

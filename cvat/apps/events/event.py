@@ -27,6 +27,7 @@ class EventScopes:
         "membership": ["create", "update", "delete"],
         "invitation": ["create", "delete"],
         "user": ["create", "update", "delete"],
+        "userdeletiontimer": ["create", "update", "delete"],
         "cloudstorage": ["create", "update", "delete"],
         "issue": ["create", "update", "delete"],
         "comment": ["create", "update", "delete"],
