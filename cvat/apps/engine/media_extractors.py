@@ -240,10 +240,11 @@ class CachingMediaIterator(RandomAccessIterator[_MediaT]):
 
         while len(self._cache) > 0 and not self._can_put_item_in_cache(value_size):
             min_key = min(self._cache.keys())
-            self._cache.pop(min_key)
+            self.used_cache_memory -= self._cache.pop(min_key).size
 
         if self._can_put_item_in_cache(value_size):
             self._cache[idx] = self._CacheItem(value, value_size)
+            self.used_cache_memory += value_size
 
         return value
 
