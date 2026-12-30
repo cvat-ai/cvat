@@ -112,6 +112,10 @@ export default function UserSelector(props: Readonly<Props>): JSX.Element {
 
     const onBlur = (): void => {
         setFocused(false);
+        if (searchPhrase === value?.username) {
+            return;
+        }
+
         if (!searchPhrase && value) {
             onSelect(null);
         } else if (searchPhrase) {

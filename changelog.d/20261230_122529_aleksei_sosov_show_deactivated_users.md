@@ -14,3 +14,9 @@
 - The dialog for transferring organization ownership no longer offers
   deactivated maintainers
   (<https://github.com/cvat-ai/cvat/pull/XXXX>)
+
+### Fixed
+
+- Clicking into the assignee field of a deactivated user and away could
+  reassign the project, task or job to another user with a similar username
+  (<https://github.com/cvat-ai/cvat/pull/XXXX>)
