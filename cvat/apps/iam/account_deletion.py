@@ -3,16 +3,22 @@
 # SPDX-License-Identifier: MIT
 
 from collections.abc import Iterable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from allauth.account.adapter import get_adapter
 from django.conf import settings
+from django.core import signing
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from cvat.apps.engine.log import ServerLogManager
-from cvat.apps.engine.user_deletion import USER_DELETION_CANCEL_RULES, delete_user_with_cleanup
+from cvat.apps.engine.user_deletion import (
+    USER_DELETION_CANCEL_RULES,
+    delete_user_with_cleanup,
+    validate_user_deletion,
+)
 from cvat.apps.engine.utils import take_by
 from cvat.apps.iam.models import User, UserDeletionReason, UserDeletionTimer
 
@@ -20,6 +26,13 @@ slogger = ServerLogManager(__name__)
 
 WAIT_AFTER_DELETION_DATE = timedelta(days=1)
 TIMERS_BATCH_SIZE = 100
+
+CANCEL_TICKET_SALT = "cvat.account-deletion.cancel"
+CANCEL_TICKET_MAX_AGE = timedelta(minutes=10)
+
+
+class AccountPendingDeletion(PermissionDenied):
+    pass
 
 
 def send_account_deletion_email(template: str, user: User, context: dict[str, Any]) -> bool:
@@ -40,6 +53,88 @@ def delete_user_requested_deletion_timers(user_ids: Iterable[int]) -> None:
     UserDeletionTimer.objects.filter(
         user_id__in=user_ids, reason=UserDeletionReason.USER_REQUEST
     ).delete()
+
+
+@transaction.atomic
+def request_user_deletion(user_id: int) -> UserDeletionTimer:
+    cooldown_days = settings.ACCOUNT_DELETION_COOLDOWN_DAYS
+    reminder_day = cooldown_days - settings.ACCOUNT_DELETION_REMINDER_DAYS_BEFORE
+
+    user = User.objects.get(pk=user_id)
+    if UserDeletionTimer.objects.filter(user=user, reason=UserDeletionReason.USER_REQUEST).exists():
+        raise ValidationError("The account is already scheduled for deletion")
+
+    if not user.is_active:
+        raise ValidationError("The account is deactivated")
+
+    validate_user_deletion(user=user)
+
+    db_timer = UserDeletionTimer.objects.create(
+        user=user,
+        reason=UserDeletionReason.USER_REQUEST,
+        retention_days=cooldown_days,
+        extra_notification_days=[reminder_day] if 0 < reminder_day < cooldown_days else [],
+    )
+
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+
+    return db_timer
+
+
+def estimate_deletion_date(db_timer: UserDeletionTimer) -> datetime:
+    return db_timer.deletion_date or timezone.now() + timedelta(days=db_timer.retention_days)
+
+
+def get_pending_deletion_timer(user: User) -> UserDeletionTimer | None:
+    if user.is_active:
+        return None
+
+    return UserDeletionTimer.objects.filter(
+        user=user, reason=UserDeletionReason.USER_REQUEST
+    ).first()
+
+
+def make_cancel_ticket(db_timer: UserDeletionTimer) -> str:
+    return signing.dumps({"timer": db_timer.id, "user": db_timer.user_id}, salt=CANCEL_TICKET_SALT)
+
+
+def read_cancel_ticket(ticket: str) -> dict[str, int]:
+    try:
+        return signing.loads(ticket, salt=CANCEL_TICKET_SALT, max_age=CANCEL_TICKET_MAX_AGE)
+    except signing.BadSignature as ex:
+        raise ValidationError("The ticket is invalid or expired") from ex
+
+
+def raise_if_account_pending_deletion(user: User) -> None:
+    db_timer = get_pending_deletion_timer(user=user)
+    if db_timer is None:
+        return
+
+    raise AccountPendingDeletion(
+        {
+            "code": "account_pending_deletion",
+            "detail": "The account is scheduled for deletion",
+            "username": user.username,
+            "deletion_date": estimate_deletion_date(db_timer=db_timer).isoformat(),
+            "ticket": make_cancel_ticket(db_timer=db_timer),
+        }
+    )
+
+
+@transaction.atomic
+def cancel_user_deletion(ticket: str) -> None:
+    payload = read_cancel_ticket(ticket=ticket)
+
+    user = User.objects.filter(pk=payload["user"]).first()
+    deleted_timers_count, _ = UserDeletionTimer.objects.filter(
+        pk=payload["timer"], user=user, reason=UserDeletionReason.USER_REQUEST
+    ).delete()
+    if not deleted_timers_count:
+        raise ValidationError("The account is not scheduled for deletion")
+
+    user.is_active = True
+    user.save(update_fields=["is_active"])
 
 
 def try_to_delete_user(db_timer: UserDeletionTimer, dry_run: bool) -> dict[str, list[int]] | None:

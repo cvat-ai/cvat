@@ -531,10 +531,9 @@ class UserSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         profile_data = validated_data.pop("profile", {})
-        is_active_before_update = instance.is_active
         instance = super().update(instance, validated_data)
 
-        if instance.is_active != is_active_before_update:
+        if "is_active" in validated_data:
             delete_user_requested_deletion_timers([instance.pk])
 
         if profile_data:
@@ -3895,6 +3894,14 @@ class AboutSerializer(serializers.Serializer):
     version = serializers.CharField(max_length=64)
     logo_url = serializers.CharField()
     subtitle = serializers.CharField(max_length=1024)
+
+
+class AccountDeletionConfigurationSerializer(serializers.Serializer):
+    cooldown_days = serializers.IntegerField()
+
+
+class ServerConfigurationSerializer(serializers.Serializer):
+    account_deletion = AccountDeletionConfigurationSerializer()
 
 
 class FileMetadataSerializer(serializers.Serializer):

@@ -110,6 +110,17 @@ class _DeletedResources(TypedDict):
     cloud_storage: list[int]
 
 
+def validate_user_deletion(user: User) -> None:
+    errors: list[UserDeletionValidationError] = []
+    for ValidatorClass in _USER_DELETION_VALIDATORS:
+        try:
+            ValidatorClass().validate(user)
+        except UserDeletionValidationError as ex:
+            errors.append(ex)
+    if errors:
+        raise ExceptionGroup("The user cannot be deleted", errors)
+
+
 @transaction.atomic
 def delete_user_with_cleanup(user_id: int, dry_run: bool = True) -> _DeletedResources:
     """
@@ -129,14 +140,7 @@ def delete_user_with_cleanup(user_id: int, dry_run: bool = True) -> _DeletedReso
 
     user = User.objects.select_for_update().get(pk=user_id)
 
-    errors: list[UserDeletionValidationError] = []
-    for ValidatorClass in _USER_DELETION_VALIDATORS:
-        try:
-            ValidatorClass().validate(user)
-        except UserDeletionValidationError as ex:
-            errors.append(ex)
-    if errors:
-        raise ExceptionGroup("The user cannot be deleted", errors)
+    validate_user_deletion(user=user)
 
     db_orgs = (
         Organization.objects.filter(owner=user)
