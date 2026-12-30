@@ -251,7 +251,7 @@ context('Ground truth jobs', () => {
         const directoryToArchive = imagesFolder;
 
         before(() => {
-            cy.contains('.cvat-header-button', 'Tasks').should('be.visible').click();
+            cy.browseWorkspace('Tasks');
             cy.url().should('include', '/tasks');
             cy.imageGenerator(imagesFolder, imageFileName, width, height, color, posX, posY, labelName, imagesCount);
             cy.createZipArchive(directoryToArchive, archivePath);

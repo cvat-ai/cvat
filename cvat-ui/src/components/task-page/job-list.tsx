@@ -24,6 +24,7 @@ import { useResourceQuery } from 'utils/hooks';
 import BulkWrapper from 'components/bulk-wrapper';
 import { selectionActions } from 'actions/selection-actions';
 import JobsCSVExportButton from 'components/jobs-page/jobs-csv-export-button';
+import { DEFAULT_JOB_SORT } from 'components/jobs-page/jobs-filter-configuration';
 import DistributeJobsModal from 'components/jobs-page/distribute-jobs-modal';
 import {
     localStorageRecentKeyword, localStorageRecentCapacity, predefinedFilterValues, config,
@@ -86,7 +87,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
         pageSize: 10,
         sort: null,
         search: null,
-        filter: '{"and":[{"!":{"var":"parent_job_id"}}]}',
+        filter: predefinedFilterValues['Not a replica'],
     };
     const query = useResourceQuery<JobsQuery>(defaultQuery, defaultQuery);
 
@@ -142,7 +143,7 @@ function JobListComponent(props: Readonly<Props>): JSX.Element {
                             onVisibleChange={(visible: boolean) => (
                                 setVisibility({ ...defaultVisibility, sorting: visible })
                             )}
-                            defaultFields={query.sort?.split(',') || ['-ID']}
+                            defaultFields={(query.sort || DEFAULT_JOB_SORT).split(',')}
                             sortingFields={['ID', 'Assignee', 'State', 'Stage']}
                             onApplySorting={(sort: string | null) => {
                                 setQuery({

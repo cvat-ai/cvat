@@ -933,6 +933,8 @@ requirement scores; use the table controls to reveal other requirement columns, 
 sort, or download the data. In a project, the **Tasks** tab provides the same
 requirement-oriented overview for tasks. Use the arrow action in a task or requirement row
 to open the related filtered list of jobs.
+When viewing a confusion matrix, select **Quality control** in the breadcrumbs to return to
+the table on the same tab. To open the job or task, select its ID in the matrix table header.
   ![Requirement scores for jobs](/images/requirement-jobs-table.webp)
 
 For tasks with a configured Ground Truth job, the **Management** tab controls validation

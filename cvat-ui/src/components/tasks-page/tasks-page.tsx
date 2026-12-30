@@ -6,7 +6,7 @@
 import './styles.scss';
 import { useDispatch, useSelector } from 'react-redux';
 import { shallowEqual } from 'utils/redux';
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import { useHistory } from 'react-router';
 import Spin from 'antd/lib/spin';
 import { Col, Row } from 'antd/lib/grid';
@@ -33,12 +33,11 @@ interface Props {
 
 function TasksPageComponent(props: Readonly<Props>): JSX.Element {
     const {
-        query, fetching, importing, count, bulkFetching,
+        query: storedQuery, fetching, importing, count, bulkFetching,
     } = props;
 
     const dispatch = useDispatch();
     const history = useHistory();
-    const [isMounted, setIsMounted] = useState(false);
 
     const { currentTasks, deletedTasks, selectedCount } = useSelector((state: CombinedState) => ({
         currentTasks: state.tasks.current,
@@ -53,20 +52,26 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
         ));
     }, [currentTasks, deletedTasks]);
 
-    const updatedQuery = useResourceQuery<TasksQuery>(query);
+    const query = useResourceQuery<TasksQuery>(storedQuery);
+    const {
+        id, projectId, page, pageSize, filter, search, sort,
+    } = query;
 
     useEffect(() => {
-        dispatch(getTasksAsync({ ...updatedQuery }));
-        setIsMounted(true);
-    }, []);
+        dispatch(getTasksAsync({
+            id, projectId, page, pageSize, filter, search, sort,
+        }));
+    }, [dispatch, id, projectId, page, pageSize, filter, search, sort]);
 
-    useEffect(() => {
-        if (isMounted) {
-            history.replace({
-                search: updateHistoryFromQuery(query),
-            });
+    function setQuery(changes: Partial<TasksQuery>): void {
+        const nextQuery = { ...query, page: 1, ...changes };
+        if (shallowEqual(nextQuery, query)) {
+            // Restoring a backup can change the list without changing the query.
+            dispatch(getTasksAsync(nextQuery));
+        } else {
+            history.replace({ search: updateHistoryFromQuery(nextQuery) });
         }
-    }, [query]);
+    }
 
     const isAnySearch = anySearch<TasksQuery>(query);
 
@@ -77,16 +82,10 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
                 <Col md={22} lg={18} xl={16} xxl={14}>
                     <Pagination
                         className='cvat-tasks-pagination'
-                        onChange={(page: number, pageSize: number) => {
-                            dispatch(getTasksAsync({
-                                ...query,
-                                page,
-                                pageSize,
-                            }));
-                        }}
+                        onChange={(nextPage, size) => setQuery({ page: nextPage, pageSize: size })}
                         total={count}
-                        pageSize={query.pageSize}
-                        current={query.page}
+                        pageSize={pageSize}
+                        current={page}
                         showQuickJumper
                         showSizeChanger
                     />
@@ -100,34 +99,10 @@ function TasksPageComponent(props: Readonly<Props>): JSX.Element {
     return (
         <div className='cvat-tasks-page'>
             <TopBar
-                onApplySearch={(search: string | null) => {
-                    dispatch(
-                        getTasksAsync({
-                            ...query,
-                            search,
-                            page: 1,
-                        }),
-                    );
-                }}
-                onApplyFilter={(filter: string | null) => {
-                    dispatch(
-                        getTasksAsync({
-                            ...query,
-                            filter,
-                            page: 1,
-                        }),
-                    );
-                }}
-                onApplySorting={(sorting: string | null) => {
-                    dispatch(
-                        getTasksAsync({
-                            ...query,
-                            sort: sorting,
-                            page: 1,
-                        }),
-                    );
-                }}
-                query={updatedQuery}
+                onApplySearch={(value) => setQuery({ search: value })}
+                onApplyFilter={(value) => setQuery({ filter: value })}
+                onApplySorting={(value) => setQuery({ sort: value })}
+                query={query}
                 importing={importing}
                 selectedCount={selectedCount}
                 onSelectAll={onSelectAll}

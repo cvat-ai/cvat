@@ -97,6 +97,7 @@ const defaultState: AnnotationState = {
         openTime: null,
         labels: [],
         requestedId: null,
+        loadRequest: null,
         queryParameters: {
             initialOpenGuide: false,
             defaultLabel: null,
@@ -207,6 +208,7 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
                     ...state.job,
                     instance: null,
                     requestedId: action.payload.requestedId,
+                    loadRequest: action.payload.request,
                     fetching: true,
                 },
                 annotations: {
@@ -354,12 +356,12 @@ export default (state = defaultState, action: AnyAction): AnnotationState => {
             };
         }
         case JobsActionTypes.UPDATE_JOB_SUCCESS: {
+            // Job.save() mutates the instance. A previous editor can finish saving after a new one opens.
+            if (state.job.instance !== action.payload.job) return state;
+
             return {
                 ...state,
-                job: {
-                    ...state.job,
-                    instance: action.payload.job,
-                },
+                job: { ...state.job },
             };
         }
         case AnnotationActionTypes.GET_DATA_FAILED: {

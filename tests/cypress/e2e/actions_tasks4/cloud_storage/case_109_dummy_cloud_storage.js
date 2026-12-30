@@ -17,7 +17,7 @@ context('Dummy cloud storages.', { browser: '!firefox' }, () => {
 
     function testListDummyCloudStorages(dummyCS) {
         cy.intercept('GET', 'api/cloudstorages?**', dummyCS).as('listCS');
-        cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+        cy.browseWorkspace('Cloud Storages');
         cy.wait('@listCS').its('response.statusCode').should('eq', 200);
         cy.get('.cvat-cloud-storage-item-empty-preview').should('have.length', 1);
     }
@@ -82,8 +82,8 @@ context('Dummy cloud storages.', { browser: '!firefox' }, () => {
             // i.e. relative to cypress/fixtures
         ).as('csPreview');
 
-        cy.contains('.cvat-header-button', 'Models').should('be.visible').click();
-        cy.contains('.cvat-header-button', 'Cloud Storages').should('be.visible').click();
+        cy.browseWorkspace('Models');
+        cy.browseWorkspace('Cloud Storages');
 
         cy.wait('@csStatus').its('response.statusCode').should('eq', 200);
         cy.wait('@csPreview').its('response.statusCode').should('eq', 200);

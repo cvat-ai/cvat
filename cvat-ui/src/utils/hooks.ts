@@ -15,6 +15,7 @@ import { updateComponentShortcuts } from 'actions/shortcuts-actions';
 import { authQuery } from './auth-query';
 import { KeyMap, KeyMapItem } from './mousetrap-react';
 import { dispatchContextMenuEvent } from './context-menu-helper';
+import type { ResourceQuery } from './resource-query';
 
 export function usePrevious<T>(value: T): T | undefined {
     const ref = useRef<T>();
@@ -63,16 +64,6 @@ export function usePlugins(
     }
 
     return ref.current;
-}
-
-export function useGoBack(): () => void {
-    const history = useHistory();
-    const prevLocation = useSelector((state: CombinedState) => state.navigation.prevLocation) ?? '/tasks';
-    const goBack = useCallback(() => {
-        history.push(prevLocation);
-    }, [prevLocation]);
-
-    return goBack;
 }
 
 export interface ICardHeightHOC {
@@ -251,26 +242,27 @@ export function useDropdownEditField(): DropdownEditField {
     };
 }
 
-interface ResourceQueryDefaultParams {
-    page?: number;
-    pageSize?: number;
-    filter?: string | null;
+type ResourceQueryDefaultParams = Partial<Pick<ResourceQuery, 'page' | 'pageSize' | 'filter'>>;
+
+export function useGoBack(): () => void {
+    const history = useHistory();
+    const prevLocation = useSelector((state: CombinedState) => state.navigation.prevLocation) ?? '/tasks';
+    return useCallback(() => {
+        history.push(prevLocation);
+    }, [history, prevLocation]);
 }
 
-export function useResourceQuery<QueryType extends {
-    page: number;
-    pageSize: number;
-    filter?: string;
-}>(query: QueryType, defaultParams: ResourceQueryDefaultParams = {}): QueryType {
+export function useResourceQuery<QueryType extends ResourceQuery>(
+    query: QueryType, defaultParams: ResourceQueryDefaultParams = {},
+): QueryType {
     const {
         page = 1,
         pageSize = 10,
         filter = null,
     } = defaultParams;
 
-    const history = useHistory();
-
-    const queryParams = new URLSearchParams(history.location.search);
+    const { search } = useLocation();
+    const queryParams = new URLSearchParams(search);
     const updatedQuery = { ...query };
     for (const key of Object.keys(updatedQuery)) {
         (updatedQuery as Record<string, any>)[key] = queryParams.get(key) || null;
