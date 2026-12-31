@@ -5,9 +5,11 @@ import logging
 {{^asyncio}}
 import multiprocessing
 {{/asyncio}}
+import socket
 import sys
 import typing
 import urllib3
+import urllib3.connection
 import urllib3.util
 
 from http import client as http_client
@@ -80,6 +82,7 @@ class Configuration:
       The validation of enums is performed for variables with defined enum values before.
     :param ssl_ca_cert: the path to a file of concatenated CA certificates in PEM format
     :param verify_ssl: whether to verify server SSL certificates or not.
+    :param timeout: default timeout for HTTP requests, in seconds. See the `timeout` attribute.
 
 {{#hasAuthMethods}}
     :Example:
@@ -182,6 +185,9 @@ class Configuration:
 
     _default = None
 
+    DEFAULT_TIMEOUT = (60.0, 120.0)
+    """Default (connect, read) timeouts for HTTP requests, in seconds"""
+
     def __init__(self,
         host: typing.Optional[str] = None,
         api_key: typing.Optional[dict[str, str]] = None,
@@ -200,6 +206,9 @@ class Configuration:
         server_operation_variables: typing.Optional[dict[str, str]] = None,
         ssl_ca_cert: typing.Optional[str] = None,
         verify_ssl: typing.Optional[bool] = None,
+        timeout: typing.Union[
+            float, tuple[typing.Optional[float], typing.Optional[float]], None
+        ] = DEFAULT_TIMEOUT,
     ) -> None:
         self._base_path = self._fix_host_url("{{{basePath}}}" if host is None else host)
         """Default Base url"""
@@ -326,15 +335,43 @@ class Configuration:
         """Safe chars for path_param"""
 
         self.retries = urllib3.util.Retry(
-            total=3, status_forcelist=(502, 503, 504), backoff_factor=0.5
+            total=3,
+            status_forcelist=(502, 503, 504),
+            backoff_factor=0.5,
+            allowed_methods=("GET", "HEAD", "OPTIONS", "DELETE"),
         )
-        """Adding retries to override urllib3 default value 3"""
+        """Adding retries to override urllib3 default value 3.
+           PUT is excluded, unlike in urllib3 defaults. After a timeout, the server can still
+           be processing the request, and it is not always safe to run the same request
+           concurrently (e.g. it can duplicate annotations).
+           Any request is retried if a TCP connection to the server could not be established.
+        """
+
+        self.timeout = timeout
+        """Default timeout for HTTP requests, in seconds. It is either a pair
+           (tuple) of (connection, read) timeouts, or a single number for both.
+           None, also as a tuple element, means no timeout.
+           A finite timeout ensures that a request fails instead of hanging
+           forever, if the server does not respond in time or if a keep-alive
+           connection was silently dropped (e.g. by a load balancer or NAT).
+           The timeout applies to each attempt separately, see `retries`.
+           Can be overridden per request via the `_request_timeout` argument.
+        """
 
         # Enable client side validation
         self.client_side_validation = True
 
-        # Options to pass down to the underlying urllib3 socket
-        self.socket_options = None
+        # Enable TCP keepalive so that connections broken while idle (e.g. closed
+        # by a load balancer or NAT) are eventually detected and evicted from
+        # urllib3's connection pool instead of being reused and blocking on a
+        # dead socket. urllib3 reuses pooled connections but does not enable
+        # keepalive by default. Keepalive timing is left at the OS defaults to
+        # avoid platform-specific tuning (TCP_KEEPIDLE etc.); the request read
+        # timeout above is the primary, portable fast-fail guard.
+        # https://urllib3.readthedocs.io/en/stable/reference/urllib3.connection.html#urllib3.connection.HTTPConnection.default_socket_options
+        self.socket_options = list(
+            urllib3.connection.HTTPConnection.default_socket_options
+        ) + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
 
     def __deepcopy__(self, memo):
         cls = self.__class__

@@ -446,9 +446,11 @@ class ApiClient(object):
                                  processed (cookies as well). Default is True.
         :type _parse_response: bool, optional
         :param _request_timeout: timeout setting for this request. If one
-                                 number provided, it will be total request
-                                 timeout. It can also be a pair (tuple) of
-                                 (connection, read) timeouts.
+                                 number provided, it will be used for both
+                                 the connection and read timeouts. It can
+                                 also be a pair (tuple) of (connection, read)
+                                 timeouts, where None means no timeout. By default,
+                                 `Configuration.timeout` is used.
         :param _check_type: boolean describing if the data back from the server
             should have its type checked.
         :type _check_type: bool, optional
@@ -847,7 +849,7 @@ class Endpoint(object):
             '_async_call': (bool,),
             '_host_index': (none_type, int),
             '_parse_response': (bool,),
-            '_request_timeout': (none_type, float, (float,), [float], int, (int,), [int]),
+            '_request_timeout': (none_type, float, (float,), int, (int,), [none_type, float, int]),
             '_validate_inputs': (bool,),
             '_validate_outputs': (bool,),
             '_check_status': (bool,),
@@ -957,9 +959,10 @@ class Endpoint(object):
                 None is returned for data.
                 Default is True.
             _request_timeout (int/float/tuple): timeout setting for this request. If
-                one number provided, it will be total request timeout. It can also
-                be a pair (tuple) of (connection, read) timeouts.
-                Default is None.
+                one number provided, it will be used for both the connection and read
+                timeouts. It can also be a pair (tuple) of (connection, read) timeouts,
+                where None means no timeout.
+                Default is None, which means using `Configuration.timeout`.
             _validate_inputs (bool): specifies if type checking
                 should be done one the data sent to the server.
                 Default is True.

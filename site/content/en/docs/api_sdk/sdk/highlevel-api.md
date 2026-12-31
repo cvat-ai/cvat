@@ -96,7 +96,8 @@ An instance of `Client` can be created directly by calling the class constructor
 or with the utility function `cvat_sdk.core.client.make_client()` which can handle
 some configuration for you. A `Client` can be configured with
 the `cvat_sdk.core.client.Config` class instance. A `Config` object can be passed to
-the `Client` constructor and then it will be available in the `Client.config` field.
+the `Client` constructor or to `make_client()`, and then it will be available in the `Client.config`
+field.
 
 The `Client` class implements the [context manager protocol](https://docs.python.org/3/reference/datamodel.html#context-managers).
 When the context is closed, the session is finished, and the user is logged out
@@ -126,6 +127,23 @@ with Client("https://app.cvat.ai", config=config) as client:
     client.login(("user", "password"))
     ...
 ```
+
+HTTP requests have a timeout, which is controlled by `config.request_timeout`, in seconds:
+
+- A tuple sets the (connection, read) timeouts. They limit the time without progress and not
+  the whole transfer time, so they do not need to be increased for big files.
+  The default is `(60, 120)`.
+- A single number sets both timeouts to this value.
+- `None` disables the timeout.
+
+The value is only read when the client is created. A short read timeout can interrupt uploads
+over a slow connection, because the client starts waiting for the response before the last part
+of the data (up to several MB) reaches the server.
+
+The timeout applies to each attempt separately. If the server does not respond, `GET` and `DELETE`
+requests are retried up to 3 times. `POST`, `PUT` and `PATCH` requests are not retried in this case,
+because the server can still be processing the first request. Any request is retried if a TCP connection
+to the server could not be established.
 
 {{% alert title="Note" color="primary" %}}
 Historically, the SDK has allowed the URL scheme (`http:` or `https:`)

@@ -6,6 +6,7 @@ import logging
 import re
 import ssl
 import typing
+from time import monotonic
 from urllib.parse import urlencode
 from urllib.parse import urlparse
 from urllib.request import proxy_bypass_environment
@@ -16,6 +17,90 @@ from {{packageName}}.exceptions import ApiException, UnauthorizedException, Forb
 
 
 logger = logging.getLogger(__name__)
+
+_MAX_IDLE_TIME = 30
+"""In seconds. Connections that were not used for a longer time are replaced"""
+
+
+def _make_timeout(
+    value: typing.Union[
+        float,
+        tuple[typing.Optional[float], typing.Optional[float]],
+        list[typing.Optional[float]],
+        None,
+    ],
+) -> urllib3.Timeout:
+    if value is None:
+        value = (None, None)
+
+    if not isinstance(value, (tuple, list)):
+        # Don't use the total timeout of urllib3. It is only checked after the whole body is sent,
+        # so a slow upload would fail after the server has received the complete request.
+        value = (value, value)
+
+    connect, read = value
+    return urllib3.Timeout(connect=connect, read=read)
+
+
+class _ExpiringConnectionMixin:
+    """Makes urllib3 reconnect if the connection was idle for a long time.
+
+    Such a connection could be dropped, e.g. by a load balancer or NAT.
+    Not all requests are retried in this case, so don't use it.
+    """
+
+    _last_used: typing.Optional[float] = None
+
+    def getresponse(self):
+        response = super().getresponse()
+        self._last_used = monotonic()
+        return response
+
+    @property
+    def is_connected(self) -> bool:
+        if self._last_used is not None and monotonic() - self._last_used > _MAX_IDLE_TIME:
+            return False
+
+        return super().is_connected
+
+
+class _HTTPConnection(_ExpiringConnectionMixin, urllib3.connection.HTTPConnection):
+    pass
+
+
+class _HTTPSConnection(_ExpiringConnectionMixin, urllib3.connection.HTTPSConnection):
+    pass
+
+
+class _HTTPConnectionPool(urllib3.HTTPConnectionPool):
+    ConnectionCls = _HTTPConnection
+
+
+class _HTTPSConnectionPool(urllib3.HTTPSConnectionPool):
+    ConnectionCls = _HTTPSConnection
+
+
+class _RewindBodyMixin:
+    """Sends the request body from the beginning after a redirect"""
+
+    def urlopen(self, method, url, redirect=True, **kw):
+        # urllib3 calls this method again for each redirect, with the same body object.
+        # The body_pos parameter is not used, because it makes urllib3 < 2.8.0 raise an error
+        # when a redirect removes the body (303 See Other).
+        body = kw.get('body')
+        if isinstance(body, io.BytesIO):
+            body.seek(0)
+
+        return super().urlopen(method, url, redirect=redirect, **kw)
+
+
+class _PoolManager(_RewindBodyMixin, urllib3.PoolManager):
+    pass
+
+
+class _ProxyManager(_RewindBodyMixin, urllib3.ProxyManager):
+    pass
+
 
 class RESTClientObject(object):
 
@@ -36,11 +121,14 @@ class RESTClientObject(object):
         if configuration.assert_hostname is not None:
             addition_pool_args['assert_hostname'] = configuration.assert_hostname  # noqa: E501
 
-        if configuration.retries is not None:
-            addition_pool_args['retries'] = configuration.retries
-
         if configuration.socket_options is not None:
             addition_pool_args['socket_options'] = configuration.socket_options
+
+        # Pass this value with each request and not to the pool manager,
+        # because urllib3 < 2.5.0 ignores the latter after a redirect
+        self.retries = configuration.retries
+
+        self.default_timeout = _make_timeout(configuration.timeout)
 
         if maxsize is None:
             if configuration.connection_pool_maxsize is not None:
@@ -51,7 +139,7 @@ class RESTClientObject(object):
         # https pool manager
         if configuration.proxy and not should_bypass_proxies(
                 configuration.host, no_proxy=configuration.no_proxy or ''):
-            self.pool_manager = urllib3.ProxyManager(
+            self.pool_manager = _ProxyManager(
                 num_pools=pools_size,
                 maxsize=maxsize,
                 cert_reqs=cert_reqs,
@@ -63,7 +151,7 @@ class RESTClientObject(object):
                 **addition_pool_args
             )
         else:
-            self.pool_manager = urllib3.PoolManager(
+            self.pool_manager = _PoolManager(
                 num_pools=pools_size,
                 maxsize=maxsize,
                 cert_reqs=cert_reqs,
@@ -72,6 +160,11 @@ class RESTClientObject(object):
                 key_file=configuration.key_file,
                 **addition_pool_args
             )
+
+        self.pool_manager.pool_classes_by_scheme = {
+            "http": _HTTPConnectionPool,
+            "https": _HTTPSConnectionPool,
+        }
 
     def request(
         self,
@@ -83,7 +176,9 @@ class RESTClientObject(object):
         post_params: typing.Optional[typing.Union[list[typing.Any], dict]] = None,
         *,
         _parse_response: bool = True,
-        _request_timeout: typing.Optional[typing.Union[float, tuple[float, float]]] = None,
+        _request_timeout: typing.Union[
+            float, tuple[typing.Optional[float], typing.Optional[float]], None
+        ] = None,
         _check_status: bool = True
     ) -> urllib3.HTTPResponse:
         """Perform requests.
@@ -101,9 +196,11 @@ class RESTClientObject(object):
                                  be returned without reading/decoding response
                                  data. Default is True.
         :param _request_timeout: timeout setting for this request. If one
-                                 number provided, it will be total request
-                                 timeout. It can also be a pair (tuple) of
-                                 (connection, read) timeouts.
+                                 number provided, it will be used for both
+                                 the connection and read timeouts. It can
+                                 also be a pair (tuple) of (connection, read)
+                                 timeouts, where None means no timeout. By default,
+                                 `Configuration.timeout` is used.
         :param _check_status: if True, raise an error on unsuccessful response status
         """
 
@@ -119,14 +216,10 @@ class RESTClientObject(object):
         post_params = post_params or {}
         headers = headers or {}
 
-        timeout = None
-        if _request_timeout:
-            if isinstance(_request_timeout, (int, float)):  # noqa: E501,F821
-                timeout = urllib3.Timeout(total=_request_timeout)
-            elif (isinstance(_request_timeout, tuple) and
-                  len(_request_timeout) == 2):
-                timeout = urllib3.Timeout(
-                    connect=_request_timeout[0], read=_request_timeout[1])
+        if _request_timeout is not None:
+            timeout = _make_timeout(_request_timeout)
+        else:
+            timeout = self.default_timeout
 
         try:
             # For `POST`, `PUT`, `PATCH`, `OPTIONS`, `DELETE`
@@ -136,61 +229,62 @@ class RESTClientObject(object):
                     headers['Content-Type'] = 'application/json'
                 if query_params:
                     url += '?' + urlencode(query_params)
+
+                request_body = None
                 if ('Content-Type' not in headers) or (re.search('json',
                                                                  headers['Content-Type'], re.IGNORECASE)):
-                    request_body = None
                     if body is not None:
                         request_body = json.dumps(body)
                     elif post_params and method == "POST":
                         request_body = json.dumps(post_params)
-                    r = self.pool_manager.request(
-                        method, url,
-                        body=request_body,
-                        preload_content=_parse_response,
-                        timeout=timeout,
-                        headers=headers)
                 elif headers['Content-Type'] == 'application/x-www-form-urlencoded':  # noqa: E501
-                    r = self.pool_manager.request(
-                        method, url,
-                        fields=post_params,
-                        encode_multipart=False,
-                        preload_content=_parse_response,
-                        timeout=timeout,
-                        headers=headers)
+                    request_body = urlencode(post_params)
                 elif headers['Content-Type'] == 'multipart/form-data':
-                    # must del headers['Content-Type'], or the correct
-                    # Content-Type which generated by urllib3 will be
-                    # overwritten.
+                    # The Content-Type value has to include the generated boundary
+                    headers = headers.copy()
                     del headers['Content-Type']
-                    r = self.pool_manager.request(
-                        method, url,
-                        fields=post_params,
-                        encode_multipart=True,
-                        preload_content=_parse_response,
-                        timeout=timeout,
-                        headers=headers)
+                    if post_params:
+                        request_body, headers['Content-Type'] = (
+                            urllib3.encode_multipart_formdata(post_params)
+                        )
                 # Pass a `string` parameter directly in the body to support
                 # other content types than Json when `body` argument is
                 # provided in serialized form
                 elif isinstance(body, str) or isinstance(body, bytes):
                     request_body = body
-                    r = self.pool_manager.request(
-                        method, url,
-                        body=request_body,
-                        preload_content=_parse_response,
-                        timeout=timeout,
-                        headers=headers)
                 else:
                     # Cannot generate the request from given parameters
                     msg = """Cannot prepare a request message for provided
                              arguments. Please check that your arguments match
                              declared content type."""
                     raise ApiException(status=0, reason=msg)
+
+                if request_body is not None:
+                    if isinstance(request_body, str):
+                        request_body = request_body.encode('utf-8')
+
+                    # Without this header, urllib3 uses chunked transfer encoding
+                    # for file-like objects
+                    headers = {**headers, 'Content-Length': str(len(request_body))}
+
+                    # urllib3 limits each socket write with the connect timeout. It sends `bytes`
+                    # with a single write, but file-like objects in blocks. The latter allows
+                    # sending a large body over a slow connection, as long as there is progress.
+                    request_body = io.BytesIO(request_body)
+
+                r = self.pool_manager.request(
+                    method, url,
+                    body=request_body,
+                    preload_content=_parse_response,
+                    retries=self.retries,
+                    timeout=timeout,
+                    headers=headers)
             # For `GET`, `HEAD`
             else:
                 r = self.pool_manager.request(method, url,
                                               fields=query_params,
                                               preload_content=_parse_response,
+                                              retries=self.retries,
                                               timeout=timeout,
                                               headers=headers)
         except urllib3.exceptions.SSLError as e:

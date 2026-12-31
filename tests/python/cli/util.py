@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 from cvat_sdk import make_client
 
-from shared.utils.config import BASE_URL, USER_PASS
+from shared.utils.config import (
+    BASE_URL,
+    DEFAULT_INTERVAL,
+    TEST_REQUEST_TIMEOUT,
+    USER_PASS,
+    make_sdk_client_config,
+)
 from shared.utils.helpers import generate_image_file
 
 
@@ -57,9 +63,11 @@ class TestCliBase:
         self.user = admin_user
         self.password = USER_PASS
         self.client = make_client(
-            host=self.host, port=self.port, credentials=(self.user, self.password)
+            host=self.host,
+            port=self.port,
+            credentials=(self.user, self.password),
+            config=make_sdk_client_config(status_check_period=DEFAULT_INTERVAL),
         )
-        self.client.config.status_check_period = 0.01
 
         yield
 
@@ -71,9 +79,11 @@ class TestCliBase:
         organization: str | None = None,
         authenticate: bool = True,
     ) -> str:
+        connect_timeout, read_timeout = TEST_REQUEST_TIMEOUT
         common_args = [
             f"--server-host={self.host}",
             f"--server-port={self.port}",
+            f"--request-timeout={connect_timeout},{read_timeout}",
         ]
 
         if authenticate:

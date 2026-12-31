@@ -18,6 +18,18 @@ USER_PASS = "!Q@W#E$R"  # nosec
 BASE_URL = "http://localhost:8080"
 API_URL = BASE_URL + "/api/"
 
+# Default interval, in seconds, between polls when waiting for a background
+# request to finish (SDK status checks, REST/CLI poll-waits).
+DEFAULT_INTERVAL = 0.1
+
+# Short HTTP request timeout (connect, read) for SDK/CLI clients in tests. Keeps
+# a request blocked on a dead/stale connection from hanging: it fails fast with
+# a clear error, well before the pytest-timeout kills the test with an opaque
+# "Timeout >Ns". This does not work for GET and DELETE requests of the SDK:
+# they are retried, and the timeout applies to each attempt. Read timeout stays comfortably above any legitimate single
+# response (test traffic is sub-second) yet below the pytest-timeout.
+TEST_REQUEST_TIMEOUT = (5.0, 10.0)
+
 # MiniIO settings
 MOTO_KEY = "moto_access_key"
 MOTO_SECRET_KEY = "moto_secret_key"  # nosec
@@ -38,7 +50,9 @@ def get_api_url(endpoint, **kwargs):
 
 
 def get_method(username, endpoint, **kwargs):
-    return requests.get(get_api_url(endpoint, **kwargs), auth=(username, USER_PASS))
+    return requests.get(
+        get_api_url(endpoint, **kwargs), auth=(username, USER_PASS), timeout=TEST_REQUEST_TIMEOUT
+    )
 
 
 def get_paginated_collection(username, endpoint, **kwargs) -> list[dict]:
@@ -50,7 +64,9 @@ def get_paginated_collection(username, endpoint, **kwargs) -> list[dict]:
     results = list(data["results"])
 
     while data["next"]:
-        response = requests.get(data["next"], auth=(username, USER_PASS))
+        response = requests.get(
+            data["next"], auth=(username, USER_PASS), timeout=TEST_REQUEST_TIMEOUT
+        )
         response.raise_for_status()
         data = response.json()
         results.extend(data["results"])
@@ -59,33 +75,64 @@ def get_paginated_collection(username, endpoint, **kwargs) -> list[dict]:
 
 
 def options_method(username, endpoint, **kwargs):
-    return requests.options(get_api_url(endpoint, **kwargs), auth=(username, USER_PASS))
+    return requests.options(
+        get_api_url(endpoint, **kwargs), auth=(username, USER_PASS), timeout=TEST_REQUEST_TIMEOUT
+    )
 
 
 def delete_method(username, endpoint, **kwargs):
-    return requests.delete(get_api_url(endpoint, **kwargs), auth=(username, USER_PASS))
+    return requests.delete(
+        get_api_url(endpoint, **kwargs), auth=(username, USER_PASS), timeout=TEST_REQUEST_TIMEOUT
+    )
 
 
 def patch_method(username, endpoint, data, **kwargs):
-    return requests.patch(get_api_url(endpoint, **kwargs), json=data, auth=(username, USER_PASS))
+    return requests.patch(
+        get_api_url(endpoint, **kwargs),
+        json=data,
+        auth=(username, USER_PASS),
+        timeout=TEST_REQUEST_TIMEOUT,
+    )
 
 
 def post_method(username, endpoint, data, **kwargs):
-    return requests.post(get_api_url(endpoint, **kwargs), json=data, auth=(username, USER_PASS))
+    return requests.post(
+        get_api_url(endpoint, **kwargs),
+        json=data,
+        auth=(username, USER_PASS),
+        timeout=TEST_REQUEST_TIMEOUT,
+    )
 
 
 def post_files_method(username, endpoint, data, files, **kwargs):
     return requests.post(
-        get_api_url(endpoint, **kwargs), data=data, files=files, auth=(username, USER_PASS)
+        get_api_url(endpoint, **kwargs),
+        data=data,
+        files=files,
+        auth=(username, USER_PASS),
+        timeout=TEST_REQUEST_TIMEOUT,
     )
 
 
 def put_method(username, endpoint, data, **kwargs):
-    return requests.put(get_api_url(endpoint, **kwargs), json=data, auth=(username, USER_PASS))
+    return requests.put(
+        get_api_url(endpoint, **kwargs),
+        json=data,
+        auth=(username, USER_PASS),
+        timeout=TEST_REQUEST_TIMEOUT,
+    )
 
 
 def server_get(username, endpoint, **kwargs):
-    return requests.get(get_server_url(endpoint, **kwargs), auth=(username, USER_PASS))
+    return requests.get(
+        get_server_url(endpoint, **kwargs), auth=(username, USER_PASS), timeout=TEST_REQUEST_TIMEOUT
+    )
+
+
+def make_sdk_client_config(**kwargs) -> Config:
+    """Build a cvat_sdk Config with test-friendly defaults applied to clients."""
+    kwargs.setdefault("request_timeout", TEST_REQUEST_TIMEOUT)
+    return Config(**kwargs)
 
 
 def make_api_client(
@@ -98,7 +145,7 @@ def make_api_client(
         sum([bool(access_token), bool(user)]) <= 1
     ), "Expected only one of the 'access_token' and 'user' args"
 
-    configuration = Configuration(host=BASE_URL)
+    configuration = Configuration(host=BASE_URL, timeout=TEST_REQUEST_TIMEOUT)
     if access_token:
         configuration.access_token = access_token
     else:
@@ -110,6 +157,8 @@ def make_api_client(
 
 @contextmanager
 def make_sdk_client(user: str, *, password: str = None) -> Generator[Client, None, None]:
-    with Client(BASE_URL, config=Config(status_check_period=0.01)) as client:
+    with Client(
+        BASE_URL, config=make_sdk_client_config(status_check_period=DEFAULT_INTERVAL)
+    ) as client:
         client.login((user, password or USER_PASS))
         yield client

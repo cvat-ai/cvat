@@ -11,7 +11,7 @@ from abc import ABCMeta
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from typing import Any, TypeVar
 from urllib.parse import urlsplit
 
@@ -58,6 +58,15 @@ class Config:
 
     cache_dir: Path = attrs.field(converter=Path, default=_DEFAULT_CACHE_DIR)
     """Directory in which to store cached server data"""
+
+    request_timeout: float | tuple[float | None, float | None] | None = (
+        Configuration.DEFAULT_TIMEOUT
+    )
+    """Timeout for individual HTTP requests, in seconds. It is either
+    a (connect, read) tuple, or a single number for both. The timeouts limit the time
+    without progress. None, also as a tuple element, means no timeout.
+    A short read timeout can interrupt uploads over a slow connection.
+    The value is only read when the client is created."""
 
 
 class Credentials(metaclass=ABCMeta):
@@ -120,9 +129,13 @@ class Client:
         self.api_map = CVAT_API_V2(url)
         """Handles server API URL interaction logic"""
 
-        self.api_client = ApiClient(
-            Configuration(host=self.api_map.host, verify_ssl=self.config.verify_ssl)
+        configuration = Configuration(
+            host=self.api_map.host,
+            verify_ssl=self.config.verify_ssl,
+            timeout=self.config.request_timeout,
         )
+
+        self.api_client = ApiClient(configuration)
         """Provides low-level access to the CVAT server"""
 
         if check_server_version:
@@ -222,10 +235,24 @@ class Client:
         rq_id: str,
         *,
         status_check_period: int | None = None,
+        timeout: float | None = None,
         log_prefix: str | None = None,
     ) -> tuple[models.Request, urllib3.HTTPResponse]:
+        """
+        Poll the background request until it finishes.
+
+        If it does not finish within timeout seconds, TimeoutError is raised. The request itself
+        is not cancelled in this case. By default, the waiting time is not limited.
+
+        The time is only checked between status requests. If the server does not respond to
+        a status request, the method can take longer and raise a different error, depending on
+        Config.request_timeout.
+        """
+
         if status_check_period is None:
             status_check_period = self.config.status_check_period
+
+        deadline = None if timeout is None else monotonic() + timeout
 
         while True:
             request, response = self.api_client.requests_api.retrieve(rq_id)
@@ -243,7 +270,18 @@ class Client:
             elif status == models.RequestStatus.FAILED:
                 raise BackgroundRequestException(message)
 
-            sleep(status_check_period)
+            sleep_time = status_check_period
+            if deadline is not None:
+                remaining_time = deadline - monotonic()
+                if remaining_time <= 0:
+                    raise TimeoutError(
+                        f"{log_prefix} did not finish within {timeout}s "
+                        f"(last status: {status.value})"
+                    )
+
+                sleep_time = min(sleep_time, remaining_time)
+
+            sleep(sleep_time)
 
         return request, response
 
@@ -354,6 +392,7 @@ def make_client(
     port: int | None = None,
     credentials: Credentials | tuple[str, str] | None = None,
     access_token: str | None = None,
+    config: Config | None = None,
 ) -> Client:
     """
     Create a Client object with the specified parameters.
@@ -367,6 +406,7 @@ def make_client(
       that contains a port component (e.g. localhost:80).
     :param credentials: will automatically log in the client with the specified credentials.
     :param access_token: a Personal Access Token (PAT) to be used for authentication.
+    :param config: allows to configure the client, e.g. to change the request timeout.
 
     Returns: a new Client object
     """
@@ -388,7 +428,7 @@ def make_client(
 
         url = f"{url}:{port}"
 
-    client = Client(url=url)
+    client = Client(url=url, config=config)
 
     if access_token is not None:
         credentials = AccessTokenCredentials(access_token)

@@ -277,9 +277,10 @@ class {{classname}}(object):
                 None is returned for data.
                 Default is True.
             _request_timeout (int/float/tuple): timeout setting for this request. If
-                one number provided, it will be total request timeout. It can also
-                be a pair (tuple) of (connection, read) timeouts.
-                Default is None.
+                one number provided, it will be used for both the connection and read
+                timeouts. It can also be a pair (tuple) of (connection, read) timeouts,
+                where None means no timeout.
+                Default is None, which means using `Configuration.timeout`.
             _validate_inputs (bool): specifies if type checking
                 should be done one the data sent to the server.
                 Default is True.
