@@ -116,6 +116,11 @@ class Downloader:
             except ValueError:
                 file_size = None
 
+            # A server or a proxy can encode the response despite the requested identity encoding.
+            # Content-Length is the encoded size then, and the file size is unknown.
+            if response.headers.get("Content-Encoding"):
+                file_size = None
+
             if output_path.is_dir():
                 output_path /= self._get_server_filename(response)
                 if output_path.exists():
@@ -132,7 +137,7 @@ class Downloader:
                 ),
             ):
                 while True:
-                    chunk = response.read(amt=CHUNK_SIZE, decode_content=False)
+                    chunk = response.read(amt=CHUNK_SIZE, decode_content=True)
                     if not chunk:
                         break
 
