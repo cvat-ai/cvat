@@ -217,6 +217,10 @@ The new owner must be an active **Maintainer** of the organization:
 to transfer ownership to someone else, first invite them
 or change their role to **Maintainer**.
 
+You cannot {{< ilink "/docs/account_management/delete-account" "delete your account" >}}
+while you own an organization with other members or pending invitations.
+First transfer the organization, or remove its other members and invitations.
+
 {{% alert title="Note" color="primary" %}}
 The transfer counts towards the new owner's organization limit.
 If they already own the maximum number of organizations allowed by their plan,

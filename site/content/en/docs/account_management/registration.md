@@ -17,6 +17,7 @@ Check out:
 - [Update profile information](#update-profile-information)
 - [Password reset](#password-reset)
 - [Change password](#change-password)
+- {{< ilink "/docs/account_management/delete-account" "Delete account" >}}
 
 To create an account or log in, go to the [CVAT Online](https://app.cvat.ai/) login page:
 
