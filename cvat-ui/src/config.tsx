@@ -13,6 +13,10 @@ const GITHUB_IMAGE_URL = 'https://github.com/cvat-ai/cvat/raw/develop/site/conte
 const GUIDE_URL = 'https://docs.cvat.ai/docs';
 const QUALITY_TARGET_METRICS_GUIDE_URL =
     `${GUIDE_URL}/qa-analytics/auto-qa/#quality-target-metrics`;
+const TRANSFER_ORGANIZATION_GUIDE_URL =
+    `${GUIDE_URL}/account_management/organization/#transfer-organization-ownership`;
+const CANCEL_PLAN_GUIDE_URL = `${GUIDE_URL}/account_management/subscription-management/#cancel-plan`;
+const SUPPORT_FORM_URL = 'https://youtrack.cvat.ai/form/447d9c98-ab4b-466e-bf9d-004f01b22f73';
 const UPGRADE_GUIDE_URL = 'https://docs.cvat.ai/docs/administration/advanced/upgrade_guide';
 const SHARE_MOUNT_GUIDE_URL =
     'https://docs.cvat.ai/docs/administration/basics/installation/#share-path';
@@ -150,6 +154,9 @@ export default {
     GITHUB_IMAGE_URL,
     GUIDE_URL,
     QUALITY_TARGET_METRICS_GUIDE_URL,
+    TRANSFER_ORGANIZATION_GUIDE_URL,
+    CANCEL_PLAN_GUIDE_URL,
+    SUPPORT_FORM_URL,
     UPGRADE_GUIDE_URL,
     SHARE_MOUNT_GUIDE_URL,
     CANVAS_BACKGROUND_COLORS,

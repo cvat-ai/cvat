@@ -28,6 +28,7 @@ import webhooksReducer from './webhooks-reducer';
 import invitationsReducer from './invitations-reducer';
 import requestsReducer from './requests-reducer';
 import serverAPIReducer from './server-api-reducer';
+import serverConfigurationReducer from './server-configuration-reducer';
 import navigationReducer from './navigation-reducer';
 import bulkActionsReducer from './bulk-actions-reducer';
 import growthReducer from './growth-reducer';
@@ -59,6 +60,7 @@ export default function createRootReducer(): Reducer {
         invitations: invitationsReducer,
         requests: requestsReducer,
         serverAPI: serverAPIReducer,
+        serverConfiguration: serverConfigurationReducer,
         navigation: navigationReducer,
         bulkActions: bulkActionsReducer,
     });

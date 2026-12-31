@@ -83,6 +83,10 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
         const result = await serverProxy.server.about();
         return new AboutData(result);
     });
+    implementationMixin(cvat.server.configuration, async () => {
+        const result = await serverProxy.server.configuration();
+        return result;
+    });
     implementationMixin(cvat.server.share, async (
         ...args: Parameters<typeof serverProxy.server.share>
     ) => {
@@ -110,6 +114,11 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
     });
     implementationMixin(cvat.server.logout, async () => {
         await serverProxy.server.logout();
+    });
+    implementationMixin(cvat.server.cancelAccountDeletion, async (
+        ...args: Parameters<typeof serverProxy.server.cancelAccountDeletion>
+    ) => {
+        await serverProxy.server.cancelAccountDeletion(...args);
     });
     implementationMixin(cvat.server.changePassword, async (
         ...args: Parameters<typeof serverProxy.server.changePassword>
@@ -191,6 +200,11 @@ export default function implementAPI(cvat: CVATCore): CVATCore {
 
         users = users.map((user) => new User(user));
         return users;
+    });
+
+    implementationMixin(cvat.users.scheduleDeletion, async (userId: number): Promise<string> => {
+        const result = await serverProxy.users.scheduleDeletion(userId);
+        return result.deletion_date;
     });
 
     implementationMixin(cvat.growth.get, async (userId: number): Promise<UserGrowthData[]> => {

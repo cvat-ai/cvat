@@ -350,7 +350,12 @@ class ServerViewSet(viewsets.ViewSet):
             "200": ServerConfigurationSerializer,
         },
     )
-    @action(detail=False, methods=["GET"], serializer_class=ServerConfigurationSerializer)
+    @action(
+        detail=False,
+        methods=["GET"],
+        serializer_class=ServerConfigurationSerializer,
+        permission_classes=[],  # This endpoint is available for everyone
+    )
     def configuration(request: ExtendedRequest) -> Response:
         data = {"account_deletion": {"cooldown_days": settings.ACCOUNT_DELETION_COOLDOWN_DAYS}}
         return Response(ServerConfigurationSerializer(data).data)

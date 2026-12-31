@@ -184,6 +184,30 @@ export interface SerializedAbout {
     subtitle: string;
 }
 
+export interface SerializedServerConfiguration {
+    account_deletion: {
+        cooldown_days: number;
+    };
+}
+
+export interface SerializedScheduledUserDeletion {
+    deletion_date: string;
+}
+
+export interface SerializedUserDeletionBlockers {
+    org_has_members?: { organization_slug: string; members_count: number }[];
+    org_paid_plan?: { organization_slug: string; paid_until: string | null }[];
+    user_paid_plan?: { paid_until: string | null }[];
+}
+
+export interface SerializedAccountPendingDeletion {
+    code: 'account_pending_deletion';
+    detail: string;
+    username: string;
+    deletion_date: string;
+    ticket: string;
+}
+
 export interface SerializedRemoteFile {
     name: string;
     type: ShareFileType;

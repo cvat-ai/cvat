@@ -102,8 +102,12 @@ def make_cancel_ticket(db_timer: UserDeletionTimer) -> str:
 def read_cancel_ticket(ticket: str) -> dict[str, int]:
     try:
         return signing.loads(ticket, salt=CANCEL_TICKET_SALT, max_age=CANCEL_TICKET_MAX_AGE)
+    except signing.SignatureExpired as ex:
+        raise ValidationError(
+            "The sign-in has expired. Sign in again to cancel the deletion."
+        ) from ex
     except signing.BadSignature as ex:
-        raise ValidationError("The ticket is invalid or expired") from ex
+        raise ValidationError("The ticket is invalid") from ex
 
 
 def raise_if_account_pending_deletion(user: User) -> None:
@@ -131,7 +135,9 @@ def cancel_user_deletion(ticket: str) -> None:
         pk=payload["timer"], user=user, reason=UserDeletionReason.USER_REQUEST
     ).delete()
     if not deleted_timers_count:
-        raise ValidationError("The account is not scheduled for deletion")
+        if user and user.is_active:
+            raise ValidationError("The deletion has already been cancelled. The account is active.")
+        raise ValidationError("This deletion request no longer exists. Sign in again.")
 
     user.is_active = True
     user.save(update_fields=["is_active"])

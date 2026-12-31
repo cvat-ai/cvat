@@ -13,6 +13,7 @@ const defaultState: AuthState = {
     user: null,
     showChangePasswordDialog: false,
     hasEmailVerificationBeenSent: false,
+    pendingDeletion: null,
     apiTokens: {
         fetching: false,
         current: [],
@@ -61,6 +62,18 @@ export default function (state = defaultState, action: AuthActions | BoundariesA
                 hasEmailVerificationBeenSent,
             };
         }
+        case AuthActionTypes.SHOW_PENDING_ACCOUNT_DELETION:
+            return {
+                ...state,
+                fetching: false,
+                pendingDeletion: action.payload.pendingDeletion,
+            };
+        case AuthActionTypes.HIDE_PENDING_ACCOUNT_DELETION:
+        case AuthActionTypes.CANCEL_ACCOUNT_DELETION_SUCCESS:
+            return {
+                ...state,
+                pendingDeletion: null,
+            };
         case AuthActionTypes.LOGOUT:
             return {
                 ...state,
