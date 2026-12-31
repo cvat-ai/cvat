@@ -39,22 +39,19 @@ If your notice is about an expired subscription, see
 
 ### How do I delete my account?
 
-Deleting your account permanently deletes the data in your personal workspace. Support cannot recover it.
+Open your profile, select **Delete account** on the **Profile** tab, and confirm with your username.
+Your account is deactivated right away and deleted after 14 days.
+Until then, you can sign in and select **Cancel deletion**.
+
+Deleting your account permanently deletes the data in your personal workspace
+and the organizations where you are the only member. Support cannot recover it.
 First {{< ilink "/docs/dataset_management/backup#create-backup" "back up any tasks or projects you want to keep" >}}.
 
-If you own an organization and you are its only member, deleting your account also deletes that organization
-and its data. An organization with other members remains, but it can be left without an owner.
-To keep the organization under your team's control, {{< ilink
-  "/docs/account_management/organization#transfer-organization-ownership" "transfer ownership to a maintainer" >}}
-before requesting deletion.
+You cannot delete your account while you own an organization with other members or pending invitations,
+or while you or an organization you own have a paid plan. A canceled plan counts until its paid period ends.
+If you can't wait, ask CVAT Support to end the plan sooner through the [support form][support-form].
 
-CVAT Support can delete your account once any personal paid plan has ended and you no longer own an organization
-with an active paid plan. To keep a Team subscription, transfer the organization to its new owner.
-To end a subscription, {{< ilink "/docs/account_management/subscription-management#how-to-cancel-any-plan"
-  "cancel its renewal" >}}.
-
-Request deletion through the [support form][support-form] using your registered email address.
-Reply from that address to confirm deletion.
+For the steps and details, see {{< ilink "/docs/account_management/delete-account" "Delete account" >}}.
 
 ## Subscriptions and billing
 

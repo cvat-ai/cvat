@@ -211,7 +211,8 @@ An example of payload for the `create:task` event:
             "id": 1,
             "username": "admin1",
             "first_name": "Admin",
-            "last_name": "First"
+            "last_name": "First",
+            "is_active": true
         },
         "assignee": null,
         "bug_tracker": "",
@@ -252,7 +253,8 @@ An example of payload for the `create:task` event:
         "id": 1,
         "username": "admin1",
         "first_name": "Admin",
-        "last_name": "First"
+        "last_name": "First",
+        "is_active": true
     }
 }
 {{< /scroll-code >}}
@@ -284,7 +286,8 @@ An example of `update:<resource>` event:
             "id": 1,
             "username": "admin1",
             "first_name": "Admin",
-            "last_name": "First"
+            "last_name": "First",
+            "is_active": true
         },
         "assignee": null,
         "bug_tracker": "",
@@ -346,7 +349,8 @@ An example of `update:<resource>` event:
         "id": 1,
         "username": "admin1",
         "first_name": "Admin",
-        "last_name": "First"
+        "last_name": "First",
+        "is_active": true
     }
 }
 {{< /scroll-code >}}
@@ -378,7 +382,8 @@ Here is an example of the payload for the `delete:task` event:
             "id": 1,
             "username": "admin1",
             "first_name": "Admin",
-            "last_name": "First"
+            "last_name": "First",
+            "is_active": true
         },
         "assignee": null,
         "bug_tracker": "",
@@ -419,7 +424,8 @@ Here is an example of the payload for the `delete:task` event:
         "id": 1,
         "username": "admin1",
         "first_name": "Admin",
-        "last_name": "First"
+        "last_name": "First",
+        "is_active": true
     }
 }
 {{< /scroll-code >}}
@@ -476,7 +482,8 @@ An example of payload for a completed task data creation request:
         "id": 1,
         "username": "demo_user",
         "first_name": "",
-        "last_name": ""
+        "last_name": "",
+        "is_active": true
     }
 }
 {{< /scroll-code >}}
@@ -567,7 +574,8 @@ Example `ping` event payload:
             "id": 1,
             "username": "admin1",
             "first_name": "Admin",
-            "last_name": "First"
+            "last_name": "First",
+            "is_active": true
         },
         "project": 7,
         "organization": null,
@@ -592,7 +600,8 @@ Example `ping` event payload:
         "id": 1,
         "username": "admin1",
         "first_name": "Admin",
-        "last_name": "First"
+        "last_name": "First",
+        "is_active": true
     }
 }
 {{< /scroll-code >}}
