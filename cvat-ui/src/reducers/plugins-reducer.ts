@@ -18,6 +18,9 @@ const defaultState: PluginsState = {
         auth: {
             onAuthenticationStart: [],
         },
+        accountDeletion: {
+            beforeSchedule: [],
+        },
         annotationPage: {
             header: {
                 menu: {
@@ -60,6 +63,9 @@ const defaultState: PluginsState = {
             privacyConsent: {
                 items: [],
             },
+        },
+        accountDeletionDialog: {
+            items: [],
         },
         qualityControlPage: {
             tabs: {

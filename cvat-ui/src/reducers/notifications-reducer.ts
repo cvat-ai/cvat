@@ -23,11 +23,13 @@ import { JobsActionTypes } from 'actions/jobs-actions';
 import { WebhooksActionsTypes } from 'actions/webhooks-actions';
 import { InvitationsActionTypes } from 'actions/invitations-actions';
 import { ServerAPIActionTypes } from 'actions/server-actions';
+import { ServerConfigurationActionTypes } from 'actions/server-configuration-actions';
 import { RequestsActionsTypes } from 'actions/requests-actions';
 import { ImportActionTypes } from 'actions/import-actions';
 import { ExportActionTypes } from 'actions/export-actions';
 import { ConsensusActionTypes } from 'actions/consensus-actions';
 import { BulkActionsTypes } from 'actions/bulk-actions';
+import { formatDeletionDate } from 'utils/account-deletion';
 import { getInstanceType } from 'actions/common';
 import { ResourceUpdateTypes } from 'utils/enums';
 
@@ -69,8 +71,12 @@ const defaultState: NotificationsState = {
             createApiToken: null,
             updateApiToken: null,
             revokeApiToken: null,
+            scheduleAccountDeletion: null,
         },
         serverAPI: {
+            fetching: null,
+        },
+        serverConfiguration: {
             fetching: null,
         },
         projects: {
@@ -232,6 +238,8 @@ const defaultState: NotificationsState = {
             registerDone: null,
             requestPasswordResetDone: null,
             resetPasswordDone: null,
+            scheduleAccountDeletionDone: null,
+            cancelAccountDeletionDone: null,
         },
         projects: {
             restoringDone: null,
@@ -436,6 +444,57 @@ export default function (state = defaultState, action: AnyAction): Notifications
                 },
             };
         }
+        case AuthActionTypes.SCHEDULE_ACCOUNT_DELETION_SUCCESS: {
+            const deletionDate = formatDeletionDate(action.payload.deletionDate);
+            return {
+                ...state,
+                messages: {
+                    ...state.messages,
+                    auth: {
+                        ...state.messages.auth,
+                        scheduleAccountDeletionDone: {
+                            message: 'Your account is scheduled for deletion',
+                            description: `It will be deleted after ${deletionDate}. ` +
+                                'To keep it, sign in by that date and select "Cancel deletion".',
+                            className: 'cvat-notification-notice-account-deletion-scheduled',
+                        },
+                    },
+                },
+            };
+        }
+        case AuthActionTypes.SCHEDULE_ACCOUNT_DELETION_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    auth: {
+                        ...state.errors.auth,
+                        scheduleAccountDeletion: {
+                            message: 'Could not delete the account',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                            className: 'cvat-notification-notice-schedule-account-deletion-failed',
+                        },
+                    },
+                },
+            };
+        }
+        case AuthActionTypes.CANCEL_ACCOUNT_DELETION_SUCCESS: {
+            return {
+                ...state,
+                messages: {
+                    ...state.messages,
+                    auth: {
+                        ...state.messages.auth,
+                        cancelAccountDeletionDone: {
+                            message: 'The deletion is cancelled',
+                            description: 'Your account is active again. Sign in to continue.',
+                            className: 'cvat-notification-notice-account-deletion-cancelled',
+                        },
+                    },
+                },
+            };
+        }
         case AuthActionTypes.UPDATE_USER_FAILED: {
             return {
                 ...state,
@@ -461,6 +520,22 @@ export default function (state = defaultState, action: AnyAction): Notifications
                         ...state.errors.serverAPI,
                         fetching: {
                             message: 'Could not receive server schema',
+                            reason: action.payload.error,
+                            shouldLog: shouldLog(action.payload.error),
+                        },
+                    },
+                },
+            };
+        }
+        case ServerConfigurationActionTypes.GET_SERVER_CONFIGURATION_FAILED: {
+            return {
+                ...state,
+                errors: {
+                    ...state.errors,
+                    serverConfiguration: {
+                        ...state.errors.serverConfiguration,
+                        fetching: {
+                            message: 'Could not get the server configuration',
                             reason: action.payload.error,
                             shouldLog: shouldLog(action.payload.error),
                         },

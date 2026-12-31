@@ -56,6 +56,10 @@ function build(): CVATCore {
                 const result = await PluginRegistry.apiWrapper(cvat.server.about);
                 return result;
             },
+            async configuration() {
+                const result = await PluginRegistry.apiWrapper(cvat.server.configuration);
+                return result;
+            },
             async share(directory = '/', searchPrefix?: string) {
                 const result = await PluginRegistry.apiWrapper(cvat.server.share, directory, searchPrefix);
                 return result;
@@ -86,6 +90,10 @@ function build(): CVATCore {
             },
             async logout() {
                 const result = await PluginRegistry.apiWrapper(cvat.server.logout);
+                return result;
+            },
+            async cancelAccountDeletion(ticket) {
+                const result = await PluginRegistry.apiWrapper(cvat.server.cancelAccountDeletion, ticket);
                 return result;
             },
             async changePassword(oldPassword, newPassword1, newPassword2) {
@@ -175,6 +183,10 @@ function build(): CVATCore {
         users: {
             async get(filter = {}) {
                 const result = await PluginRegistry.apiWrapper(cvat.users.get, filter);
+                return result;
+            },
+            async scheduleDeletion(userId) {
+                const result = await PluginRegistry.apiWrapper(cvat.users.scheduleDeletion, userId);
                 return result;
             },
         },

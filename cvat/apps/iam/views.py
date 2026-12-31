@@ -97,7 +97,7 @@ class CancelAccountDeletionView(views.APIView):
             "204": OpenApiResponse(description="The deletion has been cancelled"),
             "400": OpenApiResponse(
                 description="The ticket is invalid or expired, "
-                "or the account is not scheduled for deletion"
+                "or the deletion request no longer exists"
             ),
         },
     )

@@ -299,8 +299,8 @@ paths:
         '204':
           description: The deletion has been cancelled
         '400':
-          description: The ticket is invalid or expired, or the account is not scheduled
-            for deletion
+          description: The ticket is invalid or expired, or the deletion request no
+            longer exists
   /api/auth/login:
     post:
       operationId: auth_create_login

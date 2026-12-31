@@ -104,6 +104,7 @@ interface CVATAppProps {
     initInvitations: () => void;
     initRequests: () => void;
     loadServerAPISchema: () => void;
+    loadServerConfiguration: () => void;
     loadGrowthData: () => void;
     updateGrowthData: (fields: UserGrowthDataModifiableFields) => void;
     onChangeLocation: (from: string, to: string) => void;
@@ -132,6 +133,8 @@ interface CVATAppProps {
     requestsInitialized: boolean;
     serverAPISchemaFetching: boolean;
     serverAPISchemaInitialized: boolean;
+    serverConfigurationFetching: boolean;
+    serverConfigurationInitialized: boolean;
     isPasswordResetEnabled: boolean;
     isRegistrationEnabled: boolean;
 }
@@ -301,6 +304,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             initModels,
             loadOrganization,
             loadServerAPISchema,
+            loadServerConfiguration,
             userInitialized,
             userFetching,
             organizationFetching,
@@ -326,6 +330,8 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             history,
             serverAPISchemaFetching,
             serverAPISchemaInitialized,
+            serverConfigurationFetching,
+            serverConfigurationInitialized,
             growth,
             loadGrowthData,
         } = this.props;
@@ -364,6 +370,10 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
 
         if (!serverAPISchemaInitialized && !serverAPISchemaFetching) {
             loadServerAPISchema();
+        }
+
+        if (!serverConfigurationInitialized && !serverConfigurationFetching) {
+            loadServerConfiguration();
         }
 
         if (!aboutInitialized && !aboutFetching) {
@@ -523,6 +533,7 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
             organizationInitialized,
             userAgreementsInitialized,
             serverAPISchemaInitialized,
+            serverConfigurationInitialized,
             pluginComponents,
             user,
             growth,
@@ -534,7 +545,8 @@ class CVATApplication extends React.PureComponent<CVATAppProps & RouteComponentP
         const { healthIinitialized, backendIsHealthy, healthCheckError } = this.state;
 
         const notRegisteredUserInitialized = (userInitialized && (user == null || !user.isVerified));
-        let readyForRender = userAgreementsInitialized && serverAPISchemaInitialized && aboutInitialized;
+        let readyForRender = userAgreementsInitialized && serverAPISchemaInitialized &&
+            serverConfigurationInitialized && aboutInitialized;
         readyForRender = readyForRender && (notRegisteredUserInitialized ||
             (
                 userInitialized &&

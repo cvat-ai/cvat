@@ -17,7 +17,7 @@ import {
     SerializedRegister, SerializedJob, SerializedGuide, SerializedAsset, SerializedAPISchema,
     SerializedInvitationData, SerializedCloudStorage, SerializedFramesMetaData, SerializedCollection,
     SerializedRequest, SerializedJobValidationLayout, SerializedTaskValidationLayout, SerializedConsensusSettingsData,
-    SerializedApiToken, SerializedUserGrowthData,
+    SerializedApiToken, SerializedUserGrowthData, SerializedServerConfiguration, SerializedScheduledUserDeletion,
 } from './server-response-types';
 import {
     SerializedQualityConflictData, SerializedQualityReportData,
@@ -243,6 +243,7 @@ function generateError(errorData: AxiosError): ServerError {
             errorData.response.status,
             // Axios may provide either HTTP status text or only its own text code.
             errorData.response.statusText || errorData.code,
+            errorData.response.data,
         );
 
         if (errorData.response.status >= 500 && typeof errorData.response.data === 'string') {
@@ -551,6 +552,19 @@ async function register(
     return response.data;
 }
 
+async function getConfiguration(): Promise<SerializedServerConfiguration> {
+    const { backendAPI } = config;
+
+    let response = null;
+    try {
+        response = await Axios.get(`${backendAPI}/server/configuration`);
+    } catch (errorData) {
+        throw generateError(errorData);
+    }
+
+    return response.data;
+}
+
 async function login(credential: string, password: string): Promise<void> {
     let authenticationResponse = null;
     try {
@@ -568,6 +582,14 @@ async function login(credential: string, password: string): Promise<void> {
 async function logout(): Promise<void> {
     try {
         await Axios.post(`${config.backendAPI}/auth/logout`);
+    } catch (errorData) {
+        throw generateError(errorData);
+    }
+}
+
+async function cancelAccountDeletion(ticket: string): Promise<void> {
+    try {
+        await Axios.post(`${config.backendAPI}/auth/account-deletion/cancel`, { ticket });
     } catch (errorData) {
         throw generateError(errorData);
     }
@@ -1676,6 +1698,19 @@ async function updateUser(id: number, userData: Partial<SerializedUser>): Promis
     return response.data;
 }
 
+async function scheduleUserDeletion(id: number): Promise<SerializedScheduledUserDeletion> {
+    const { backendAPI } = config;
+
+    let response = null;
+    try {
+        response = await Axios.post(`${backendAPI}/users/${id}/schedule_deletion`);
+    } catch (errorData) {
+        throw generateError(errorData);
+    }
+
+    return response.data;
+}
+
 async function getGrowthData(userId: number): Promise<SerializedUserGrowthData[]> {
     const { backendAPI } = config;
     try {
@@ -2749,10 +2784,12 @@ async function getQualityReports(
 export default Object.freeze({
     server: Object.freeze({
         about,
+        configuration: getConfiguration,
         share,
         formats,
         login,
         logout,
+        cancelAccountDeletion,
         changePassword,
         requestPasswordReset,
         resetPassword,
@@ -2813,6 +2850,7 @@ export default Object.freeze({
         get: getUsers,
         self: getSelf,
         update: updateUser,
+        scheduleDeletion: scheduleUserDeletion,
     }),
 
     growth: Object.freeze({

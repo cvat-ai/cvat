@@ -108,6 +108,97 @@
     justify-content: flex-end;
 }
 
+.cvat-profile-delete-account-card {
+    margin-top: $grid-unit-size * 2;
+
+    .ant-card-body {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: $grid-unit-size * 2;
+
+        // antd adds a clearfix, which becomes a flex item
+        &::before,
+        &::after {
+            display: none;
+        }
+    }
+}
+
+.cvat-delete-account-modal {
+    .ant-modal-body {
+        display: flex;
+        flex-direction: column;
+        gap: $grid-unit-size * 3;
+        padding-top: $grid-unit-size;
+    }
+
+    .ant-form-item {
+        margin-bottom: $grid-unit-size;
+    }
+}
+
+.cvat-delete-account-timeline {
+    .ant-timeline-item-head {
+        color: $text-color;
+        border-color: $text-color;
+    }
+
+    .ant-timeline-item-last {
+        padding-bottom: 0;
+
+        > .ant-timeline-item-content {
+            min-height: 0;
+        }
+    }
+
+    ul {
+        margin: $grid-unit-size * 0.5 0 0;
+        padding-left: $grid-unit-size * 2.5;
+        list-style: disc;
+    }
+}
+
+.cvat-delete-account-blockers {
+    margin-top: $grid-unit-size * 3;
+
+    .ant-typography {
+        margin-bottom: $grid-unit-size;
+    }
+
+    ul {
+        margin: 0;
+        padding: 0;
+        max-height: $grid-unit-size * 25;
+        overflow-y: auto;
+        list-style: none;
+        border: 1px solid $layout-lg-grid-color;
+        border-radius: $border-radius-base;
+    }
+}
+
+.cvat-delete-account-blocker {
+    display: flex;
+    justify-content: space-between;
+    gap: $grid-unit-size * 2;
+    padding: $grid-unit-size * 1.25 $grid-unit-size * 2;
+
+    & + & {
+        border-top: 1px solid $border-color-1;
+    }
+
+    > a {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    > .ant-typography {
+        flex-shrink: 0;
+        margin: 0;
+    }
+}
+
 .cvat-security-api-tokens-card {
     h5 {
         margin-top: $grid-unit-size;

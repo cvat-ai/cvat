@@ -9,9 +9,11 @@ import { ensureError } from 'utils/error-handling';
 import { fetchAllPaginated } from 'utils/pagination';
 import {
     getCore, User, ApiToken, ApiTokenModifiableFields,
-    ApiTokensFilter, SerializedApiToken,
+    ApiTokensFilter, SerializedApiToken, ServerError, SerializedUserDeletionBlockers,
 } from 'cvat-core-wrapper';
-import { ChangePasswordData, CombinedState } from 'reducers';
+import { ChangePasswordData, CombinedState, PendingAccountDeletion } from 'reducers';
+import { parsePendingDeletionError } from 'utils/account-deletion';
+import { saveLogsAsync } from './annotation-actions';
 
 const cvat = getCore();
 
@@ -52,6 +54,11 @@ export enum AuthActionTypes {
     REVOKE_API_TOKEN = 'REVOKE_API_TOKEN',
     REVOKE_API_TOKEN_SUCCESS = 'REVOKE_API_TOKEN_SUCCESS',
     REVOKE_API_TOKEN_FAILED = 'REVOKE_API_TOKEN_FAILED',
+    SHOW_PENDING_ACCOUNT_DELETION = 'SHOW_PENDING_ACCOUNT_DELETION',
+    HIDE_PENDING_ACCOUNT_DELETION = 'HIDE_PENDING_ACCOUNT_DELETION',
+    SCHEDULE_ACCOUNT_DELETION_SUCCESS = 'SCHEDULE_ACCOUNT_DELETION_SUCCESS',
+    SCHEDULE_ACCOUNT_DELETION_FAILED = 'SCHEDULE_ACCOUNT_DELETION_FAILED',
+    CANCEL_ACCOUNT_DELETION_SUCCESS = 'CANCEL_ACCOUNT_DELETION_SUCCESS',
 }
 
 export const authActions = {
@@ -99,6 +106,17 @@ export const authActions = {
         createAction(AuthActionTypes.REVOKE_API_TOKEN_SUCCESS, { token })
     ),
     revokeApiTokenFailed: (error: Error) => createAction(AuthActionTypes.REVOKE_API_TOKEN_FAILED, { error }),
+    showPendingAccountDeletion: (pendingDeletion: PendingAccountDeletion) => (
+        createAction(AuthActionTypes.SHOW_PENDING_ACCOUNT_DELETION, { pendingDeletion })
+    ),
+    hidePendingAccountDeletion: () => createAction(AuthActionTypes.HIDE_PENDING_ACCOUNT_DELETION),
+    scheduleAccountDeletionSuccess: (deletionDate: string) => (
+        createAction(AuthActionTypes.SCHEDULE_ACCOUNT_DELETION_SUCCESS, { deletionDate })
+    ),
+    scheduleAccountDeletionFailed: (error: unknown) => (
+        createAction(AuthActionTypes.SCHEDULE_ACCOUNT_DELETION_FAILED, { error })
+    ),
+    cancelAccountDeletionSuccess: () => createAction(AuthActionTypes.CANCEL_ACCOUNT_DELETION_SUCCESS),
 };
 
 export type AuthActions = ActionUnion<typeof authActions>;
@@ -150,6 +168,12 @@ export const loginAsync = (credential: string, password: string): ThunkAction =>
         const users = await cvat.users.get({ self: true });
         dispatch(authActions.loginSuccess(users[0]));
     } catch (error) {
+        const pendingDeletion = parsePendingDeletionError(error);
+        if (pendingDeletion) {
+            dispatch(authActions.showPendingAccountDeletion(pendingDeletion));
+            return;
+        }
+
         const hasEmailVerificationBeenSent = error.message.includes('Unverified email');
         dispatch(authActions.loginFailed(error, hasEmailVerificationBeenSent));
     }
@@ -165,6 +189,38 @@ export const logoutAsync = (): ThunkAction => async (dispatch) => {
     } catch (error) {
         dispatch(authActions.logoutFailed(error));
     }
+};
+
+export const scheduleAccountDeletionAsync = (): ThunkAction<Promise<SerializedUserDeletionBlockers | null>> => (
+    async (dispatch, getState) => {
+        const { auth: { user }, plugins } = getState();
+
+        try {
+            for (const callback of plugins.callbacks.accountDeletion.beforeSchedule) {
+                await callback();
+            }
+
+            await dispatch(saveLogsAsync());
+
+            const deletionDate = await cvat.users.scheduleDeletion(user!.id);
+            await cvat.organizations.deactivate();
+            dispatch(authActions.logoutSuccess());
+            dispatch(authActions.scheduleAccountDeletionSuccess(deletionDate));
+        } catch (error) {
+            if (error instanceof ServerError && error.code === 409) {
+                return (error.data as { blockers: SerializedUserDeletionBlockers }).blockers;
+            }
+
+            dispatch(authActions.scheduleAccountDeletionFailed(error));
+        }
+
+        return null;
+    }
+);
+
+export const cancelAccountDeletionAsync = (ticket: string): ThunkAction => async (dispatch) => {
+    await cvat.server.cancelAccountDeletion(ticket);
+    dispatch(authActions.cancelAccountDeletionSuccess());
 };
 
 export const authenticatedAsync = (): ThunkAction => async (dispatch) => {

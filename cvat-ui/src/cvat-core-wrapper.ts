@@ -17,7 +17,8 @@ import {
 } from 'cvat-core/src/labels';
 import {
     SerializedAttribute, SerializedLabel, SerializedAPISchema,
-    SerializedApiToken, SerializedInterval,
+    SerializedApiToken, SerializedInterval, SerializedUserDeletionBlockers,
+    SerializedAccountPendingDeletion, SerializedServerConfiguration,
 } from 'cvat-core/src/server-response-types';
 import {
     OrganizationMembersFilter, AnalyticsEventsFilter, ApiTokensFilter, ApiTokenModifiableFields,
@@ -156,6 +157,9 @@ export type {
     SerializedAttribute,
     SerializedLabel,
     SerializedApiToken,
+    SerializedUserDeletionBlockers,
+    SerializedAccountPendingDeletion,
+    SerializedServerConfiguration,
     StorageData,
     APIWrapperEnterOptions,
     QualitySummary,

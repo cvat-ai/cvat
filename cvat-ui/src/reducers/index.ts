@@ -12,7 +12,7 @@ import {
     Webhook, MLModel, Organization, Job, Task, Project, Label, User, QualityConflict,
     QualityConflictRequirement, FramesMetaData, FrameData, RQStatus, Event, Invitation, SerializedAPISchema,
     Request, JobValidationLayout, QualitySettings, TaskValidationLayout, ObjectState,
-    ConsensusSettings, AboutData, ShapeType, ObjectType, ApiToken, AudioIntervalState,
+    ConsensusSettings, AboutData, SerializedServerConfiguration, ShapeType, ObjectType, ApiToken, AudioIntervalState,
     Membership, AnnotationFormats, CloudStorage, UserGrowthData, Issue,
 } from 'cvat-core-wrapper';
 
@@ -61,12 +61,19 @@ export interface AudioState {
     };
 }
 
+export interface PendingAccountDeletion {
+    username: string;
+    deletionDate: string;
+    ticket: string;
+}
+
 export interface AuthState {
     initialized: boolean;
     fetching: boolean;
     user: User | null;
     showChangePasswordDialog: boolean;
     hasEmailVerificationBeenSent: boolean;
+    pendingDeletion: PendingAccountDeletion | null;
     apiTokens: {
         fetching: boolean;
         current: ApiToken[];
@@ -387,6 +394,9 @@ export interface PluginsState {
         auth: {
             onAuthenticationStart: (() => void)[];
         };
+        accountDeletion: {
+            beforeSchedule: (() => void | Promise<void>)[];
+        };
         annotationPage: {
             header: {
                 menu: {
@@ -460,6 +470,9 @@ export interface PluginsState {
             privacyConsent: {
                 items: PluginComponent[];
             };
+        };
+        accountDeletionDialog: {
+            items: PluginComponent[];
         };
         qualityControlPage: {
             tabs: {
@@ -542,6 +555,12 @@ export interface AboutState {
     packageVersion: {
         ui: string;
     };
+    fetching: boolean;
+    initialized: boolean;
+}
+
+export interface ServerConfigurationState {
+    data: SerializedServerConfiguration | null;
     fetching: boolean;
     initialized: boolean;
 }
@@ -663,8 +682,12 @@ export interface NotificationsState {
             createApiToken: null | ErrorState;
             updateApiToken: null | ErrorState;
             revokeApiToken: null | ErrorState;
+            scheduleAccountDeletion: null | ErrorState;
         };
         serverAPI: {
+            fetching: null | ErrorState;
+        };
+        serverConfiguration: {
             fetching: null | ErrorState;
         };
         projects: {
@@ -826,6 +849,8 @@ export interface NotificationsState {
             registerDone: null | NotificationState;
             requestPasswordResetDone: null | NotificationState;
             resetPasswordDone: null | NotificationState;
+            scheduleAccountDeletionDone: null | NotificationState;
+            cancelAccountDeletionDone: null | NotificationState;
         };
         projects: {
             restoringDone: null | NotificationState;
@@ -1314,6 +1339,7 @@ export interface CombinedState {
     requests: RequestsState;
     bulkActions: BulkActionsState;
     serverAPI: ServerAPIState;
+    serverConfiguration: ServerConfigurationState;
     navigation: NavigationState;
 }
 

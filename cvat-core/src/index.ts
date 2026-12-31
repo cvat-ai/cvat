@@ -77,6 +77,7 @@ export default interface CVATCore {
     };
     server: {
         about: () => Promise<AboutData>;
+        configuration: typeof serverProxy.server.configuration;
         share: (
             ...args: Parameters<typeof serverProxy.server.share>
         ) => Promise<{
@@ -91,6 +92,7 @@ export default interface CVATCore {
         ) => ReturnType<typeof serverProxy.server.register>;
         login: typeof serverProxy.server.login;
         logout: typeof serverProxy.server.logout;
+        cancelAccountDeletion: typeof serverProxy.server.cancelAccountDeletion;
         changePassword: typeof serverProxy.server.changePassword;
         requestPasswordReset: typeof serverProxy.server.requestPasswordReset;
         resetPassword: typeof serverProxy.server.resetPassword;
@@ -107,6 +109,7 @@ export default interface CVATCore {
     };
     users: {
         get: any;
+        scheduleDeletion: (userId: number) => Promise<string>;
     };
     growth: {
         get: (userId: number) => Promise<UserGrowthData[]>;

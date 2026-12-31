@@ -34,6 +34,7 @@ import { resetErrors, resetMessages } from 'actions/notification-actions';
 import { getInvitationsAsync } from 'actions/invitations-actions';
 import { getRequestsAsync } from 'actions/requests-async-actions';
 import { getServerAPISchemaAsync } from 'actions/server-actions';
+import { getServerConfigurationAsync } from 'actions/server-configuration-actions';
 import { getGrowthDataAsync, updateGrowthDataAsync } from 'actions/growth-actions';
 import { navigationActions } from 'actions/navigation-actions';
 import { UserGrowthDataModifiableFields } from 'cvat-core-wrapper';
@@ -81,6 +82,8 @@ interface StateToProps {
     requestsInitialized: boolean;
     serverAPISchemaFetching: boolean;
     serverAPISchemaInitialized: boolean;
+    serverConfigurationFetching: boolean;
+    serverConfigurationInitialized: boolean;
     isPasswordResetEnabled: boolean;
     isRegistrationEnabled: boolean;
 }
@@ -98,6 +101,7 @@ interface DispatchToProps {
     initInvitations: () => void;
     initRequests: () => void;
     loadServerAPISchema: () => void;
+    loadServerConfiguration: () => void;
     loadGrowthData: () => void;
     updateGrowthData: (fields: UserGrowthDataModifiableFields) => void;
     onChangeLocation: (from: string, to: string) => void;
@@ -106,6 +110,7 @@ interface DispatchToProps {
 function mapStateToProps(state: CombinedState): StateToProps {
     const {
         plugins, auth, formats, about, userAgreements, models, organizations, invitations, serverAPI, requests, growth,
+        serverConfiguration,
     } = state;
 
     return {
@@ -134,6 +139,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
         requestsInitialized: requests.initialized,
         serverAPISchemaFetching: serverAPI.fetching,
         serverAPISchemaInitialized: serverAPI.initialized,
+        serverConfigurationFetching: serverConfiguration.fetching,
+        serverConfigurationInitialized: serverConfiguration.initialized,
         isPasswordResetEnabled: serverAPI.configuration.isPasswordResetEnabled,
         isRegistrationEnabled: serverAPI.configuration.isRegistrationEnabled,
     };
@@ -153,6 +160,7 @@ function mapDispatchToProps(dispatch: any): DispatchToProps {
         initInvitations: (): void => dispatch(getInvitationsAsync({}, true)),
         initRequests: (): void => dispatch(getRequestsAsync()),
         loadServerAPISchema: (): void => dispatch(getServerAPISchemaAsync()),
+        loadServerConfiguration: (): void => dispatch(getServerConfigurationAsync()),
         loadGrowthData: (): void => dispatch(getGrowthDataAsync()),
         updateGrowthData: (fields: UserGrowthDataModifiableFields): void => (
             dispatch(updateGrowthDataAsync(fields))

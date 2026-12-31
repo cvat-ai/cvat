@@ -1,0 +1,31 @@
+// Copyright (C) CVAT.ai Corporation
+//
+// SPDX-License-Identifier: MIT
+
+@import 'base';
+
+$pending-deletion-icon-color: #faad14;
+
+.cvat-pending-deletion-page {
+    height: 100%;
+    align-items: center;
+    overflow-y: auto;
+    padding: $grid-unit-size * 10 $grid-unit-size * 2;
+
+    > .ant-card {
+        width: 100%;
+        max-width: $grid-unit-size * 70;
+        padding: $grid-unit-size * 2;
+        text-align: center;
+    }
+
+    .ant-btn + .ant-btn {
+        margin-left: $grid-unit-size;
+    }
+}
+
+.cvat-pending-deletion-icon {
+    margin-bottom: $grid-unit-size * 2;
+    font-size: $grid-unit-size * 6;
+    color: $pending-deletion-icon-color;
+}
