@@ -118,9 +118,21 @@ class AnnotationIR:
         return False
 
     @classmethod
-    def _slice_track(cls, track_, start, stop, dimension):
+    def _slice_track(
+        cls,
+        track_: dict,
+        start: int,
+        stop: int,
+        dimension: DimensionType | str,
+        *,
+        is_element: bool = False,
+    ) -> dict:
         def filter_track_shapes(shapes):
             shapes = [s for s in shapes if cls._is_shape_inside(s, start, stop)]
+
+            # A visible skeleton still needs a keyframe for each outside point.
+            if is_element:
+                return shapes
 
             # remove leading outside shapes as they are not necessary
             drop_count = 0
@@ -136,13 +148,13 @@ class AnnotationIR:
         segment_shapes = filter_track_shapes(deepcopy(track["shapes"]))
 
         track["elements"] = [
-            cls._slice_track(element, start, stop, dimension)
+            cls._slice_track(element, start, stop, dimension, is_element=True)
             for element in track.get("elements", [])
         ]
 
         if len(segment_shapes) < len(track["shapes"]):
             interpolated_shapes = TrackManager.get_interpolated_shapes(
-                track, start, stop + 1, dimension
+                track, start, stop + 1, dimension, include_outside=is_element
             )
             scoped_shapes = filter_track_shapes(interpolated_shapes)
 

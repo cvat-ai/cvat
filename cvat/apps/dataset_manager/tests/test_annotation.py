@@ -419,6 +419,27 @@ class TrackManagerTest(TestCase):
 
 
 class AnnotationIRTest(TestCase):
+    def test_slice_keeps_skeleton_point_outside_for_entire_segment(self) -> None:
+        # https://github.com/cvat-ai/cvat/issues/8844
+        annotation = AnnotationIR(DimensionType.DIM_2D)
+        skeleton = make_track([dict(make_shape(0), type=ShapeType.SKELETON, points=[])])
+        visible = make_shape(0, shape_type=ShapeType.POINTS)
+        outside = make_shape(0, shape_type=ShapeType.POINTS, base=5, outside=True)
+        skeleton["elements"] = [
+            make_track([visible], label_id=1),
+            make_track([outside], label_id=2),
+        ]
+        annotation.add_track(skeleton)
+
+        for start in (0, 2):
+            with self.subTest(start=start):
+                sliced = annotation.slice(start, 3)
+
+                (track,) = sliced.tracks
+                first, second = track["elements"]
+                self.assertEqual(first["shapes"], [dict(visible, frame=start)])
+                self.assertEqual(second["shapes"], [dict(outside, frame=start)])
+
     def test_interval_stop_can_be_immediately_after_range(self):
         interval = {"id": 1, "start": 0, "stop": 11}
 
