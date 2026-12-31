@@ -15,7 +15,7 @@ from PIL import Image
 
 from rest_api.utils import register_new_user
 from shared.utils.config import BASE_URL, IMPORT_EXPORT_BUCKET_ID, USER_PASS, make_sdk_client
-from shared.utils.helpers import generate_image_file
+from shared.utils.helpers import generate_image_file, generate_image_files
 
 from .util import OrgResourceHierarchy, generate_coco_json
 
@@ -130,6 +130,22 @@ def fxt_new_task(fxt_image_file: Path, fxt_login: tuple[Client, str]):
     )
 
     yield task
+
+
+@pytest.fixture
+def fxt_new_task_with_3_frames(tmp_path: Path, fxt_login: tuple[Client, str]):
+    client, _ = fxt_login
+
+    image_paths = []
+    for image_file in generate_image_files(3):
+        image_path = tmp_path / image_file.name
+        image_path.write_bytes(image_file.getvalue())
+        image_paths.append(image_path)
+
+    return client.tasks.create_from_data(
+        spec={"name": "test_task", "labels": [{"name": "car"}]},
+        resources=image_paths,
+    )
 
 
 @pytest.fixture

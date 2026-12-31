@@ -295,9 +295,18 @@ class Task(
         return self.get_meta().frames
 
     def remove_frames_by_ids(self, ids: Sequence[int]) -> None:
+        """
+        Remove the frames with the specified ids. Previously removed frames stay removed.
+        """
+
+        # The server replaces the whole list of deleted frames
+        deleted_frames = sorted({*self.get_meta().deleted_frames, *ids})
+
         self.api.partial_update_data_meta(
             self.id,
-            patched_data_meta_write_request=models.PatchedDataMetaWriteRequest(deleted_frames=ids),
+            patched_data_meta_write_request=models.PatchedDataMetaWriteRequest(
+                deleted_frames=deleted_frames
+            ),
         )
 
 
