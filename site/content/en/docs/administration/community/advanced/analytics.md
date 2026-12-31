@@ -124,6 +124,8 @@ Server events:
 
 - `create:user`, `update:user`, `delete:user`
 
+- `create:userdeletiontimer`, `update:userdeletiontimer`, `delete:userdeletiontimer`
+
 - `create:cloudstorage`, `update:cloudstorage`, `delete:cloudstorage`
 
 - `create:issue`, `update:issue`, `delete:issue`
