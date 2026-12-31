@@ -135,6 +135,22 @@ class TestTaskUsecases(TestDatasetExport):
 
         assert [f.name for f in task.get_frames_info()] == [f.name for f in task_filenames]
 
+    def test_can_create_task_with_annotations_in_default_format(
+        self, fxt_task_with_shapes: Task, fxt_image_file: Path
+    ):
+        annotation_path = self.tmp_path / "annotations.zip"
+        fxt_task_with_shapes.export_dataset(
+            "CVAT for images 1.1", annotation_path, include_images=False
+        )
+
+        task = self.client.tasks.create_from_data(
+            spec={"name": "test_task", "labels": [{"name": "car"}, {"name": "person"}]},
+            resources=[fxt_image_file],
+            annotation_path=annotation_path,
+        )
+
+        assert len(task.get_annotations().shapes) == 1
+
     def test_can_create_task_with_remote_data(self):
         task = self.client.tasks.create_from_data(
             spec={"name": "test_task"},
