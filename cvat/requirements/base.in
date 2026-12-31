@@ -32,7 +32,7 @@ kubernetes==35.0.0
 lxml>=6.2.1,<7
 natsort~=8.0
 numpy~=2.0
-opencv-python-headless~=4.8
+opencv-python-headless~=5.1
 
 # Partial json reading
 json-stream>=2.5.5,<3
