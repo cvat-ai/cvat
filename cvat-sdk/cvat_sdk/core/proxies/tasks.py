@@ -348,7 +348,12 @@ class TasksRepo(
         )
 
         if annotation_path:
-            task.import_annotations(annotation_format, annotation_path, pbar=pbar)
+            task.import_annotations(
+                annotation_format,
+                annotation_path,
+                pbar=pbar,
+                status_check_period=status_check_period,
+            )
 
         task.fetch()
 

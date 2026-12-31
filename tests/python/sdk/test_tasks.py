@@ -114,6 +114,27 @@ class TestTaskUsecases(TestDatasetExport):
         assert "100%" in pbar_out.getvalue().strip("\r").split("\r")[-1]
         assert self.stdout.getvalue() == ""
 
+    def test_can_create_task_with_annotations_and_custom_status_check_period(
+        self, fxt_image_file: Path, fxt_coco_file: Path
+    ):
+        with mock.patch.object(
+            self.client, "wait_for_completion", wraps=self.client.wait_for_completion
+        ) as wait_for_completion:
+            task = self.client.tasks.create_from_data(
+                spec={"name": "test_task", "labels": [{"name": "car"}]},
+                resources=[fxt_image_file],
+                annotation_path=fxt_coco_file,
+                annotation_format="COCO 1.0",
+                status_check_period=0.02,
+            )
+
+        assert task.get_annotations().shapes
+
+        # data upload and annotation import
+        assert wait_for_completion.call_count == 2
+        for call in wait_for_completion.call_args_list:
+            assert call.kwargs["status_check_period"] == 0.02
+
     def test_can_create_task_with_local_data_and_predefined_sorting(
         self, fxt_new_task_without_data: Task
     ):
