@@ -2718,7 +2718,7 @@ class JobViewSet(
             db_task = db_job.segment.task
 
             data_queryset = models.Data.objects.select_related("validation_layout")
-            extra_prefetches = []
+            load_images = False
 
             match (db_task.media_type, db_task.mode):
                 case (models.MediaType.AUDIO, models.TaskMode.INTERPOLATION):
@@ -2729,15 +2729,7 @@ class JobViewSet(
                     models.MediaType.IMAGE | models.MediaType.POINT_CLOUD,
                     models.TaskMode.ANNOTATION,
                 ):
-                    # Could also be done via data_qs.prefetch_related(),
-                    # but it results in more requests
-                    extra_prefetches += [
-                        Prefetch(
-                            "segment__task__data__images",
-                            queryset=models.Image.objects.order_by("frame"),
-                        ),
-                        "segment__task__data__images__related_files",
-                    ]
+                    load_images = True
                 case ("", ""):
                     pass  # noop, nothing to load
                 case (media_type, mode):
@@ -2746,8 +2738,25 @@ class JobViewSet(
             prefetch_related_objects(
                 [db_job],
                 Prefetch("segment__task__data", queryset=data_queryset),
-                *extra_prefetches,
             )
+
+            if load_images:
+                # Only the images in the segment's frame range are returned,
+                # so there is no need to load all the task images
+                db_segment = db_job.segment
+                db_data = db_task.require_data()
+                frame_step = db_data.get_frame_step()
+                prefetch_related_objects(
+                    [db_data],
+                    Prefetch(
+                        "images",
+                        queryset=models.Image.objects.filter(
+                            frame__gte=db_data.start_frame + db_segment.start_frame * frame_step,
+                            frame__lte=db_data.start_frame + db_segment.stop_frame * frame_step,
+                        ).order_by("frame"),
+                    ),
+                    "images__related_files",
+                )
 
         prefetch()
 
