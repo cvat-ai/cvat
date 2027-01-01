@@ -22,7 +22,13 @@ import av.container
 import av.video
 from PIL import Image
 
-from .errors import InvalidImageError, InvalidManifestError, InvalidPcdError, InvalidVideoError
+from .errors import (
+    InvalidImageError,
+    InvalidManifestError,
+    InvalidPcdError,
+    InvalidVideoError,
+    TooFewKeyframesError,
+)
 from .utils import (
     MemOpenable,
     NamedOpenable,
@@ -218,7 +224,7 @@ class VideoStreamReader:
 
                 # Check if the number of key frames meets the upper bound
                 if key_frame_ratio >= self._upper_bound and not self._force:
-                    raise InvalidVideoError(
+                    raise TooFewKeyframesError(
                         "The number of keyframes is not enough for smooth iteration over the video"
                     )
 
