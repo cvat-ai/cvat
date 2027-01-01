@@ -40,6 +40,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.http import FileResponse, HttpResponse
 from django.test import SimpleTestCase, override_settings
+from drf_spectacular.generators import SchemaGenerator
 from pdf2image import convert_from_bytes
 from PIL import Image
 from pycocotools import coco as coco_loader
@@ -87,6 +88,7 @@ from cvat.apps.engine.tests.utils import (
     generate_video_file,
     get_paginated_collection,
 )
+from cvat.apps.engine.urls import CachedSchemaGenerator
 from cvat.apps.engine.utils import extract_with_patool
 from cvat.apps.iam.models import User
 from cvat.apps.redis_handler.serializers import RequestStatus
@@ -662,6 +664,47 @@ class ServerAboutAPITestCase(ApiTestBase):
         for version in settings.REST_FRAMEWORK["ALLOWED_VERSIONS"]:
             response = self._run_api_server_about(self.admin, version)
             self._check_response_version(response, version)
+
+
+class ServerSchemaAPITestCase(ApiTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        create_db_users(cls)
+
+    def setUp(self):
+        super().setUp()
+        CachedSchemaGenerator._cache.clear()
+
+    def _get_schema(self, user, query=""):
+        with ForceLogin(user, self.client):
+            response = self.client.get(f"/api/schema/?scheme=json{query}")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return response.content
+
+    def test_api_schema_is_same_for_all_users(self):
+        # The server caches one schema for all users,
+        # so the generated schema must not depend on the user
+        schemas = []
+        for user in (None, self.user, self.admin):
+            CachedSchemaGenerator._cache.clear()
+            schemas.append(self._get_schema(user))
+
+        self.assertEqual(schemas[1], schemas[0])
+        self.assertEqual(schemas[2], schemas[0])
+
+    def test_api_schema_is_generated_once(self):
+        generate_schema = SchemaGenerator.get_schema
+        with mock.patch.object(
+            SchemaGenerator, "get_schema", autospec=True, side_effect=generate_schema
+        ) as get_schema:
+            schema = self._get_schema(self.user)
+            self.assertEqual(self._get_schema(self.admin), schema)
+            self.assertEqual(get_schema.call_count, 1)
+
+            # Requests with the "lang" parameter are not cached
+            self._get_schema(self.user, "&lang=en")
+            self.assertEqual(get_schema.call_count, 2)
 
 
 class ServerExceptionAPITestCase(ApiTestBase):
