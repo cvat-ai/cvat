@@ -206,7 +206,6 @@ class CvatExtractor(DatasetBase):
                         "group": int(el.attrib.get("group_id", 0)),
                         "label": el.attrib["label"],
                     }
-                    subset = el.attrib.get("subset")
             elif ev == "end":
                 if (
                     el.tag == "attribute"
