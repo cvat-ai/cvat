@@ -6,6 +6,9 @@ on:
 jobs:
   docker-images:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -17,27 +20,27 @@ jobs:
 
       - name: Login to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
 
       - name: Push to Docker Hub
         env:
-          DOCKERHUB_WORKSPACE: ${{ secrets.DOCKERHUB_WORKSPACE }}
-          SERVER_IMAGE_REPO: 'server'
-          UI_IMAGE_REPO: 'ui'
+          DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          docker tag "${DOCKERHUB_WORKSPACE}/${SERVER_IMAGE_REPO}:latest" "${DOCKERHUB_WORKSPACE}/${SERVER_IMAGE_REPO}:${{ github.event.release.tag_name }}"
-          docker push "${DOCKERHUB_WORKSPACE}/${SERVER_IMAGE_REPO}:${{ github.event.release.tag_name }}"
-          docker push "${DOCKERHUB_WORKSPACE}/${SERVER_IMAGE_REPO}:latest"
-
-          docker tag "${DOCKERHUB_WORKSPACE}/${UI_IMAGE_REPO}:latest" "${DOCKERHUB_WORKSPACE}/${UI_IMAGE_REPO}:${{ github.event.release.tag_name }}"
-          docker push "${DOCKERHUB_WORKSPACE}/${UI_IMAGE_REPO}:${{ github.event.release.tag_name }}"
-          docker push "${DOCKERHUB_WORKSPACE}/${UI_IMAGE_REPO}:latest"
+          for image in server ui; do
+            docker tag "${DOCKERHUB_ORGANIZATION}/${image}:latest" \
+              "${DOCKERHUB_ORGANIZATION}/${image}:${RELEASE_TAG}"
+            docker push "${DOCKERHUB_ORGANIZATION}/${image}:${RELEASE_TAG}"
+            docker push "${DOCKERHUB_ORGANIZATION}/${image}:latest"
+          done
 
   python-packages:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,8 +65,9 @@ jobs:
   helm:
     runs-on: ubuntu-latest
     needs: docker-images
-    env:
-      DOCKERHUB_WORKSPACE: ${{ secrets.DOCKERHUB_WORKSPACE }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,9 +80,10 @@ jobs:
 
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_ORGANIZATION }}
 
       - name: Package Helm chart
         working-directory: helm-chart
@@ -86,5 +91,7 @@ jobs:
           helm package . --dependency-update --destination ../
 
       - name: Push Helm chart to Docker Hub
+        env:
+          DOCKERHUB_ORGANIZATION: ${{ vars.DOCKERHUB_ORGANIZATION }}
         run: |
-          helm push cvat-*.tgz oci://registry-1.docker.io/${DOCKERHUB_WORKSPACE}
+          helm push cvat-*.tgz "oci://registry-1.docker.io/${DOCKERHUB_ORGANIZATION}"
