@@ -2477,6 +2477,55 @@ class ProjectDumpUpload(_DbTestBase):
                                 query_params={"format": upload_format_name},
                             )
 
+    def test_api_v2_can_import_dataset_in_cvat_format_with_tags_on_images_in_subsets(self):
+        project = self._create_project(projects["main"])
+
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, "w") as zip_file:
+            for name in ("cat/image_0.jpg", "dog/image_1.jpg"):
+                zip_file.writestr(name, generate_image_file(name).getvalue())
+        archive.name = "images.zip"
+        archive.seek(0)
+
+        task = self._create_task(
+            {"name": "task with tags", "project_id": project["id"], "subset": "train"},
+            {"client_files[0]": archive, "image_quality": 75},
+        )
+        response = self._put_api_v2_task_id_annotations(
+            task["id"],
+            {
+                "tags": [{"frame": 0, "label_id": task["labels"][0]["id"], "attributes": []}],
+                "shapes": [],
+                "tracks": [],
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        expected_dataset = self._get_data_from_task(task["id"], include_images=True)
+
+        with TestDir() as test_dir:
+            dataset_path = osp.join(test_dir, "dataset.zip")
+            self._export_project_dataset(
+                self.admin,
+                project["id"],
+                query_params={"format": "CVAT for images 1.1"},
+                file_path=dataset_path,
+            )
+
+            new_project = self._create_project(projects["main"])
+            with open(dataset_path, "rb") as dataset_file:
+                self._import_project_dataset(
+                    self.admin,
+                    new_project["id"],
+                    dataset_file,
+                    query_params={"format": "CVAT 1.1"},
+                )
+
+        (new_task,) = self._get_tasks(new_project["id"])
+        self.assertEqual(new_task["subset"], "train")
+        compare_datasets(
+            expected_dataset, self._get_data_from_task(new_task["id"], include_images=True)
+        )
+
     def test_api_v2_can_export_3d_annotations(self):
         dump_format_name = "Datumaro 3D 1.0"
         project = self._create_project(projects["main"])
