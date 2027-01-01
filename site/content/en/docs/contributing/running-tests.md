@@ -151,9 +151,13 @@ Extra options:
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.dev.yml build cvat_server
    ```
-1. Run cvat_opa container
+1. Start CVAT server and wait until it is ready:
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d cvat_opa
+   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait cvat_server
+   ```
+1. Start cvat_opa container after the server can serve the authorization rules:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate cvat_opa
    ```
 
 **Running tests**
