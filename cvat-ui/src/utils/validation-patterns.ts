@@ -46,7 +46,7 @@ const validationPatterns = {
     */
     validateName: {
 
-        pattern: /^(\p{L}|\p{Pd}|\p{Cf}|\p{Pc}|['\s]){2,}$/gu,
+        pattern: /^[\p{L}\p{Pd}\p{Cf}\p{Pc}'\s]{2,}$/u,
         message: 'Invalid name',
     },
 
