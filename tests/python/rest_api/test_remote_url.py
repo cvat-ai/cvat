@@ -73,3 +73,16 @@ class TestCreateFromRemote:
         remote_resources = ["https://docs.cvat.ai/favicons/favicon-32x32.png"]
 
         self._test_can_create(user, self.task_id, remote_resources)
+
+    def test_can_create_from_url_without_file_extension(self, find_users):
+        # Checks for regressions against the issue https://github.com/cvat-ai/cvat/issues/3978
+
+        user = find_users(privilege="admin")[0]["username"]
+        # The server responds with "Content-Type: image/png"
+        remote_resources = ["https://avatars.githubusercontent.com/u/105363648?s=32"]
+
+        self._test_can_create(user, self.task_id, remote_resources)
+
+        response = get_method(user, f"tasks/{self.task_id}/data/meta")
+        assert response.status_code == HTTPStatus.OK
+        assert [frame["name"] for frame in response.json()["frames"]] == ["105363648.png"]
