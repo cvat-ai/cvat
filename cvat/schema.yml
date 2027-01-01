@@ -8689,10 +8689,10 @@ components:
           maxLength: 24
         key:
           type: string
-          maxLength: 40
+          maxLength: 128
         secret_key:
           type: string
-          maxLength: 64
+          maxLength: 128
         connection_string:
           type: string
           maxLength: 1024
@@ -11336,10 +11336,10 @@ components:
           maxLength: 24
         key:
           type: string
-          maxLength: 40
+          maxLength: 128
         secret_key:
           type: string
-          maxLength: 64
+          maxLength: 128
         connection_string:
           type: string
           maxLength: 1024

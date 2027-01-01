@@ -4881,8 +4881,11 @@ class CloudStorageReadSerializer(serializers.ModelSerializer):
 class CloudStorageWriteSerializer(serializers.ModelSerializer):
     owner = BasicUserSerializer(required=False)
     session_token = serializers.CharField(max_length=440, allow_blank=True, required=False)
-    key = serializers.CharField(max_length=40, allow_blank=True, required=False)
-    secret_key = serializers.CharField(max_length=64, allow_blank=True, required=False)
+    # AWS documents the maximum length for access key IDs, but not for secret keys:
+    # https://docs.aws.amazon.com/IAM/latest/APIReference/API_AccessKey.html
+    # S3-compatible storages can have longer secret keys than AWS.
+    key = serializers.CharField(max_length=128, allow_blank=True, required=False)
+    secret_key = serializers.CharField(max_length=128, allow_blank=True, required=False)
     key_file = serializers.FileField(required=False)
     account_name = serializers.CharField(max_length=24, allow_blank=True, required=False)
     manifests = ManifestSerializer(many=True, default=[])
