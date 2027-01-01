@@ -27,7 +27,7 @@ Django~=5.2.0
 djangorestframework~=3.18
 djangorestframework-api-key~=3.1
 drf-spectacular==0.29.0
-google-cloud-storage~=3.17
+google-cloud-storage~=3.18
 kubernetes==35.0.0
 lxml>=6.2.1,<7
 natsort~=8.0
