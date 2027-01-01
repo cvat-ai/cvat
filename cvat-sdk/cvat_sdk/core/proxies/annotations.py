@@ -62,6 +62,11 @@ class AnnotationCrudMixin(ABC):
                 shapes=[
                     models.LabeledShapeRequest(**a.to_dict()) for a in anns.shapes if a.id in ids
                 ],
+                intervals=[
+                    models.LabeledIntervalRequest(**a.to_dict())
+                    for a in anns.intervals
+                    if a.id in ids
+                ],
             )
 
             self.update_annotations(anns_to_remove, action=AnnotationUpdateAction.DELETE)
