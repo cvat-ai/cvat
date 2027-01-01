@@ -2622,6 +2622,72 @@ class ProjectDumpUpload(_DbTestBase):
             data_from_task_after_upload = self._get_data_from_task(new_task["id"], True)
             compare_datasets(expected_dataset, data_from_task_after_upload)
 
+    def test_api_v2_can_reimport_dataset_in_imagenet_format_after_label_change(self):
+        # https://github.com/cvat-ai/cvat/issues/5143
+        def get_image_labels(project_id: int) -> dict[str, list[str]]:
+            (task,) = self._get_tasks(project_id)
+            meta = self._get_request(f"/api/tasks/{task['id']}/data/meta", self.admin).data
+            dataset = self._get_data_from_task(task["id"], include_images=False)
+            labels = dataset.categories()[datumaro.AnnotationType.label]
+            image_labels = {
+                item.id: [labels[ann.label].name for ann in item.annotations] for item in dataset
+            }
+            self.assertEqual(len(image_labels), len(meta["frames"]))
+            return image_labels
+
+        params = {"format": "ImageNet 1.0"}
+        source_project = self._create_project(projects["main"])
+        reimported_project = self._create_project(projects["main"])
+
+        with TestDir() as test_dir:
+            source_path = osp.join(test_dir, "source.zip")
+            with zipfile.ZipFile(source_path, "w") as zip_file:
+                for name in ["car/0.jpg", "car/1.jpg", "person/0.jpg"]:
+                    zip_file.writestr(name, generate_image_file(name).getvalue())
+            with open(source_path, "rb") as source_file:
+                self._import_project_dataset(
+                    self.admin, source_project["id"], source_file, query_params=params
+                )
+            self.assertEqual(
+                get_image_labels(source_project["id"]),
+                {"car/0": ["car"], "car/1": ["car"], "person/0": ["person"]},
+            )
+
+            # Move car/0 to the label that already has an image with the same name
+            (task,) = self._get_tasks(source_project["id"])
+            response = self._get_request(f"/api/tasks/{task['id']}/annotations", self.admin)
+            label_ids = {tag["frame"]: tag["label_id"] for tag in response.data["tags"]}
+            label_ids[0] = label_ids[2]
+            task_annotations = {
+                "version": 0,
+                "tags": [
+                    {"frame": frame, "label_id": label_id, "group": 0, "attributes": []}
+                    for frame, label_id in label_ids.items()
+                ],
+                "shapes": [],
+                "tracks": [],
+            }
+            response = self._put_api_v2_task_id_annotations(task["id"], task_annotations)
+            self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+            self.assertEqual(
+                get_image_labels(source_project["id"]),
+                {"car/0": ["person"], "car/1": ["car"], "person/0": ["person"]},
+            )
+
+            exported_path = osp.join(test_dir, "exported.zip")
+            self._export_project_dataset(
+                self.admin, source_project["id"], query_params=params, file_path=exported_path
+            )
+            with open(exported_path, "rb") as exported_file:
+                self._import_project_dataset(
+                    self.admin, reimported_project["id"], exported_file, query_params=params
+                )
+
+        self.assertEqual(
+            get_image_labels(reimported_project["id"]),
+            {"car/1": ["car"], "person/0": ["person"], "person/0_1": ["person"]},
+        )
+
 
 class ImportErrorMessageTest(_DbTestBase):
     def test_api_v2_can_include_underlying_reason_in_import_error_message(self):
