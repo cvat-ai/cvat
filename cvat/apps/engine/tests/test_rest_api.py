@@ -2141,6 +2141,26 @@ class CloudStorageTestCase(_CloudStorageTestBase):
         cls.client = APIClient()
         cls.mock_aws.create_file("../manifest.jsonl", b"evil manifest")
 
+    def test_can_add_with_long_access_keys(self):
+        # https://github.com/cvat-ai/cvat/issues/4652
+        key = "k" * 128
+        secret_key = "s" * 128
+        data = {
+            "provider_type": "AWS_S3_BUCKET",
+            "resource": "test",
+            "display_name": "Bucket",
+            "credentials_type": "KEY_SECRET_KEY_PAIR",
+            "key": key,
+            "secret_key": secret_key,
+        }
+
+        with ForceLogin(self.owner, self.client):
+            response = self.client.post("/api/cloudstorages", data=data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        cloud_storage = CloudStorage.objects.get(id=response.json()["id"])
+        self.assertEqual(cloud_storage.credentials, f"{key} {secret_key}")
+
     def test_add_with_unsafe_manifest_path(self):
         data = {
             "provider_type": "AWS_S3_BUCKET",
