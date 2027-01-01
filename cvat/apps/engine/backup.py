@@ -950,7 +950,9 @@ class _ImporterBase:
                 attribute_name = attribute["name"]
                 attribute_serializer = AttributeSerializer(data=attribute)
                 attribute_serializer.is_valid(raise_exception=True)
-                db_attribute = attribute_serializer.save(label=db_label)
+                db_attribute = LabelSerializer.create_attribute(
+                    db_label, attribute_serializer.validated_data
+                )
                 label_mapping[(parent_label.name if parent_label else "") + label_name][
                     "attributes"
                 ][attribute_name] = db_attribute.id

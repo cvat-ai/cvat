@@ -791,6 +791,50 @@ class LabelSerializer(SublabelSerializer):
             )
 
     @classmethod
+    def _get_implicit_default_value(cls, input_type: str, values: str) -> str:
+        if input_type == str(models.AttributeType.TEXT):
+            return ""
+
+        # The UI uses the first attribute value as the default
+        attr_values = cls._split_attribute_values(values)
+        if attr_values:
+            return attr_values[0]
+
+        # Checkbox attributes do not need values
+        if input_type == str(models.AttributeType.CHECKBOX):
+            return "false"
+
+        # There is no valid default, the validation will reject it
+        return ""
+
+    @classmethod
+    def create_attribute(cls, db_label: models.Label, attr: dict[str, Any]) -> models.AttributeSpec:
+        """
+        Create an attribute of the label from validated AttributeSerializer data.
+        If "default_value" is not specified, it is derived from the input type and the values.
+        Raises ValidationError if a required field is missing
+        or if the default value is invalid for the input type.
+        """
+        # Partial updates of a label can omit the fields that are required for a new attribute
+        missing_fields = [f for f in ("mutable", "input_type", "values") if f not in attr]
+        if missing_fields:
+            raise serializers.ValidationError(
+                f'New attribute "{attr["name"]}" must have the fields: '
+                + ", ".join(f'"{f}"' for f in missing_fields)
+            )
+
+        if "default_value" in attr:
+            default_value = attr["default_value"]
+        else:
+            default_value = cls._get_implicit_default_value(attr["input_type"], attr["values"])
+
+        cls._validate_attribute_value(attr["input_type"], default_value, attr["values"])
+
+        return models.AttributeSpec.objects.create(
+            label=db_label, **{**attr, "default_value": default_value}
+        )
+
+    @classmethod
     def _update_attribute(cls, db_attr: models.AttributeSpec, attr: dict[str, Any]) -> None:
         for field_name in ("mutable", "input_type"):
             if field_name in attr and attr[field_name] != getattr(db_attr, field_name):
@@ -947,12 +991,11 @@ class LabelSerializer(SublabelSerializer):
             attr_id = attr.get("id", None)
             if attr_id is not None:
                 db_attr = get_db_attr(attr_id)
-                created = False
             else:
-                db_attr, created = models.AttributeSpec.objects.get_or_create(
-                    label=db_label, name=attr["name"], defaults=attr
-                )
-            if created:
+                db_attr = db_label.attributespec_set.filter(name=attr["name"]).first()
+
+            if db_attr is None:
+                db_attr = cls.create_attribute(db_label, attr)
                 logger.info(
                     "New {} attribute for {} label was created".format(db_attr.name, db_label.name)
                 )
@@ -1014,7 +1057,7 @@ class LabelSerializer(SublabelSerializer):
             for attr in attributes:
                 if attr.get("id", None):
                     del attr["id"]
-                models.AttributeSpec.objects.create(label=db_label, **attr)
+                cls.create_attribute(db_label, attr)
 
     @classmethod
     @transaction.atomic
