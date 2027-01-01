@@ -42,7 +42,7 @@ from shared.tasks.enums import SourceDataType
 from shared.tasks.interface import ITaskSpec
 from shared.tasks.types import ImagesTaskSpec
 from shared.tasks.utils import parse_frame_step
-from shared.utils.config import get_method, make_api_client, patch_method, post_method
+from shared.utils.config import SHARE_DIR, get_method, make_api_client, patch_method, post_method
 from shared.utils.helpers import (
     generate_image_file,
     generate_image_files,
@@ -2426,6 +2426,45 @@ class TestTaskData(TestTasksBase):
                 data_marker = b"DATA binary\n"
                 data_start = pcd_bytes.find(data_marker) + len(data_marker)
                 assert len(pcd_bytes) - data_start == 100 * 16
+
+    @pytest.mark.parametrize("use_cache", STORAGE_METHODS)
+    @pytest.mark.parametrize("start_frame, step", [(2, 1), (0, 2), (2, 2)])
+    def test_can_get_context_images_for_filtered_frames(
+        self, use_cache: bool, start_frame: int, step: int
+    ) -> None:
+        # https://github.com/cvat-ai/cvat/pull/11621
+        pcd = (SHARE_DIR / "pcd_with_related/pointcloud/000001.pcd").read_bytes()
+        archive = io.BytesIO()
+        archive.name = "clouds.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as dataset:
+            for index in range(7):
+                dataset.writestr(f"{index}/frame.pcd", pcd)
+                camera = generate_image_file(color=(index * 30,) * 3)
+                dataset.writestr(f"{index}/frame.png", camera.getvalue())
+        archive.seek(0)
+        task_id, _ = create_task(
+            self._USERNAME,
+            {"name": "Filtered point clouds"},
+            {
+                "client_files": [archive],
+                "image_quality": 70,
+                "start_frame": start_frame,
+                "frame_filter": f"step={step}",
+                "use_cache": use_cache,
+            },
+        )
+
+        with make_api_client(self._USERNAME) as client:
+            [job] = get_paginated_collection(client.jobs_api.list_endpoint, task_id=task_id)
+            for api, object_id in [(client.tasks_api, task_id), (client.jobs_api, job.id)]:
+                _, response = api.retrieve_data(
+                    object_id, type="context_image", number=2, _parse_response=False
+                )
+
+                with zipfile.ZipFile(io.BytesIO(response.data)) as chunk:
+                    [name] = chunk.namelist()
+                    with Image.open(io.BytesIO(chunk.read(name))) as image:
+                        assert image.getpixel((0, 0)) == ((start_frame + 2 * step) * 30,) * 3
 
     @pytest.mark.timeout(
         # This test has to check all the task chunks availability, it can make many requests

@@ -622,12 +622,13 @@ class SegmentFrameProvider(IFrameProvider):
         self.validate_frame_number(frame_number)
 
         db_data = self._db_segment.task.require_data()
+        abs_frame_number = self._get_abs_frame_number(db_data, frame_number)
 
         cache = MediaCache()
         if db_data.storage_method == models.StorageMethodChoice.CACHE:
-            data, mime = cache.get_or_set_frame_context_images_chunk(db_data, frame_number)
+            data, mime = cache.get_or_set_frame_context_images_chunk(db_data, abs_frame_number)
         else:
-            data, mime = cache.prepare_context_images_chunk(db_data, frame_number)
+            data, mime = cache.prepare_context_images_chunk(db_data, abs_frame_number)
 
         if not data.getvalue():
             return None
