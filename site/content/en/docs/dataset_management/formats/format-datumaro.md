@@ -31,6 +31,11 @@ For more information, see:
 - Attributes: Supported.
 - Tracks: Supported (via the `track_id` attribute).
 
+Each frame has a unique item ID within its subset. If two frames would have the same ID,
+CVAT adds a numeric suffix to the exported name. For example, Datumaro 3D exports
+`a/frame.pcd` and `b/frame.pcd` as `frame.pcd` and `frame_1.pcd`.
+Keep the exported IDs when editing annotations so CVAT can match them to the original frames on import.
+
 The downloaded file is a `.zip` archive with the following structure:
 
 ```bash

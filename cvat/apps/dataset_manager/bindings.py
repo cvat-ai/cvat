@@ -8,14 +8,13 @@ from __future__ import annotations
 import os.path as osp
 import re
 import sys
-from collections import defaultdict
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from datetime import timedelta
 from functools import partial, reduce
 from operator import add
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict, TypeVar
 
 import attr
 import datumaro as dm
@@ -243,6 +242,30 @@ class InstanceLabelData:
         return exported_attributes
 
 
+class _FrameInfo(TypedDict):
+    id: NotRequired[int]
+    path: str
+    source_path: NotRequired[str]
+    width: int
+    height: int
+    subset: str
+
+
+def _image_frame_info(image: models.Image, subset: str, dimension: DimensionType) -> _FrameInfo:
+    info: _FrameInfo = {
+        "id": image.id,
+        "path": image.path,
+        "width": image.width,
+        "height": image.height,
+        "subset": subset,
+    }
+    # Point cloud formats use a flat directory of PCD files.
+    if dimension == DimensionType.DIM_3D and osp.dirname(image.path):
+        info["source_path"] = image.path
+        info["path"] = osp.basename(image.path)
+    return info
+
+
 class CommonData(InstanceLabelData):
     class Shape(NamedTuple):
         id: int
@@ -351,7 +374,7 @@ class CommonData(InstanceLabelData):
         self._host = host
         self._create_callback = create_callback
         self._MAX_ANNO_SIZE = 30000
-        self._frame_info = {}
+        self._frame_info: dict[int, _FrameInfo] = {}
         self._frame_mapping: dict[str, int] = {}
         self._frame_step = db_task.data.get_frame_step()
         self._db_data: models.Data = db_task.data
@@ -410,7 +433,7 @@ class CommonData(InstanceLabelData):
     def rel_interval_stop(self, absolute_id):
         return self._rel_frame_id(absolute_id, allow_after_range=True)
 
-    def _init_frame_info(self):
+    def _init_frame_info(self) -> None:
         self._deleted_frames = {k: True for k in self._db_data.deleted_frames}
 
         self._excluded_frames = set()
@@ -427,20 +450,17 @@ class CommonData(InstanceLabelData):
             }
         else:
             self._frame_info = {
-                self.rel_frame_id(db_image.frame): {
-                    "id": db_image.id,
-                    "path": db_image.path,
-                    "width": db_image.width,
-                    "height": db_image.height,
-                    "subset": self._db_subset,
-                }
-                for db_image in self._get_db_images()
+                self.rel_frame_id(image.frame): _image_frame_info(
+                    image, self._db_subset, self._dimension
+                )
+                for image in self._get_db_images()
             }
+            _make_frame_names_unique(self._frame_info)
 
-        self._frame_mapping = {
-            self._get_filename(info["path"]): frame_number
-            for frame_number, info in self._frame_info.items()
-        }
+        for frame, info in self._frame_info.items():
+            self._frame_mapping[self._get_filename(info["path"])] = frame
+            if "source_path" in info:
+                self._frame_mapping[self._get_filename(info["source_path"])] = frame
 
     @staticmethod
     def _convert_db_labels(db_labels):
@@ -898,7 +918,7 @@ class CommonData(InstanceLabelData):
 
         match = self._frame_mapping.get(path)
 
-        if not match and root_hint and not path.startswith(root_hint):
+        if match is None and root_hint and not path.startswith(root_hint):
             path = osp.join(root_hint, path)
             match = self._frame_mapping.get(path)
 
@@ -1127,30 +1147,13 @@ class TaskData(CommonData):
     def db_instance(self):
         return self._db_task
 
-    def _get_db_images(self):
-        return self._db_data.images.all()
-
-    def _init_frame_info(self):
-        super()._init_frame_info()
-
-        if self.db_data.validation_mode == models.ValidationMode.GT_POOL:
-            # For GT pool-enabled tasks, we:
-            # - skip validation frames in normal jobs on annotation export
-            # - load annotations for GT pool frames on annotation import
-
-            assert not hasattr(self.db_data, "video")
-
-            for db_image in self._get_db_images():
-                # We should not include placeholder frames in task export, so we exclude them
-                if db_image.is_placeholder:
-                    self._excluded_frames.add(db_image.frame)
-                    continue
-
-                # We should not match placeholder frames during task import,
-                # so we update the frame matching index
-                self._frame_mapping[self._get_filename(db_image.path)] = self.rel_frame_id(
-                    db_image.frame
-                )
+    def _get_db_images(self) -> Iterator[models.Image]:
+        for image in self._db_data.images.all():
+            # Only the real validation frame participates in task export and import.
+            if image.is_placeholder:
+                self._excluded_frames.add(self.rel_frame_id(image.frame))
+            else:
+                yield image
 
 
 class ProjectData(InstanceLabelData):
@@ -1237,9 +1240,7 @@ class ProjectData(InstanceLabelData):
         self._host = host
         self._soft_attribute_import = False
         self._tasks_data: dict[int, TaskData] = {}
-        self._frame_info: dict[tuple[int, int], Literal["path", "width", "height", "subset"]] = (
-            dict()
-        )
+        self._frame_info: dict[tuple[int, int], _FrameInfo] = {}
         # (subset, path): (task id, frame number)
         self._frame_mapping: dict[tuple[str, str], tuple[int, int]] = dict()
         self._frame_steps: dict[int, int] = {}
@@ -1308,14 +1309,13 @@ class ProjectData(InstanceLabelData):
             self._task_frame_offsets[task.id] = s
             s += task.data.start_frame + task.data.get_frame_step() * task.data.size
 
-    def _init_frame_info(self):
+    def _init_frame_info(self) -> None:
         self._frame_info = dict()
         self._deleted_frames = {
             (task.id, frame): True
             for task in self._db_tasks.values()
             for frame in task.data.deleted_frames
         }
-        original_names = defaultdict[tuple[str, str], int](int)
         for task in self._db_tasks.values():
             defaulted_subset = get_defaulted_subset(task.subset, self._subsets)
             if hasattr(task.data, "video"):
@@ -1333,23 +1333,15 @@ class ProjectData(InstanceLabelData):
             else:
                 self._frame_info.update(
                     {
-                        (task.id, self.rel_frame_id(task.id, db_image.frame)): {
-                            # do not modify honeypot names since they will be excluded from the dataset
-                            # and their quantity should not affect the validation frame name
-                            "path": (
-                                mangle_image_name(db_image.path, defaulted_subset, original_names)
-                                if not db_image.is_placeholder
-                                else db_image.path
-                            ),
-                            "id": db_image.id,
-                            "width": db_image.width,
-                            "height": db_image.height,
-                            "subset": defaulted_subset,
-                        }
-                        for db_image in task.data.images.all()
+                        (task.id, self.rel_frame_id(task.id, image.frame)): _image_frame_info(
+                            image, defaulted_subset, task.dimension
+                        )
+                        for image in task.data.images.all()
+                        if not image.is_placeholder
                     }
                 )
 
+        _make_frame_names_unique(self._frame_info)
         self._frame_mapping = {
             (self._db_tasks[frame_ident[0]].subset, self._get_filename(info["path"])): frame_ident
             for frame_ident, info in self._frame_info.items()
@@ -2081,40 +2073,29 @@ class CvatDataExtractor(dm.DatasetBase, CVATDataExtractorMixin):
 
         dm_attributes = {"frame": frame_data.frame}
 
-        if self._dimension == DimensionType.DIM_2D:
-            dm_item = dm.DatasetItem(
-                id=osp.splitext(frame_data.name)[0],
-                subset=frame_data.subset,
-                annotations=dm_anno,
-                media=dm_media,
-                attributes=dm_attributes,
-            )
-        elif self._dimension == DimensionType.DIM_3D:
-            if self._format_type == "sly_pointcloud":
-                dm_attributes["name"] = self._user["name"]
-                dm_attributes["createdAt"] = self._user["createdAt"]
-                dm_attributes["updatedAt"] = self._user["updatedAt"]
-                dm_attributes["labels"] = []
-                for idx, (_, label) in enumerate(self._instance_meta["labels"]):
-                    dm_attributes["labels"].append(
-                        {
-                            "label_id": idx,
-                            "name": label["name"],
-                            "color": label["color"],
-                            "type": label["type"],
-                        }
-                    )
-                    dm_attributes["track_id"] = -1
+        if self._dimension == DimensionType.DIM_3D and self._format_type == "sly_pointcloud":
+            dm_attributes["name"] = self._user["name"]
+            dm_attributes["createdAt"] = self._user["createdAt"]
+            dm_attributes["updatedAt"] = self._user["updatedAt"]
+            dm_attributes["labels"] = []
+            for idx, (_, label) in enumerate(self._instance_meta["labels"]):
+                dm_attributes["labels"].append(
+                    {
+                        "label_id": idx,
+                        "name": label["name"],
+                        "color": label["color"],
+                        "type": label["type"],
+                    }
+                )
+                dm_attributes["track_id"] = -1
 
-            dm_item = dm.DatasetItem(
-                id=osp.splitext(osp.split(frame_data.name)[-1])[0],
-                subset=frame_data.subset,
-                annotations=dm_anno,
-                media=dm_media,
-                attributes=dm_attributes,
-            )
-
-        return dm_item
+        return dm.DatasetItem(
+            id=osp.splitext(frame_data.name)[0],
+            subset=frame_data.subset,
+            annotations=dm_anno,
+            media=dm_media,
+            attributes=dm_attributes,
+        )
 
     def _read_cvat_anno(self, cvat_frame_anno: CommonData.Frame, labels: list):
         categories = self.categories()
@@ -2199,26 +2180,31 @@ class CvatDatasetNotFoundError(CvatImportError):
         return re.sub(r" +", " ", message)
 
 
-def mangle_image_name(name: str, subset: str, names: defaultdict[tuple[str, str], int]) -> str:
-    name, ext = name.rsplit(osp.extsep, maxsplit=1)
+_FrameKey = TypeVar("_FrameKey", int, tuple[int, int])
 
-    if not names[(subset, name)]:
-        names[(subset, name)] += 1
-        return osp.extsep.join([name, ext])
-    else:
-        image_name = f"{name}_{names[(subset, name)]}"
-        if not names[(subset, image_name)]:
-            names[(subset, name)] += 1
-            return osp.extsep.join([image_name, ext])
+
+def _make_frame_names_unique(frames: Mapping[_FrameKey, _FrameInfo]) -> None:
+    """Disambiguate extensionless item IDs without taking another frame's original name."""
+    first: dict[tuple[str, str], _FrameKey] = {}
+    duplicates: dict[tuple[str, str], list[_FrameKey]] = {}
+    for index, frame in frames.items():
+        key = (frame["subset"], osp.splitext(frame["path"])[0])
+        if key in first:
+            duplicates.setdefault(key, [first[key]]).append(index)
         else:
-            i = 1
-            while i < sys.maxsize:
-                new_image_name = f"{image_name}_{i}"
-                if not names[(subset, new_image_name)]:
-                    names[(subset, name)] += 1
-                    return osp.extsep.join([new_image_name, ext])
-                i += 1
-    raise Exception("Cannot mangle image name")
+            first[key] = index
+
+    for (subset, stem), indices in duplicates.items():
+        # Keep the root-level file's name. Break ties by frame order on both export and import.
+        indices.sort(key=lambda i: ("source_path" in frames[i], i))
+        suffix = 1
+        for index in indices[1:]:
+            while (subset, f"{stem}_{suffix}") in first:
+                suffix += 1
+            frame = frames[index]
+            ext = osp.splitext(frame["path"])[1]
+            frame["path"] = f"{stem}_{suffix}{ext}"
+            suffix += 1
 
 
 def get_defaulted_subset(subset: str, subsets: Collection[str]) -> str:
@@ -2472,7 +2458,8 @@ def find_dataset_root(
     if matched_frame_number is None:
         return None
 
-    longest_match = osp.dirname(instance_data.frame_info[matched_frame_number]["path"])
+    frame = instance_data.frame_info[matched_frame_number]
+    longest_match = osp.dirname(frame.get("source_path", frame["path"]))
     prefix = longest_match[: -len(osp.dirname(longest_path)) or None]
     if prefix.endswith("/"):
         prefix = prefix[:-1]
