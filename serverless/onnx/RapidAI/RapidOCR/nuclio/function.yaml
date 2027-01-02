@@ -1,0 +1,66 @@
+metadata:
+  name: onnx-rapidai-rapidocr
+  namespace: cvat
+  annotations:
+    name: RapidOCR (PP-OCRv4)
+    type: detector
+    spec: |
+      [
+        {
+          "id": 0,
+          "name": "text",
+          "type": "rectangle",
+          "attributes": [
+            {
+              "name": "text",
+              "input_type": "text",
+              "values": []
+            }
+          ]
+        }
+      ]
+
+spec:
+  description: Text recognition (OCR) with PP-OCRv4 models via ONNX Runtime
+  runtime: 'python:3.10'
+  handler: main:handler
+  eventTimeout: 30s
+
+  build:
+    image: cvat.onnx.rapidai.rapidocr
+    baseImage: ubuntu:22.04
+
+    directives:
+      preCopy:
+        - kind: ENV
+          value: DEBIAN_FRONTEND=noninteractive
+        - kind: RUN
+          value: |-
+            apt-get update \
+            && apt-get install -y --no-install-recommends \
+              libgl1 \
+              libglib2.0-0 \
+              python-is-python3 \
+              python3 \
+              python3-pip \
+            && rm -rf /var/lib/apt/lists/*
+        # rapidocr-onnxruntime bundles the PP-OCRv4 models and their dictionary
+        - kind: RUN
+          value: pip3 install --no-cache-dir rapidocr-onnxruntime==1.4.4
+        - kind: WORKDIR
+          value: /opt/nuclio
+
+  triggers:
+    myHttpTrigger:
+      numWorkers: 2
+      kind: 'http'
+      workerAvailabilityTimeoutMilliseconds: 10000
+      attributes:
+        maxRequestBodySize: 33554432 # 32MB
+
+  platform:
+    attributes:
+      restartPolicy:
+        name: always
+        maximumRetryCount: 3
+      mountMode: volume
