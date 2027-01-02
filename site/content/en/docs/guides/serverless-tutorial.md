@@ -222,6 +222,35 @@ CVAT will run the serverless function on every frame of the task and submit
 results directly into database. For more details please read
 {{< ilink "/docs/annotation/auto-annotation/automatic-annotation" "the guide" >}}.
 
+### Text recognition using RapidOCR (OCR)
+
+The `RapidOCR (PP-OCRv4)` serverless function recognizes text in images and adds
+a rectangle with the recognized text in the `text` attribute for every text region.
+It can be used to annotate text documents, business cards, number plates, and
+other images with text. The function uses [PP-OCRv4][ppocr-github] models via
+[ONNX Runtime][onnxruntime-github] and runs on CPU.
+
+Deploy the function:
+
+```bash
+serverless/deploy_cpu.sh serverless/onnx/RapidAI/RapidOCR/
+```
+
+Go to the [models tab](http://localhost:8080/models) and check that
+`RapidOCR (PP-OCRv4)` is in the list.
+
+Create a task with a label named `text` of type `Rectangle` (or `Any`) and a text
+attribute named `text`. Open
+{{< ilink "/docs/annotation/auto-annotation/automatic-annotation" "automatic annotation" >}},
+select the `RapidOCR (PP-OCRv4)` model and run it. The model label and the attribute
+are mapped to the task ones automatically when their names match; otherwise, map
+them manually in the dialog.
+
+After the job is finished, every recognized text region is added as a rectangle
+with the recognized text in the `text` attribute. The function processes the whole
+frame by default; use the region of interest option in the dialog to limit the
+processed area.
+
 ### Object segmentation using Segment Anything
 
 If you have an interactor that returns masks, you can use it to segment objects.
@@ -1053,3 +1082,5 @@ you can use the Ubuntu subsystem, for this do the following:
 [vtest-avi]: https://github.com/opencv/opencv/blob/master/samples/data/vtest.avi?raw=true
 [intel-openvino-url]: https://software.intel.com/content/www/us/en/develop/tools/openvino-toolkit.html
 [ubuntu-1804-microsoft-store]: https://www.microsoft.com/en-us/p/ubuntu-1804-lts/9n9tngvndl3q
+[ppocr-github]: https://github.com/PaddlePaddle/PaddleOCR
+[onnxruntime-github]: https://github.com/microsoft/onnxruntime
